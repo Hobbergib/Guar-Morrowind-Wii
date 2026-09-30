@@ -27,6 +27,10 @@ typedef struct SwingEvent {
     AttackType type;
     float strength; /* 0..1: 0 = barely over the threshold, 1 = full-force swing */
     int side;       /* slash only: -1 = toward the player's left, +1 = right, 0 = unknown */
+    bool swung;     /* from a Wii Remote swing; false for a button attack */
+    /* Average acceleration of the push, in g, relative to the room (swings
+     * only): for tuning and diagnostics. */
+    float up, forward, sideways;
 } SwingEvent;
 
 typedef enum SwingState {
@@ -41,8 +45,10 @@ typedef struct SwingDetector {
     bool have_gravity;
     float grav[3];    /* running estimate of gravity in remote space (points up) */
     float sum[3];     /* dynamic acceleration summed while tracking */
+    int samples;      /* frames added into sum */
     float peak;       /* largest dynamic acceleration seen while tracking, in g */
     int quiet_frames; /* consecutive calm frames during cooldown */
+    float motion[3]; /* this frame's acceleration relative to the room: up, forward, sideways (g) */
 } SwingDetector;
 
 void swing_init(SwingDetector *s);

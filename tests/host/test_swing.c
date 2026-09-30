@@ -196,6 +196,32 @@ static void test_pointer_hold(void)
     CHECK(!swing_active(&r.det), "detector still active after settling");
 }
 
+static void test_gentle_thrust_counts_but_gentle_swing_does_not(void)
+{
+    /* A straight push starts at a lower level than a whipping swing. */
+    Run r;
+    run_init(&r, 0.2f);
+    thrust(&r, 1.1f);
+    expect_one("gentle thrust", &r, ATTACK_THRUST);
+    CHECK(r.last.forward > 0.9f, "thrust should report its forward push (%.2f)", r.last.forward);
+
+    run_init(&r, 0.2f);
+    slash(&r, 1.1f);
+    CHECK(r.events == 0, "a gentle slash below the swing threshold gave %d events", r.events);
+}
+
+static void test_event_reports_direction(void)
+{
+    Run r;
+    run_init(&r, 0.0f);
+    chop(&r, 2.5f);
+    CHECK(r.last.up < -1.5f, "a downward chop should report negative up (%.2f)", r.last.up);
+    run_init(&r, 0.0f);
+    slash(&r, 2.5f);
+    CHECK(r.last.sideways > 1.5f || r.last.sideways < -1.5f, "slash sideways %.2f",
+          r.last.sideways);
+}
+
 static void test_button_attack_direction(void)
 {
     CHECK(attack_type_from_movement(0.0f, 0.0f) == ATTACK_CHOP, "standing still should chop");
@@ -214,6 +240,8 @@ int main(void)
     test_strength();
     test_pointer_hold();
     test_button_attack_direction();
+    test_gentle_thrust_counts_but_gentle_swing_does_not();
+    test_event_reports_direction();
 
     if (s_failures) {
         printf("%d check(s) failed\n", s_failures);

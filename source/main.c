@@ -111,6 +111,24 @@ static void held_actions(char *out, size_t size)
         snprintf(out, size, "-");
 }
 
+/* The strongest motion of the last second, so quick swings stay readable. */
+static f32 s_motion_peak[3];
+static int s_motion_peak_age;
+
+static void update_motion_peak(void)
+{
+    f32 now[3];
+    input_motion(now);
+    f32 now_mag = now[0] * now[0] + now[1] * now[1] + now[2] * now[2];
+    f32 peak_mag = s_motion_peak[0] * s_motion_peak[0] + s_motion_peak[1] * s_motion_peak[1] +
+                   s_motion_peak[2] * s_motion_peak[2];
+    if (now_mag >= peak_mag || ++s_motion_peak_age > 60) {
+        for (int i = 0; i < 3; i++)
+            s_motion_peak[i] = now[i];
+        s_motion_peak_age = 0;
+    }
+}
+
 static void draw_status(const SwingEvent *last_attack)
 {
     char held[128];
@@ -122,8 +140,13 @@ static void draw_status(const SwingEvent *last_attack)
 
     debugtext_printf(TEXT_X, y, 2, k_text, "Using: %s", input_device_name(input_last_device()));
     y += LINE_HEIGHT;
-    debugtext_printf(TEXT_X, y, 2, k_text, "GameCube port 1: %s",
-                     input_gamecube_connected() ? "connected" : "-");
+    char ports[16] = "-";
+    u32 connected = input_gamecube_ports();
+    for (int p = 0, len = 0; p < 4; p++) {
+        if (connected & (1u << p))
+            len += snprintf(ports + len, sizeof ports - len, "%s%d", len ? " " : "", p + 1);
+    }
+    debugtext_printf(TEXT_X, y, 2, k_text, "GameCube ports: %s", ports);
     y += LINE_HEIGHT;
     debugtext_printf(TEXT_X, y, 2, k_text, "Wii Remote 1: %s",
                      remote == INPUT_DEVICE_NONE ? "-" : input_device_name(remote));
@@ -146,6 +169,15 @@ static void draw_status(const SwingEvent *last_attack)
                          attack_type_name(last_attack->type),
                          (int)(last_attack->strength * 100.0f + 0.5f));
     y += LINE_HEIGHT;
+    if (last_attack->swung) {
+        debugtext_printf(TEXT_X + 16.0f, y, 1, k_text_dim,
+                         "push (g): forward %+.2f  up %+.2f  side %+.2f", last_attack->forward,
+                         last_attack->up, last_attack->sideways);
+    }
+    debugtext_printf(TEXT_X + 16.0f, y + 10.0f, 1, k_text_dim,
+                     "motion peak (g): forward %+.2f  up %+.2f  side %+.2f", s_motion_peak[1],
+                     s_motion_peak[0], s_motion_peak[2]);
+    y += LINE_HEIGHT + 4.0f;
     draw_charge_bar(TEXT_X, y);
 
     const FrameTimes *t = frametime_get();
@@ -217,7 +249,7 @@ int main(int argc, char **argv)
     f32 px = UI_WIDTH * 0.5f, py = UI_HEIGHT * 0.5f;
     const f32 player_size = 40.0f, speed = 5.0f;
 
-    SwingEvent last_attack = { ATTACK_NONE, 0.0f, 0 };
+    SwingEvent last_attack = { .type = ATTACK_NONE };
     int attack_flash = 0;
 
     for (;;) {
@@ -227,6 +259,8 @@ int main(int argc, char **argv)
 
         if (input_pressed(ACTION_SYSTEM_EXIT))
             break;
+
+        update_motion_peak();
 
         SwingEvent attack;
         if (input_attack(&attack)) {

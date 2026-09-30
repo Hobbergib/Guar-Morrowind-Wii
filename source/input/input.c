@@ -63,7 +63,8 @@ static const u32 k_classic_map[ACTION_COUNT] = {
 static u32 s_actions_now;
 static u32 s_actions_prev;
 static InputDevice s_last_device = INPUT_DEVICE_NONE;
-static bool s_gamecube_connected;
+static u32 s_gamecube_ports; /* bit n set: a controller is in port n + 1 */
+static int s_gamecube_port;  /* the port used most recently, 0-3 */
 static InputDevice s_wiimote_kind = INPUT_DEVICE_NONE; /* what's on Wii Remote channel 1 */
 static PointerState s_pointer;
 static f32 s_move_x, s_move_y;
@@ -214,6 +215,7 @@ static void update_button_attack(void)
         return;
     }
     if (s_attack_hold > 0 && !s_attack_ready) {
+        s_attack_event = (SwingEvent){ 0 };
         s_attack_event.type = attack_type_from_movement(s_move_x, s_move_y);
         s_attack_event.strength =
             s_attack_hold >= CHARGE_FRAMES ? 1.0f : (f32)s_attack_hold / CHARGE_FRAMES;
@@ -230,22 +232,31 @@ void input_update(void)
     s_actions_prev = s_actions_now;
     s_actions_now = 0;
 
-    /* ---- GameCube controller, port 1 ---- */
-    u32 gc_connected = PAD_ScanPads() & 1;
-    s_gamecube_connected = gc_connected != 0;
-    if (gc_connected) {
-        u16 held = PAD_ButtonsHeld(0);
-        u16 down = PAD_ButtonsDown(0);
-        s_gc_x = clamp1(apply_deadzone(PAD_StickX(0) / GC_STICK_RANGE));
-        s_gc_y = clamp1(apply_deadzone(PAD_StickY(0) / GC_STICK_RANGE));
-        s_gc_cx = clamp1(apply_deadzone(PAD_SubStickX(0) / GC_STICK_RANGE));
-        s_gc_cy = clamp1(apply_deadzone(PAD_SubStickY(0) / GC_STICK_RANGE));
+    /* ---- GameCube controllers, ports 1-4 ----
+     * Every port works, so the player can use any socket (handy when one is
+     * broken). Buttons from all ports count; the sticks come from the port
+     * that was used most recently. */
+    s_gamecube_ports = PAD_ScanPads() & 0xF;
+    s_gc_x = s_gc_y = s_gc_cx = s_gc_cy = 0.0f;
+    for (int port = 0; port < 4; port++) {
+        if (!(s_gamecube_ports & (1u << port)))
+            continue;
+        f32 x = clamp1(apply_deadzone(PAD_StickX(port) / GC_STICK_RANGE));
+        f32 y = clamp1(apply_deadzone(PAD_StickY(port) / GC_STICK_RANGE));
+        f32 cx = clamp1(apply_deadzone(PAD_SubStickX(port) / GC_STICK_RANGE));
+        f32 cy = clamp1(apply_deadzone(PAD_SubStickY(port) / GC_STICK_RANGE));
 
-        s_actions_now |= actions_from(k_gamecube_map, held);
-        if (down != 0 || s_gc_x != 0.0f || s_gc_y != 0.0f || s_gc_cx != 0.0f || s_gc_cy != 0.0f)
+        s_actions_now |= actions_from(k_gamecube_map, PAD_ButtonsHeld(port));
+        if (PAD_ButtonsDown(port) != 0 || x != 0.0f || y != 0.0f || cx != 0.0f || cy != 0.0f) {
+            s_gamecube_port = port;
             s_last_device = INPUT_DEVICE_GAMECUBE;
-    } else {
-        s_gc_x = s_gc_y = s_gc_cx = s_gc_cy = 0.0f;
+        }
+        if (port == s_gamecube_port) {
+            s_gc_x = x;
+            s_gc_y = y;
+            s_gc_cx = cx;
+            s_gc_cy = cy;
+        }
     }
 
     /* ---- Wii Remote, channel 1, plus whatever is plugged into it ---- */
@@ -354,6 +365,12 @@ bool input_attack(SwingEvent *out)
     return s_attack_ready;
 }
 
+void input_motion(f32 out[3])
+{
+    for (int i = 0; i < 3; i++)
+        out[i] = s_swing.motion[i];
+}
+
 f32 input_attack_charge(void)
 {
     return s_attack_hold >= CHARGE_FRAMES ? 1.0f : (f32)s_attack_hold / CHARGE_FRAMES;
@@ -389,9 +406,14 @@ InputPointer input_pointer(void)
     return p;
 }
 
-bool input_gamecube_connected(void)
+u32 input_gamecube_ports(void)
 {
-    return s_gamecube_connected;
+    return s_gamecube_ports;
+}
+
+int input_gamecube_port(void)
+{
+    return s_gamecube_port;
 }
 
 InputDevice input_wiimote_kind(void)

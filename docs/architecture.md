@@ -150,12 +150,20 @@ Each device has a binding table that maps raw buttons to actions (`input.c`). Th
 - The cursor is held still during a swing, because the IR camera loses the sensor bar mid-swing.
 - **Buttons instead:** every device also has an Attack button (hold to charge, release to swing). It picks the attack type the way Morrowind does: moving forward or back thrusts, strafing slashes, standing still chops. Motion attacks can be turned off (`input_set_motion_attacks`).
 - Swings are ignored while a Classic Controller is in use.
+- **Thrusts** start at a lower acceleration than slashes and chops: 0.9 g forward, versus 1.3 g for a swing. A straight push lacks the wrist whip that makes swings spike; on hardware, thrusts needed a forceful push before this change.
+- The test scene shows each swing's measured push (forward, up, sideways in g) and the strongest motion of the last second. Use them to tune `swing.c` from real numbers.
+
+**GameCube controllers** work in any of the four ports, so a broken socket doesn't matter. Buttons from every port count; the sticks come from the port used most recently.
 
 The pointer-look dead box (`LOOK_BOX`) and turn speed will become player settings.
 
 The swing thresholds are first guesses. Tune them on hardware and in Dolphin: map "Swing" under the emulated Wii Remote's Motion Simulation settings. `tests/host/test_swing.c` pins down the intended behavior with synthetic traces and runs on a PC.
 
-Ideas not built yet: a Nunchuk flick to cast the readied spell; a shield-bash gesture.
+Ideas not built yet:
+
+- a Nunchuk flick to cast the readied spell
+- a shield-bash gesture
+- optional **Wii MotionPlus** support. Its gyroscope measures rotation, which would make telling slashes, chops, and thrusts apart much more reliable. It must stay optional, since most players don't have one.
 
 ### Keyboard (planned)
 
@@ -175,7 +183,7 @@ Both the Wii and Dolphin support a USB keyboard (in Dolphin: Config > Wii > "Con
 The smallest end-to-end slice of the real pipeline: one static model and its texture, from the player's own game data, drawn by the engine at a steady frame rate.
 
 1. [x] **Frame timer.** Measures CPU and GPU time per frame, the worst frame, and missed refreshes, and shows them as a bar (`core/frametime`, `gfx/perfbar`).
-2. [x] **Converter: textures** (`texture.py`, `guarconv texture`). Read DDS files and write a Wii texture: DXT1 maps almost directly to the Wii's CMPR format, and textures with alpha become RGB5A3. Mipmaps are kept and oversized textures are capped. Test with the public-domain (CC0) textures from OpenMW's example suite.
+2. [x] **Converter: textures** (`texture.py`, `guarconv texture`). Read DDS files and write a Wii texture. DXT1, opaque DXT3/5, and cut-outs become CMPR (4 bits per texel); smooth alpha becomes RGB5A3. Mipmaps are kept and oversized textures are capped. `guarconv texture check` converted all 6,245 textures of Morrowind with Tribunal and Bloodmoon without a failure.
 3. **Converter: static meshes.** Read the NIF parts a static object needs (nodes, triangle shapes, texture properties). Flatten the node transforms and merge geometry that shares a material. Then write a small Guar model file with compact vertex formats (16-bit fixed-point positions, 8-bit normals) and a ready-to-run GX display list per material.
 4. **Engine: file loading.** Read converted files from the SD card (`sd:/guar/`), using Dolphin's SD card folder when emulating.
 5. **Engine: 3D basics.** A perspective camera, one textured and lit material setup, and a fly camera driven by the existing input (sticks, or Wii Remote pointer turning).

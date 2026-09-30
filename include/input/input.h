@@ -68,6 +68,10 @@ f32 input_look_y(void);
  * chop when standing still; holding longer gives more strength. */
 bool input_attack(SwingEvent *out);
 
+/* The Wii Remote's current acceleration relative to the room, in g, gravity
+ * removed: up, forward (where it points), sideways. For diagnostics. */
+void input_motion(f32 out[3]);
+
 /* 0..1 while ACTION_ATTACK is held, for drawing a wind-up. */
 f32 input_attack_charge(void);
 
@@ -81,9 +85,12 @@ InputPointer input_pointer(void);
 const char *input_device_name(InputDevice device);
 const char *input_action_name(InputAction action);
 
-/* Connection status, for diagnostics: is a GameCube controller in port 1, and
- * what is on Wii Remote channel 1 (INPUT_DEVICE_NONE when nothing is)? */
-bool input_gamecube_connected(void);
+/* Connection status, for diagnostics. input_gamecube_ports(): bit n is set
+ * when a GameCube controller is in port n + 1. input_gamecube_port(): the
+ * port used most recently (0-3). input_wiimote_kind(): what is on Wii Remote
+ * channel 1 (INPUT_DEVICE_NONE when nothing is). */
+u32 input_gamecube_ports(void);
+int input_gamecube_port(void);
 InputDevice input_wiimote_kind(void);
 
 #endif

@@ -38,7 +38,7 @@ Use this every time there's a new build to try. The first-time setup (installing
 
 6. **Always check these too:**
    - [ ] It boots straight to the test scene, with no error from Dolphin.
-   - [ ] The status text lists your controllers as connected. `GameCube port 1: -` means Dolphin thinks the GameCube controller is unplugged (see Troubleshooting in the README).
+   - [ ] The status text lists your controllers as connected. `GameCube ports: -` means no GameCube controller is seen; in Dolphin that usually means it thinks the controller is unplugged (see Troubleshooting in the README).
    - [ ] Pressing buttons shows them after `Held:`, and the tile for that controller lights up.
    - [ ] Sticks change the `Move` and `Look` numbers; the pointer changes `Pointer`.
    - [ ] The frame-time bar (bottom left) stays left of the white tick, and `missed` stays 0.

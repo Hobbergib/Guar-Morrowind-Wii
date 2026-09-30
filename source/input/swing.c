@@ -12,8 +12,13 @@
  * Tuning values are in g and in frames (60 per second). They are first
  * guesses: tune them on hardware and in Dolphin (emulated "Swing" input).
  */
-#define START_G         1.3f  /* dynamic acceleration that starts a swing */
-#define FULL_G          3.0f  /* dynamic acceleration that counts as full strength */
+#define START_G 1.3f /* dynamic acceleration that starts a swing */
+#define FULL_G  3.0f /* dynamic acceleration that counts as full strength */
+/* A thrust is a straight push without the wrist whip that makes slashes and
+ * chops spike, so a forward push starts a swing at a lower level. Tuned on
+ * hardware: thrusts needed a forceful push with only START_G. */
+#define THRUST_START_G  0.9f  /* forward acceleration that starts a swing */
+#define THRUST_FULL_G   2.0f  /* forward push that counts as full strength */
 #define TRACK_FRAMES    4     /* frames of motion used to pick the direction */
 #define CALM_G          0.5f  /* below this the remote counts as settled */
 #define QUIET_FRAMES    6     /* settled frames needed to end the cooldown */
@@ -91,46 +96,60 @@ static void update_gravity(SwingDetector *s, const float a[3])
     }
 }
 
-static void classify(const SwingDetector *s, SwingEvent *out)
+/* Directions in the room, expressed in remote space: up (from gravity),
+ * forward (the way the remote points, flattened onto the floor), and
+ * sideways. When the remote points nearly straight up or down, its
+ * pointing direction has no horizontal part; then the face of the remote
+ * gives the forward direction (-Z when tipped up, +Z when tipped down). */
+static void room_axes(const SwingDetector *s, float up[3], float fwd[3], float side[3])
 {
-    float up[3];
     float glen = len3(s->grav);
     for (int i = 0; i < 3; i++)
         up[i] = s->grav[i] / glen;
 
-    /* "Forward" is the remote's pointing direction flattened onto the floor.
-     * When the remote points nearly straight up or down that projection
-     * vanishes; then the face of the remote gives the forward direction
-     * (-Z when tipped up, +Z when tipped down). */
     static const float k_axis_y[3] = { 0.0f, 1.0f, 0.0f };
-    float fwd[3];
     if (horizontal(k_axis_y, up, fwd) < 0.3f) {
         float face[3] = { 0.0f, 0.0f, dot3(k_axis_y, up) > 0.0f ? -1.0f : 1.0f };
         horizontal(face, up, fwd);
     }
+    cross3(fwd, up, side);
+}
 
-    float side_axis[3];
-    cross3(fwd, up, side_axis);
+static float clamp01(float v)
+{
+    return v < 0.0f ? 0.0f : (v > 1.0f ? 1.0f : v);
+}
 
-    float vertical = dot3(s->sum, up);
-    float forward = dot3(s->sum, fwd);
-    float side = dot3(s->sum, side_axis);
+static void classify(const SwingDetector *s, SwingEvent *out)
+{
+    float up[3], fwd[3], side_axis[3];
+    room_axes(s, up, fwd, side_axis);
+
+    float n = s->samples > 0 ? (float)s->samples : 1.0f;
+    float vertical = dot3(s->sum, up) / n;
+    float forward = dot3(s->sum, fwd) / n;
+    float side = dot3(s->sum, side_axis) / n;
+    out->swung = true;
+    out->up = vertical;
+    out->forward = forward;
+    out->sideways = side * SIDE_SIGN;
 
     /* A swinging arc pulls the remote back toward the wrist (centripetal
      * acceleration), so only a clearly forward push counts as a thrust. */
     if (forward > 0.0f && forward > fabsf(vertical) && forward > fabsf(side)) {
         out->type = ATTACK_THRUST;
         out->side = 0;
-    } else if (fabsf(vertical) >= fabsf(side)) {
+        out->strength = clamp01((forward - THRUST_START_G) / (THRUST_FULL_G - THRUST_START_G));
+        return;
+    }
+    if (fabsf(vertical) >= fabsf(side)) {
         out->type = ATTACK_CHOP;
         out->side = 0;
     } else {
         out->type = ATTACK_SLASH;
         out->side = (side > 0.0f ? 1 : -1) * SIDE_SIGN;
     }
-
-    float strength = (s->peak - START_G) / (FULL_G - START_G);
-    out->strength = strength < 0.0f ? 0.0f : (strength > 1.0f ? 1.0f : strength);
+    out->strength = clamp01((s->peak - START_G) / (FULL_G - START_G));
 }
 
 bool swing_update(SwingDetector *s, const float accel[3], SwingEvent *out)
@@ -143,13 +162,20 @@ bool swing_update(SwingDetector *s, const float accel[3], SwingEvent *out)
         dyn[i] = accel[i] - s->grav[i];
     float dyn_mag = len3(dyn);
 
+    float up[3], fwd[3], side_axis[3];
+    room_axes(s, up, fwd, side_axis);
+    s->motion[0] = dot3(dyn, up);
+    s->motion[1] = dot3(dyn, fwd);
+    s->motion[2] = dot3(dyn, side_axis) * SIDE_SIGN;
+
     s->frames++;
 
     switch (s->state) {
     case SWING_IDLE:
-        if (dyn_mag >= START_G) {
+        if (dyn_mag >= START_G || s->motion[1] >= THRUST_START_G) {
             s->state = SWING_TRACKING;
             s->frames = 1;
+            s->samples = 1;
             s->peak = dyn_mag;
             for (int i = 0; i < 3; i++)
                 s->sum[i] = dyn[i];
@@ -159,13 +185,16 @@ bool swing_update(SwingDetector *s, const float accel[3], SwingEvent *out)
     case SWING_TRACKING:
         if (dyn_mag > s->peak)
             s->peak = dyn_mag;
-        /* Only the push phase says where the swing is going; once the
-         * acceleration drops off, the rest is braking in the other direction. */
-        if (dyn_mag >= CALM_G) {
+        /* Only the push phase says where the swing is going. It ends when
+         * the acceleration fades or turns against the push: the rest is
+         * braking in the other direction. */
+        bool braking = dot3(dyn, s->sum) < 0.0f;
+        if (dyn_mag >= CALM_G && !braking) {
             for (int i = 0; i < 3; i++)
                 s->sum[i] += dyn[i];
+            s->samples++;
         }
-        if (s->frames >= TRACK_FRAMES || dyn_mag < CALM_G) {
+        if (s->frames >= TRACK_FRAMES || dyn_mag < CALM_G || braking) {
             classify(s, out);
             s->state = SWING_COOLDOWN;
             s->frames = 0;
