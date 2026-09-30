@@ -116,7 +116,15 @@ else
 
 DEPENDS := $(OFILES:.o=.d)
 
+# elf2dol can leave the last section's size short of a 32-byte multiple.
+# Loaders read sections in 32-byte units, and current Dolphin refuses to boot
+# a DOL whose rounded-up section runs past the end of the file, so pad it.
 $(OUTPUT).dol: $(OUTPUT).elf
+	@echo output ... $(notdir $@)
+	@elf2dol $< $@
+	@size=$$(wc -c < $@); pad=$$(( (32 - size % 32) % 32 )); \
+	if [ $$pad -ne 0 ]; then head -c $$pad /dev/zero >> $@; fi
+
 $(OUTPUT).elf: $(OFILES)
 
 $(OFILES_SOURCES) : $(HFILES)

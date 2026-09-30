@@ -171,7 +171,14 @@ Your Wii needs the **Homebrew Channel**. If it doesn't have it yet, follow <http
 
 ### What you should see
 
-A dark panel with four controller tiles along the top. The tile for the controller you touched last lights up.
+![The test scene running in Dolphin](docs/images/test-scene.png)
+
+*The current build in Dolphin (16:9).*
+
+- A dark panel with four controller tiles along the top: GameCube, Wii Remote, Wii Remote + Nunchuk, and Classic. The tile for the controller you touched last lights up.
+- A blue square you can move.
+- The Wii Remote cursor.
+- A look indicator in the bottom-right corner.
 
 | Input | GameCube | Wii Remote (+ Nunchuk) | Classic |
 |---|---|---|---|
@@ -192,6 +199,7 @@ A dark panel with four controller tiles along the top. The tile for the controll
 | `invalid or corrupted package (PGP signature)` | The devkitPro key isn't trusted yet (start of step 2) |
 | `dolphin-emu: command not found` | `sudo pacman -S dolphin-emu`, or pass `DOLPHIN=...` (see above) |
 | `make run` can't connect | The Homebrew Channel must be open on the Wii, and `WIILOAD` must hold the Wii's current IP |
+| Dolphin says it can't boot `guar.dol` | Update to the latest code and `make clean && make`. Older builds made a file that current Dolphin rejects |
 | No cursor in Dolphin | Move the mouse over the Dolphin window; check that Point is mapped in the Wii Remote settings |
 
 ## Using the converter
