@@ -224,5 +224,24 @@ class CommandTests(unittest.TestCase):
             self.assertEqual(png.read_bytes()[:4], b"\x89PNG")
 
 
+class CheckCommandTests(unittest.TestCase):
+    def test_check_reports_every_texture(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            data = Path(tmp) / "Data Files"
+            data.mkdir()
+            good = dds(8, 8, b"DXT1", [random_dxt1_level(random.Random(1), 8, 8)])
+            write_bsa(
+                data / "Morrowind.bsa",
+                {"textures\\good.dds": good, "textures\\bad.dds": b"DDS short"},
+            )
+            report = io.StringIO()
+            with contextlib.redirect_stdout(report), contextlib.redirect_stderr(io.StringIO()):
+                status = guarconv.main(["texture", "check", "--data", str(data)])
+            self.assertEqual(status, 1)  # one texture failed
+            self.assertIn("2 textures", report.getvalue())
+            self.assertIn("DXT1 -> CMPR", report.getvalue())
+            self.assertIn("FAIL textures\\bad.dds", report.getvalue())
+
+
 if __name__ == "__main__":
     unittest.main()

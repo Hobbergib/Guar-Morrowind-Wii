@@ -22,8 +22,10 @@ Examples:
 from __future__ import annotations
 
 import argparse
+import concurrent.futures
 import io
 import sys
+import time
 from collections import defaultdict
 from pathlib import Path, PureWindowsPath
 
@@ -364,6 +366,95 @@ def cmd_texture_convert(args: argparse.Namespace) -> int:
     return 0
 
 
+# Each worker process builds its own view of the game data once.
+_worker_vfs: Vfs | None = None
+
+
+def _texture_worker_init(args: argparse.Namespace) -> None:
+    global _worker_vfs
+    _worker_vfs = build_vfs(args)
+
+
+def _texture_worker(job: tuple[str, int]) -> dict:
+    """Converts one texture in memory and reports what happened."""
+    name, max_size = job
+    assert _worker_vfs is not None
+    data = _worker_vfs.read(name)
+    try:
+        image = read_dds(data, name)
+        tex, warnings = convert(image, max_size=max_size)
+    except TextureError as e:
+        return {"name": name, "error": str(e), "in_bytes": len(data)}
+    return {
+        "name": name,
+        "in_format": image.format,
+        "out_format": tex.format_name,
+        "in_bytes": len(data),
+        "out_bytes": len(tex.data),
+        "warnings": warnings,
+    }
+
+
+def _texture_note_kind(warning: str) -> str:
+    """Groups convert()'s warnings into a few kinds for the summary."""
+    if warning.startswith("reduced"):
+        return "reduced to the size cap"
+    if "power of two" in warning:
+        return "not a power of two"
+    if "no smaller mipmaps" in warning:
+        return "over the size cap with no smaller mipmaps"
+    return warning
+
+
+def cmd_texture_check(args: argparse.Namespace) -> int:
+    """Converts every texture in the game data in memory and reports totals,
+    so the converter is tested against real files without writing anything."""
+    vfs = build_vfs(args)
+    names = [n for n in vfs.names() if n.endswith(".dds")]
+    other = [n for n in vfs.names() if n.startswith("textures\\") and not n.endswith(".dds")]
+    if not names:
+        print("error: no .dds files found (check --data)", file=sys.stderr)
+        return 1
+
+    start = time.time()
+    results = []
+    jobs = [(name, args.max_size) for name in names]
+    with concurrent.futures.ProcessPoolExecutor(
+        initializer=_texture_worker_init, initargs=(args,)
+    ) as pool:
+        for i, result in enumerate(pool.map(_texture_worker, jobs, chunksize=16), 1):
+            results.append(result)
+            if i % 500 == 0 or i == len(jobs):
+                print(f"  {i}/{len(jobs)} textures...", file=sys.stderr)
+
+    failed = [r for r in results if "error" in r]
+    ok = [r for r in results if "error" not in r]
+    kinds: dict[str, int] = defaultdict(int)
+    for r in ok:
+        kinds[f"{r['in_format']} -> {r['out_format']}"] += 1
+    notes: dict[str, list[str]] = defaultdict(list)
+    for r in ok:
+        for warning in r["warnings"]:
+            notes[_texture_note_kind(warning)].append(r["name"])
+
+    elapsed = time.time() - start
+    print(f"{len(results)} textures in {elapsed:.0f} s: {len(ok)} converted, {len(failed)} failed")
+    for kind, count in sorted(kinds.items(), key=lambda kv: -kv[1]):
+        print(f"  {kind:<18} {count:>6}")
+    total_in = sum(r["in_bytes"] for r in ok)
+    total_out = sum(r["out_bytes"] for r in ok)
+    print(f"  size: {human_size(total_in)} as DDS -> {human_size(total_out)} for the Wii")
+    for kind, files in sorted(notes.items()):
+        print(f"  note: {len(files)} {kind}, e.g. {files[0]}")
+    if other:
+        print(f"  note: {len(other)} non-DDS textures not handled yet, e.g. {other[0]}")
+    for r in failed[:20]:
+        print(f"FAIL {r['error']}")
+    if len(failed) > 20:
+        print(f"FAIL ...and {len(failed) - 20} more")
+    return 1 if failed else 0
+
+
 def cmd_texture_info(args: argparse.Namespace) -> int:
     tex = read_gtx(Path(args.file).read_bytes(), args.file)
     print(
@@ -490,6 +581,13 @@ def build_parser() -> argparse.ArgumentParser:
         help="largest width or height to keep, using smaller mipmaps (default 512)",
     )
     p.set_defaults(func=cmd_texture_convert)
+
+    p = tex_sub.add_parser(
+        "check", help="convert every texture in the game data in memory and report totals"
+    )
+    _add_load_order_args(p)
+    p.add_argument("--max-size", type=int, default=512, metavar="N", help="as for convert")
+    p.set_defaults(func=cmd_texture_check)
 
     p = tex_sub.add_parser("info", help="describe a .gtx file")
     p.add_argument("file")

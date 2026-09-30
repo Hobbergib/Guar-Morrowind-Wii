@@ -131,11 +131,13 @@ class MergedWorld:
 
     def conflicts(self) -> list[tuple[tuple, list[int]]]:
         """Records changed by two or more files after the one that created
-        them: the places where load order decides what the player sees."""
+        them: the places where load order decides what the player sees.
+        Each entry lists the distinct files involved, in load order."""
         out = []
         for key, sources in self.history.items():
-            if len(sources) >= 3:
-                out.append((key, sources))
+            files = sorted(set(sources))
+            if len(files) >= 3:
+                out.append((key, files))
         out.sort(key=lambda kv: (-len(kv[1]), str(kv[0])))
         return out
 
@@ -276,7 +278,10 @@ def _merge_info(
 ) -> None:
     info_id = (rec.string("INAM") or "").lower()
     prev_id = (rec.string("PNAM") or "").lower()
-    world.history[("INFO", info_id)].append(index)
+    # Response IDs are only unique within their topic: Morrowind.esm itself
+    # reuses some IDs across topics.
+    topic = (dial.record.string("NAME") or "").lower()
+    world.history[("INFO", topic, info_id)].append(index)
     pos = dial.index_of(info_id)
 
     if rec.deleted:
@@ -354,16 +359,18 @@ def _ref_id(group: list[Subrecord], index: int, masters: list[int | None]) -> Re
     """Global identity of a reference: (creating file, number in that file).
 
     The top byte of FRMR says which of this file's masters created the
-    reference (1-based); 0 means this file created it.
+    reference (1-based); 0 means this file created it. Like OpenMW
+    (components/esm3/loadcell.cpp, adjustRefNum), an out-of-range master
+    number is treated as this file's own addition.
     """
     sub = next((s for s in group if s.tag in (REF_START, MOVED_REF)), None)
     if sub is None or len(sub.data) < 4:
         return None
     raw = struct.unpack_from("<I", sub.data)[0]
     local, number = raw >> 24, raw & 0x00FFFFFF
-    if local == 0:
+    if local == 0 or local > len(masters):
         return (index, number)
-    if local - 1 >= len(masters) or masters[local - 1] is None:
+    if masters[local - 1] is None:  # the master isn't loaded (--allow-missing-masters)
         return None
     return (masters[local - 1], number)
 

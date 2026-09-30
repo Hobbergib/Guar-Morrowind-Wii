@@ -237,6 +237,14 @@ class CellTests(TempFiles):
         cell = merge([m, t, p]).cells[("CELL", "ext", 0, 0)]
         self.assertEqual([r.subrecords[1].zstring() for r in cell.refs.values()], ["tree"])
 
+    def test_out_of_range_master_number_counts_as_own_reference(self):
+        # Matches OpenMW: a bad master number is treated as the plugin's own addition.
+        m = self.content("M.esm", [exterior(0, 0, ref(1, "rock"))])
+        p = self.content("P.esp", [exterior(0, 0, ref(5, "tree", master=9))], masters=["M.esm"])
+        cell = merge([m, p]).cells[("CELL", "ext", 0, 0)]
+        self.assertEqual(len(cell.refs), 2)
+        self.assertIn((1, 5), cell.refs)
+
     def test_exterior_cells_are_keyed_by_grid(self):
         m = self.content("M.esm", [exterior(-2, 5, ref(1, "rock"))])
         p = self.content("P.esp", [exterior(-2, 5, ref(1, "flower"))], masters=["M.esm"])
@@ -292,6 +300,20 @@ class DialogueTests(TempFiles):
         self.assertEqual(
             info_ids(merge([self.master(), a, b]), "greeting"), ["1", "a", "2", "3", "b"]
         )
+
+    def test_same_response_id_in_two_topics_is_not_a_conflict(self):
+        # Morrowind.esm reuses some response IDs across topics.
+        m = self.content(
+            "M.esm", [dial("greeting"), info("7", "", ""), dial("rumors"), info("7", "", "")]
+        )
+        a = self.content(
+            "A.esp", [dial("greeting"), info("7", "", "", text="a")], masters=["M.esm"]
+        )
+        b = self.content("B.esp", [dial("rumors"), info("7", "", "", text="b")], masters=["M.esm"])
+        world = merge([m, a, b])
+        self.assertEqual(world.conflicts(), [])
+        self.assertEqual(world.dialogues["greeting"].infos[0].record.first("NAME").data, b"a")
+        self.assertEqual(world.dialogues["rumors"].infos[0].record.first("NAME").data, b"b")
 
     def test_deleted_topic_drops_its_responses(self):
         p = self.content(
