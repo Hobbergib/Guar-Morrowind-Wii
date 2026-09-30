@@ -6,12 +6,12 @@
 #include "input/input.h"
 #include "gfx/video.h"
 
-#define STICK_DEADZONE     0.20f
-#define GC_STICK_RANGE     80.0f   /* typical usable range of PAD_StickX/Y */
-#define POINTER_SMOOTHING  0.35f   /* 0..1, higher = snappier, noisier */
-#define POINTER_DEADZONE   1.5f    /* pixels; ignore jitter below this */
-#define LOOK_BOX           0.55f   /* pointer look: inner fraction of the screen that doesn't turn */
-#define CHARGE_FRAMES      60      /* button attack: frames of holding for a full-strength swing */
+#define STICK_DEADZONE    0.20f
+#define GC_STICK_RANGE    80.0f /* typical usable range of PAD_StickX/Y */
+#define POINTER_SMOOTHING 0.35f /* 0..1, higher = snappier, noisier */
+#define POINTER_DEADZONE  1.5f  /* pixels; ignore jitter below this */
+#define LOOK_BOX          0.55f /* pointer look: inner fraction of the screen that doesn't turn */
+#define CHARGE_FRAMES     60    /* button attack: frames of holding for a full-strength swing */
 
 /*
  * Button bindings, one table per device. A binding fires when ALL of its bits
@@ -21,65 +21,45 @@
  * Menu and gameplay actions may share a button (Attack and Tab Next on the
  * GameCube R trigger); each screen only reads the actions it cares about.
  */
+/* clang-format off: the tables read best as aligned columns */
 static const u32 k_gamecube_map[ACTION_COUNT] = {
-    [ACTION_ACTIVATE]    = PAD_BUTTON_A,
-    [ACTION_BACK]        = PAD_BUTTON_B,
-    [ACTION_MENU]        = PAD_BUTTON_START,
-    [ACTION_JUMP]        = PAD_BUTTON_Y,
-    [ACTION_TAB_PREV]    = PAD_TRIGGER_L,
-    [ACTION_TAB_NEXT]    = PAD_TRIGGER_R,
-    [ACTION_UI_UP]       = PAD_BUTTON_UP,
-    [ACTION_UI_DOWN]     = PAD_BUTTON_DOWN,
-    [ACTION_UI_LEFT]     = PAD_BUTTON_LEFT,
-    [ACTION_UI_RIGHT]    = PAD_BUTTON_RIGHT,
-    [ACTION_ATTACK]      = PAD_TRIGGER_R,
-    [ACTION_SYSTEM_EXIT] = PAD_BUTTON_START | PAD_TRIGGER_Z,
+    [ACTION_ACTIVATE] = PAD_BUTTON_A,   [ACTION_BACK] = PAD_BUTTON_B,
+    [ACTION_MENU] = PAD_BUTTON_START,   [ACTION_JUMP] = PAD_BUTTON_Y,
+    [ACTION_TAB_PREV] = PAD_TRIGGER_L,  [ACTION_TAB_NEXT] = PAD_TRIGGER_R,
+    [ACTION_UI_UP] = PAD_BUTTON_UP,     [ACTION_UI_DOWN] = PAD_BUTTON_DOWN,
+    [ACTION_UI_LEFT] = PAD_BUTTON_LEFT, [ACTION_UI_RIGHT] = PAD_BUTTON_RIGHT,
+    [ACTION_ATTACK] = PAD_TRIGGER_R,    [ACTION_SYSTEM_EXIT] = PAD_BUTTON_START | PAD_TRIGGER_Z,
 };
 
 static const u32 k_wiimote_map[ACTION_COUNT] = {
-    [ACTION_ACTIVATE]    = WPAD_BUTTON_A,
-    [ACTION_BACK]        = WPAD_BUTTON_B,
-    [ACTION_MENU]        = WPAD_BUTTON_PLUS,
-    [ACTION_JUMP]        = 0,
-    [ACTION_TAB_PREV]    = WPAD_BUTTON_1,
-    [ACTION_TAB_NEXT]    = WPAD_BUTTON_2,
-    [ACTION_UI_UP]       = WPAD_BUTTON_UP,
-    [ACTION_UI_DOWN]     = WPAD_BUTTON_DOWN,
-    [ACTION_UI_LEFT]     = WPAD_BUTTON_LEFT,
-    [ACTION_UI_RIGHT]    = WPAD_BUTTON_RIGHT,
-    [ACTION_ATTACK]      = WPAD_BUTTON_B,  /* for players who turn motion attacks off */
+    [ACTION_ACTIVATE] = WPAD_BUTTON_A,       [ACTION_BACK] = WPAD_BUTTON_B,
+    [ACTION_MENU] = WPAD_BUTTON_PLUS,        [ACTION_JUMP] = 0,
+    [ACTION_TAB_PREV] = WPAD_BUTTON_1,       [ACTION_TAB_NEXT] = WPAD_BUTTON_2,
+    [ACTION_UI_UP] = WPAD_BUTTON_UP,         [ACTION_UI_DOWN] = WPAD_BUTTON_DOWN,
+    [ACTION_UI_LEFT] = WPAD_BUTTON_LEFT,     [ACTION_UI_RIGHT] = WPAD_BUTTON_RIGHT,
+    [ACTION_ATTACK] = WPAD_BUTTON_B, /* for players who turn motion attacks off */
     [ACTION_SYSTEM_EXIT] = WPAD_BUTTON_HOME,
 };
 
 static const u32 k_nunchuk_map[ACTION_COUNT] = {
-    [ACTION_ACTIVATE]    = WPAD_BUTTON_A,
-    [ACTION_BACK]        = WPAD_BUTTON_B,
-    [ACTION_MENU]        = WPAD_BUTTON_PLUS,
-    [ACTION_JUMP]        = WPAD_NUNCHUK_BUTTON_C,
-    [ACTION_TAB_PREV]    = WPAD_BUTTON_1,
-    [ACTION_TAB_NEXT]    = WPAD_BUTTON_2,
-    [ACTION_UI_UP]       = WPAD_BUTTON_UP,
-    [ACTION_UI_DOWN]     = WPAD_BUTTON_DOWN,
-    [ACTION_UI_LEFT]     = WPAD_BUTTON_LEFT,
-    [ACTION_UI_RIGHT]    = WPAD_BUTTON_RIGHT,
-    [ACTION_ATTACK]      = WPAD_BUTTON_B,  /* for players who turn motion attacks off */
+    [ACTION_ACTIVATE] = WPAD_BUTTON_A,       [ACTION_BACK] = WPAD_BUTTON_B,
+    [ACTION_MENU] = WPAD_BUTTON_PLUS,        [ACTION_JUMP] = WPAD_NUNCHUK_BUTTON_C,
+    [ACTION_TAB_PREV] = WPAD_BUTTON_1,       [ACTION_TAB_NEXT] = WPAD_BUTTON_2,
+    [ACTION_UI_UP] = WPAD_BUTTON_UP,         [ACTION_UI_DOWN] = WPAD_BUTTON_DOWN,
+    [ACTION_UI_LEFT] = WPAD_BUTTON_LEFT,     [ACTION_UI_RIGHT] = WPAD_BUTTON_RIGHT,
+    [ACTION_ATTACK] = WPAD_BUTTON_B, /* for players who turn motion attacks off */
     [ACTION_SYSTEM_EXIT] = WPAD_BUTTON_HOME,
 };
 
 static const u32 k_classic_map[ACTION_COUNT] = {
-    [ACTION_ACTIVATE]    = WPAD_CLASSIC_BUTTON_A,
-    [ACTION_BACK]        = WPAD_CLASSIC_BUTTON_B,
-    [ACTION_MENU]        = WPAD_CLASSIC_BUTTON_PLUS,
-    [ACTION_JUMP]        = WPAD_CLASSIC_BUTTON_X,
-    [ACTION_TAB_PREV]    = WPAD_CLASSIC_BUTTON_ZL,
-    [ACTION_TAB_NEXT]    = WPAD_CLASSIC_BUTTON_ZR,
-    [ACTION_UI_UP]       = WPAD_CLASSIC_BUTTON_UP,
-    [ACTION_UI_DOWN]     = WPAD_CLASSIC_BUTTON_DOWN,
-    [ACTION_UI_LEFT]     = WPAD_CLASSIC_BUTTON_LEFT,
-    [ACTION_UI_RIGHT]    = WPAD_CLASSIC_BUTTON_RIGHT,
-    [ACTION_ATTACK]      = WPAD_CLASSIC_BUTTON_FULL_R,
-    [ACTION_SYSTEM_EXIT] = WPAD_CLASSIC_BUTTON_HOME,
+    [ACTION_ACTIVATE] = WPAD_CLASSIC_BUTTON_A,    [ACTION_BACK] = WPAD_CLASSIC_BUTTON_B,
+    [ACTION_MENU] = WPAD_CLASSIC_BUTTON_PLUS,     [ACTION_JUMP] = WPAD_CLASSIC_BUTTON_X,
+    [ACTION_TAB_PREV] = WPAD_CLASSIC_BUTTON_ZL,   [ACTION_TAB_NEXT] = WPAD_CLASSIC_BUTTON_ZR,
+    [ACTION_UI_UP] = WPAD_CLASSIC_BUTTON_UP,      [ACTION_UI_DOWN] = WPAD_CLASSIC_BUTTON_DOWN,
+    [ACTION_UI_LEFT] = WPAD_CLASSIC_BUTTON_LEFT,  [ACTION_UI_RIGHT] = WPAD_CLASSIC_BUTTON_RIGHT,
+    [ACTION_ATTACK] = WPAD_CLASSIC_BUTTON_FULL_R, [ACTION_SYSTEM_EXIT] = WPAD_CLASSIC_BUTTON_HOME,
 };
+/* clang-format on */
 
 static u32 s_actions_now;
 static u32 s_actions_prev;
@@ -213,8 +193,7 @@ static void update_look(void)
             s_look_y = -edge_turn(s_pointer.y, 0.0f, 480.0f); /* screen y grows downward */
         }
         break;
-    default:
-        break;
+    default: break;
     }
 }
 
@@ -226,8 +205,8 @@ static void update_button_attack(void)
     }
     if (s_attack_hold > 0 && !s_attack_ready) {
         s_attack_event.type = attack_type_from_movement(s_move_x, s_move_y);
-        s_attack_event.strength = s_attack_hold >= CHARGE_FRAMES
-            ? 1.0f : (f32)s_attack_hold / CHARGE_FRAMES;
+        s_attack_event.strength =
+            s_attack_hold >= CHARGE_FRAMES ? 1.0f : (f32)s_attack_hold / CHARGE_FRAMES;
         s_attack_event.side = 0;
         s_attack_ready = true;
     }
@@ -304,8 +283,8 @@ void input_update(void)
         f32 old_x = s_pointer.x, old_y = s_pointer.y;
         bool was_valid = s_pointer.valid;
         update_pointer(wd);
-        bool pointer_moved = s_pointer.valid &&
-            (!was_valid || fabsf(s_pointer.x - old_x) > 4.0f || fabsf(s_pointer.y - old_y) > 4.0f);
+        bool pointer_moved = s_pointer.valid && (!was_valid || fabsf(s_pointer.x - old_x) > 4.0f ||
+                                                 fabsf(s_pointer.y - old_y) > 4.0f);
 
         if (down != 0 || s_wii_x != 0.0f || s_wii_y != 0.0f || pointer_moved)
             s_last_device = kind;
@@ -338,10 +317,22 @@ bool input_pressed(InputAction action)
     return ((s_actions_now & ~s_actions_prev) >> action) & 1u;
 }
 
-f32 input_move_x(void) { return s_move_x; }
-f32 input_move_y(void) { return s_move_y; }
-f32 input_look_x(void) { return s_look_x; }
-f32 input_look_y(void) { return s_look_y; }
+f32 input_move_x(void)
+{
+    return s_move_x;
+}
+f32 input_move_y(void)
+{
+    return s_move_y;
+}
+f32 input_look_x(void)
+{
+    return s_look_x;
+}
+f32 input_look_y(void)
+{
+    return s_look_y;
+}
 
 bool input_attack(SwingEvent *out)
 {
@@ -382,10 +373,10 @@ InputPointer input_pointer(void)
 const char *input_device_name(InputDevice device)
 {
     switch (device) {
-    case INPUT_DEVICE_GAMECUBE:        return "GameCube Controller";
-    case INPUT_DEVICE_WIIMOTE:         return "Wii Remote";
+    case INPUT_DEVICE_GAMECUBE: return "GameCube Controller";
+    case INPUT_DEVICE_WIIMOTE: return "Wii Remote";
     case INPUT_DEVICE_WIIMOTE_NUNCHUK: return "Wii Remote + Nunchuk";
-    case INPUT_DEVICE_CLASSIC:         return "Classic Controller";
-    default:                           return "None";
+    case INPUT_DEVICE_CLASSIC: return "Classic Controller";
+    default: return "None";
     }
 }

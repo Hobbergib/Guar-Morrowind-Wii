@@ -25,24 +25,24 @@ typedef enum AttackType {
 
 typedef struct SwingEvent {
     AttackType type;
-    float strength;  /* 0..1: 0 = barely over the threshold, 1 = full-force swing */
-    int side;        /* slash only: -1 = toward the player's left, +1 = right, 0 = unknown */
+    float strength; /* 0..1: 0 = barely over the threshold, 1 = full-force swing */
+    int side;       /* slash only: -1 = toward the player's left, +1 = right, 0 = unknown */
 } SwingEvent;
 
 typedef enum SwingState {
-    SWING_IDLE,      /* waiting for a swing to start */
-    SWING_TRACKING,  /* swing started; collecting its direction */
-    SWING_COOLDOWN,  /* swing reported; ignoring the follow-through */
+    SWING_IDLE,     /* waiting for a swing to start */
+    SWING_TRACKING, /* swing started; collecting its direction */
+    SWING_COOLDOWN, /* swing reported; ignoring the follow-through */
 } SwingState;
 
 typedef struct SwingDetector {
     SwingState state;
-    int frames;            /* frames spent in the current state */
+    int frames; /* frames spent in the current state */
     bool have_gravity;
-    float grav[3];         /* running estimate of gravity in remote space (points up) */
-    float sum[3];          /* dynamic acceleration summed while tracking */
-    float peak;            /* largest dynamic acceleration seen while tracking, in g */
-    int quiet_frames;      /* consecutive calm frames during cooldown */
+    float grav[3];    /* running estimate of gravity in remote space (points up) */
+    float sum[3];     /* dynamic acceleration summed while tracking */
+    float peak;       /* largest dynamic acceleration seen while tracking, in g */
+    int quiet_frames; /* consecutive calm frames during cooldown */
 } SwingDetector;
 
 void swing_init(SwingDetector *s);

@@ -12,11 +12,11 @@
 #include <gctypes.h>
 
 typedef struct Arena {
-    const char *name;   /* for debug output */
+    const char *name; /* for debug output */
     u8 *base;
     size_t size;
     size_t used;
-    size_t high_water;  /* largest 'used' ever seen; use it to tune budgets */
+    size_t high_water; /* largest 'used' ever seen; use it to tune budgets */
 } Arena;
 
 /* Wrap an existing block of memory. 'mem' should be 32-byte aligned. */

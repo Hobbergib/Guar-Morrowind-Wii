@@ -83,6 +83,7 @@ def cmd_bsa_extract(args: argparse.Namespace) -> int:
 
 # ---- content files and load order -----------------------------------------
 
+
 def cmd_esm_info(args: argparse.Namespace) -> int:
     cf = ContentFile.load(args.file)
     h = cf.header
@@ -186,8 +187,10 @@ def cmd_plugins_merge(args: argparse.Namespace) -> int:
     for i, (cf, st) in enumerate(zip(world.files, world.stats)):
         refs = f"refs +{st.refs_added} ~{st.refs_changed} -{st.refs_deleted}"
         infos = f"responses +{st.infos_added} ~{st.infos_changed} -{st.infos_deleted}"
-        print(f"  [{i:>2}] {cf.name:<32} records +{st.added} ~{st.overridden} -{st.deleted}; "
-              f"{refs}; {infos}" + (f"; skipped {st.skipped}" if st.skipped else ""))
+        print(
+            f"  [{i:>2}] {cf.name:<32} records +{st.added} ~{st.overridden} -{st.deleted}; "
+            f"{refs}; {infos}" + (f"; skipped {st.skipped}" if st.skipped else "")
+        )
 
     counts = world.type_counts()
     print("Merged world:")
@@ -198,8 +201,9 @@ def cmd_plugins_merge(args: argparse.Namespace) -> int:
 
     conflicts = world.conflicts()
     if conflicts and args.conflicts > 0:
-        print(f"Records changed by more than one file ({len(conflicts)}; showing {min(len(conflicts), args.conflicts)}):")
-        for key, sources in conflicts[:args.conflicts]:
+        shown = min(len(conflicts), args.conflicts)
+        print(f"Records changed by more than one file ({len(conflicts)}; showing {shown}):")
+        for key, sources in conflicts[: args.conflicts]:
             chain = " -> ".join(world.files[i].name for i in sources)
             print(f"  {' '.join(str(k) for k in key)}: {chain}")
 
@@ -239,10 +243,17 @@ def cmd_data_which(args: argparse.Namespace) -> int:
 
 
 def _add_load_order_args(p: argparse.ArgumentParser) -> None:
-    p.add_argument("--data", action="append", metavar="DIR",
-                   help="data directory to search (repeatable; later wins)")
-    p.add_argument("--openmw-cfg", metavar="FILE",
-                   help="take data directories, content files, and archives from an openmw.cfg")
+    p.add_argument(
+        "--data",
+        action="append",
+        metavar="DIR",
+        help="data directory to search (repeatable; later wins)",
+    )
+    p.add_argument(
+        "--openmw-cfg",
+        metavar="FILE",
+        help="take data directories, content files, and archives from an openmw.cfg",
+    )
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -280,12 +291,23 @@ def build_parser() -> argparse.ArgumentParser:
     p = plugins_sub.add_parser("merge", help="apply a load order and report what each file changes")
     p.add_argument("files", nargs="*", help="content files in load order (masters first)")
     _add_load_order_args(p)
-    p.add_argument("--allow-missing-masters", action="store_true",
-                   help="warn instead of failing when a plugin's master isn't loaded")
-    p.add_argument("--conflicts", type=int, default=20, metavar="N",
-                   help="list up to N records changed by several files (default 20)")
-    p.add_argument("--out", metavar="FILE",
-                   help="also write the merged result as one .esp (for checking in other tools)")
+    p.add_argument(
+        "--allow-missing-masters",
+        action="store_true",
+        help="warn instead of failing when a plugin's master isn't loaded",
+    )
+    p.add_argument(
+        "--conflicts",
+        type=int,
+        default=20,
+        metavar="N",
+        help="list up to N records changed by several files (default 20)",
+    )
+    p.add_argument(
+        "--out",
+        metavar="FILE",
+        help="also write the merged result as one .esp (for checking in other tools)",
+    )
     p.set_defaults(func=cmd_plugins_merge)
 
     data = sub.add_parser("data", help="look up game data across data directories and archives")
@@ -294,8 +316,12 @@ def build_parser() -> argparse.ArgumentParser:
     p = data_sub.add_parser("which", help="show which directory or archive provides a file")
     p.add_argument("names", nargs="+", help="paths like textures\\tx_rock_01.dds")
     _add_load_order_args(p)
-    p.add_argument("--archive", action="append", metavar="BSA",
-                   help="BSA to include (repeatable; later wins; loose files still win)")
+    p.add_argument(
+        "--archive",
+        action="append",
+        metavar="BSA",
+        help="BSA to include (repeatable; later wins; loose files still win)",
+    )
     p.set_defaults(func=cmd_data_which)
 
     return parser

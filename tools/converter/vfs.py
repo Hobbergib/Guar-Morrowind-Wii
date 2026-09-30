@@ -21,8 +21,8 @@ from bsa import BsaArchive, normalize_name
 
 @dataclass(frozen=True)
 class VfsSource:
-    kind: str    # "dir" or "bsa"
-    path: Path   # the loose file, or the archive that holds it
+    kind: str  # "dir" or "bsa"
+    path: Path  # the loose file, or the archive that holds it
 
 
 class Vfs:

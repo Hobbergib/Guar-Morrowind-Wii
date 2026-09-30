@@ -28,15 +28,15 @@
 
 #define FRAME_ARENA_SIZE (256 * 1024)
 
-static const GXColor k_panel     = { 0x3a, 0x2e, 0x24, 0xff };
-static const GXColor k_border    = { 0xc8, 0xa8, 0x6a, 0xff };
-static const GXColor k_tile_off  = { 0x55, 0x48, 0x3c, 0xff };
-static const GXColor k_tile_on   = { 0xe0, 0xc0, 0x80, 0xff };
-static const GXColor k_player    = { 0x70, 0xb0, 0xe0, 0xff };
+static const GXColor k_panel = { 0x3a, 0x2e, 0x24, 0xff };
+static const GXColor k_border = { 0xc8, 0xa8, 0x6a, 0xff };
+static const GXColor k_tile_off = { 0x55, 0x48, 0x3c, 0xff };
+static const GXColor k_tile_on = { 0xe0, 0xc0, 0x80, 0xff };
+static const GXColor k_player = { 0x70, 0xb0, 0xe0, 0xff };
 static const GXColor k_player_on = { 0xf0, 0x80, 0x50, 0xff };
-static const GXColor k_cursor    = { 0xff, 0xff, 0xff, 0xff };
-static const GXColor k_attack    = { 0xf0, 0xe0, 0xb0, 0xff };
-static const GXColor k_dark      = { 0x24, 0x1c, 0x16, 0xff };
+static const GXColor k_cursor = { 0xff, 0xff, 0xff, 0xff };
+static const GXColor k_attack = { 0xf0, 0xe0, 0xb0, 0xff };
+static const GXColor k_dark = { 0x24, 0x1c, 0x16, 0xff };
 
 #define ATTACK_FLASH_FRAMES 30
 
@@ -85,8 +85,7 @@ static void draw_attack_flash(const SwingEvent *ev, int frames_left)
         draw2d_rect_outline(cx - d * 0.5f, cy - d * 0.5f, d, d, 8.0f, c);
         break;
     }
-    default:
-        break;
+    default: break;
     }
 }
 
@@ -152,16 +151,22 @@ int main(int argc, char **argv)
         /* Keep the square inside the safe area. */
         f32 min_x = UI_SAFE_X, max_x = UI_WIDTH - UI_SAFE_X - player_size;
         f32 min_y = UI_SAFE_Y, max_y = UI_HEIGHT - UI_SAFE_Y - player_size;
-        if (px < min_x) px = min_x;
-        if (px > max_x) px = max_x;
-        if (py < min_y) py = min_y;
-        if (py > max_y) py = max_y;
+        if (px < min_x)
+            px = min_x;
+        if (px > max_x)
+            px = max_x;
+        if (py < min_y)
+            py = min_y;
+        if (py > max_y)
+            py = max_y;
 
         video_begin_frame();
         draw2d_begin();
 
-        draw2d_rect(UI_SAFE_X, UI_SAFE_Y, UI_WIDTH - 2 * UI_SAFE_X, UI_HEIGHT - 2 * UI_SAFE_Y, k_panel);
-        draw2d_rect_outline(UI_SAFE_X, UI_SAFE_Y, UI_WIDTH - 2 * UI_SAFE_X, UI_HEIGHT - 2 * UI_SAFE_Y, 4, k_border);
+        draw2d_rect(UI_SAFE_X, UI_SAFE_Y, UI_WIDTH - 2 * UI_SAFE_X, UI_HEIGHT - 2 * UI_SAFE_Y,
+                    k_panel);
+        draw2d_rect_outline(UI_SAFE_X, UI_SAFE_Y, UI_WIDTH - 2 * UI_SAFE_X,
+                            UI_HEIGHT - 2 * UI_SAFE_Y, 4, k_border);
 
         draw_device_tiles();
         draw_charge_bar();

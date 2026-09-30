@@ -60,7 +60,7 @@ RefId = tuple[int, int]  # (index of the file that created it, number within tha
 @dataclass
 class MergedRef:
     subrecords: list[Subrecord]  # FRMR onward (plus any MVRF prefix)
-    source: int                  # load order index of the file that last changed it
+    source: int  # load order index of the file that last changed it
 
     @property
     def moved(self) -> bool:
@@ -69,7 +69,7 @@ class MergedRef:
 
 @dataclass
 class MergedCell:
-    header: Record               # the CELL record without its references
+    header: Record  # the CELL record without its references
     source: int
     refs: dict[RefId, MergedRef] = field(default_factory=dict)
 
@@ -156,6 +156,7 @@ class MergedWorld:
 # Merging
 # --------------------------------------------------------------------------
 
+
 def merge(files: list[ContentFile], allow_missing_masters: bool = False) -> MergedWorld:
     world = MergedWorld()
     index_by_name: dict[str, int] = {}
@@ -170,8 +171,9 @@ def merge(files: list[ContentFile], allow_missing_masters: bool = False) -> Merg
     return world
 
 
-def resolve_masters(cf: ContentFile, loaded: dict[str, int], allow_missing: bool,
-                    world: MergedWorld) -> list[int | None]:
+def resolve_masters(
+    cf: ContentFile, loaded: dict[str, int], allow_missing: bool, world: MergedWorld
+) -> list[int | None]:
     """Maps the file's own master list onto load order positions."""
     out: list[int | None] = []
     for master, _size in cf.header.masters:
@@ -203,7 +205,8 @@ def _merge_file(world: MergedWorld, index: int, cf: ContentFile, masters: list[i
                 stats.skipped += 1
                 world.warnings.append(
                     f"{cf.name}: response {rec.string('INAM')!r} has no topic "
-                    f"({current_dial_id!r} missing or deleted)")
+                    f"({current_dial_id!r} missing or deleted)"
+                )
                 continue
             _merge_info(world, index, current_dial, rec, stats)
             continue
@@ -223,7 +226,9 @@ def _merge_file(world: MergedWorld, index: int, cf: ContentFile, masters: list[i
         _merge_simple(world, index, key, rec, stats)
 
 
-def _merge_simple(world: MergedWorld, index: int, key: tuple, rec: Record, stats: FileStats) -> None:
+def _merge_simple(
+    world: MergedWorld, index: int, key: tuple, rec: Record, stats: FileStats
+) -> None:
     exists = key in world.records
     world.history[key].append(index)
     if rec.deleted:
@@ -240,8 +245,10 @@ def _merge_simple(world: MergedWorld, index: int, key: tuple, rec: Record, stats
 
 # ---- dialogue -----------------------------------------------------------
 
-def _merge_dial(world: MergedWorld, index: int, rec: Record, dial_id: str,
-                stats: FileStats) -> MergedDialogue | None:
+
+def _merge_dial(
+    world: MergedWorld, index: int, rec: Record, dial_id: str, stats: FileStats
+) -> MergedDialogue | None:
     key = ("DIAL", dial_id)
     world.history[key].append(index)
     existing = world.dialogues.get(dial_id)
@@ -264,8 +271,9 @@ def _merge_dial(world: MergedWorld, index: int, rec: Record, dial_id: str,
     return dial
 
 
-def _merge_info(world: MergedWorld, index: int, dial: MergedDialogue, rec: Record,
-                stats: FileStats) -> None:
+def _merge_info(
+    world: MergedWorld, index: int, dial: MergedDialogue, rec: Record, stats: FileStats
+) -> None:
     info_id = (rec.string("INAM") or "").lower()
     prev_id = (rec.string("PNAM") or "").lower()
     world.history[("INFO", info_id)].append(index)
@@ -303,6 +311,7 @@ def _merge_info(world: MergedWorld, index: int, dial: MergedDialogue, rec: Recor
 
 
 # ---- cells --------------------------------------------------------------
+
 
 def split_cell(rec: Record) -> tuple[list[Subrecord], list[list[Subrecord]]]:
     """Splits a CELL record into its own fields and its references.
@@ -359,8 +368,14 @@ def _ref_id(group: list[Subrecord], index: int, masters: list[int | None]) -> Re
     return (masters[local - 1], number)
 
 
-def _merge_cell(world: MergedWorld, index: int, cf: ContentFile, rec: Record,
-                masters: list[int | None], stats: FileStats) -> None:
+def _merge_cell(
+    world: MergedWorld,
+    index: int,
+    cf: ContentFile,
+    rec: Record,
+    masters: list[int | None],
+    stats: FileStats,
+) -> None:
     key = cell_key(rec)
     if key is None:
         stats.skipped += 1
@@ -408,6 +423,7 @@ def _merge_cell(world: MergedWorld, index: int, cf: ContentFile, rec: Record,
 # --------------------------------------------------------------------------
 # Flattening back to a single content file (for inspection and diffing)
 # --------------------------------------------------------------------------
+
 
 def flatten(world: MergedWorld) -> tuple[Header, list[Record]]:
     """Builds one standalone .esp-style record list from a merged world.

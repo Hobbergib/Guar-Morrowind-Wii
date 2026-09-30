@@ -16,9 +16,10 @@ is skipped because lookups here are done by name.
 from __future__ import annotations
 
 import struct
+from collections.abc import Iterator
 from dataclasses import dataclass
 from pathlib import Path
-from typing import BinaryIO, Iterator
+from typing import BinaryIO
 
 BSA_VERSION = 0x100
 HEADER = struct.Struct("<III")
@@ -30,7 +31,7 @@ class BsaError(Exception):
 
 @dataclass(frozen=True)
 class BsaEntry:
-    name: str    # normalized: lowercase, backslash separators
+    name: str  # normalized: lowercase, backslash separators
     size: int
     offset: int  # relative to the start of the data section
 

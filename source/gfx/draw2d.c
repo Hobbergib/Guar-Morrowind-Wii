@@ -8,9 +8,7 @@ static f32 s_extra_x;
 void draw2d_begin(void)
 {
     /* In 16:9 the same 480 lines span a wider area, so widen the canvas. */
-    s_extra_x = video_is_widescreen()
-        ? (UI_HEIGHT * 16.0f / 9.0f - UI_WIDTH) * 0.5f
-        : 0.0f;
+    s_extra_x = video_is_widescreen() ? (UI_HEIGHT * 16.0f / 9.0f - UI_WIDTH) * 0.5f : 0.0f;
 
     Mtx44 proj;
     guOrtho(proj, 0.0f, UI_HEIGHT, -s_extra_x, UI_WIDTH + s_extra_x, 0.0f, 1.0f);
@@ -30,8 +28,8 @@ void draw2d_begin(void)
 
     /* One TEV stage that passes vertex color straight through. */
     GX_SetNumChans(1);
-    GX_SetChanCtrl(GX_COLOR0A0, GX_DISABLE, GX_SRC_REG, GX_SRC_VTX,
-                   GX_LIGHTNULL, GX_DF_NONE, GX_AF_NONE);
+    GX_SetChanCtrl(GX_COLOR0A0, GX_DISABLE, GX_SRC_REG, GX_SRC_VTX, GX_LIGHTNULL, GX_DF_NONE,
+                   GX_AF_NONE);
     GX_SetNumTexGens(0);
     GX_SetNumTevStages(1);
     GX_SetTevOrder(GX_TEVSTAGE0, GX_TEXCOORDNULL, GX_TEXMAP_NULL, GX_COLOR0A0);
@@ -55,17 +53,21 @@ f32 draw2d_right(void)
 void draw2d_rect(f32 x, f32 y, f32 w, f32 h, GXColor c)
 {
     GX_Begin(GX_QUADS, GX_VTXFMT0, 4);
-    GX_Position2f32(x, y);         GX_Color4u8(c.r, c.g, c.b, c.a);
-    GX_Position2f32(x + w, y);     GX_Color4u8(c.r, c.g, c.b, c.a);
-    GX_Position2f32(x + w, y + h); GX_Color4u8(c.r, c.g, c.b, c.a);
-    GX_Position2f32(x, y + h);     GX_Color4u8(c.r, c.g, c.b, c.a);
+    GX_Position2f32(x, y);
+    GX_Color4u8(c.r, c.g, c.b, c.a);
+    GX_Position2f32(x + w, y);
+    GX_Color4u8(c.r, c.g, c.b, c.a);
+    GX_Position2f32(x + w, y + h);
+    GX_Color4u8(c.r, c.g, c.b, c.a);
+    GX_Position2f32(x, y + h);
+    GX_Color4u8(c.r, c.g, c.b, c.a);
     GX_End();
 }
 
 void draw2d_rect_outline(f32 x, f32 y, f32 w, f32 h, f32 t, GXColor c)
 {
-    draw2d_rect(x, y, w, t, c);             /* top */
-    draw2d_rect(x, y + h - t, w, t, c);     /* bottom */
-    draw2d_rect(x, y + t, t, h - 2 * t, c); /* left */
+    draw2d_rect(x, y, w, t, c);                     /* top */
+    draw2d_rect(x, y + h - t, w, t, c);             /* bottom */
+    draw2d_rect(x, y + t, t, h - 2 * t, c);         /* left */
     draw2d_rect(x + w - t, y + t, t, h - 2 * t, c); /* right */
 }

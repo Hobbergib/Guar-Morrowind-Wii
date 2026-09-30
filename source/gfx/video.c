@@ -17,8 +17,8 @@ static bool s_sharp_copy;
 
 static void apply_copy_filter(void)
 {
-    GX_SetCopyFilter(s_rmode->aa, s_rmode->sample_pattern,
-                     s_sharp_copy ? GX_FALSE : GX_TRUE, s_rmode->vfilter);
+    GX_SetCopyFilter(s_rmode->aa, s_rmode->sample_pattern, s_sharp_copy ? GX_FALSE : GX_TRUE,
+                     s_rmode->vfilter);
 }
 
 void video_init(void)

@@ -12,19 +12,19 @@
  * Tuning values are in g and in frames (60 per second). They are first
  * guesses: tune them on hardware and in Dolphin (emulated "Swing" input).
  */
-#define START_G        1.3f   /* dynamic acceleration that starts a swing */
-#define FULL_G         3.0f   /* dynamic acceleration that counts as full strength */
-#define TRACK_FRAMES   4      /* frames of motion used to pick the direction */
-#define CALM_G         0.5f   /* below this the remote counts as settled */
-#define QUIET_FRAMES   6      /* settled frames needed to end the cooldown */
-#define MIN_COOLDOWN   12     /* never accept a new swing sooner than this */
-#define MAX_COOLDOWN   60     /* give up waiting for the remote to settle */
-#define GRAVITY_ALPHA  0.08f  /* low-pass rate for the gravity estimate */
+#define START_G         1.3f  /* dynamic acceleration that starts a swing */
+#define FULL_G          3.0f  /* dynamic acceleration that counts as full strength */
+#define TRACK_FRAMES    4     /* frames of motion used to pick the direction */
+#define CALM_G          0.5f  /* below this the remote counts as settled */
+#define QUIET_FRAMES    6     /* settled frames needed to end the cooldown */
+#define MIN_COOLDOWN    12    /* never accept a new swing sooner than this */
+#define MAX_COOLDOWN    60    /* give up waiting for the remote to settle */
+#define GRAVITY_ALPHA   0.08f /* low-pass rate for the gravity estimate */
 #define STILL_TOLERANCE 0.12f /* |reading| within 1 g +- this means "not moving" */
 
 /* Which way +X points is unconfirmed; flip this if left and right slashes
  * come out reversed on hardware. Only affects SwingEvent.side. */
-#define SIDE_SIGN      1
+#define SIDE_SIGN 1
 
 static float dot3(const float a[3], const float b[3])
 {
@@ -205,9 +205,9 @@ AttackType attack_type_from_movement(float move_x, float move_y)
 const char *attack_type_name(AttackType type)
 {
     switch (type) {
-    case ATTACK_SLASH:  return "slash";
-    case ATTACK_CHOP:   return "chop";
+    case ATTACK_SLASH: return "slash";
+    case ATTACK_CHOP: return "chop";
     case ATTACK_THRUST: return "thrust";
-    default:            return "none";
+    default: return "none";
     }
 }

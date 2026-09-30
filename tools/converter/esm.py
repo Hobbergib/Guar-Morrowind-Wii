@@ -18,9 +18,10 @@ record_key(); merging lives in loadorder.py.
 from __future__ import annotations
 
 import struct
+from collections.abc import Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import BinaryIO, Iterator
+from typing import BinaryIO
 
 RECORD_HEADER = struct.Struct("<4sIII")
 SUBRECORD_HEADER = struct.Struct("<4sI")
@@ -94,7 +95,7 @@ def parse_subrecords(data: bytes, where: str) -> list[Subrecord]:
         pos += SUBRECORD_HEADER.size
         if pos + size > len(data):
             raise EsmError(f"{where}: subrecord {tag!r} runs past the end of its record")
-        subs.append(Subrecord(tag.decode("ascii", "replace"), data[pos:pos + size]))
+        subs.append(Subrecord(tag.decode("ascii", "replace"), data[pos : pos + size]))
         pos += size
     return subs
 
@@ -144,6 +145,7 @@ def parse_header(rec: Record, name: str) -> Header:
 @dataclass
 class ContentFile:
     """One loaded .esm/.esp: its header and every record after it, in order."""
+
     path: Path
     header: Header
     records: list[Record]
@@ -153,7 +155,7 @@ class ContentFile:
         return self.path.name
 
     @classmethod
-    def load(cls, path: str | Path) -> "ContentFile":
+    def load(cls, path: str | Path) -> ContentFile:
         path = Path(path)
         with path.open("rb") as f:
             records = iter_records(f, path.name)
@@ -227,6 +229,7 @@ def cell_key(rec: Record) -> tuple | None:
 # --------------------------------------------------------------------------
 # Writing
 # --------------------------------------------------------------------------
+
 
 def zstring(s: str) -> bytes:
     return s.encode(ENCODING) + b"\0"

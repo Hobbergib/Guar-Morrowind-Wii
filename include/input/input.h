@@ -16,7 +16,7 @@
 typedef enum InputDevice {
     INPUT_DEVICE_NONE = 0,
     INPUT_DEVICE_GAMECUBE,
-    INPUT_DEVICE_WIIMOTE,         /* Wii Remote with nothing attached */
+    INPUT_DEVICE_WIIMOTE, /* Wii Remote with nothing attached */
     INPUT_DEVICE_WIIMOTE_NUNCHUK,
     INPUT_DEVICE_CLASSIC,
     INPUT_DEVICE_COUNT
@@ -34,21 +34,21 @@ typedef enum InputAction {
     ACTION_UI_DOWN,
     ACTION_UI_LEFT,
     ACTION_UI_RIGHT,
-    ACTION_ATTACK,       /* button attack: hold to charge, release to swing */
-    ACTION_SYSTEM_EXIT,  /* development: return to the Homebrew Channel */
+    ACTION_ATTACK,      /* button attack: hold to charge, release to swing */
+    ACTION_SYSTEM_EXIT, /* development: return to the Homebrew Channel */
     ACTION_COUNT
 } InputAction;
 
 typedef struct InputPointer {
-    bool valid;  /* false when no Wii Remote is aimed at the screen */
-    f32 x, y;    /* 640x480 UI canvas coordinates */
+    bool valid; /* false when no Wii Remote is aimed at the screen */
+    f32 x, y;   /* 640x480 UI canvas coordinates */
 } InputPointer;
 
 void input_init(void);
-void input_update(void);   /* call once per frame */
+void input_update(void); /* call once per frame */
 
 bool input_held(InputAction action);
-bool input_pressed(InputAction action);  /* went down this frame */
+bool input_pressed(InputAction action); /* went down this frame */
 
 /* Movement stick, -1..1, +y is forward. Uses the last-used device's stick. */
 f32 input_move_x(void);
