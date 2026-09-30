@@ -3,8 +3,11 @@
 Read these before making design decisions:
 
 1. [docs/soul.md](docs/soul.md): what this project is, why it's built this way, and its working agreements. When code and that file disagree, ask the maintainer rather than guess.
-2. [docs/architecture.md](docs/architecture.md): the current design, performance rules, and roadmap.
-3. [CONTRIBUTING.md](CONTRIBUTING.md): code conventions.
+2. [docs/status.md](docs/status.md): what's done, measured, and different from the plans right now.
+3. [docs/roadmap.md](docs/roadmap.md): the build order (phases), content policy, and "OpenMW behavior, not vanilla".
+4. [docs/architecture.md](docs/architecture.md): the current design and performance rules.
+5. [docs/optimizations.md](docs/optimizations.md): techniques to use when measurements call for them (plus the "Day one" rules).
+6. [CONTRIBUTING.md](CONTRIBUTING.md): code conventions.
 
 ## Working agreements (from soul.md)
 
@@ -15,6 +18,8 @@ Read these before making design decisions:
 - Keep modules small and focused. Every `.c` file needs a unique name, because object files share one build folder.
 - Put testing and verification requests in one consolidated list at the end of a response.
 - Be honest about difficulty and scope.
+- Work in roadmap order; new ideas go in the roadmap's parking lot, not into the current phase.
+- At the end of a session that changes anything, update docs/status.md (done, measured, deviations, open questions).
 - Never commit game data.
 
 ## Commands

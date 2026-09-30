@@ -19,7 +19,8 @@ CI runs `make`, `make test`, and `make format-check` on every push and pull requ
 
 These come from [docs/architecture.md](docs/architecture.md). Read its "Guiding rules" before larger changes.
 
-- **Bare minimum first.** Get something working end to end in its simplest form, then improve it. Don't build for features that aren't on the roadmap yet.
+- **Bare minimum first.** Get something working end to end in its simplest form, then improve it. Work in [roadmap](docs/roadmap.md) order; new ideas go in its parking lot.
+- **Measure, then optimize.** Reach for a technique from [optimizations.md](docs/optimizations.md) when a measurement calls for it; only its "Day one" rules apply from the start.
 - **Frame rate over looks.** A steady frame rate comes first. If a change costs frame time, say how much and in what scene.
 - **Do the hard work offline.** If something can be computed on a PC, it belongs in the converter, not the engine.
 - **Plain code.** Write the obvious version. Comments explain *why*, not *what*.
@@ -31,7 +32,7 @@ These come from [docs/architecture.md](docs/architecture.md). Read its "Guiding 
 | `source/<module>/`, `include/<module>/` | Engine code (C, runs on the Wii). Each `.c` file has a matching header. |
 | `tests/host/` | Tests for engine code that doesn't touch libogc. They run on a PC. |
 | `tools/converter/` | The PC-side converter (Python), with tests in `tests/`. |
-| `docs/` | Design notes. Update `architecture.md` when the design changes. |
+| `docs/` | Design notes: `soul.md` (intent), `roadmap.md` (phases), `architecture.md` (current design), `optimizations.md` (techniques), `status.md` (progress). Update `architecture.md` when the design changes and `status.md` when anything is done or measured. |
 
 C file names must be unique across all folders, because the build puts every object file in one directory.
 

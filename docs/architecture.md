@@ -1,6 +1,6 @@
 # Architecture
 
-This is the current design and its status. For the project's intent, and the reasons behind these choices, read [soul.md](soul.md) first.
+This is the current design. For the project's intent and the reasons behind these choices, read [soul.md](soul.md) first. The build order is in [roadmap.md](roadmap.md), optimization techniques in [optimizations.md](optimizations.md), and current progress in [status.md](status.md).
 
 ## Guiding rules
 
@@ -28,7 +28,7 @@ How we keep it:
 
 [OpenMW](https://gitlab.com/OpenMW/openmw) solves many of the same problems, and since both projects are GPL-3.0, its code can be adapted here (see CONTRIBUTING.md).
 
-OpenMW is built for modern PCs, though: several CPU cores, programmable shaders, and gigabytes of RAM. What transfers best is its **knowledge**: exact file formats (NIF, ESM, BSA) and the game's rules as the original engine applies them. Its **runtime designs** only carry over when they fit a single-core CPU, a fixed-function GPU, and 88 MB of RAM. The Xbox edition (below) is often the better model for those.
+OpenMW is built for modern PCs, though: several CPU cores, programmable shaders, and gigabytes of RAM. What transfers best is its **knowledge**: exact file formats (NIF, ESM, BSA) and the game's rules. Guar follows OpenMW's behavior, including its bug fixes, rather than vanilla's (see "Behavior baseline" in roadmap.md). Its **runtime designs** only carry over when they fit a single-core CPU, a fixed-function GPU, and 88 MB of RAM. The Xbox edition (below) is often the better model for those.
 
 | OpenMW technique | Where in OpenMW | Guar version |
 |---|---|---|
@@ -172,35 +172,4 @@ Both the Wii and Dolphin support a USB keyboard (in Dolphin: Config > Wii > "Con
 
 ## Roadmap
 
-### Done
-
-- [x] Repository, build system, CI, converter skeleton
-- [x] Video, GX, and input test running in Dolphin
-- [x] Motion input: pointer look, swing-to-attack, button attacks (needs tuning on hardware)
-- [x] Converter: read ESM/ESP, merge a load order (records, cell references, dialogue), asset VFS
-
-### Next: one Morrowind model on screen
-
-The smallest end-to-end slice of the real pipeline: one static model and its texture, from the player's own game data, drawn by the engine at a steady frame rate.
-
-1. [x] **Frame timer.** Measures CPU and GPU time per frame, the worst frame, and missed refreshes, and shows them as a bar (`core/frametime`, `gfx/perfbar`).
-2. [x] **Converter: textures** (`texture.py`, `guarconv texture`). Read DDS files and write a Wii texture. DXT1, opaque DXT3/5, and cut-outs become CMPR (4 bits per texel); smooth alpha becomes RGB5A3. Mipmaps are kept and oversized textures are capped. `guarconv texture check` converted all 6,245 textures of Morrowind with Tribunal and Bloodmoon without a failure.
-3. **Converter: static meshes.** Read the NIF parts a static object needs (nodes, triangle shapes, texture properties). Flatten the node transforms and merge geometry that shares a material. Then write a small Guar model file with compact vertex formats (16-bit fixed-point positions, 8-bit normals) and a ready-to-run GX display list per material.
-4. **Engine: file loading.** Read converted files from the SD card (`sd:/guar/`), using Dolphin's SD card folder when emulating.
-5. **Engine: 3D basics.** A perspective camera, one textured and lit material setup, and a fly camera driven by the existing input (sticks, or Wii Remote pointer turning).
-6. **Try it** on a simple static object from your own `Morrowind.bsa`, in Dolphin and on hardware. Check the frame-time bar.
-
-### Later (in rough order)
-
-- [ ] Render one static interior cell, such as the Census and Excise Office in Seyda Neen, and fly through it (with the per-cell budget report)
-- [ ] Font atlas and text rendering; first oversized UI screen
-- [ ] Exterior terrain; 3x3 cell streaming with per-cell arenas and background preloading
-- [ ] Collision and walking, for example from Seyda Neen to Balmora. **This is the tech-demo milestone.**
-- [ ] Distant land (converter-generated LOD)
-- [ ] Actors: skinned animation, with a processing range
-- [ ] Dialogue and the MWScript interpreter
-- [ ] Inventory, magic, map, and stats menus
-- [ ] Combat, saves, and full quest compatibility
-- [ ] USB keyboard support
-
-Scope cuts to reach for if needed: main quest only, no spellmaking or enchanting, vanilla content only (large landmass mods won't fit the memory budget).
+The build order, with what's done so far, is in [roadmap.md](roadmap.md). Current progress and measurements are in [status.md](status.md).

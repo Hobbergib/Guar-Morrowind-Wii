@@ -23,7 +23,7 @@ Guar is split into two halves:
 
 Plugins are handled by the converter: it applies your load order (with the same override rules as Morrowind and OpenMW) and bakes the merged result. Change your load order, re-run the converter.
 
-See [`docs/architecture.md`](docs/architecture.md) for the design and roadmap.
+See [`docs/architecture.md`](docs/architecture.md) for the design, [`docs/roadmap.md`](docs/roadmap.md) for the plan, and [`docs/status.md`](docs/status.md) for where things stand.
 
 ## Repository layout
 
@@ -301,7 +301,10 @@ Contributions are welcome. Useful pages:
 
 - [docs/soul.md](docs/soul.md): what the project is, and why it's built this way
 - [CONTRIBUTING.md](CONTRIBUTING.md): code conventions
-- [docs/architecture.md](docs/architecture.md): the design and roadmap
+- [docs/roadmap.md](docs/roadmap.md): the build order, phase by phase
+- [docs/status.md](docs/status.md): what's done and measured so far
+- [docs/architecture.md](docs/architecture.md): the current design
+- [docs/optimizations.md](docs/optimizations.md): optimization techniques and when to use them
 - [docs/testing.md](docs/testing.md): a checklist for testing a new build
 - [docs/github-basics.md](docs/github-basics.md): GitHub and git basics
 

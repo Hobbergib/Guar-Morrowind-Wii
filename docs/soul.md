@@ -139,17 +139,7 @@ Supported devices: GameCube controller, Wii Remote (with IR pointer), Wii Remote
 
 ## Roadmap
 
-1. Video, GX, and input test running in Dolphin (done) and on hardware
-2. Converter: NIF → flattened, quantized display list; DDS → CMPR
-3. Render one static interior cell (e.g. the Census and Excise Office in Seyda Neen) and fly a camera through it
-4. Font atlas and text rendering; first oversized UI screen
-5. Exterior terrain and 3×3 cell streaming with per-cell arenas
-6. Collision and walking (e.g. Seyda Neen to Balmora). **This is the tech-demo milestone.**
-7. Distant land (offline LOD)
-8. Actors with skinned animation
-9. Dialogue and the MWScript interpreter
-10. Inventory, magic, map, and stats menus
-11. Combat, saves, full quest compatibility
+The build order lives in [roadmap.md](roadmap.md), which replaces the short list that used to be here. The first real goal is still the tech demo: walking from Seyda Neen to Balmora. The optimization techniques are in [optimizations.md](optimizations.md), and current progress is in [status.md](status.md).
 
 Scope cuts to reach for if needed: main quest only, no spellmaking or enchanting, vanilla content only (large landmass mods won't fit the memory budget).
 

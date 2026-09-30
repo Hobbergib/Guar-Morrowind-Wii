@@ -1,0 +1,321 @@
+# Guar: roadmap
+
+The build order for the engine, arranged to save time. This is the project's only roadmap. [soul.md](soul.md) explains the intent, [architecture.md](architecture.md) the current design, [optimizations.md](optimizations.md) the techniques referenced here, and [status.md](status.md) what's done and measured so far.
+
+## How this roadmap saves time
+
+1. **Tools before features.** Logging, a debug overlay, and settings come first because every later phase gets faster with them. Debugging blind on a Wii is the single biggest time sink.
+2. **Design early, build late.** Some features (plugins, saves, settings) touch data formats. Their *hooks* go in early so nothing needs reworking later, even though the full feature comes much later. See "Design now, build later" below.
+3. **Vertical slices.** Each phase ends with something you can run and look at. No phase is months of invisible plumbing.
+4. **Don't polish what doesn't exist yet.** No UI styling before the systems it displays work. No graphics extras before the world streams.
+5. **Measure, then optimize.** Optimization techniques get pulled in when a measurement calls for them. The exceptions are the "Day one" items in `optimizations.md`.
+6. **Keep a parking lot.** New ideas go into the parking lot at the bottom, not into the current phase.
+
+Sizes are relative effort, not deadlines, at part-time pace:
+
+| Size | Effort |
+|---|---|
+| **S** | days |
+| **M** | 1–3 weeks |
+| **L** | 1–2 months |
+| **XL** | several months |
+
+In the phase lists below, a ticked box `[x]` means done. Details of what was done are in [status.md](status.md).
+
+---
+
+## Design now, build later
+
+These decisions affect data formats. Account for them from the phase listed, even though the full feature comes later.
+
+| Decision | Hook goes in | Full feature |
+|---|---|---|
+| **Plugins and patches are merged offline by the converter**, using a load order: Morrowind.esm, then Tribunal and Bloodmoon, then `.esp` files and patches (such as an expansion delay patch). Changing plugins or patches means re-running the converter. *(Done: `loadorder.py` merges any load order.)* | Phase 2 | Phase 11 |
+| **Vanilla by default; mods only on purpose.** See "Content policy" below. The converter never picks up extra content on its own. | Phase 2 | Phase 11 |
+| **The converter is cross-platform from the first line.** It must run on Linux, Windows, and macOS: `pathlib` for all paths, no shell-specific commands, and case-insensitive file lookups. Morrowind's data assumes Windows-style case-insensitivity, but Linux and macOS filesystems may be case-sensitive. *(The code follows this; CI only tests Linux so far.)* | Phase 1 (CI) | Phase 5b |
+| **Saves store stable IDs, not pack indices.** Pack indices change whenever the load order or converter changes. Saves reference records by their original string ID (or a stable hash of it) and resolve it on load. Placed objects are identified by (content file, reference number), as the load-order merge already does. Saves also record the load order and warn if it no longer matches. | Phase 4 (world-state pool) | Phase 10 |
+| **One settings registry.** Every tunable (graphics, quality of life, debug, controls) is registered in one place with its key, type, range, default, category, and whether it needs a restart. The menu and the settings file are both generated from it. | Phase 1 | Phase 6 |
+| **Behavior follows OpenMW, not vanilla.** See "Behavior baseline" below. When vanilla and OpenMW differ, OpenMW's behavior is the default and the reference implementation. | Phase 2 onward | Every phase |
+| **One script compiler, built twice.** OpenMW's script compiler (C++) is ported once and compiled both for the PC (a small native tool the converter calls) and for the Wii (used only by the console). Console commands are MWScript, so the console reuses the compiler and interpreter rather than being a separate system. | Phase 7 | Phase 7 |
+
+---
+
+## Behavior baseline: OpenMW, not vanilla
+
+The original engine is full of bugs and broken systems. Guar matches **OpenMW's behavior**, not vanilla Morrowind's:
+
+- **Engine bug fixes:** where OpenMW fixes an original engine bug, Guar uses the fix. OpenMW's source is the reference implementation, and the project's GPL-3.0 license allows porting it.
+- **Gameplay options:** OpenMW's optional game mechanics, interface, and visual settings (the advanced settings in its launcher) become entries in Guar's settings registry, with OpenMW's defaults. Most are runtime flags, so they cost nothing to toggle and need no reconversion. Port each one as the system it affects gets built.
+- **Data bug fixes:** OpenMW fixes the engine but not bugs in the game's data files. Those get fixed with community patch plugins (for example Patch for Purists) in the converter's load order.
+- **Morrowind.ini fallback values:** OpenMW imports many game constants (weather, lighting, and more) from Morrowind.ini. The converter must import them the same way.
+- **When in doubt:** check how OpenMW does it before reverse-engineering the original.
+
+---
+
+## Content policy: vanilla by default, mods only on purpose
+
+"Vanilla" here means **content** (which data files go into the build), not engine behavior, which follows OpenMW as described above.
+
+Many OpenMW users have lots of mods installed, and many of those (landmass expansions, high-resolution texture packs, Lua mods) won't fit or won't work on the Wii. The converter must make the safe choice automatically and make anything else a deliberate act.
+
+**The rules:**
+
+1. **The default build is vanilla.** With no configuration, the converter builds only the official content it finds: Morrowind.esm, plus Tribunal.esm and Bloodmoon.esm if present.
+2. **Only the base game's own files by default.** Default builds read only the original `Data Files` folder and its official BSAs. Other data folders, especially the extra `data=` folders in an `openmw.cfg`, are ignored unless opted in. They can contain texture and mesh replacers that override vanilla assets even when no plugins are selected.
+3. **Every non-official file is named explicitly.** No wildcards, no "include everything in this folder", no silently adopting another tool's load order. Each extra plugin, patch, or data folder appears by name in a profile.
+4. **Profiles.** Named, saved load orders such as `vanilla`, `vanilla-fixes` (official content plus bug-fix patches), or `my-mods`. The pack records which profile and files built it, and the in-game Content screen shows it.
+5. **Confirm before building.** Before any non-vanilla build, the converter prints a summary ("Building profile my-mods: official content + 3 extra files: …") and asks for confirmation. A `--yes` flag skips this for scripts.
+6. **Fail safe, never half-build.** If a build breaks memory budgets or hits unsupported content, the converter produces no pack. It reports which file caused each problem and offers to rebuild without it.
+
+**Importing from OpenMW** (a convenience, never automatic): the converter can read an existing `openmw.cfg`, but only to present its content as a checklist. Official files start checked; everything else starts unchecked. Each file gets a compatibility label before the user picks:
+
+- **Likely fine:** small plugins that change records and scripts (quest mods, bug-fix patches, balance tweaks).
+- **Check budget:** mods that add large areas or many new assets (landmass mods like Tamriel Rebuilt), with an estimate of how far over budget they'd go.
+- **Downscaled:** texture and mesh replacers. The converter's texture cap applies, so high-resolution packs mostly add build time and size, not quality.
+- **Unsupported:** OpenMW-only content (Lua scripts, `.omwscripts`, `.omwaddon` files that rely on OpenMW-only features) and anything requiring MWSE. These can't be selected.
+
+The user's selections are saved as a new profile.
+
+*Today's converter predates this policy and doesn't follow it yet. `plugins merge --openmw-cfg` uses the file's load order directly, and data lookups use every `.bsa` in the data folders. Both are fine for development tools, and get replaced by profiles in Phase 2 (see [status.md](status.md), Deviations).*
+
+---
+
+## Phase 0: Foundation (done, apart from two controller types on hardware)
+
+- [x] Repository, build system, CI, contributor docs, formatting
+- [x] Video and GX setup, 2D drawing, widescreen-aware canvas
+- [x] Input action layer: GameCube (all four ports), Wii Remote with pointer, Nunchuk, Classic Controller
+- [x] Arena allocator
+- [x] Converter skeleton with the BSA reader
+- [x] Extras built early: Wii Remote swing attacks with button fallback, pointer look
+
+**Done when:** the input test runs in Dolphin and on hardware with all controller types. *Tested on a PAL Wii with a Wii Remote and a GameCube controller; the Nunchuk and Classic Controller are still to test on hardware.*
+
+---
+
+## Phase 1: Developer tooling (M) ← next
+
+Everything here speeds up every later phase.
+
+- [ ] **Logging.**
+  - Levels (error, warn, info, debug) and categories (gfx, io, script…).
+  - Writes to `guar/logs/guar.log` on whichever device holds the data, and keeps the previous run as `guar.prev.log`.
+  - Buffered in memory, since per-line writes are slow on SD. Flushed periodically, on errors, and on exit, and if possible from the crash handler.
+  - Mirrored to stdout, so it shows in Dolphin's log.
+- [x] **Debug text.** A tiny built-in bitmap font (public-domain font8x8, embedded in the binary). The real font system comes in Phase 6.
+- [ ] **Debug overlay.**
+  - [x] Frame time (CPU, GPU wait, worst frame, missed refreshes) as text and a bar.
+  - [ ] Arena usage and high-water marks, draw call count, current cell, and active storage device.
+  - [ ] Toggled with a button combo instead of always on.
+- [ ] **Settings registry and file.** The registry described above, saved as a plain-text INI-style `settings.cfg` that can be edited on a PC. No menu yet; debug toggles can be flipped from the file or a button combo.
+- [ ] **Storage abstraction.** A Day one item from `optimizations.md`:
+  - mount SD and USB, and find the data folder on either
+  - prefer USB, with a setting to override
+  - read on a loader thread
+- [ ] **Continuous integration.**
+  - [x] Builds the Wii engine with devkitPro's Docker image.
+  - [x] Runs the converter tests and PC-side engine tests on Linux, and checks formatting.
+  - [ ] Runs the converter tests on Windows and macOS too.
+
+**Done when:** a run produces a readable log file on both SD and USB, and the overlay shows live stats.
+
+---
+
+## Phase 2: Converter core (L)
+
+- [x] ESM/ESP reader with **load-order merging** from the start. Checked byte for byte against the real Morrowind.esm, Tribunal.esm, and Bloodmoon.esm.
+- [ ] **Profiles** as described in "Content policy": vanilla by default, with extra files only when named explicitly. Profile files use OpenMW-style `data=` and `content=` lines, so they're familiar to OpenMW users. Patches are just more `content=` entries. Importing from an existing `openmw.cfg` comes in Phase 11.
+- [ ] **Auto-detect the Morrowind install** in common Steam and GOG locations on each OS, with a manual path as the fallback.
+- [ ] **Morrowind.ini fallback import**, matching what OpenMW does.
+- [ ] Resolve all record references to indices offline.
+- [ ] **NIF reader** → flattened, quantized display lists (16-bit fixed-point positions, 8-bit normals, one display list per material).
+- [x] **DDS → Wii textures** with mipmaps and a size cap: CMPR for opaque textures and cut-outs, RGB5A3 for smooth alpha. All 6,245 of the game's textures convert.
+- [ ] **Pack file writer** with an index. The pack records the load order it was built from. Today's per-texture `.gtx` files become entries in it.
+- [ ] **Budget report:** per-cell memory sizes, flagging anything over budget.
+- [ ] **Debug pack option:** also emit line-list versions of meshes for wireframe mode (see Phase 3).
+
+**Done when:** the converter turns a real Morrowind install into a pack file and prints a budget report.
+
+---
+
+## Phase 3: First rendered cell (M)
+
+A good first step inside this phase: draw **one static model** (for example a barrel) with its texture and a fly camera, before a whole cell.
+
+- [ ] Load and draw one interior cell (the Census and Excise Office in Seyda Neen) with a free-fly camera.
+- [ ] Basic TEV material setups, vertex lighting, fog.
+- [ ] GPU-safe arena resets and cache flushing (Day one items).
+- [ ] **First debug render toggles:**
+  - **Textures off:** set TEV to pass vertex color only. Easy.
+  - **Wireframe:** GX has line primitives but no "draw triangles as lines" mode, so wireframe needs separate line data. Use the debug pack's line lists, or generate lines from the index data into a debug arena at load time. Only available with debug packs.
+  - **Lighting off, fog off.**
+
+**Done when:** you can fly through the Census and Excise Office on hardware, and all debug toggles work.
+
+---
+
+## Phase 4: Exterior and streaming (L)
+
+- [ ] Terrain rendering.
+- [ ] 3×3 exterior cell streaming with per-cell arenas and the loader thread.
+- [ ] Startup storage benchmark; scale how aggressively cells preload to it.
+- [ ] World-state pool (the save hook: stable IDs, capped size).
+- [ ] Cell load/unload logging and overlay stats.
+
+**Done when:** you can free-fly from Seyda Neen to Balmora with no crashes or leaks, on both SD and USB, and arena high-water marks stay within budget.
+
+---
+
+## Phase 5: Walking (M) — tech demo milestone
+
+- [ ] Collision (baked, simplified), player capsule, gravity, stairs.
+- [ ] First-person camera; third-person optional.
+- [ ] Movement on all controller types (the action layer and pointer look already exist).
+- [ ] Interior/exterior transitions through doors, with a loading screen that does useful work.
+
+**Done when:** you can walk from Seyda Neen to Balmora. This is the milestone to show people.
+
+---
+
+## Phase 5b: Install flow and release (M)
+
+The tech demo is when other people will want to try it, so installing has to be simple by then.
+
+**Target experience for a player:**
+
+1. Download the Guar release for their OS.
+2. Run the converter. It finds Morrowind (or asks for the folder once), asks which SD card or USB drive to use, and builds a vanilla pack. One step, no configuration.
+3. Put the SD card or USB drive in the Wii and launch Guar from the Homebrew Channel.
+
+**To get there:**
+
+- The converter writes a complete, ready-to-run layout straight to the chosen drive: the Homebrew Channel app folder (`apps/guar/` with `boot.dol`, `meta.xml`, icon) plus the data pack.
+- Running the converter with no arguments starts a short guided mode. Command-line flags stay for advanced users and scripts.
+- No "install Python first": ship the converter as one self-contained executable per OS for Windows, macOS, and Linux, built by CI.
+- Auto-detection of the game on each OS, verified on real installs rather than trusted from documentation.
+
+The packaging details (PyInstaller or something else, code signing, whether the converter should become C++) are decided when this phase starts, based on what's easiest to maintain then.
+
+**Done when:** someone on each OS can go from download to walking around Seyda Neen on their Wii by following a one-page guide.
+
+---
+
+## Phase 6: UI framework and settings menu (L)
+
+- [ ] Real font system: FreeType-baked atlases at exact sizes. OpenMW's openly licensed Pelagiad font is an alternative to the original font files.
+- [ ] Oversized Xbox-style layouts on the 640×480 canvas, focus grid, pointer support, button prompts per device.
+- [ ] **Settings menu**, generated from the registry, with tabs:
+  - **Graphics:** view distance and fog, water quality (off / shallow wobble / full refraction), bloom, shadows, sharp or filtered video output.
+  - **Gameplay / QoL:** OpenMW's optional game mechanics and interface settings (see "Behavior baseline"), added as the systems they affect exist, plus subtitles, text size, and autosave options.
+  - **Content (read-only):** the load order and patches this pack was built with. Changing them happens in the converter, not in the game.
+  - **Controls:** remapping per device, pointer sensitivity and smoothing, camera turn zone and speed, stick dead zones, motion attacks on or off.
+  - **Debug:** textures off, wireframe (debug packs only), lighting and fog off, debug overlay, log level, collision view.
+- [ ] Settings that need a restart are marked and say so.
+- Converter-time options (texture size caps, which plugins are loaded) are not in-game settings. They live in the converter's config; the menu can show them as read-only information.
+
+**Done when:** every setting in the registry is reachable from the menu with each controller type, and changes persist.
+
+---
+
+## Phase 7: MWScript and the console (L)
+
+- [ ] **Port OpenMW's script compiler** (C++) as a shared module, built two ways:
+  - **On the PC**, as a small native command-line tool that the Python converter calls to compile every game script. Full speed, no Wii constraints.
+  - **On the Wii**, linked into the engine and used only when a console command is entered. The Makefile already switches to C++ linking when `.cpp` files exist.
+- [ ] **Keep C++ contained.** Only the script module uses C++. On the Wii, route its memory allocations into a dedicated console arena that is reset after each command, so the standard library's allocations can never fragment the main heap.
+- [ ] **Interpreter** on the Wii, modeled on OpenMW's, running bytecode whose IDs the converter has already resolved to indices. Start with the functions the main quest's early scripts need.
+- [ ] **Measure** the compiler's code size and per-command memory use on hardware. Speed isn't a concern: it runs once per typed command, never per frame.
+- [ ] **Console**, ported from OpenMW's console and script extensions. Console output goes to the log as well.
+- [ ] **Console input on a Wii:**
+  - **USB keyboard:** libogc has a driver, and Dolphin can emulate one.
+  - **On-screen keyboard:** driven by the pointer or D-pad.
+  - **Command history and favorites:** common commands (`coc`, `tgm`, `tcl`, `player->additem`) can be picked without typing.
+
+Doing the console early pays for itself. `coc` jumps to any cell, `tcl` toggles noclip, and `tgm` is god mode, which makes testing every later phase much faster.
+
+**Done when:** a few early quest scripts run correctly, and the console can teleport, toggle collision, add items, and set stats.
+
+---
+
+## Phase 8: Actors (XL)
+
+- [ ] Skinned animation with shared base animations.
+- [ ] NPC body-part merging at cell load.
+- [ ] AI movement along the ESM pathgrids, with update rates scaled by distance.
+- [ ] Basic NPC behavior: idle, wander, follow, flee.
+
+**Done when:** Balmora's streets are populated, the frame rate is acceptable, and draw call counts are measured.
+
+---
+
+## Phase 9: Dialogue and quests (L)
+
+- [ ] Pre-indexed dialogue (converter). The load-order merge already orders responses per topic.
+- [ ] Dialogue window with topics, greetings, persuasion.
+- [ ] Journal.
+- [ ] Enough script coverage for the first main quest chain.
+
+**Done when:** you can play from character creation through the first few main quest steps.
+
+---
+
+## Phase 10: Core game systems (XL)
+
+- [ ] Stats, skills, leveling, character creation.
+- [ ] Inventory, equipping, barter.
+- [ ] Magic: casting, effects, spell menu.
+- [ ] Combat. The attack input (swings, or buttons with Morrowind's direction rule, plus charge) already exists.
+- [ ] **Saves:** safe writes (temp file and rename), stable IDs, load order and patch list recorded, a warning on mismatch.
+- [ ] Map, inventory, magic, and stats menus in the Xbox-style four-tab layout.
+
+**Done when:** a save made in one session loads correctly in the next, on both SD and USB.
+
+---
+
+## Phase 11: Expansions, plugins, and patches (L)
+
+- [ ] **Official expansions first.** Tribunal and Bloodmoon are the best real-world test of load-order merging. *(The merge itself already handles them: see status.md.)*
+- [ ] **Build-time patches, starting with an expansion delay patch.** Patches go into the converter's load order like any other plugin, so the Dark Brotherhood attacks don't start right away.
+  - Switching patches mid-playthrough means rebuilding the pack. Existing saves keep working thanks to stable IDs, but the save's load-order warning will fire; that's expected.
+  - Removing the patch after the attacks have started in a save won't undo them, and adding it won't either.
+  - Don't commit patch files to the repo unless their licenses allow it. The converter reads them from the user's data like everything else.
+- [ ] **Data bug-fix patches** (such as Patch for Purists) tested in the load order, and offered as a ready-made `vanilla-fixes` profile.
+- [ ] **Third-party `.esp` support** through the converter's load order.
+- [ ] **Import from OpenMW:** read an existing `openmw.cfg` and present it as a checklist with compatibility labels, as described in "Content policy". Save the result as a new profile; never build straight from it.
+- [ ] **Compatibility detection:** classify files as likely fine, check budget, downscaled, or unsupported (OpenMW Lua, MWSE-dependent content).
+- [ ] **Budget warnings for mods.** Large landmass mods will likely exceed memory budgets. The converter reports exactly which cells fail and by how much, instead of failing silently on the Wii.
+
+**Done when:** Tribunal and Bloodmoon load and play, the expansion delay toggle works in a fresh save, and a small third-party `.esp` converts and runs.
+
+---
+
+## Phase 12: Optimization and polish (ongoing)
+
+- [ ] Pull in techniques from `optimizations.md` as measurements call for them.
+- [ ] Graphics extras:
+  - environment-map lighting on armor and metal
+  - EMBM for wet surfaces
+  - shallow-water ground wobble
+  - deep-water refraction
+  - subtle bloom
+  - blob shadows
+- [ ] Distant land (offline LOD).
+- [ ] Local map via EFB copy.
+- [ ] Audio: music and voice as DSP ADPCM.
+
+---
+
+## Scope cuts
+
+If needed, reach for these: main quest only, no spellmaking or enchanting, vanilla content only (large landmass mods won't fit the memory budget).
+
+---
+
+## Parking lot
+
+New ideas go here with a one-line description. They move into a phase only when the current phase is done.
+
+- **Wii MotionPlus support (optional):** its gyroscope would tell slashes, chops, and thrusts apart much more reliably. It must stay optional, since most players don't have one.
+- **Nunchuk flick** to cast the readied spell.
+- **Shield-bash gesture.**
+- **Repository name:** "Guar" is the codename; the repo is still called Morrowind-Wii. Revisit before any public release.
