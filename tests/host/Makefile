@@ -5,7 +5,7 @@ CFLAGS  := -std=gnu11 -O1 -g -Wall -Wextra -Werror -iquote ../../include
 ROOT    := ../..
 OUT     := build
 
-TESTS   := test_swing
+TESTS   := test_swing test_pointer
 
 .PHONY: all clean
 all: $(addprefix $(OUT)/,$(TESTS))
@@ -14,6 +14,10 @@ all: $(addprefix $(OUT)/,$(TESTS))
 $(OUT)/test_swing: test_swing.c $(ROOT)/source/input/swing.c $(ROOT)/include/input/swing.h
 	@mkdir -p $(OUT)
 	$(CC) $(CFLAGS) -o $@ test_swing.c $(ROOT)/source/input/swing.c -lm
+
+$(OUT)/test_pointer: test_pointer.c $(ROOT)/source/input/pointer.c $(ROOT)/include/input/pointer.h
+	@mkdir -p $(OUT)
+	$(CC) $(CFLAGS) -o $@ test_pointer.c $(ROOT)/source/input/pointer.c -lm
 
 clean:
 	rm -rf $(OUT)

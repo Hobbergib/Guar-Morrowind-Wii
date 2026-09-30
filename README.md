@@ -233,6 +233,7 @@ Your Wii needs the **Homebrew Channel**. If it doesn't have it yet, follow <http
 | Dolphin says it can't boot `guar.dol` | Update to the latest code and `make clean && make`. Older builds made a file that current Dolphin rejects |
 | Status shows `GameCube port 1: -` in Dolphin | Dolphin thinks the controller is unplugged. In Controllers > Port 1 > Configure, set **Device** (top left) to your gamepad, or tick **Always Connected** under Options |
 | Buttons don't respond in Dolphin | Click the Dolphin game window first; Dolphin ignores input while another window has focus |
+| Dolphin seems frozen after switching windows | Check whether the CPU/GPU numbers at the bottom still change. If they do, the game is running and Dolphin has stopped passing input, a known Dolphin-on-Linux issue. Tick **Background Input** in Dolphin's Controllers window |
 | No cursor in Dolphin | Move the mouse over the Dolphin window; check that Point is mapped in the Wii Remote settings |
 
 ## Using the converter
@@ -262,10 +263,14 @@ python tools/converter/guarconv.py plugins merge --openmw-cfg openmw.cfg --out m
 # Which mod provides an asset
 python tools/converter/guarconv.py data which --data "$MW" "textures\\tx_rock_01.dds"
 
-# Textures: convert to the Wii's format, then preview the result as a PNG
+# Textures: check that every texture converts, with totals
+python tools/converter/guarconv.py texture check --data "$MW"
+
+# Convert one texture and preview the result as a PNG (pick a name from the list)
 python tools/converter/guarconv.py bsa list "$MW/Morrowind.bsa" --ext .dds | head -20
-python tools/converter/guarconv.py texture convert --data "$MW" tx_rock_01.dds converted/tx_rock_01.gtx
-python tools/converter/guarconv.py texture preview converted/tx_rock_01.gtx converted/tx_rock_01.png
+python tools/converter/guarconv.py texture convert --data "$MW" "textures\\NAME.dds" converted/test.gtx
+python tools/converter/guarconv.py texture preview converted/test.gtx converted/test.png
+xdg-open "$PWD/converted/test.png"
 ```
 
 `texture convert` reads straight from the game's archives (base game archives first, and loose files win, as in the game). DXT1 textures become CMPR with no quality loss. Textures with smooth alpha become RGB5A3. Anything larger than 512×512 is reduced using its own smaller mipmaps (`--max-size` changes the limit). The preview PNG shows exactly what the Wii will display. `converted/` is gitignored. The file format is described in [docs/formats.md](docs/formats.md).

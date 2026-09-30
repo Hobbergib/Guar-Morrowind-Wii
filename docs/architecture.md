@@ -139,8 +139,8 @@ Each device has a binding table that maps raw buttons to actions (`input.c`). Th
 
 ### Motion controls
 
-- **Cursor:** the Wii Remote's IR pointer drives the UI cursor, smoothed and mapped onto the widescreen-aware canvas.
-- **Looking around:** with a Wii Remote, pointing toward the edges of the screen turns the camera. The middle of the screen is a dead zone, so you can aim without turning. GameCube uses the C-stick, Classic uses the right stick.
+- **Cursor:** the Wii Remote's IR pointer drives the UI cursor, smoothed and mapped onto the widescreen-aware canvas (`input/pointer.c`). Near the screen edges the remote's camera starts losing the sensor bar. That's normal on every Wii, so the pointer keeps following the aim a little past the edges (the cursor sits on the edge) and holds its last position for about a third of a second if tracking drops.
+- **Looking around:** with a Wii Remote, pointing toward the edges of the screen turns the camera, and pointing past an edge turns at full speed, as in Metroid Prime 3. The middle of the screen is a dead zone, so you can aim without turning. GameCube uses the C-stick, Classic uses the right stick.
 - **Weapon swings:** `swing.c` watches the accelerometer and turns a physical swing into one of Morrowind's three attacks:
   - side to side: **slash**
   - up and down: **chop**

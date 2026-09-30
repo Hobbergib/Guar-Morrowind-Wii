@@ -40,8 +40,9 @@ typedef enum InputAction {
 } InputAction;
 
 typedef struct InputPointer {
-    bool valid; /* false when no Wii Remote is aimed at the screen */
-    f32 x, y;   /* 640x480 UI canvas coordinates */
+    bool valid;     /* false when no Wii Remote is aimed near the screen */
+    bool on_screen; /* false while aiming past an edge (x, y then sit on that edge) */
+    f32 x, y;       /* UI canvas coordinates */
 } InputPointer;
 
 void input_init(void);

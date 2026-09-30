@@ -4,14 +4,13 @@
 #include <wiiuse/wpad.h>
 
 #include "input/input.h"
+#include "input/pointer.h"
 #include "gfx/video.h"
 
-#define STICK_DEADZONE    0.20f
-#define GC_STICK_RANGE    80.0f /* typical usable range of PAD_StickX/Y */
-#define POINTER_SMOOTHING 0.35f /* 0..1, higher = snappier, noisier */
-#define POINTER_DEADZONE  1.5f  /* pixels; ignore jitter below this */
-#define LOOK_BOX          0.55f /* pointer look: inner fraction of the screen that doesn't turn */
-#define CHARGE_FRAMES     60    /* button attack: frames of holding for a full-strength swing */
+#define STICK_DEADZONE 0.20f
+#define GC_STICK_RANGE 80.0f /* typical usable range of PAD_StickX/Y */
+#define LOOK_BOX       0.55f /* pointer look: inner fraction of the screen that doesn't turn */
+#define CHARGE_FRAMES  60    /* button attack: frames of holding for a full-strength swing */
 
 /*
  * Button bindings, one table per device. A binding fires when ALL of its bits
@@ -66,7 +65,7 @@ static u32 s_actions_prev;
 static InputDevice s_last_device = INPUT_DEVICE_NONE;
 static bool s_gamecube_connected;
 static InputDevice s_wiimote_kind = INPUT_DEVICE_NONE; /* what's on Wii Remote channel 1 */
-static InputPointer s_pointer;
+static PointerState s_pointer;
 static f32 s_move_x, s_move_y;
 static f32 s_look_x, s_look_y;
 
@@ -89,6 +88,11 @@ static f32 apply_deadzone(f32 v)
     f32 sign = v < 0.0f ? -1.0f : 1.0f;
     f32 out = (fabsf(v) - STICK_DEADZONE) / (1.0f - STICK_DEADZONE);
     return sign * (out > 1.0f ? 1.0f : out);
+}
+
+static f32 clamp_range(f32 v, f32 lo, f32 hi)
+{
+    return v < lo ? lo : (v > hi ? hi : v);
 }
 
 static f32 clamp1(f32 v)
@@ -122,12 +126,33 @@ void input_init(void)
     WPAD_SetDataFormat(WPAD_CHAN_0, WPAD_FMT_BTNS_ACC_IR);
     WPAD_SetVRes(WPAD_CHAN_0, 640, 480);
     swing_init(&s_swing);
+    pointer_init(&s_pointer);
 }
 
 /* Width of the extra canvas on each side in widescreen (see draw2d.h). */
 static f32 canvas_extra_x(void)
 {
     return video_is_widescreen() ? (480.0f * 16.0f / 9.0f - 640.0f) * 0.5f : 0.0f;
+}
+
+/* Where the remote aims, in canvas coordinates, without libogc's clipping
+ * to the screen. This repeats libogc's own conversion from IR camera space
+ * (wiiuse/ir.c: ir_correct_for_bounds and ir_convert_to_vres) on the
+ * smoothed position, which stays valid a little past the screen edges. */
+static void ir_to_canvas(const struct ir_t *ir, f32 *x, f32 *y)
+{
+    const f32 xs = ir->aspect == WIIUSE_ASPECT_16_9 ? 660.0f : 560.0f; /* WM_ASPECT_*_X */
+    const f32 ys = ir->aspect == WIIUSE_ASPECT_16_9 ? 370.0f : 420.0f; /* WM_ASPECT_*_Y */
+    f32 sx = ir->sx - ir->offset[0] - (1024.0f - xs) * 0.5f;
+    f32 sy = ir->sy - ir->offset[1] - (768.0f - ys) * 0.5f;
+    f32 screen_x = sx / xs * (f32)ir->vres[0];
+    f32 screen_y = sy / ys * (f32)ir->vres[1];
+
+    /* IR is set up for 640x480; the canvas is wider than 640 in widescreen
+     * (see draw2d.h). */
+    f32 extra = canvas_extra_x();
+    *x = -extra + screen_x * ((640.0f + 2.0f * extra) / 640.0f);
+    *y = screen_y;
 }
 
 static void update_pointer(const WPADData *wd)
@@ -137,29 +162,12 @@ static void update_pointer(const WPADData *wd)
     if (swing_active(&s_swing))
         return;
 
-    if (!wd || !wd->ir.valid) {
-        s_pointer.valid = false;
-        return;
-    }
-
-    /* IR is reported in 640x480 screen space; map it onto the UI canvas,
-     * which is wider than 640 in widescreen (see draw2d.h). */
+    bool tracking = wd && wd->ir.smooth_valid;
+    f32 x = 0.0f, y = 0.0f;
+    if (tracking)
+        ir_to_canvas(&wd->ir, &x, &y);
     f32 extra = canvas_extra_x();
-    f32 raw_x = -extra + wd->ir.x * ((640.0f + 2.0f * extra) / 640.0f);
-    f32 raw_y = wd->ir.y;
-
-    if (!s_pointer.valid) {
-        s_pointer.x = raw_x;
-        s_pointer.y = raw_y;
-    } else {
-        f32 dx = raw_x - s_pointer.x;
-        f32 dy = raw_y - s_pointer.y;
-        if (fabsf(dx) > POINTER_DEADZONE || fabsf(dy) > POINTER_DEADZONE) {
-            s_pointer.x += dx * POINTER_SMOOTHING;
-            s_pointer.y += dy * POINTER_SMOOTHING;
-        }
-    }
-    s_pointer.valid = true;
+    pointer_update(&s_pointer, tracking, x, y, -extra, 640.0f + extra, 0.0f, 480.0f);
 }
 
 /* Pointer look: past the dead box in the middle of the screen, turn faster
@@ -294,7 +302,7 @@ void input_update(void)
         if (down != 0 || s_wii_x != 0.0f || s_wii_y != 0.0f || pointer_moved)
             s_last_device = kind;
     } else {
-        s_pointer.valid = false;
+        pointer_init(&s_pointer);
         s_wii_x = s_wii_y = s_wii_lx = s_wii_ly = 0.0f;
         swing_init(&s_swing);
     }
@@ -368,10 +376,16 @@ InputDevice input_last_device(void)
 
 InputPointer input_pointer(void)
 {
-    /* Only show the cursor while a Wii Remote is the active device. */
-    InputPointer p = s_pointer;
+    /* Only show the cursor while a Wii Remote is the active device. Past the
+     * screen edges it's shown at the edge. */
+    InputPointer p = { 0 };
     if (s_last_device != INPUT_DEVICE_WIIMOTE && s_last_device != INPUT_DEVICE_WIIMOTE_NUNCHUK)
-        p.valid = false;
+        return p;
+    f32 extra = canvas_extra_x();
+    p.valid = s_pointer.valid;
+    p.on_screen = s_pointer.on_screen;
+    p.x = clamp_range(s_pointer.x, -extra, 640.0f + extra);
+    p.y = clamp_range(s_pointer.y, 0.0f, 480.0f);
     return p;
 }
 

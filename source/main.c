@@ -134,7 +134,8 @@ static void draw_status(const SwingEvent *last_attack)
                      input_move_y(), input_look_x(), input_look_y());
     y += LINE_HEIGHT;
     if (ptr.valid)
-        debugtext_printf(TEXT_X, y, 2, k_text, "Pointer: %.0f, %.0f", ptr.x, ptr.y);
+        debugtext_printf(TEXT_X, y, 2, k_text, "Pointer: %.0f, %.0f%s", ptr.x, ptr.y,
+                         ptr.on_screen ? "" : " (edge)");
     else
         debugtext_draw(TEXT_X, y, 2, k_text, "Pointer: -");
     y += LINE_HEIGHT;
