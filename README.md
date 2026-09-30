@@ -112,6 +112,14 @@ make doctor
 
 `make doctor` lists anything that's missing, with the command that fixes it.
 
+**If `git clone` asks for a username and password:** the repository is private. GitHub doesn't accept account passwords for git, so sign in with the GitHub CLI instead:
+
+```sh
+sudo pacman -S github-cli
+gh auth login                # choose GitHub.com, HTTPS, "Yes" to authenticate git, then log in with a web browser
+gh repo clone Hobbergib/Morrowind-Wii
+```
+
 ### Other operating systems
 
 - **Windows:** use devkitPro's graphical installer and pick the Wii tools. Build from the "MSys2" shell it installs.
@@ -194,6 +202,7 @@ Your Wii needs the **Homebrew Channel**. If it doesn't have it yet, follow <http
 
 | Problem | Fix |
 |---|---|
+| `Password authentication is not supported` when cloning | Sign in with `gh auth login` (step 3) |
 | `DEVKITPRO is not set` | Log out and back in, or `source /etc/profile.d/devkit-env.sh` |
 | `error: target not found: wii-dev` | The devkitPro repositories aren't in `/etc/pacman.conf`, or you skipped `sudo pacman -Syu` (step 2) |
 | `invalid or corrupted package (PGP signature)` | The devkitPro key isn't trusted yet (start of step 2) |
