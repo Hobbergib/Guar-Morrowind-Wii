@@ -1,16 +1,31 @@
 #---------------------------------------------------------------------------------
 # guar - Wii engine build (devkitPPC + libogc)
 #
+#   make doctor     check that everything needed is installed (see README.md)
 #   make            build guar.dol
 #   make clean      remove build output
-#   make dolphin    build and launch in Dolphin (dolphin-emu must be on PATH)
-#   make run        build and send to the Homebrew Channel over Wi-Fi (wiiload)
+#   make dolphin    build and launch in Dolphin (override with DOLPHIN=...)
+#   make run        build and send to the Homebrew Channel over Wi-Fi (needs WIILOAD)
 #   make package    build dist/apps/guar/ ready to copy to an SD card
 #---------------------------------------------------------------------------------
 .SUFFIXES:
 
+# The command that starts Dolphin. For the Flatpak build use:
+#   make dolphin DOLPHIN="flatpak run org.DolphinEmu.dolphin-emu"
+DOLPHIN ?= dolphin-emu
+
+# 'make doctor' has to work before devkitPro is installed, so it skips the rest.
+ifeq ($(MAKECMDGOALS),doctor)
+.PHONY: doctor
+doctor:
+	@sh tools/doctor.sh
+else
+
+ifeq ($(strip $(DEVKITPRO)),)
+$(error DEVKITPRO is not set. Install devkitPro (see "Setup" in README.md), then log out and back in, or run: source /etc/profile.d/devkit-env.sh)
+endif
 ifeq ($(strip $(DEVKITPPC)),)
-$(error "Please set DEVKITPPC in your environment. export DEVKITPPC=<path to>devkitPPC")
+$(error DEVKITPPC is not set. Install devkitPro (see "Setup" in README.md), then log out and back in, or run: source /etc/profile.d/devkit-env.sh)
 endif
 
 include $(DEVKITPPC)/wii_rules
@@ -79,10 +94,14 @@ clean:
 	@rm -fr $(BUILD) $(OUTPUT).elf $(OUTPUT).dol dist
 
 run: $(BUILD)
+	@if [ -z "$$WIILOAD" ]; then \
+		echo "Set WIILOAD to your Wii's address first, e.g.: export WIILOAD=tcp:192.168.1.50"; \
+		exit 1; \
+	fi
 	wiiload $(OUTPUT).dol
 
 dolphin: $(BUILD)
-	dolphin-emu -e $(OUTPUT).dol
+	$(DOLPHIN) -e $(OUTPUT).dol
 
 package: $(BUILD)
 	@mkdir -p dist/apps/$(TARGET)
@@ -112,3 +131,5 @@ $(OFILES_SOURCES) : $(HFILES)
 #---------------------------------------------------------------------------------
 endif
 #---------------------------------------------------------------------------------
+
+endif # doctor

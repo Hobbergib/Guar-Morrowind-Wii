@@ -40,28 +40,138 @@ tests/host/        PC-side unit tests for engine code (C)
 docs/              design notes
 ```
 
-## Building the engine
+## Setup
 
-1. Install [devkitPro](https://devkitpro.org/wiki/Getting_Started) with the Wii tools (`wii-dev` group).
-2. Make sure `DEVKITPRO` and `DEVKITPPC` are set in your environment.
-3. From the repository root:
+These steps are for **Arch Linux** (and Arch-based distros like EndeavourOS and Manjaro). Everything comes from `pacman`: the official Arch repositories plus devkitPro's own repository, which provides the Wii compiler. **Nothing from the AUR is needed.**
+
+### What you're installing
+
+| Program | Package | Why |
+|---|---|---|
+| Wii compiler, libogc, `wiiload`, `elf2dol` | `wii-dev` (devkitPro repo) | Builds `guar.dol` and sends it to a Wii |
+| make, gcc | `base-devel` | Runs the build; compiles the PC-side tests |
+| git | `git` | Gets this repository |
+| Python 3.9+ | `python` | The data converter and its tests |
+| Dolphin | `dolphin-emu` | Wii emulator, for testing without hardware |
+
+### 1. Official packages
+
+```sh
+sudo pacman -S --needed base-devel git python dolphin-emu
+```
+
+### 2. devkitPro (the Wii compiler)
+
+devkitPro is not in the Arch repositories, so you first add their signing key and their repository to pacman.
+
+**Trust devkitPro's signing key:**
+
+```sh
+sudo pacman-key --recv BC26F752D25B92CE272E0F44F7FD5492264BB9D0 --keyserver keyserver.ubuntu.com
+sudo pacman-key --lsign BC26F752D25B92CE272E0F44F7FD5492264BB9D0
+sudo pacman -U https://pkg.devkitpro.org/devkitpro-keyring.pkg.tar.zst
+```
+
+**Add their repositories to the end of `/etc/pacman.conf`:**
+
+```sh
+sudo tee -a /etc/pacman.conf > /dev/null <<'EOF'
+
+[dkp-libs]
+Server = https://pkg.devkitpro.org/packages
+
+[dkp-linux]
+Server = https://pkg.devkitpro.org/packages/linux/$arch/
+EOF
+```
+
+**Install the Wii development tools:**
+
+```sh
+sudo pacman -Syu
+sudo pacman -S wii-dev
+```
+
+When pacman asks which members of `wii-dev` to install, press Enter to take all of them.
+
+`wii-dev` sets `DEVKITPRO` and `DEVKITPPC` for new login sessions. Either **log out and back in**, or load them into your current terminal:
+
+```sh
+source /etc/profile.d/devkit-env.sh
+```
+
+If anything in this step fails, devkitPro's own guide is at <https://devkitpro.org/wiki/devkitPro_pacman>.
+
+### 3. Get the code and check your setup
+
+```sh
+git clone https://github.com/Hobbergib/Morrowind-Wii.git
+cd Morrowind-Wii
+make doctor
+```
+
+`make doctor` lists anything that's missing, with the command that fixes it.
+
+### Other operating systems
+
+- **Windows:** use devkitPro's graphical installer and pick the Wii tools. Build from the "MSys2" shell it installs.
+- **macOS and other Linux distros:** install devkitPro pacman and then `wii-dev`.
+- **Dolphin:** download it from <https://dolphin-emu.org>.
+
+Both devkitPro installs are described at <https://devkitpro.org/wiki/Getting_Started>.
+
+## Build and run
 
 ```sh
 make            # builds guar.dol
-make dolphin    # builds and launches in Dolphin
-make run        # builds and sends to the Homebrew Channel via wiiload
-make package    # builds dist/apps/guar/ for your SD card
+make dolphin    # builds and opens it in Dolphin
+make run        # builds and sends it to a Wii running the Homebrew Channel
+make package    # builds dist/apps/guar/ for an SD card
+make clean      # deletes build output
 ```
 
-## Running
+Don't want to build? Every push is built by GitHub Actions. Open the repository's **Actions** tab, pick the latest successful run, and download the `guar-hbc` artifact. It contains `apps/guar/`, ready for an SD card, and `boot.dol` inside it opens in Dolphin.
 
-- **Dolphin:** `make dolphin`, or open `guar.dol` in Dolphin directly. Configure emulated controllers to test each input type.
-- **Wii over Wi-Fi:** open the Homebrew Channel, then `make run` (set `WIILOAD=tcp:<wii-ip>` first).
-- **Wii from SD:** `make package`, then copy `dist/apps/guar/` to `apps/guar/` on your SD card.
+### In Dolphin
 
-Exit with HOME on a Wii Remote or Classic Controller, or Start+Z on a GameCube controller.
+1. Run `make dolphin`. You can also start Dolphin yourself and use **File > Open** on `guar.dol`.
+2. Set up controllers under **Controllers**:
+   - **GameCube Port 1:** Standard Controller. Map a gamepad or keys under **Configure**.
+   - **Wii Remote 1:** Emulated Wii Remote. Under **Configure**:
+     - **Point** follows your mouse cursor by default.
+     - The **Extension** dropdown attaches a Nunchuk or Classic Controller.
+     - To test swings without a real remote, map keys to **Swing** (Up, Down, Left, Right, Forward) on the **Motion Simulation** tab.
+   - **Real Wii Remote:** needs Bluetooth passthrough or a Mayflash DolphinBar. See Dolphin's wiki.
+3. Exit with HOME on the Wii Remote, or Start+Z on the GameCube controller.
 
-What to try in the test scene:
+If you use the Flatpak version of Dolphin: `make dolphin DOLPHIN="flatpak run org.DolphinEmu.dolphin-emu"`.
+
+### On a real Wii
+
+Your Wii needs the **Homebrew Channel**. If it doesn't have it yet, follow <https://wii.hacks.guide>.
+
+**From an SD card** (always works):
+
+1. Run `make package`.
+2. Copy `dist/apps/guar/` onto the SD card as `apps/guar/`, so the card contains `apps/guar/boot.dol` and `apps/guar/meta.xml`. Use a FAT32 card.
+3. Put the card in the Wii, open the Homebrew Channel, and start **Guar**.
+
+**Over Wi-Fi** (faster for testing changes):
+
+1. Connect the Wii to the same network as your PC and open the Homebrew Channel.
+2. Find the Wii's IP address in your router's list of connected devices.
+3. Send the build:
+
+   ```sh
+   export WIILOAD=tcp:192.168.1.50   # your Wii's IP
+   make run
+   ```
+
+   It starts on the Wii straight away.
+
+### What you should see
+
+A dark panel with four controller tiles along the top. The tile for the controller you touched last lights up.
 
 | Input | GameCube | Wii Remote (+ Nunchuk) | Classic |
 |---|---|---|---|
@@ -70,9 +180,19 @@ What to try in the test scene:
 | Attack | Hold and release R | Swing the remote, or hold and release B | Hold and release R |
 | Cursor | | Point at the screen | |
 
-Swing side to side for a slash (wide bar), up and down for a chop (tall bar), or push forward for a thrust (square). Harder swings draw bigger and brighter. For button attacks, the direction you're moving picks the attack, like in Morrowind.
+- **Swings:** side to side is a slash (wide bar), up and down is a chop (tall bar), and a forward push is a thrust (square). Harder swings draw bigger and brighter.
+- **Button attacks:** the direction you're moving picks the attack, like in Morrowind. Holding longer fills the charge bar.
 
-In Dolphin, map the emulated Wii Remote's Motion Simulation > Swing to keys to test swings without hardware.
+### Troubleshooting
+
+| Problem | Fix |
+|---|---|
+| `DEVKITPRO is not set` | Log out and back in, or `source /etc/profile.d/devkit-env.sh` |
+| `error: target not found: wii-dev` | The devkitPro repositories aren't in `/etc/pacman.conf`, or you skipped `sudo pacman -Syu` (step 2) |
+| `invalid or corrupted package (PGP signature)` | The devkitPro key isn't trusted yet (start of step 2) |
+| `dolphin-emu: command not found` | `sudo pacman -S dolphin-emu`, or pass `DOLPHIN=...` (see above) |
+| `make run` can't connect | The Homebrew Channel must be open on the Wii, and `WIILOAD` must hold the Wii's current IP |
+| No cursor in Dolphin | Move the mouse over the Dolphin window; check that Point is mapped in the Wii Remote settings |
 
 ## Using the converter
 
