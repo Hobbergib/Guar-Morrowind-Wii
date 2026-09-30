@@ -1,9 +1,12 @@
 /*
- * main.c - first milestone: video, GX, and input working together.
+ * main.c - input and rendering test scene.
  *
  * What you should see:
  *   - a dark panel inside the TV-safe area
- *   - four device tiles along the top; the last-used controller is highlighted
+ *   - four labeled device tiles along the top; the last-used controller is
+ *     highlighted
+ *   - status text: which controllers are connected, which actions are held,
+ *     stick values, the pointer position, and the last attack
  *   - a square you move with the GameCube stick, Nunchuk, or Classic stick,
  *     which changes color while Activate is held
  *   - a cursor that follows the Wii Remote pointer
@@ -11,19 +14,22 @@
  *     Remote or release Attack: a wide bar for a slash (offset toward the
  *     swing's side), a tall bar for a chop, a square for a thrust; brighter
  *     and bigger for stronger attacks
- *   - a charge bar under the tiles while Attack is held
+ *   - a charge bar in the status text while Attack is held
  *   - a look indicator in the bottom-right corner (C-stick, Classic right
  *     stick, or pointing the Wii Remote toward the screen edges)
  *   - a frame-time bar in the bottom-left corner (see gfx/perfbar.h)
  * Exit: HOME on a Wii Remote/Classic, or Start+Z on a GameCube controller.
  */
 #include <malloc.h>
+#include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 
 #include <gccore.h>
 
 #include "core/arena.h"
 #include "core/frametime.h"
+#include "gfx/debugtext.h"
 #include "gfx/draw2d.h"
 #include "gfx/perfbar.h"
 #include "gfx/video.h"
@@ -40,6 +46,14 @@ static const GXColor k_player_on = { 0xf0, 0x80, 0x50, 0xff };
 static const GXColor k_cursor = { 0xff, 0xff, 0xff, 0xff };
 static const GXColor k_attack = { 0xf0, 0xe0, 0xb0, 0xff };
 static const GXColor k_dark = { 0x24, 0x1c, 0x16, 0xff };
+static const GXColor k_text = { 0xf0, 0xe6, 0xd2, 0xff };
+static const GXColor k_text_dim = { 0xb0, 0xa0, 0x88, 0xff };
+
+/* Status text layout (scale-2 text is 16 pixels per character). */
+#define TEXT_X      (UI_SAFE_X + 16.0f)
+#define TEXT_Y      116.0f
+#define LINE_HEIGHT 20.0f
+#define PERFBAR_Y   (UI_HEIGHT - UI_SAFE_Y - 30.0f)
 
 #define ATTACK_FLASH_FRAMES 30
 
@@ -51,13 +65,94 @@ static void draw_device_tiles(void)
     f32 x = (UI_WIDTH - total) * 0.5f;
     f32 y = UI_SAFE_Y + 24.0f;
 
+    static const char *const k_labels[INPUT_DEVICE_COUNT] = {
+        [INPUT_DEVICE_GAMECUBE] = "GameCube",
+        [INPUT_DEVICE_WIIMOTE] = "Wii Remote",
+        [INPUT_DEVICE_WIIMOTE_NUNCHUK] = "+ Nunchuk",
+        [INPUT_DEVICE_CLASSIC] = "Classic",
+    };
+
     for (int d = 1; d < INPUT_DEVICE_COUNT; d++) {
         bool active = (input_last_device() == (InputDevice)d);
         draw2d_rect(x, y, tile_w, tile_h, active ? k_tile_on : k_tile_off);
         if (active)
             draw2d_rect_outline(x - 4, y - 4, tile_w + 8, tile_h + 8, 3, k_border);
+
+        /* Center the label; the debug font is 8 pixels per character. */
+        const char *label = k_labels[d];
+        f32 label_w = 8.0f * (f32)strlen(label);
+        debugtext_draw(x + (tile_w - label_w) * 0.5f, y + (tile_h - 8.0f) * 0.5f, 1,
+                       active ? k_dark : k_text, label);
         x += tile_w + gap;
     }
+}
+
+static void draw_charge_bar(f32 x, f32 y)
+{
+    f32 charge = input_attack_charge();
+    if (charge <= 0.0f)
+        return;
+    const f32 w = 200.0f, h = 10.0f;
+    debugtext_draw(x, y, 2, k_text, "Charge");
+    draw2d_rect(x + 112.0f, y + 3.0f, w, h, k_dark);
+    draw2d_rect(x + 112.0f, y + 3.0f, w * charge, h, k_attack);
+}
+
+/* The actions currently held, as "Activate Attack", or "-" for none. */
+static void held_actions(char *out, size_t size)
+{
+    size_t len = 0;
+    out[0] = '\0';
+    for (int a = 0; a < ACTION_COUNT && len + 1 < size; a++) {
+        if (input_held((InputAction)a))
+            len += snprintf(out + len, size - len, "%s%s", len ? " " : "", input_action_name(a));
+    }
+    if (len == 0)
+        snprintf(out, size, "-");
+}
+
+static void draw_status(const SwingEvent *last_attack)
+{
+    char held[128];
+    held_actions(held, sizeof held);
+
+    InputDevice remote = input_wiimote_kind();
+    InputPointer ptr = input_pointer();
+    f32 y = TEXT_Y;
+
+    debugtext_printf(TEXT_X, y, 2, k_text, "Using: %s", input_device_name(input_last_device()));
+    y += LINE_HEIGHT;
+    debugtext_printf(TEXT_X, y, 2, k_text, "GameCube port 1: %s",
+                     input_gamecube_connected() ? "connected" : "-");
+    y += LINE_HEIGHT;
+    debugtext_printf(TEXT_X, y, 2, k_text, "Wii Remote 1: %s",
+                     remote == INPUT_DEVICE_NONE ? "-" : input_device_name(remote));
+    y += LINE_HEIGHT;
+    debugtext_printf(TEXT_X, y, 2, k_text, "Held: %s", held);
+    y += LINE_HEIGHT;
+    debugtext_printf(TEXT_X, y, 2, k_text, "Move %+.2f %+.2f  Look %+.2f %+.2f", input_move_x(),
+                     input_move_y(), input_look_x(), input_look_y());
+    y += LINE_HEIGHT;
+    if (ptr.valid)
+        debugtext_printf(TEXT_X, y, 2, k_text, "Pointer: %.0f, %.0f", ptr.x, ptr.y);
+    else
+        debugtext_draw(TEXT_X, y, 2, k_text, "Pointer: -");
+    y += LINE_HEIGHT;
+    if (last_attack->type == ATTACK_NONE)
+        debugtext_draw(TEXT_X, y, 2, k_text, "Last attack: -");
+    else
+        debugtext_printf(TEXT_X, y, 2, k_text, "Last attack: %s %d%%",
+                         attack_type_name(last_attack->type),
+                         (int)(last_attack->strength * 100.0f + 0.5f));
+    y += LINE_HEIGHT;
+    draw_charge_bar(TEXT_X, y);
+
+    const FrameTimes *t = frametime_get();
+    debugtext_draw(TEXT_X, PERFBAR_Y - 30.0f, 1, k_text_dim,
+                   "Exit: HOME (Enter key in Dolphin) or Start+Z on GameCube");
+    debugtext_printf(TEXT_X, PERFBAR_Y - 16.0f, 1, k_text_dim,
+                     "CPU %.2f ms  GPU %.2f ms  worst %.2f ms  missed %d", t->cpu_ms, t->gpu_ms,
+                     t->worst_busy_ms, t->missed);
 }
 
 /* Shows the most recent attack, fading out over ATTACK_FLASH_FRAMES. */
@@ -92,17 +187,6 @@ static void draw_attack_flash(const SwingEvent *ev, int frames_left)
     }
 }
 
-static void draw_charge_bar(void)
-{
-    f32 charge = input_attack_charge();
-    if (charge <= 0.0f)
-        return;
-    const f32 w = 200.0f, h = 10.0f;
-    f32 x = (UI_WIDTH - w) * 0.5f, y = UI_SAFE_Y + 96.0f;
-    draw2d_rect(x, y, w, h, k_dark);
-    draw2d_rect(x, y, w * charge, h, k_attack);
-}
-
 static void draw_look_indicator(void)
 {
     const f32 box = 64.0f, dot = 10.0f;
@@ -121,6 +205,7 @@ int main(int argc, char **argv)
     (void)argv;
 
     video_init();
+    debugtext_init();
     input_init();
     frametime_init(video_refresh_hz());
 
@@ -174,9 +259,9 @@ int main(int argc, char **argv)
                             UI_HEIGHT - 2 * UI_SAFE_Y, 4, k_border);
 
         draw_device_tiles();
-        draw_charge_bar();
+        draw_status(&last_attack);
         draw_look_indicator();
-        perfbar_draw(UI_SAFE_X + 16.0f, UI_HEIGHT - UI_SAFE_Y - 30.0f);
+        perfbar_draw(TEXT_X, PERFBAR_Y);
         draw_attack_flash(&last_attack, attack_flash);
 
         draw2d_rect(px, py, player_size, player_size,

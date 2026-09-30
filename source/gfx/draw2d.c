@@ -5,6 +5,28 @@
 
 static f32 s_extra_x;
 
+/* Which GX setup is loaded, so switching only happens when needed. */
+typedef enum Draw2dMode {
+    MODE_NONE,
+    MODE_COLOR,   /* vertex color only (VTXFMT0) */
+    MODE_TEXTURE, /* texture times vertex color (VTXFMT1) */
+} Draw2dMode;
+
+static Draw2dMode s_mode;
+
+static void use_color_mode(void)
+{
+    if (s_mode == MODE_COLOR)
+        return;
+    GX_ClearVtxDesc();
+    GX_SetVtxDesc(GX_VA_POS, GX_DIRECT);
+    GX_SetVtxDesc(GX_VA_CLR0, GX_DIRECT);
+    GX_SetNumTexGens(0);
+    GX_SetTevOrder(GX_TEVSTAGE0, GX_TEXCOORDNULL, GX_TEXMAP_NULL, GX_COLOR0A0);
+    GX_SetTevOp(GX_TEVSTAGE0, GX_PASSCLR);
+    s_mode = MODE_COLOR;
+}
+
 void draw2d_begin(void)
 {
     /* In 16:9 the same 480 lines span a wider area, so widen the canvas. */
@@ -19,21 +41,21 @@ void draw2d_begin(void)
     GX_LoadPosMtxImm(model, GX_PNMTX0);
     GX_SetCurrentMtx(GX_PNMTX0);
 
-    /* Vertex format 0: 2D float position + RGBA8 color. */
-    GX_ClearVtxDesc();
-    GX_SetVtxDesc(GX_VA_POS, GX_DIRECT);
-    GX_SetVtxDesc(GX_VA_CLR0, GX_DIRECT);
+    /* Vertex format 0: 2D float position + RGBA8 color.
+     * Vertex format 1: the same plus float texture coordinates. */
     GX_SetVtxAttrFmt(GX_VTXFMT0, GX_VA_POS, GX_POS_XY, GX_F32, 0);
     GX_SetVtxAttrFmt(GX_VTXFMT0, GX_VA_CLR0, GX_CLR_RGBA, GX_RGBA8, 0);
+    GX_SetVtxAttrFmt(GX_VTXFMT1, GX_VA_POS, GX_POS_XY, GX_F32, 0);
+    GX_SetVtxAttrFmt(GX_VTXFMT1, GX_VA_CLR0, GX_CLR_RGBA, GX_RGBA8, 0);
+    GX_SetVtxAttrFmt(GX_VTXFMT1, GX_VA_TEX0, GX_TEX_ST, GX_F32, 0);
 
-    /* One TEV stage that passes vertex color straight through. */
+    /* Vertex color, unlit, feeding a single TEV stage. */
     GX_SetNumChans(1);
     GX_SetChanCtrl(GX_COLOR0A0, GX_DISABLE, GX_SRC_REG, GX_SRC_VTX, GX_LIGHTNULL, GX_DF_NONE,
                    GX_AF_NONE);
-    GX_SetNumTexGens(0);
     GX_SetNumTevStages(1);
-    GX_SetTevOrder(GX_TEVSTAGE0, GX_TEXCOORDNULL, GX_TEXMAP_NULL, GX_COLOR0A0);
-    GX_SetTevOp(GX_TEVSTAGE0, GX_PASSCLR);
+    s_mode = MODE_NONE;
+    use_color_mode();
 
     GX_SetBlendMode(GX_BM_BLEND, GX_BL_SRCALPHA, GX_BL_INVSRCALPHA, GX_LO_CLEAR);
     GX_SetZMode(GX_FALSE, GX_ALWAYS, GX_FALSE);
@@ -52,6 +74,7 @@ f32 draw2d_right(void)
 
 void draw2d_rect(f32 x, f32 y, f32 w, f32 h, GXColor c)
 {
+    use_color_mode();
     GX_Begin(GX_QUADS, GX_VTXFMT0, 4);
     GX_Position2f32(x, y);
     GX_Color4u8(c.r, c.g, c.b, c.a);
@@ -70,4 +93,40 @@ void draw2d_rect_outline(f32 x, f32 y, f32 w, f32 h, f32 t, GXColor c)
     draw2d_rect(x, y + h - t, w, t, c);             /* bottom */
     draw2d_rect(x, y + t, t, h - 2 * t, c);         /* left */
     draw2d_rect(x + w - t, y + t, t, h - 2 * t, c); /* right */
+}
+
+void draw2d_bind_texture(GXTexObj *texture)
+{
+    GX_LoadTexObj(texture, GX_TEXMAP0);
+    if (s_mode == MODE_TEXTURE)
+        return;
+    GX_ClearVtxDesc();
+    GX_SetVtxDesc(GX_VA_POS, GX_DIRECT);
+    GX_SetVtxDesc(GX_VA_CLR0, GX_DIRECT);
+    GX_SetVtxDesc(GX_VA_TEX0, GX_DIRECT);
+    GX_SetNumTexGens(1);
+    GX_SetTexCoordGen(GX_TEXCOORD0, GX_TG_MTX2x4, GX_TG_TEX0, GX_IDENTITY);
+    GX_SetTevOrder(GX_TEVSTAGE0, GX_TEXCOORD0, GX_TEXMAP0, GX_COLOR0A0);
+    GX_SetTevOp(GX_TEVSTAGE0, GX_MODULATE);
+    s_mode = MODE_TEXTURE;
+}
+
+void draw2d_textured_rect(f32 x, f32 y, f32 w, f32 h, f32 u0, f32 v0, f32 u1, f32 v1, GXColor c)
+{
+    if (s_mode != MODE_TEXTURE)
+        return; /* nothing bound since the last untextured draw */
+    GX_Begin(GX_QUADS, GX_VTXFMT1, 4);
+    GX_Position2f32(x, y);
+    GX_Color4u8(c.r, c.g, c.b, c.a);
+    GX_TexCoord2f32(u0, v0);
+    GX_Position2f32(x + w, y);
+    GX_Color4u8(c.r, c.g, c.b, c.a);
+    GX_TexCoord2f32(u1, v0);
+    GX_Position2f32(x + w, y + h);
+    GX_Color4u8(c.r, c.g, c.b, c.a);
+    GX_TexCoord2f32(u1, v1);
+    GX_Position2f32(x, y + h);
+    GX_Color4u8(c.r, c.g, c.b, c.a);
+    GX_TexCoord2f32(u0, v1);
+    GX_End();
 }

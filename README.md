@@ -150,7 +150,18 @@ Don't want to build? Every push is built by GitHub Actions. Open the repository'
      - The **Extension** dropdown attaches a Nunchuk or Classic Controller.
      - To test swings without a real remote, map keys to **Swing** (Up, Down, Left, Right, Forward) on the **Motion Simulation** tab.
    - **Real Wii Remote:** needs Bluetooth passthrough or a Mayflash DolphinBar. See Dolphin's wiki.
-3. Exit with HOME on the Wii Remote, or Start+Z on the GameCube controller.
+3. Exit with HOME on the Wii Remote (the **Enter** key in Dolphin's default mapping), or Start+Z on the GameCube controller.
+
+Dolphin's default keyboard mapping for the Wii Remote:
+
+| Wii Remote | Key |
+|---|---|
+| Pointer | mouse |
+| A / B | left / right click |
+| D-pad | arrow keys |
+| 1 / 2 | `1` / `2` |
+| − / + | `Q` / `E` |
+| HOME | Enter |
 
 If you use the Flatpak version of Dolphin: `make dolphin DOLPHIN="flatpak run org.DolphinEmu.dolphin-emu"`.
 
@@ -183,7 +194,13 @@ Your Wii needs the **Homebrew Channel**. If it doesn't have it yet, follow <http
 
 *The current build in Dolphin (16:9).*
 
-- A dark panel with four controller tiles along the top: GameCube, Wii Remote, Wii Remote + Nunchuk, and Classic. The tile for the controller you touched last lights up.
+- Four controller tiles along the top: GameCube, Wii Remote, Wii Remote + Nunchuk, and Classic. The tile for the controller you touched last lights up.
+- Status text showing what the game sees:
+  - which controller you're using, and whether a GameCube controller and a Wii Remote are connected
+  - which actions are held
+  - stick values
+  - the pointer position
+  - the last attack and its strength
 - A blue square you can move.
 - The Wii Remote cursor.
 - A look indicator in the bottom-right corner.
@@ -214,11 +231,13 @@ Your Wii needs the **Homebrew Channel**. If it doesn't have it yet, follow <http
 | `dolphin-emu: command not found` | `sudo pacman -S dolphin-emu`, or pass `DOLPHIN=...` (see above) |
 | `make run` can't connect | The Homebrew Channel must be open on the Wii, and `WIILOAD` must hold the Wii's current IP |
 | Dolphin says it can't boot `guar.dol` | Update to the latest code and `make clean && make`. Older builds made a file that current Dolphin rejects |
+| Status shows `GameCube port 1: -` in Dolphin | Dolphin thinks the controller is unplugged. In Controllers > Port 1 > Configure, set **Device** (top left) to your gamepad, or tick **Always Connected** under Options |
+| Buttons don't respond in Dolphin | Click the Dolphin game window first; Dolphin ignores input while another window has focus |
 | No cursor in Dolphin | Move the mouse over the Dolphin window; check that Point is mapped in the Wii Remote settings |
 
 ## Using the converter
 
-Requires Python 3.9 or newer, with no extra packages yet.
+Requires Python 3.9 or newer, with no extra packages yet. Run these commands from the project folder (`cd ~/Morrowind-Wii` first).
 
 **Where your game data is:** with Steam on Linux it's usually `~/.local/share/Steam/steamapps/common/Morrowind/Data Files`. The game has to be installed in Steam, but it doesn't need to have been run. If yours is elsewhere, `find ~ -name Morrowind.esm 2>/dev/null` finds it. Save the path so the commands below are shorter:
 

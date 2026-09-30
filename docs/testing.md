@@ -38,9 +38,13 @@ Use this every time there's a new build to try. The first-time setup (installing
 
 6. **Always check these too:**
    - [ ] It boots straight to the test scene, with no error from Dolphin.
-   - [ ] The frame-time bar (bottom left) stays left of the white tick, and no red box appears next to it.
-   - [ ] Every controller type you have set up still works: moving, the pointer, attacks.
-   - [ ] HOME on the Wii Remote, or Start+Z on the GameCube controller, exits back to Dolphin.
+   - [ ] The status text lists your controllers as connected. `GameCube port 1: -` means Dolphin thinks the GameCube controller is unplugged (see Troubleshooting in the README).
+   - [ ] Pressing buttons shows them after `Held:`, and the tile for that controller lights up.
+   - [ ] Sticks change the `Move` and `Look` numbers; the pointer changes `Pointer`.
+   - [ ] The frame-time bar (bottom left) stays left of the white tick, and `missed` stays 0.
+   - [ ] HOME exits back to Dolphin (**Enter** in Dolphin's default keys), or Start+Z on the GameCube controller.
+
+   Dolphin only reads input while its game window has focus, so click it first.
 
 7. **Optional: test on your Wii.** Run `make package` and copy `dist/apps/guar/` to `apps/guar/` on the SD card. Or open the Homebrew Channel and use `make run` with `WIILOAD` set (see the README).
 

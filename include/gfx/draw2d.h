@@ -27,4 +27,11 @@ f32 draw2d_right(void);
 void draw2d_rect(f32 x, f32 y, f32 w, f32 h, GXColor color);
 void draw2d_rect_outline(f32 x, f32 y, f32 w, f32 h, f32 thickness, GXColor color);
 
+/* Textured drawing: bind a texture, then draw rectangles showing part of it
+ * (u0,v0)-(u1,v1), tinted by color (white = unchanged). The texture stays
+ * bound until draw2d_rect() or another bind. */
+void draw2d_bind_texture(GXTexObj *texture);
+void draw2d_textured_rect(f32 x, f32 y, f32 w, f32 h, f32 u0, f32 v0, f32 u1, f32 v1,
+                          GXColor color);
+
 #endif

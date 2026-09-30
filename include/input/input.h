@@ -78,5 +78,11 @@ InputDevice input_last_device(void);
 InputPointer input_pointer(void);
 
 const char *input_device_name(InputDevice device);
+const char *input_action_name(InputAction action);
+
+/* Connection status, for diagnostics: is a GameCube controller in port 1, and
+ * what is on Wii Remote channel 1 (INPUT_DEVICE_NONE when nothing is)? */
+bool input_gamecube_connected(void);
+InputDevice input_wiimote_kind(void);
 
 #endif

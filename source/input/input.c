@@ -64,6 +64,8 @@ static const u32 k_classic_map[ACTION_COUNT] = {
 static u32 s_actions_now;
 static u32 s_actions_prev;
 static InputDevice s_last_device = INPUT_DEVICE_NONE;
+static bool s_gamecube_connected;
+static InputDevice s_wiimote_kind = INPUT_DEVICE_NONE; /* what's on Wii Remote channel 1 */
 static InputPointer s_pointer;
 static f32 s_move_x, s_move_y;
 static f32 s_look_x, s_look_y;
@@ -222,6 +224,7 @@ void input_update(void)
 
     /* ---- GameCube controller, port 1 ---- */
     u32 gc_connected = PAD_ScanPads() & 1;
+    s_gamecube_connected = gc_connected != 0;
     if (gc_connected) {
         u16 held = PAD_ButtonsHeld(0);
         u16 down = PAD_ButtonsDown(0);
@@ -241,6 +244,7 @@ void input_update(void)
     WPAD_ScanPads();
     u32 exp_type = WPAD_EXP_NONE;
     bool wii_connected = (WPAD_Probe(WPAD_CHAN_0, &exp_type) == WPAD_ERR_NONE);
+    s_wiimote_kind = INPUT_DEVICE_NONE;
 
     if (wii_connected) {
         WPADData *wd = WPAD_Data(WPAD_CHAN_0);
@@ -265,6 +269,7 @@ void input_update(void)
             map = k_wiimote_map;
         }
 
+        s_wiimote_kind = kind;
         s_actions_now |= actions_from(map, held);
 
         /* Run the swing detector all the time so it keeps its sense of
@@ -368,6 +373,29 @@ InputPointer input_pointer(void)
     if (s_last_device != INPUT_DEVICE_WIIMOTE && s_last_device != INPUT_DEVICE_WIIMOTE_NUNCHUK)
         p.valid = false;
     return p;
+}
+
+bool input_gamecube_connected(void)
+{
+    return s_gamecube_connected;
+}
+
+InputDevice input_wiimote_kind(void)
+{
+    return s_wiimote_kind;
+}
+
+const char *input_action_name(InputAction action)
+{
+    static const char *const k_names[ACTION_COUNT] = {
+        [ACTION_ACTIVATE] = "Activate", [ACTION_BACK] = "Back",
+        [ACTION_MENU] = "Menu",         [ACTION_JUMP] = "Jump",
+        [ACTION_TAB_PREV] = "TabPrev",  [ACTION_TAB_NEXT] = "TabNext",
+        [ACTION_UI_UP] = "Up",          [ACTION_UI_DOWN] = "Down",
+        [ACTION_UI_LEFT] = "Left",      [ACTION_UI_RIGHT] = "Right",
+        [ACTION_ATTACK] = "Attack",     [ACTION_SYSTEM_EXIT] = "Exit",
+    };
+    return (action >= 0 && action < ACTION_COUNT) ? k_names[action] : "?";
 }
 
 const char *input_device_name(InputDevice device)
