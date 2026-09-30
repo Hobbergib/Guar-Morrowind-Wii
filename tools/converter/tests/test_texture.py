@@ -157,6 +157,56 @@ class SixteenBitTests(unittest.TestCase):
                 self.assertLessEqual(abs(x - y), 8)
 
 
+def dxt3_block(alphas, c0, c1, indices):
+    """alphas: 16 values 0-15; indices: 16 values 0-3, row by row."""
+    abits = 0
+    for i, a in enumerate(alphas):
+        abits |= a << (4 * i)
+    idx = 0
+    for i, v in enumerate(indices):
+        idx |= v << (2 * i)
+    return struct.pack("<QHHI", abits, c0, c1, idx)
+
+
+class DxtAlphaToCmprTests(unittest.TestCase):
+    def test_opaque_dxt3_becomes_exact_cmpr(self):
+        rng = random.Random(11)
+        blocks = b""
+        for _ in range(4):
+            c0, c1 = sorted((rng.randrange(65536), rng.randrange(65536)))  # c0 < c1: needs a swap
+            blocks += dxt3_block([15] * 16, c0, c1, [rng.randrange(4) for _ in range(16)])
+        tex, _ = convert(read_dds(dds(8, 8, b"DXT3", [blocks])))
+        self.assertEqual(tex.gx_format, GX_TF_CMPR)
+        self.assertFalse(tex.has_alpha)
+        self.assertEqual(decode_gx_level(tex)[2], decode_dxt("DXT3", blocks, 8, 8))
+
+    def test_cutout_dxt3_becomes_cmpr_with_one_bit_alpha(self):
+        rng = random.Random(12)
+        blocks = b""
+        for _ in range(4):
+            alphas = [rng.choice((0, 15)) for _ in range(16)]
+            c0, c1 = rng.randrange(65536), rng.randrange(65536)
+            blocks += dxt3_block(alphas, c0, c1, [rng.randrange(4) for _ in range(16)])
+        tex, _ = convert(read_dds(dds(8, 8, b"DXT3", [blocks])))
+        self.assertEqual(tex.gx_format, GX_TF_CMPR)
+        self.assertTrue(tex.has_alpha)
+
+        want = decode_dxt("DXT3", blocks, 8, 8)
+        got = decode_gx_level(tex)[2]
+        for p in range(64):
+            self.assertEqual(want[p * 4 + 3], got[p * 4 + 3], f"pixel {p} alpha")
+            if want[p * 4 + 3]:
+                # In-between colors move to the midpoint: at most a sixth of
+                # the endpoint distance, so well under half the full range.
+                for c in range(3):
+                    self.assertLessEqual(abs(want[p * 4 + c] - got[p * 4 + c]), 43)
+
+    def test_smooth_alpha_stays_rgb5a3(self):
+        blocks = dxt3_block(list(range(16)), 0xF800, 0x001F, [0] * 16) * 4
+        tex, _ = convert(read_dds(dds(8, 8, b"DXT3", [blocks])))
+        self.assertEqual(tex.gx_format, GX_TF_RGB5A3)
+
+
 class SizeAndFileTests(unittest.TestCase):
     def test_size_cap_uses_smaller_mipmaps(self):
         rng = random.Random(5)

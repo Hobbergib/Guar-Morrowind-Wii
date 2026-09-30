@@ -6,8 +6,17 @@ DXT5 (smooth alpha), and a few uncompressed ones. The Wii's GPU reads:
 * CMPR: the same compression as DXT1, with the data rearranged into 8x8
   tiles and stored big-endian. DXT1 converts to it without any quality loss.
 * RGB5A3: 16 bits per texel, either opaque 5:5:5 color or 4:4:4 color with
-  3-bit alpha. Used for textures with smooth alpha (DXT3/DXT5).
+  3-bit alpha. Used for textures with smooth alpha.
 * RGB565: 16-bit opaque color, for uncompressed opaque textures.
+
+DXT3/DXT5 textures (DXT1 color blocks plus separate alpha) also become CMPR
+when their alpha allows it, at a quarter of RGB5A3's size:
+
+* Fully opaque: the color blocks carry over exactly.
+* Cut-outs, where every texel is either solid or invisible (leaves, fences,
+  hair): CMPR's 1-bit transparency mode. That mode has only three colors
+  per block, so texels that used the two in-between colors get the midpoint
+  instead, a small color change.
 
 GX layout rules (checked against libogc's GX_GetTexBufferSize):
 
@@ -248,6 +257,63 @@ def dxt1_level_to_cmpr(data: bytes, width: int, height: int) -> bytes:
     return bytes(out)
 
 
+# Alpha at or above this counts as solid when making 1-bit cut-outs, the usual
+# alpha-test threshold.
+CUTOUT_THRESHOLD = 128
+# Alpha within this distance of 0 or 255 counts as "clearly solid or clear".
+CUTOUT_SLACK = 0x20
+
+
+def alpha_kind(rgba: bytes) -> str:
+    """'opaque', 'cutout' (every texel near-solid or near-clear), or 'smooth'."""
+    alphas = set(rgba[3::4])
+    if min(alphas) >= 255 - CUTOUT_SLACK:
+        return "opaque"
+    if all(a <= CUTOUT_SLACK or a >= 255 - CUTOUT_SLACK for a in alphas):
+        return "cutout"
+    return "smooth"
+
+
+def dxt_color_blocks_to_dxt1(fmt: str, data: bytes, width: int, height: int) -> bytes:
+    """Turns the color part of DXT3/DXT5 blocks into DXT1-style blocks that
+    CMPR can store: opaque blocks in 4-color mode (exact), blocks with clear
+    texels in 3-color mode with index 3 transparent."""
+    bw, bh = max(1, (width + 3) // 4), max(1, (height + 3) // 4)
+    out = bytearray()
+    for block_index in range(bw * bh):
+        block = data[block_index * 16 : block_index * 16 + 16]
+        if fmt == "DXT3":
+            bits = int.from_bytes(block[:8], "little")
+            alpha = [((bits >> (4 * i)) & 15) * 17 for i in range(16)]
+        else:
+            alpha = _dxt_alpha5(block[:8])
+        c0, c1, idx = struct.unpack("<HHI", block[8:16])
+        indices = [(idx >> (2 * i)) & 3 for i in range(16)]
+        clear = [a < CUTOUT_THRESHOLD for a in alpha]
+
+        if not any(clear):
+            # 4-color mode needs c0 > c1. Swapping the endpoints also swaps
+            # which index means which color: 0<->1 and 2<->3.
+            if c0 < c1:
+                c0, c1 = c1, c0
+                indices = [i ^ 1 for i in indices]
+            elif c0 == c1:
+                indices = [0] * 16  # all four colors are the same anyway
+        else:
+            # 3-color mode needs c0 <= c1. The two in-between colors (2, 3)
+            # become the midpoint (2); clear texels use index 3.
+            if c0 > c1:
+                c0, c1 = c1, c0
+                indices = [i ^ 1 if i < 2 else i for i in indices]
+            indices = [3 if clear[i] else (2 if indices[i] >= 2 else indices[i]) for i in range(16)]
+
+        packed = 0
+        for i, index in enumerate(indices):
+            packed |= index << (2 * i)
+        out += struct.pack("<HHI", c0, c1, packed)
+    return bytes(out)
+
+
 def _texel_5a3(r: int, g: int, b: int, a: int) -> int:
     if a >= 0xE0:  # opaque enough for the 5:5:5 mode, which has better color
         return 0x8000 | ((r >> 3) << 10) | ((g >> 3) << 5) | (b >> 3)
@@ -333,10 +399,22 @@ def convert(image: DdsImage, max_size: int = 512) -> tuple[GxTexture, list[str]]
         )
 
     levels = range(first, len(image.levels))
+    kind = None  # for DXT3/DXT5: can it be CMPR?
+    if image.format in ("DXT3", "DXT5"):
+        kind = alpha_kind(level_rgba(image, first))
+
     if image.format == "DXT1":
         gx_format = GX_TF_CMPR
         has_alpha = _dxt1_has_alpha(image.levels[first])
         chunks = [dxt1_level_to_cmpr(image.levels[i], *image.level_size(i)) for i in levels]
+    elif kind in ("opaque", "cutout"):
+        gx_format = GX_TF_CMPR
+        has_alpha = kind == "cutout"
+        chunks = []
+        for i in levels:
+            w, h = image.level_size(i)
+            blocks = dxt_color_blocks_to_dxt1(image.format, image.levels[i], w, h)
+            chunks.append(dxt1_level_to_cmpr(blocks, w, h))
     else:
         rgbas = [level_rgba(image, i) for i in levels]
         has_alpha = any(a != 255 for a in rgbas[0][3::4])

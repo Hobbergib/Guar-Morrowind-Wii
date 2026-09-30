@@ -231,7 +231,7 @@ Your Wii needs the **Homebrew Channel**. If it doesn't have it yet, follow <http
 | `dolphin-emu: command not found` | `sudo pacman -S dolphin-emu`, or pass `DOLPHIN=...` (see above) |
 | `make run` can't connect | The Homebrew Channel must be open on the Wii, and `WIILOAD` must hold the Wii's current IP |
 | Dolphin says it can't boot `guar.dol` | Update to the latest code and `make clean && make`. Older builds made a file that current Dolphin rejects |
-| Status shows `GameCube port 1: -` in Dolphin | Dolphin thinks the controller is unplugged. In Controllers > Port 1 > Configure, set **Device** (top left) to your gamepad, or tick **Always Connected** under Options |
+| Status shows `GameCube ports: -` in Dolphin | Dolphin thinks the controller is unplugged. In Controllers > Port 1 > Configure, set **Device** (top left) to your gamepad, or tick **Always Connected** under Options |
 | Buttons don't respond in Dolphin | Click the Dolphin game window first; Dolphin ignores input while another window has focus |
 | Dolphin seems frozen after switching windows | Check whether the CPU/GPU numbers at the bottom still change. If they do, the game is running and Dolphin has stopped passing input, a known Dolphin-on-Linux issue. Tick **Background Input** in Dolphin's Controllers window |
 | No cursor in Dolphin | Move the mouse over the Dolphin window; check that Point is mapped in the Wii Remote settings |
@@ -273,7 +273,15 @@ python tools/converter/guarconv.py texture preview converted/test.gtx converted/
 xdg-open "$PWD/converted/test.png"
 ```
 
-`texture convert` reads straight from the game's archives (base game archives first, and loose files win, as in the game). DXT1 textures become CMPR with no quality loss. Textures with smooth alpha become RGB5A3. Anything larger than 512×512 is reduced using its own smaller mipmaps (`--max-size` changes the limit). The preview PNG shows exactly what the Wii will display. `converted/` is gitignored. The file format is described in [docs/formats.md](docs/formats.md).
+`texture convert` reads straight from the game's archives (base game archives first, and loose files win, as in the game). The Wii's compact CMPR format (4 bits per texel) is used for:
+
+- DXT1 textures, with no quality loss
+- opaque DXT3/DXT5 textures, also with no quality loss
+- cut-outs, where every texel is solid or invisible (leaves, fences), with a slight color change on a few texels
+
+Only textures with smooth transparency use the larger RGB5A3.
+
+Anything larger than 512×512 is reduced using its own smaller mipmaps (`--max-size` changes the limit). The preview PNG shows exactly what the Wii will display. `converted/` is gitignored. The file format is described in [docs/formats.md](docs/formats.md).
 
 `plugins merge` reports what each file adds, changes, and deletes, and lists records that several plugins change (where load order matters). `--out` writes the merged result as one `.esp` for checking in OpenMW-CS.
 

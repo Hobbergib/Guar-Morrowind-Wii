@@ -24,6 +24,7 @@ from __future__ import annotations
 import argparse
 import concurrent.futures
 import io
+import os
 import sys
 import time
 from collections import defaultdict
@@ -388,7 +389,7 @@ def _texture_worker(job: tuple[str, int]) -> dict:
     return {
         "name": name,
         "in_format": image.format,
-        "out_format": tex.format_name,
+        "out_format": tex.format_name + (" (cut-out)" if tex.has_alpha else ""),
         "in_bytes": len(data),
         "out_bytes": len(tex.data),
         "warnings": warnings,
@@ -440,7 +441,7 @@ def cmd_texture_check(args: argparse.Namespace) -> int:
     elapsed = time.time() - start
     print(f"{len(results)} textures in {elapsed:.0f} s: {len(ok)} converted, {len(failed)} failed")
     for kind, count in sorted(kinds.items(), key=lambda kv: -kv[1]):
-        print(f"  {kind:<18} {count:>6}")
+        print(f"  {kind:<28} {count:>6}")
     total_in = sum(r["in_bytes"] for r in ok)
     total_out = sum(r["out_bytes"] for r in ok)
     print(f"  size: {human_size(total_in)} as DDS -> {human_size(total_out)} for the Wii")
@@ -606,6 +607,11 @@ def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     try:
         return args.func(args)
+    except BrokenPipeError:
+        # The output was cut short on purpose, e.g. by '| head'. Point stdout
+        # at nothing so Python doesn't complain while exiting.
+        os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stdout.fileno())
+        return 0
     except (BsaError, EsmError, LoadOrderError, TextureError, OSError) as e:
         print(f"error: {e}", file=sys.stderr)
         return 1
