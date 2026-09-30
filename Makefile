@@ -152,7 +152,8 @@ endif # SKIP_WII_BUILD
 #---------------------------------------------------------------------------------
 # Targets that don't need devkitPro
 #---------------------------------------------------------------------------------
-C_SOURCES = $(shell git ls-files '*.c' '*.h')
+# Tracked files plus new ones not yet committed (but not gitignored ones).
+C_SOURCES = $(shell git ls-files --cached --others --exclude-standard '*.c' '*.h')
 
 # Formatters are pinned so every contributor gets identical output. They're
 # installed into a private virtualenv (.tools/) on first use.

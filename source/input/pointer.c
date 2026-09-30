@@ -3,10 +3,10 @@
 
 #include "input/pointer.h"
 
-#define SMOOTHING   0.35f /* 0..1 per frame; higher is snappier but noisier */
-#define DEADZONE    1.5f  /* pixels; ignore jitter smaller than this */
-#define GRACE       20    /* frames to hold the last position after tracking drops */
-#define OVERSHOOT   0.25f /* furthest tracked past an edge, as a fraction of the canvas */
+#define SMOOTHING 0.35f /* 0..1 per frame; higher is snappier but noisier */
+#define DEADZONE  1.5f  /* pixels; ignore jitter smaller than this */
+#define GRACE     20    /* frames to hold the last position after tracking drops */
+#define OVERSHOOT 0.25f /* furthest tracked past an edge, as a fraction of the canvas */
 
 static float clampf(float v, float lo, float hi)
 {
