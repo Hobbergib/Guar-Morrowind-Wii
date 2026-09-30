@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """guarconv - offline converter from Morrowind data to Guar's Wii formats.
 
-Right now it only inspects BSA archives. Conversion stages (textures to CMPR,
-meshes to display lists, audio to DSP ADPCM, cell packing) get added here as
+Right now it inspects BSA archives and content files, and merges a load
+order of masters and plugins. Conversion stages (textures to CMPR, meshes to
+display lists, audio to DSP ADPCM, cell packing) get added here as
 subcommands as the engine grows.
 
 Examples:
@@ -10,6 +11,12 @@ Examples:
     python tools/converter/guarconv.py bsa stats gamedata/Morrowind.bsa
     python tools/converter/guarconv.py bsa extract gamedata/Morrowind.bsa \\
         "meshes\\f\\flora_tree_ai_01.nif" out.nif
+    python tools/converter/guarconv.py esm info gamedata/MyMod.esp
+    python tools/converter/guarconv.py plugins merge --data gamedata \\
+        Morrowind.esm Tribunal.esm Bloodmoon.esm MyMod.esp
+    python tools/converter/guarconv.py plugins merge --openmw-cfg ~/.config/openmw/openmw.cfg
+    python tools/converter/guarconv.py data which --openmw-cfg openmw.cfg \\
+        "textures\\tx_rock_01.dds"
 """
 
 from __future__ import annotations
@@ -22,6 +29,9 @@ from pathlib import Path, PureWindowsPath
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from bsa import BsaArchive, BsaError  # noqa: E402
+from esm import ContentFile, EsmError, write_content_file  # noqa: E402
+from loadorder import LoadOrderError, flatten, merge  # noqa: E402
+from vfs import Vfs  # noqa: E402
 
 
 def human_size(n: float) -> str:
@@ -71,6 +81,170 @@ def cmd_bsa_extract(args: argparse.Namespace) -> int:
     return 0
 
 
+# ---- content files and load order -----------------------------------------
+
+def cmd_esm_info(args: argparse.Namespace) -> int:
+    cf = ContentFile.load(args.file)
+    h = cf.header
+    print(f"{cf.name}: format {h.version:.2f}, {len(cf.records)} records")
+    if h.author:
+        print(f"  author:      {h.author}")
+    if h.description:
+        print(f"  description: {h.description.splitlines()[0] if h.description else ''}")
+    for master, _size in h.masters:
+        print(f"  master:      {master}")
+    counts: dict[str, int] = defaultdict(int)
+    for rec in cf.records:
+        counts[rec.type] += 1
+    for rtype in sorted(counts, key=counts.get, reverse=True):
+        print(f"  {rtype:<6} {counts[rtype]:>7}")
+    return 0
+
+
+def _unquote_cfg(value: str) -> str:
+    """openmw.cfg paths may be quoted, with & as the escape character."""
+    value = value.strip()
+    if len(value) >= 2 and value[0] == '"':
+        out, i = [], 1
+        while i < len(value) and value[i] != '"':
+            if value[i] == "&" and i + 1 < len(value):
+                i += 1
+            out.append(value[i])
+            i += 1
+        return "".join(out)
+    return value
+
+
+def parse_openmw_cfg(path: Path) -> tuple[list[Path], list[str], list[str]]:
+    """Returns (data directories, content files, archives), each in order."""
+    data_dirs: list[Path] = []
+    content: list[str] = []
+    archives: list[str] = []
+    local: Path | None = None
+    for raw in path.read_text(encoding="utf-8", errors="replace").splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, value = (part.strip() for part in line.split("=", 1))
+        if key == "data":
+            data_dirs.append(Path(_unquote_cfg(value)).expanduser())
+        elif key == "data-local":
+            local = Path(_unquote_cfg(value)).expanduser()
+        elif key == "content":
+            content.append(value)
+        elif key == "fallback-archive":
+            archives.append(value)
+    if local is not None:
+        data_dirs.append(local)  # data-local always comes last
+    return data_dirs, content, archives
+
+
+def find_in_dirs(name: str, dirs: list[Path]) -> Path | None:
+    """Finds a file by case-insensitive name; later directories win."""
+    candidate = Path(name)
+    if candidate.is_file():
+        return candidate
+    lowered = name.lower()
+    for d in reversed(dirs):
+        if not d.is_dir():
+            continue
+        for entry in d.iterdir():
+            if entry.name.lower() == lowered and entry.is_file():
+                return entry
+    return None
+
+
+def _load_order_inputs(args: argparse.Namespace) -> tuple[list[Path], list[str], list[str]]:
+    data_dirs = [Path(d) for d in (args.data or [])]
+    content = list(args.files or [])
+    archives = list(getattr(args, "archive", None) or [])
+    if args.openmw_cfg:
+        cfg_dirs, cfg_content, cfg_archives = parse_openmw_cfg(Path(args.openmw_cfg).expanduser())
+        data_dirs = cfg_dirs + data_dirs
+        content = content or cfg_content
+        archives = cfg_archives + archives
+    return data_dirs, content, archives
+
+
+def cmd_plugins_merge(args: argparse.Namespace) -> int:
+    data_dirs, content, _archives = _load_order_inputs(args)
+    if not content:
+        print("error: no content files given (list them, or use --openmw-cfg)", file=sys.stderr)
+        return 1
+
+    files = []
+    for name in content:
+        path = find_in_dirs(name, data_dirs)
+        if path is None:
+            print(f"error: can't find {name}", file=sys.stderr)
+            return 1
+        files.append(ContentFile.load(path))
+
+    world = merge(files, allow_missing_masters=args.allow_missing_masters)
+
+    print(f"Load order ({len(files)} files):")
+    for i, (cf, st) in enumerate(zip(world.files, world.stats)):
+        refs = f"refs +{st.refs_added} ~{st.refs_changed} -{st.refs_deleted}"
+        infos = f"responses +{st.infos_added} ~{st.infos_changed} -{st.infos_deleted}"
+        print(f"  [{i:>2}] {cf.name:<32} records +{st.added} ~{st.overridden} -{st.deleted}; "
+              f"{refs}; {infos}" + (f"; skipped {st.skipped}" if st.skipped else ""))
+
+    counts = world.type_counts()
+    print("Merged world:")
+    for rtype in sorted(counts, key=counts.get, reverse=True):
+        print(f"  {rtype:<6} {counts[rtype]:>7}")
+    refs = sum(len(c.refs) for c in world.cells.values())
+    print(f"  references: {refs} ({world.moved_ref_count()} moved)")
+
+    conflicts = world.conflicts()
+    if conflicts and args.conflicts > 0:
+        print(f"Records changed by more than one file ({len(conflicts)}; showing {min(len(conflicts), args.conflicts)}):")
+        for key, sources in conflicts[:args.conflicts]:
+            chain = " -> ".join(world.files[i].name for i in sources)
+            print(f"  {' '.join(str(k) for k in key)}: {chain}")
+
+    for w in world.warnings[:50]:
+        print(f"warning: {w}", file=sys.stderr)
+    if len(world.warnings) > 50:
+        print(f"warning: ...and {len(world.warnings) - 50} more", file=sys.stderr)
+
+    if args.out:
+        header, records = flatten(world)
+        write_content_file(args.out, header, records)
+        print(f"wrote {args.out} ({len(records)} records)")
+    return 0
+
+
+def cmd_data_which(args: argparse.Namespace) -> int:
+    data_dirs, _content, archives = _load_order_inputs(args)
+    vfs = Vfs()
+    for name in archives:
+        path = find_in_dirs(name, data_dirs)
+        if path is None:
+            print(f"error: can't find archive {name}", file=sys.stderr)
+            return 1
+        vfs.add_archive(path)
+    for d in data_dirs:
+        if d.is_dir():
+            vfs.add_dir(d)
+    status = 0
+    for name in args.names:
+        src = vfs.find(name)
+        if src is None:
+            print(f"{name}: not found")
+            status = 1
+        else:
+            print(f"{name}: {src.kind} {src.path}")
+    return status
+
+
+def _add_load_order_args(p: argparse.ArgumentParser) -> None:
+    p.add_argument("--data", action="append", metavar="DIR",
+                   help="data directory to search (repeatable; later wins)")
+    p.add_argument("--openmw-cfg", metavar="FILE",
+                   help="take data directories, content files, and archives from an openmw.cfg")
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="guarconv", description=__doc__.splitlines()[0])
     sub = parser.add_subparsers(dest="command", required=True)
@@ -93,6 +267,37 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("output")
     p.set_defaults(func=cmd_bsa_extract)
 
+    esm = sub.add_parser("esm", help="inspect content files (.esm/.esp)")
+    esm_sub = esm.add_subparsers(dest="esm_command", required=True)
+
+    p = esm_sub.add_parser("info", help="header, masters, and record counts")
+    p.add_argument("file")
+    p.set_defaults(func=cmd_esm_info)
+
+    plugins = sub.add_parser("plugins", help="work with a load order of masters and plugins")
+    plugins_sub = plugins.add_subparsers(dest="plugins_command", required=True)
+
+    p = plugins_sub.add_parser("merge", help="apply a load order and report what each file changes")
+    p.add_argument("files", nargs="*", help="content files in load order (masters first)")
+    _add_load_order_args(p)
+    p.add_argument("--allow-missing-masters", action="store_true",
+                   help="warn instead of failing when a plugin's master isn't loaded")
+    p.add_argument("--conflicts", type=int, default=20, metavar="N",
+                   help="list up to N records changed by several files (default 20)")
+    p.add_argument("--out", metavar="FILE",
+                   help="also write the merged result as one .esp (for checking in other tools)")
+    p.set_defaults(func=cmd_plugins_merge)
+
+    data = sub.add_parser("data", help="look up game data across data directories and archives")
+    data_sub = data.add_subparsers(dest="data_command", required=True)
+
+    p = data_sub.add_parser("which", help="show which directory or archive provides a file")
+    p.add_argument("names", nargs="+", help="paths like textures\\tx_rock_01.dds")
+    _add_load_order_args(p)
+    p.add_argument("--archive", action="append", metavar="BSA",
+                   help="BSA to include (repeatable; later wins; loose files still win)")
+    p.set_defaults(func=cmd_data_which)
+
     return parser
 
 
@@ -100,7 +305,7 @@ def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     try:
         return args.func(args)
-    except (BsaError, OSError) as e:
+    except (BsaError, EsmError, LoadOrderError, OSError) as e:
         print(f"error: {e}", file=sys.stderr)
         return 1
 
