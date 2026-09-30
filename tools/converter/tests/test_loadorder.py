@@ -375,6 +375,20 @@ class OpenMwCfgTests(TempFiles):
         self.assertEqual(content, ["Morrowind.esm", "MyMod.esp"])
         self.assertEqual(archives, ["Morrowind.bsa"])
 
+    def test_data_which_command(self):
+        data = self.dir / "Data Files"
+        (data / "textures").mkdir(parents=True)
+        (data / "textures" / "loose.dds").write_bytes(b"x")
+        write_bsa(data / "Morrowind.bsa", {"textures\\packed.dds": b"y"})
+        report = io.StringIO()
+        with contextlib.redirect_stdout(report):
+            status = guarconv.main(
+                ["data", "which", "--data", str(data), "textures/loose.dds", "textures/packed.dds"]
+            )
+        self.assertEqual(status, 0)
+        self.assertIn("dir", report.getvalue())
+        self.assertIn("Morrowind.bsa", report.getvalue())
+
     def test_check_command(self):
         good = self.dir / "Good.esp"
         write_content_file(good, Header(), [weapon("iron sword", 5)])

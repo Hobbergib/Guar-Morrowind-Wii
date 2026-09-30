@@ -175,7 +175,7 @@ Both the Wii and Dolphin support a USB keyboard (in Dolphin: Config > Wii > "Con
 The smallest end-to-end slice of the real pipeline: one static model and its texture, from the player's own game data, drawn by the engine at a steady frame rate.
 
 1. [x] **Frame timer.** Measures CPU and GPU time per frame, the worst frame, and missed refreshes, and shows them as a bar (`core/frametime`, `gfx/perfbar`).
-2. **Converter: textures.** Read DDS files and write a Wii texture: DXT1 maps almost directly to the Wii's CMPR format, and textures with alpha become RGB5A3. Mipmaps are kept and oversized textures are capped. Test with the public-domain (CC0) textures from OpenMW's example suite.
+2. [x] **Converter: textures** (`texture.py`, `guarconv texture`). Read DDS files and write a Wii texture: DXT1 maps almost directly to the Wii's CMPR format, and textures with alpha become RGB5A3. Mipmaps are kept and oversized textures are capped. Test with the public-domain (CC0) textures from OpenMW's example suite.
 3. **Converter: static meshes.** Read the NIF parts a static object needs (nodes, triangle shapes, texture properties). Flatten the node transforms and merge geometry that shares a material. Then write a small Guar model file with compact vertex formats (16-bit fixed-point positions, 8-bit normals) and a ready-to-run GX display list per material.
 4. **Engine: file loading.** Read converted files from the SD card (`sd:/guar/`), using Dolphin's SD card folder when emulating.
 5. **Engine: 3D basics.** A perspective camera, one textured and lit material setup, and a fly camera driven by the existing input (sticks, or Wii Remote pointer turning).

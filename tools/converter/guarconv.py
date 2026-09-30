@@ -39,6 +39,15 @@ from esm import (  # noqa: E402
     write_record,
 )
 from loadorder import LoadOrderError, flatten, merge  # noqa: E402
+from texture import (  # noqa: E402
+    TextureError,
+    convert,
+    decode_gx_level,
+    read_dds,
+    read_gtx,
+    write_gtx,
+    write_png,
+)
 from vfs import Vfs  # noqa: E402
 
 
@@ -210,7 +219,7 @@ def find_in_dirs(name: str, dirs: list[Path]) -> Path | None:
 
 def _load_order_inputs(args: argparse.Namespace) -> tuple[list[Path], list[str], list[str]]:
     data_dirs = [Path(d) for d in (args.data or [])]
-    content = list(args.files or [])
+    content = list(getattr(args, "files", None) or [])
     archives = list(getattr(args, "archive", None) or [])
     if args.openmw_cfg:
         cfg_dirs, cfg_content, cfg_archives = parse_openmw_cfg(Path(args.openmw_cfg).expanduser())
@@ -272,18 +281,42 @@ def cmd_plugins_merge(args: argparse.Namespace) -> int:
     return 0
 
 
-def cmd_data_which(args: argparse.Namespace) -> int:
+# The base game's archives load first, in this order; other archives follow.
+BASE_ARCHIVES = ["morrowind.bsa", "tribunal.bsa", "bloodmoon.bsa"]
+
+
+def default_archives(data_dirs: list[Path]) -> list[str]:
+    """Every .bsa in the data directories, base game archives first."""
+    found = {}
+    for d in data_dirs:
+        if d.is_dir():
+            for entry in d.iterdir():
+                if entry.suffix.lower() == ".bsa":
+                    found.setdefault(entry.name.lower(), entry.name)
+    base = [found[n] for n in BASE_ARCHIVES if n in found]
+    others = sorted(name for key, name in found.items() if key not in BASE_ARCHIVES)
+    return base + others
+
+
+def build_vfs(args: argparse.Namespace) -> Vfs:
+    """The game's files as the engine would see them: loose files over archives."""
     data_dirs, _content, archives = _load_order_inputs(args)
+    if not archives:
+        archives = default_archives(data_dirs)
     vfs = Vfs()
     for name in archives:
         path = find_in_dirs(name, data_dirs)
         if path is None:
-            print(f"error: can't find archive {name}", file=sys.stderr)
-            return 1
+            raise OSError(f"can't find archive {name}")
         vfs.add_archive(path)
     for d in data_dirs:
         if d.is_dir():
             vfs.add_dir(d)
+    return vfs
+
+
+def cmd_data_which(args: argparse.Namespace) -> int:
+    vfs = build_vfs(args)
     status = 0
     for name in args.names:
         src = vfs.find(name)
@@ -293,6 +326,62 @@ def cmd_data_which(args: argparse.Namespace) -> int:
         else:
             print(f"{name}: {src.kind} {src.path}")
     return status
+
+
+# ---- textures ------------------------------------------------------------------
+
+
+def read_game_file(name: str, args: argparse.Namespace) -> tuple[str, bytes]:
+    """Reads a file from disk, or from the game data (loose files and BSAs)
+    when --data or --openmw-cfg is given. Returns (display name, bytes)."""
+    path = Path(name)
+    if path.is_file():
+        return path.name, path.read_bytes()
+    if not (args.data or args.openmw_cfg):
+        raise OSError(f"{name}: no such file (use --data to read from the game's data)")
+    vfs = build_vfs(args)
+    for candidate in (name, "textures\\" + name):
+        if candidate in vfs:
+            return candidate, vfs.read(candidate)
+    raise OSError(f"{name}: not found in the game data")
+
+
+def cmd_texture_convert(args: argparse.Namespace) -> int:
+    name, data = read_game_file(args.input, args)
+    image = read_dds(data, name)
+    tex, warnings = convert(image, max_size=args.max_size)
+    out = Path(args.output)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_bytes(write_gtx(tex))
+    print(
+        f"{name}: {image.format} {image.width}x{image.height} ({len(image.levels)} levels) -> "
+        f"{tex.format_name} {tex.width}x{tex.height} ({tex.levels} levels), "
+        f"{human_size(len(tex.data))}{', alpha' if tex.has_alpha else ''}"
+    )
+    for w in warnings:
+        print(f"  note: {w}")
+    print(f"wrote {out}")
+    return 0
+
+
+def cmd_texture_info(args: argparse.Namespace) -> int:
+    tex = read_gtx(Path(args.file).read_bytes(), args.file)
+    print(
+        f"{args.file}: {tex.format_name} {tex.width}x{tex.height}, {tex.levels} levels, "
+        f"{human_size(len(tex.data))}{', alpha' if tex.has_alpha else ''}"
+    )
+    return 0
+
+
+def cmd_texture_preview(args: argparse.Namespace) -> int:
+    tex = read_gtx(Path(args.input).read_bytes(), args.input)
+    if not 0 <= args.level < tex.levels:
+        print(f"error: {args.input} has levels 0 to {tex.levels - 1}", file=sys.stderr)
+        return 1
+    width, height, rgba = decode_gx_level(tex, args.level)
+    Path(args.output).write_bytes(write_png(width, height, rgba))
+    print(f"wrote {args.output} ({width}x{height}, as the Wii will show it)")
+    return 0
 
 
 def _add_load_order_args(p: argparse.ArgumentParser) -> None:
@@ -383,6 +472,35 @@ def build_parser() -> argparse.ArgumentParser:
     )
     p.set_defaults(func=cmd_data_which)
 
+    tex = sub.add_parser("texture", help="convert textures to the Wii's formats")
+    tex_sub = tex.add_subparsers(dest="texture_command", required=True)
+
+    p = tex_sub.add_parser("convert", help="convert a DDS texture to a .gtx file")
+    p.add_argument(
+        "input",
+        help="a .dds file, or with --data a path in the game data like textures\\tx_rock_01.dds",
+    )
+    p.add_argument("output", help="the .gtx file to write")
+    _add_load_order_args(p)
+    p.add_argument(
+        "--max-size",
+        type=int,
+        default=512,
+        metavar="N",
+        help="largest width or height to keep, using smaller mipmaps (default 512)",
+    )
+    p.set_defaults(func=cmd_texture_convert)
+
+    p = tex_sub.add_parser("info", help="describe a .gtx file")
+    p.add_argument("file")
+    p.set_defaults(func=cmd_texture_info)
+
+    p = tex_sub.add_parser("preview", help="decode a .gtx file to a PNG, as the Wii will show it")
+    p.add_argument("input")
+    p.add_argument("output", help="the .png file to write")
+    p.add_argument("--level", type=int, default=0, help="mipmap level (default 0, the largest)")
+    p.set_defaults(func=cmd_texture_preview)
+
     return parser
 
 
@@ -390,7 +508,7 @@ def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     try:
         return args.func(args)
-    except (BsaError, EsmError, LoadOrderError, OSError) as e:
+    except (BsaError, EsmError, LoadOrderError, TextureError, OSError) as e:
         print(f"error: {e}", file=sys.stderr)
         return 1
 

@@ -260,8 +260,15 @@ python tools/converter/guarconv.py plugins merge --openmw-cfg ~/.config/openmw/o
 python tools/converter/guarconv.py plugins merge --openmw-cfg openmw.cfg --out merged.esp
 
 # Which mod provides an asset
-python tools/converter/guarconv.py data which --openmw-cfg openmw.cfg "textures\\tx_rock_01.dds"
+python tools/converter/guarconv.py data which --data "$MW" "textures\\tx_rock_01.dds"
+
+# Textures: convert to the Wii's format, then preview the result as a PNG
+python tools/converter/guarconv.py bsa list "$MW/Morrowind.bsa" --ext .dds | head -20
+python tools/converter/guarconv.py texture convert --data "$MW" tx_rock_01.dds converted/tx_rock_01.gtx
+python tools/converter/guarconv.py texture preview converted/tx_rock_01.gtx converted/tx_rock_01.png
 ```
+
+`texture convert` reads straight from the game's archives (base game archives first, and loose files win, as in the game). DXT1 textures become CMPR with no quality loss. Textures with smooth alpha become RGB5A3. Anything larger than 512×512 is reduced using its own smaller mipmaps (`--max-size` changes the limit). The preview PNG shows exactly what the Wii will display. `converted/` is gitignored. The file format is described in [docs/formats.md](docs/formats.md).
 
 `plugins merge` reports what each file adds, changes, and deletes, and lists records that several plugins change (where load order matters). `--out` writes the merged result as one `.esp` for checking in OpenMW-CS.
 
