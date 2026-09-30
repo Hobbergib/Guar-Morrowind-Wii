@@ -24,7 +24,9 @@ How we keep it:
 
 ## Ideas borrowed from OpenMW
 
-[OpenMW](https://gitlab.com/OpenMW/openmw) solves many of the same problems on PCs. These techniques carry over, adapted to the Wii. OpenMW is GPL-3.0: read it for ideas and file-format details, but don't copy its code into this project unless the project adopts GPL-3.0.
+[OpenMW](https://gitlab.com/OpenMW/openmw) solves many of the same problems, and since both projects are GPL-3.0, its code can be adapted here (see CONTRIBUTING.md).
+
+OpenMW is built for modern PCs, though: several CPU cores, programmable shaders, and gigabytes of RAM. What transfers best is its **knowledge**: exact file formats (NIF, ESM, BSA) and the game's rules as the original engine applies them. Its **runtime designs** only carry over when they fit a single-core CPU, a fixed-function GPU, and 88 MB of RAM. The Xbox edition (below) is often the better model for those.
 
 | OpenMW technique | Where in OpenMW | Guar version |
 |---|---|---|
@@ -36,6 +38,28 @@ How we keep it:
 | **Small feature culling**: skip objects smaller than a couple of pixels | `[Camera] small feature culling` | Per-object screen-size check; distant clutter is dropped |
 | **Resource cache with expiry**: meshes and textures stay cached for a few seconds after last use | `components/resource/*`; `[Cells] cache expiry delay` | Shared asset cache in MEM2 with LRU eviction (see Memory plan) |
 | **Async physics** on worker threads | `[Physics] async num threads` | The Wii has a single CPU core, so not directly. Instead keep collision simple: pre-built, simplified collision from the converter |
+
+## Lessons from the Xbox edition
+
+Morrowind's 2002 Xbox release ran on hardware close to the Wii's, so its trade-offs are a better guide than a modern PC engine's.
+
+| | Original Xbox | Wii |
+|---|---|---|
+| CPU | 733 MHz Pentium III | 729 MHz PowerPC (Broadway) |
+| RAM | 64 MB, shared | 88 MB: 24 MB fast MEM1 + 64 MB MEM2 |
+| GPU | NV2A, programmable shaders | Hollywood, fixed-function (TEV stages, no shaders) |
+
+What it did, and what Guar takes from it:
+
+- **Controller-first menus.** Selection moved block by block with the controller instead of a mouse cursor. Guar's UI works the same way (see UI): a D-pad focus grid, with the Wii Remote pointer as an extra option.
+- **Analog walking.** How far you push the stick decided between walking and running, with no always-run toggle. Guar's movement already comes from the stick as -1..1, so this is how it will work.
+- **Shorter view distance, closer fog.** Guar does the same, but uses the converter to add cheap pre-merged distant scenery within the frame budget.
+- **Memory pressure.** On a very long load, the Xbox version sometimes secretly rebooted the console to clear its memory, as Todd Howard later explained. Guar's memory design is meant to make that unnecessary. Streamed content lives in arenas that are reset whole, so loading a save or changing area can't leave memory fragmented.
+- **Saving only through the menu.** The Xbox had no quick save. Guar can offer quick save, since saves go to the SD card.
+
+The Wii has no programmable shaders, which the Xbox did have. Effects like the Xbox's water need to be rebuilt from TEV stages and EFB copies.
+
+If you own the Xbox version or its manual, screenshots or video of its menus would help when designing Guar's UI.
 
 ## Memory plan
 
@@ -132,7 +156,7 @@ Both the Wii and Dolphin support a USB keyboard (in Dolphin: Config > Wii > "Con
 
 The smallest end-to-end slice of the real pipeline: one static model and its texture, from the player's own game data, drawn by the engine at a steady frame rate.
 
-1. **Frame timer.** Measure CPU time per frame and show it as a bar, so performance is visible from the start.
+1. [x] **Frame timer.** Measures CPU and GPU time per frame, the worst frame, and missed refreshes, and shows them as a bar (`core/frametime`, `gfx/perfbar`).
 2. **Converter: textures.** Read DDS files and write a Wii texture: DXT1 maps almost directly to the Wii's CMPR format, and textures with alpha become RGB5A3. Mipmaps are kept. Test with the public-domain (CC0) textures from OpenMW's example suite.
 3. **Converter: static meshes.** Read the NIF parts a static object needs (nodes, triangle shapes, texture properties). Flatten the node transforms, then write a small Guar model file: big-endian positions, normals and UVs, plus a ready-to-run GX display list per texture.
 4. **Engine: file loading.** Read converted files from the SD card (`sd:/guar/`), using Dolphin's SD card folder when emulating.

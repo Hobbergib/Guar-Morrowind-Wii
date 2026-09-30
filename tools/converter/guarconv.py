@@ -22,6 +22,7 @@ Examples:
 from __future__ import annotations
 
 import argparse
+import io
 import sys
 from collections import defaultdict
 from pathlib import Path, PureWindowsPath
@@ -29,7 +30,14 @@ from pathlib import Path, PureWindowsPath
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from bsa import BsaArchive, BsaError  # noqa: E402
-from esm import ContentFile, EsmError, write_content_file  # noqa: E402
+from esm import (  # noqa: E402
+    ContentFile,
+    EsmError,
+    iter_records,
+    record_key,
+    write_content_file,
+    write_record,
+)
 from loadorder import LoadOrderError, flatten, merge  # noqa: E402
 from vfs import Vfs  # noqa: E402
 
@@ -100,6 +108,51 @@ def cmd_esm_info(args: argparse.Namespace) -> int:
     for rtype in sorted(counts, key=counts.get, reverse=True):
         print(f"  {rtype:<6} {counts[rtype]:>7}")
     return 0
+
+
+def check_content_file(path: Path) -> list[str]:
+    """Checks that the reader understands a content file completely.
+
+    Returns a list of problems (empty when the file is fine): the file must
+    read back byte for byte after being parsed and written again, and every
+    record must have an ID the load order merge can use.
+    """
+    raw = path.read_bytes()
+    records = list(iter_records(io.BytesIO(raw), path.name))
+
+    rewritten = io.BytesIO()
+    for rec in records:
+        write_record(rewritten, rec)
+
+    problems = []
+    if rewritten.getvalue() != raw:
+        problems.append("does not read back byte for byte after parsing")
+
+    no_id: dict[str, int] = defaultdict(int)
+    for rec in records[1:]:  # records[0] is the TES3 header
+        if rec.type != "DIAL" and record_key(rec) is None:
+            no_id[rec.type] += 1
+    for rtype, count in sorted(no_id.items()):
+        problems.append(f"{count} {rtype} record(s) have no ID the merge can use")
+    return problems
+
+
+def cmd_esm_check(args: argparse.Namespace) -> int:
+    failed = 0
+    for name in args.files:
+        path = Path(name)
+        try:
+            problems = check_content_file(path)
+        except (EsmError, OSError) as e:
+            problems = [str(e)]
+        if problems:
+            failed += 1
+            for problem in problems:
+                print(f"FAIL {path.name}: {problem}")
+        else:
+            print(f"ok   {path.name}")
+    print(f"{len(args.files) - failed} of {len(args.files)} file(s) ok")
+    return 1 if failed else 0
 
 
 def _unquote_cfg(value: str) -> str:
@@ -284,6 +337,12 @@ def build_parser() -> argparse.ArgumentParser:
     p = esm_sub.add_parser("info", help="header, masters, and record counts")
     p.add_argument("file")
     p.set_defaults(func=cmd_esm_info)
+
+    p = esm_sub.add_parser(
+        "check", help="check that files are fully understood (round trip, record IDs)"
+    )
+    p.add_argument("files", nargs="+", help=".esm/.esp files")
+    p.set_defaults(func=cmd_esm_check)
 
     plugins = sub.add_parser("plugins", help="work with a load order of masters and plugins")
     plugins_sub = plugins.add_subparsers(dest="plugins_command", required=True)

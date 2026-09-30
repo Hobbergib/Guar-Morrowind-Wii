@@ -1,0 +1,56 @@
+# Testing a new build
+
+Use this every time there's a new build to try. The first-time setup (installing tools and cloning) is under **Setup** in the [README](../README.md).
+
+## Checklist
+
+1. **Open a terminal and go to the project:**
+
+   ```sh
+   cd ~/Morrowind-Wii
+   ```
+
+2. **Get the latest code for the branch being tested.** The branch name is at the top of the pull request page ("wants to merge … from `claude/…`"). While a pull request is open, that's where new work lives. After it's merged, use `main`.
+
+   ```sh
+   git fetch
+   git switch claude/keen-hopper-91o7ot   # the branch name from the pull request
+   git pull
+   ```
+
+   If `git pull` says your local changes would be overwritten, run `git status` to see which files. If you didn't mean to change them, `git restore .` puts them back, and then `git pull` again.
+
+3. **Check your tools:**
+
+   ```sh
+   make doctor
+   ```
+
+   Every line should say `[ ok ]`, apart from the optional Dolphin/WIILOAD notes.
+
+4. **Build from scratch and start Dolphin:**
+
+   ```sh
+   make clean && make dolphin
+   ```
+
+5. **Test what's new.** Each pull request, or my message about it, lists what to try.
+
+6. **Always check these too:**
+   - [ ] It boots straight to the test scene, with no error from Dolphin.
+   - [ ] The frame-time bar (bottom left) stays left of the white tick, and no red box appears next to it.
+   - [ ] Every controller type you have set up still works: moving, the pointer, attacks.
+   - [ ] HOME on the Wii Remote, or Start+Z on the GameCube controller, exits back to Dolphin.
+
+7. **Optional: test on your Wii.** Run `make package` and copy `dist/apps/guar/` to `apps/guar/` on the SD card. Or open the Homebrew Channel and use `make run` with `WIILOAD` set (see the README).
+
+8. **Report back**, in the chat or as a comment on the pull request:
+   - what worked, what didn't, and what you tested on (Dolphin, or your Wii with which controllers)
+   - screenshots help: press **F9** in Dolphin, and they're saved in `~/.local/share/dolphin-emu/ScreenShots/`
+   - if a command failed, paste its **whole** output
+
+## When a build fails
+
+- **`make` stops with an error:** run `make doctor` first. If it's all `[ ok ]`, paste the full output of `make clean && make`.
+- **Dolphin shows an error or a black screen:** note the exact message. Dolphin's log (View > Show Log) can help.
+- **It worked before and now doesn't:** say which branch or commit worked. `git log --oneline -5` shows the latest commits.

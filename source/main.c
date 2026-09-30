@@ -14,6 +14,7 @@
  *   - a charge bar under the tiles while Attack is held
  *   - a look indicator in the bottom-right corner (C-stick, Classic right
  *     stick, or pointing the Wii Remote toward the screen edges)
+ *   - a frame-time bar in the bottom-left corner (see gfx/perfbar.h)
  * Exit: HOME on a Wii Remote/Classic, or Start+Z on a GameCube controller.
  */
 #include <malloc.h>
@@ -22,7 +23,9 @@
 #include <gccore.h>
 
 #include "core/arena.h"
+#include "core/frametime.h"
 #include "gfx/draw2d.h"
+#include "gfx/perfbar.h"
 #include "gfx/video.h"
 #include "input/input.h"
 
@@ -119,6 +122,7 @@ int main(int argc, char **argv)
 
     video_init();
     input_init();
+    frametime_init(video_refresh_hz());
 
     /* Per-frame scratch memory, reset every frame. */
     Arena frame_arena;
@@ -131,6 +135,7 @@ int main(int argc, char **argv)
     int attack_flash = 0;
 
     for (;;) {
+        frametime_begin();
         arena_reset(&frame_arena);
         input_update();
 
@@ -171,6 +176,7 @@ int main(int argc, char **argv)
         draw_device_tiles();
         draw_charge_bar();
         draw_look_indicator();
+        perfbar_draw(UI_SAFE_X + 16.0f, UI_HEIGHT - UI_SAFE_Y - 30.0f);
         draw_attack_flash(&last_attack, attack_flash);
 
         draw2d_rect(px, py, player_size, player_size,

@@ -375,6 +375,20 @@ class OpenMwCfgTests(TempFiles):
         self.assertEqual(content, ["Morrowind.esm", "MyMod.esp"])
         self.assertEqual(archives, ["Morrowind.bsa"])
 
+    def test_check_command(self):
+        good = self.dir / "Good.esp"
+        write_content_file(good, Header(), [weapon("iron sword", 5)])
+        no_id = self.dir / "NoId.esp"
+        write_content_file(no_id, Header(), [Record("WEAP", 0, [sub("WPDT", b"\0" * 4)])])
+
+        self.assertEqual(guarconv.check_content_file(good), [])
+        self.assertEqual(
+            guarconv.check_content_file(no_id), ["1 WEAP record(s) have no ID the merge can use"]
+        )
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(guarconv.main(["esm", "check", str(good)]), 0)
+            self.assertEqual(guarconv.main(["esm", "check", str(good), str(no_id)]), 1)
+
     def test_merge_command_end_to_end(self):
         data = self.dir / "Data Files"
         data.mkdir()

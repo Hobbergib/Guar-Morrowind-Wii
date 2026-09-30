@@ -60,7 +60,7 @@ C file names must be unique across all folders, because the build puts every obj
 
 - **Never commit Bethesda files** (`.esm`, `.esp`, `.bsa`, `.nif`, `.dds` from the game), or anything converted from them. Test with your own copy of the game. `gamedata/` is gitignored for that purpose.
 - Public-domain test assets (for example OpenMW's CC0 example suite) are fine, with their license noted.
-- **OpenMW** (GPL-3.0) is a great reference for file formats and techniques. Read it for ideas, but don't copy its code into this project unless the project adopts GPL-3.0.
+- The project is **GPL-3.0-only**, like [OpenMW](https://gitlab.com/OpenMW/openmw), so OpenMW code may be adapted here. When you do, add a comment naming the OpenMW file and commit it came from, so its history can be traced. Remember that OpenMW targets modern PCs: its *file-format knowledge and game rules* transfer well, but its runtime designs often assume multiple cores, programmable shaders, and gigabytes of RAM that the Wii doesn't have.
 
 ## Making a change
 

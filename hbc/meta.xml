@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <app version="1">
   <name>Guar</name>
-  <coder>your-name</coder>
+  <coder>Hobbergib and contributors</coder>
   <version>0.0.1</version>
   <release_date>20260930</release_date>
   <short_description>Morrowind engine for Wii (pre-alpha)</short_description>

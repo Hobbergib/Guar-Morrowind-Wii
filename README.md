@@ -187,6 +187,11 @@ Your Wii needs the **Homebrew Channel**. If it doesn't have it yet, follow <http
 - A blue square you can move.
 - The Wii Remote cursor.
 - A look indicator in the bottom-right corner.
+- A frame-time bar in the bottom-left corner:
+  - blue is CPU time, orange is time waiting for the GPU
+  - the white tick is the 60 fps budget, the gold tick the 30 fps budget
+  - a thin white line marks the worst frame of the last second
+  - a red box appears if a frame was missed
 
 | Input | GameCube | Wii Remote (+ Nunchuk) | Classic |
 |---|---|---|---|
@@ -215,6 +220,12 @@ Your Wii needs the **Homebrew Channel**. If it doesn't have it yet, follow <http
 
 Requires Python 3.9 or newer, with no extra packages yet.
 
+**Where your game data is:** with Steam on Linux it's usually `~/.local/share/Steam/steamapps/common/Morrowind/Data Files`. The game has to be installed in Steam, but it doesn't need to have been run. If yours is elsewhere, `find ~ -name Morrowind.esm 2>/dev/null` finds it. Save the path so the commands below are shorter:
+
+```sh
+MW="$HOME/.local/share/Steam/steamapps/common/Morrowind/Data Files"
+```
+
 ```sh
 # Archives
 python tools/converter/guarconv.py bsa stats   /path/to/Morrowind/Data\ Files/Morrowind.bsa
@@ -222,7 +233,8 @@ python tools/converter/guarconv.py bsa list    /path/to/Morrowind.bsa --ext .nif
 python tools/converter/guarconv.py bsa extract /path/to/Morrowind.bsa "meshes\\x\\example.nif" out.nif
 
 # Content files and load order
-python tools/converter/guarconv.py esm info /path/to/Data\ Files/SomeMod.esp
+python tools/converter/guarconv.py esm info "$MW/Morrowind.esm"
+python tools/converter/guarconv.py esm check "$MW"/*.esm   # add "$MW"/*.esp if you have plugins
 python tools/converter/guarconv.py plugins merge --data /path/to/Data\ Files \
     Morrowind.esm Tribunal.esm Bloodmoon.esm SomeMod.esp
 python tools/converter/guarconv.py plugins merge --openmw-cfg ~/.config/openmw/openmw.cfg
@@ -246,8 +258,15 @@ GitHub Actions runs these and builds `guar.dol` on every push. The Homebrew Chan
 
 ## Contributing
 
-Contributions are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md) for code conventions, and [docs/architecture.md](docs/architecture.md) for the design and roadmap.
+Contributions are welcome. Useful pages:
+
+- [CONTRIBUTING.md](CONTRIBUTING.md): code conventions
+- [docs/architecture.md](docs/architecture.md): the design and roadmap
+- [docs/testing.md](docs/testing.md): a checklist for testing a new build
+- [docs/github-basics.md](docs/github-basics.md): GitHub and git basics
 
 ## License
 
-TBD. If code from OpenMW (GPL-3.0) is ever copied into this project, the project must be GPL-3.0 as well.
+Guar is free software under the [GNU General Public License, version 3](LICENSE) (GPL-3.0-only), the same license as [OpenMW](https://openmw.org). Code can therefore be shared between the two projects.
+
+It contains no Bethesda assets. *The Elder Scrolls III: Morrowind* is a trademark of Bethesda Softworks / ZeniMax Media. You need your own copy of the game.

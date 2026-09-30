@@ -3,6 +3,7 @@
 
 #include <gccore.h>
 
+#include "core/frametime.h"
 #include "gfx/video.h"
 
 #define GP_FIFO_SIZE (256 * 1024)
@@ -81,10 +82,14 @@ void video_begin_frame(void)
 
 void video_end_frame(void)
 {
+    frametime_cpu_done();
+
     GX_SetZMode(GX_TRUE, GX_LEQUAL, GX_TRUE);
     GX_SetColorUpdate(GX_TRUE);
     GX_CopyDisp(s_xfb[s_current_fb], GX_TRUE);
     GX_DrawDone();
+
+    frametime_gpu_done();
 
     VIDEO_SetNextFramebuffer(s_xfb[s_current_fb]);
     if (s_first_frame) {
@@ -95,6 +100,12 @@ void video_end_frame(void)
     VIDEO_WaitVSync();
 
     s_current_fb ^= 1;
+}
+
+f32 video_refresh_hz(void)
+{
+    /* viTVMode packs the TV format in its upper bits (VI_TVMODE). */
+    return (s_rmode->viTVMode >> 2) == VI_PAL ? 50.0f : 60.0f;
 }
 
 const GXRModeObj *video_mode(void)
