@@ -1,5 +1,7 @@
 # Architecture
 
+This is the current design and its status. For the project's intent, and the reasons behind these choices, read [soul.md](soul.md) first.
+
 ## Guiding rules
 
 1. **Do the hard work offline.** Anything that can be computed on a PC (format conversion, endian swapping, mesh flattening, collision simplification, distant-land generation, script compilation) happens in the converter. The Wii only loads and draws.
@@ -91,6 +93,20 @@ Hot data (display lists, collision, the actors being processed) goes in MEM1. Bu
 - One focus model: the D-pad moves focus through a grid of neighbors, and the Wii Remote pointer focuses whatever it's over. A activates either way.
 - Fonts are rendered offline at exact pixel sizes into IA4/IA8 atlases.
 - Prompt text uses action tokens like `{Activate} Take`, resolved to the icon for the last-used device.
+- Reference for layouts and controller mappings: OpenMW's "Enable Controller Menus" setting, which mostly follows the Xbox version. It has a hint bar of the current menu's buttons, L2/R2 to switch the Map, Inventory, Magic, and Stats tabs, and L1/R1 for filters.
+- Build order: the HUD and dialogue window first, then inventory and the four-tab menu.
+
+## Rendering plan
+
+Details and reasons are in [soul.md](soul.md), under "Rendering on the Wii". In short:
+
+- Each material gets a prebuilt TEV setup chosen by the converter. Morrowind's materials are simple: base texture × vertex color × lighting, plus the occasional detail, decal, or glow map.
+- Per-vertex hardware lighting, like the original engine. The sun and ambient light go through one color channel, torches and lanterns through the other.
+- Hardware fog with range adjustment. It hides the draw distance, so it's core, not decoration.
+- Indirect texturing for water ripples, heat haze, and magic effects.
+- EFB copies (render-to-texture) for water refraction, subtle bloom, blob shadows, the local map, and a blurred world behind menus.
+- Alpha-tested foliage is drawn after opaque geometry.
+- Converter-baked display lists with compact vertex formats: 16-bit fixed-point positions and 8-bit normals.
 
 ## Plugins
 
@@ -135,6 +151,8 @@ Each device has a binding table that maps raw buttons to actions (`input.c`). Th
 - **Buttons instead:** every device also has an Attack button (hold to charge, release to swing). It picks the attack type the way Morrowind does: moving forward or back thrusts, strafing slashes, standing still chops. Motion attacks can be turned off (`input_set_motion_attacks`).
 - Swings are ignored while a Classic Controller is in use.
 
+The pointer-look dead box (`LOOK_BOX`) and turn speed will become player settings.
+
 The swing thresholds are first guesses. Tune them on hardware and in Dolphin: map "Swing" under the emulated Wii Remote's Motion Simulation settings. `tests/host/test_swing.c` pins down the intended behavior with synthetic traces and runs on a PC.
 
 Ideas not built yet: a Nunchuk flick to cast the readied spell; a shield-bash gesture.
@@ -157,21 +175,23 @@ Both the Wii and Dolphin support a USB keyboard (in Dolphin: Config > Wii > "Con
 The smallest end-to-end slice of the real pipeline: one static model and its texture, from the player's own game data, drawn by the engine at a steady frame rate.
 
 1. [x] **Frame timer.** Measures CPU and GPU time per frame, the worst frame, and missed refreshes, and shows them as a bar (`core/frametime`, `gfx/perfbar`).
-2. **Converter: textures.** Read DDS files and write a Wii texture: DXT1 maps almost directly to the Wii's CMPR format, and textures with alpha become RGB5A3. Mipmaps are kept. Test with the public-domain (CC0) textures from OpenMW's example suite.
-3. **Converter: static meshes.** Read the NIF parts a static object needs (nodes, triangle shapes, texture properties). Flatten the node transforms, then write a small Guar model file: big-endian positions, normals and UVs, plus a ready-to-run GX display list per texture.
+2. **Converter: textures.** Read DDS files and write a Wii texture: DXT1 maps almost directly to the Wii's CMPR format, and textures with alpha become RGB5A3. Mipmaps are kept and oversized textures are capped. Test with the public-domain (CC0) textures from OpenMW's example suite.
+3. **Converter: static meshes.** Read the NIF parts a static object needs (nodes, triangle shapes, texture properties). Flatten the node transforms and merge geometry that shares a material. Then write a small Guar model file with compact vertex formats (16-bit fixed-point positions, 8-bit normals) and a ready-to-run GX display list per material.
 4. **Engine: file loading.** Read converted files from the SD card (`sd:/guar/`), using Dolphin's SD card folder when emulating.
 5. **Engine: 3D basics.** A perspective camera, one textured and lit material setup, and a fly camera driven by the existing input (sticks, or Wii Remote pointer turning).
 6. **Try it** on a simple static object from your own `Morrowind.bsa`, in Dolphin and on hardware. Check the frame-time bar.
 
 ### Later (in rough order)
 
-- [ ] Render one static interior cell and fly through it (with the per-cell budget report)
+- [ ] Render one static interior cell, such as the Census and Excise Office in Seyda Neen, and fly through it (with the per-cell budget report)
 - [ ] Font atlas and text rendering; first oversized UI screen
 - [ ] Exterior terrain; 3x3 cell streaming with per-cell arenas and background preloading
-- [ ] Collision and walking
+- [ ] Collision and walking, for example from Seyda Neen to Balmora. **This is the tech-demo milestone.**
 - [ ] Distant land (converter-generated LOD)
 - [ ] Actors: skinned animation, with a processing range
 - [ ] Dialogue and the MWScript interpreter
 - [ ] Inventory, magic, map, and stats menus
 - [ ] Combat, saves, and full quest compatibility
 - [ ] USB keyboard support
+
+Scope cuts to reach for if needed: main quest only, no spellmaking or enchanting, vanilla content only (large landmass mods won't fit the memory budget).

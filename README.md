@@ -279,6 +279,7 @@ GitHub Actions runs these and builds `guar.dol` on every push. The Homebrew Chan
 
 Contributions are welcome. Useful pages:
 
+- [docs/soul.md](docs/soul.md): what the project is, and why it's built this way
 - [CONTRIBUTING.md](CONTRIBUTING.md): code conventions
 - [docs/architecture.md](docs/architecture.md): the design and roadmap
 - [docs/testing.md](docs/testing.md): a checklist for testing a new build
