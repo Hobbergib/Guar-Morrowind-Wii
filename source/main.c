@@ -7,6 +7,13 @@
  *   - a square you move with the GameCube stick, Nunchuk, or Classic stick,
  *     which changes color while Activate is held
  *   - a cursor that follows the Wii Remote pointer
+ *   - an attack flash in the middle of the screen when you swing the Wii
+ *     Remote or release Attack: a wide bar for a slash (offset toward the
+ *     swing's side), a tall bar for a chop, a square for a thrust; brighter
+ *     and bigger for stronger attacks
+ *   - a charge bar under the tiles while Attack is held
+ *   - a look indicator in the bottom-right corner (C-stick, Classic right
+ *     stick, or pointing the Wii Remote toward the screen edges)
  * Exit: HOME on a Wii Remote/Classic, or Start+Z on a GameCube controller.
  */
 #include <malloc.h>
@@ -28,6 +35,10 @@ static const GXColor k_tile_on   = { 0xe0, 0xc0, 0x80, 0xff };
 static const GXColor k_player    = { 0x70, 0xb0, 0xe0, 0xff };
 static const GXColor k_player_on = { 0xf0, 0x80, 0x50, 0xff };
 static const GXColor k_cursor    = { 0xff, 0xff, 0xff, 0xff };
+static const GXColor k_attack    = { 0xf0, 0xe0, 0xb0, 0xff };
+static const GXColor k_dark      = { 0x24, 0x1c, 0x16, 0xff };
+
+#define ATTACK_FLASH_FRAMES 30
 
 static void draw_device_tiles(void)
 {
@@ -46,6 +57,62 @@ static void draw_device_tiles(void)
     }
 }
 
+/* Shows the most recent attack, fading out over ATTACK_FLASH_FRAMES. */
+static void draw_attack_flash(const SwingEvent *ev, int frames_left)
+{
+    if (frames_left <= 0 || ev->type == ATTACK_NONE)
+        return;
+
+    f32 fade = (f32)frames_left / ATTACK_FLASH_FRAMES;
+    f32 size = 0.5f + 0.5f * ev->strength;
+    GXColor c = k_attack;
+    c.a = (u8)(255.0f * fade);
+
+    const f32 cx = UI_WIDTH * 0.5f, cy = UI_HEIGHT * 0.5f + 40.0f;
+    switch (ev->type) {
+    case ATTACK_SLASH: {
+        f32 w = 240.0f * size, h = 16.0f;
+        draw2d_rect(cx - w * 0.5f + ev->side * 40.0f, cy - h * 0.5f, w, h, c);
+        break;
+    }
+    case ATTACK_CHOP: {
+        f32 w = 16.0f, h = 180.0f * size;
+        draw2d_rect(cx - w * 0.5f, cy - h * 0.5f, w, h, c);
+        break;
+    }
+    case ATTACK_THRUST: {
+        f32 d = 90.0f * size;
+        draw2d_rect_outline(cx - d * 0.5f, cy - d * 0.5f, d, d, 8.0f, c);
+        break;
+    }
+    default:
+        break;
+    }
+}
+
+static void draw_charge_bar(void)
+{
+    f32 charge = input_attack_charge();
+    if (charge <= 0.0f)
+        return;
+    const f32 w = 200.0f, h = 10.0f;
+    f32 x = (UI_WIDTH - w) * 0.5f, y = UI_SAFE_Y + 96.0f;
+    draw2d_rect(x, y, w, h, k_dark);
+    draw2d_rect(x, y, w * charge, h, k_attack);
+}
+
+static void draw_look_indicator(void)
+{
+    const f32 box = 64.0f, dot = 10.0f;
+    f32 x = UI_WIDTH - UI_SAFE_X - box - 16.0f;
+    f32 y = UI_HEIGHT - UI_SAFE_Y - box - 16.0f;
+    draw2d_rect(x, y, box, box, k_dark);
+    draw2d_rect_outline(x, y, box, box, 2.0f, k_border);
+    f32 dx = input_look_x() * (box - dot) * 0.5f;
+    f32 dy = -input_look_y() * (box - dot) * 0.5f;
+    draw2d_rect(x + (box - dot) * 0.5f + dx, y + (box - dot) * 0.5f + dy, dot, dot, k_attack);
+}
+
 int main(int argc, char **argv)
 {
     (void)argc;
@@ -61,12 +128,23 @@ int main(int argc, char **argv)
     f32 px = UI_WIDTH * 0.5f, py = UI_HEIGHT * 0.5f;
     const f32 player_size = 40.0f, speed = 5.0f;
 
+    SwingEvent last_attack = { ATTACK_NONE, 0.0f, 0 };
+    int attack_flash = 0;
+
     for (;;) {
         arena_reset(&frame_arena);
         input_update();
 
         if (input_pressed(ACTION_SYSTEM_EXIT))
             break;
+
+        SwingEvent attack;
+        if (input_attack(&attack)) {
+            last_attack = attack;
+            attack_flash = ATTACK_FLASH_FRAMES;
+        } else if (attack_flash > 0) {
+            attack_flash--;
+        }
 
         px += input_move_x() * speed;
         py -= input_move_y() * speed; /* stick up = screen up */
@@ -86,6 +164,9 @@ int main(int argc, char **argv)
         draw2d_rect_outline(UI_SAFE_X, UI_SAFE_Y, UI_WIDTH - 2 * UI_SAFE_X, UI_HEIGHT - 2 * UI_SAFE_Y, 4, k_border);
 
         draw_device_tiles();
+        draw_charge_bar();
+        draw_look_indicator();
+        draw_attack_flash(&last_attack, attack_flash);
 
         draw2d_rect(px, py, player_size, player_size,
                     input_held(ACTION_ACTIVATE) ? k_player_on : k_player);

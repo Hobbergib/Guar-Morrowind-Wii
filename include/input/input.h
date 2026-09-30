@@ -11,6 +11,8 @@
 
 #include <gctypes.h>
 
+#include "input/swing.h"
+
 typedef enum InputDevice {
     INPUT_DEVICE_NONE = 0,
     INPUT_DEVICE_GAMECUBE,
@@ -32,6 +34,7 @@ typedef enum InputAction {
     ACTION_UI_DOWN,
     ACTION_UI_LEFT,
     ACTION_UI_RIGHT,
+    ACTION_ATTACK,       /* button attack: hold to charge, release to swing */
     ACTION_SYSTEM_EXIT,  /* development: return to the Homebrew Channel */
     ACTION_COUNT
 } InputAction;
@@ -50,6 +53,26 @@ bool input_pressed(InputAction action);  /* went down this frame */
 /* Movement stick, -1..1, +y is forward. Uses the last-used device's stick. */
 f32 input_move_x(void);
 f32 input_move_y(void);
+
+/* Camera turn rate, -1..1, +x turns right, +y looks up. Comes from the
+ * C-stick, the Classic right stick, or, with a Wii Remote, from pointing
+ * toward the edges of the screen (the middle of the screen is a dead zone,
+ * so the cursor can aim without turning). */
+f32 input_look_x(void);
+f32 input_look_y(void);
+
+/* True on the frame an attack is released, from a physical Wii Remote swing
+ * or from releasing ACTION_ATTACK. Button attacks pick their type the way
+ * Morrowind does: thrust when moving forward or back, slash when strafing,
+ * chop when standing still; holding longer gives more strength. */
+bool input_attack(SwingEvent *out);
+
+/* 0..1 while ACTION_ATTACK is held, for drawing a wind-up. */
+f32 input_attack_charge(void);
+
+/* Motion attacks (Wii Remote swings) are on by default. */
+void input_set_motion_attacks(bool enabled);
+bool input_motion_attacks(void);
 
 InputDevice input_last_device(void);
 InputPointer input_pointer(void);
