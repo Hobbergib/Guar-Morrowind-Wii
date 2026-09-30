@@ -13,10 +13,16 @@ DXT3/DXT5 textures (DXT1 color blocks plus separate alpha) also become CMPR
 when their alpha allows it, at a quarter of RGB5A3's size:
 
 * Fully opaque: the color blocks carry over exactly.
-* Cut-outs, where every texel is either solid or invisible (leaves, fences,
-  hair): CMPR's 1-bit transparency mode. That mode has only three colors
-  per block, so texels that used the two in-between colors get the midpoint
-  instead, a small color change.
+* Cut-outs (leaves, fences, hair): textures that are solid or invisible
+  apart from soft, antialiased edges. The game draws these with an alpha
+  test, which makes those edges hard anyway, so CMPR's 1-bit transparency
+  mode loses nothing visible. That mode has only three colors per block, so
+  texels that used the two in-between colors get the midpoint instead, a
+  small color change.
+
+Whether a texture is really drawn with an alpha test or with blending is set
+by the models that use it. Until the mesh converter can tell, a texture
+counts as a cut-out when few of its texels are partly transparent.
 
 GX layout rules (checked against libogc's GX_GetTexBufferSize):
 
@@ -32,7 +38,7 @@ from __future__ import annotations
 
 import struct
 import zlib
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 # GX texture formats (libogc gx.h).
 GX_TF_RGB565 = 0x4
@@ -262,14 +268,25 @@ def dxt1_level_to_cmpr(data: bytes, width: int, height: int) -> bytes:
 CUTOUT_THRESHOLD = 128
 # Alpha within this distance of 0 or 255 counts as "clearly solid or clear".
 CUTOUT_SLACK = 0x20
+# A texture with at most this share of partly transparent texels (its soft
+# edges) counts as a cut-out. A first guess: `guarconv texture check` prints
+# how the share is spread across the game's textures, to tune it.
+CUTOUT_MAX_SOFT = 0.25
+
+
+def soft_alpha_fraction(rgba: bytes) -> float:
+    """The share of texels that are neither clearly solid nor clearly clear."""
+    alphas = rgba[3::4]
+    soft = sum(1 for a in alphas if CUTOUT_SLACK < a < 255 - CUTOUT_SLACK)
+    return soft / max(1, len(alphas))
 
 
 def alpha_kind(rgba: bytes) -> str:
-    """'opaque', 'cutout' (every texel near-solid or near-clear), or 'smooth'."""
-    alphas = set(rgba[3::4])
+    """'opaque', 'cutout' (solid or clear apart from soft edges), or 'smooth'."""
+    alphas = rgba[3::4]
     if min(alphas) >= 255 - CUTOUT_SLACK:
         return "opaque"
-    if all(a <= CUTOUT_SLACK or a >= 255 - CUTOUT_SLACK for a in alphas):
+    if soft_alpha_fraction(rgba) <= CUTOUT_MAX_SOFT:
         return "cutout"
     return "smooth"
 
@@ -357,6 +374,8 @@ class GxTexture:
     levels: int
     has_alpha: bool
     data: bytes
+    # Share of partly transparent texels in the source (not stored in .gtx).
+    soft_alpha: float = field(default=0.0, compare=False)
 
     @property
     def format_name(self) -> str:
@@ -400,8 +419,12 @@ def convert(image: DdsImage, max_size: int = 512) -> tuple[GxTexture, list[str]]
 
     levels = range(first, len(image.levels))
     kind = None  # for DXT3/DXT5: can it be CMPR?
-    if image.format in ("DXT3", "DXT5"):
-        kind = alpha_kind(level_rgba(image, first))
+    soft = 0.0
+    if image.format != "DXT1":
+        top = level_rgba(image, first)
+        soft = soft_alpha_fraction(top)
+        if image.format in ("DXT3", "DXT5"):
+            kind = alpha_kind(top)
 
     if image.format == "DXT1":
         gx_format = GX_TF_CMPR
@@ -424,7 +447,7 @@ def convert(image: DdsImage, max_size: int = 512) -> tuple[GxTexture, list[str]]
             for rgba, i in zip(rgbas, levels)
         ]
 
-    tex = GxTexture(width, height, gx_format, len(chunks), has_alpha, b"".join(chunks))
+    tex = GxTexture(width, height, gx_format, len(chunks), has_alpha, b"".join(chunks), soft)
     return tex, warnings
 
 

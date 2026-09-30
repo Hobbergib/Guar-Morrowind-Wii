@@ -277,7 +277,7 @@ xdg-open "$PWD/converted/test.png"
 
 - DXT1 textures, with no quality loss
 - opaque DXT3/DXT5 textures, also with no quality loss
-- cut-outs, where every texel is solid or invisible (leaves, fences), with a slight color change on a few texels
+- cut-outs (leaves, fences, hair): textures that are solid or invisible apart from soft edges, which the game's alpha test makes hard anyway. A few texels change color slightly.
 
 Only textures with smooth transparency use the larger RGB5A3.
 

@@ -43,6 +43,7 @@ from esm import (  # noqa: E402
 )
 from loadorder import LoadOrderError, flatten, merge  # noqa: E402
 from texture import (  # noqa: E402
+    CUTOUT_MAX_SOFT,
     TextureError,
     convert,
     decode_gx_level,
@@ -389,11 +390,22 @@ def _texture_worker(job: tuple[str, int]) -> dict:
     return {
         "name": name,
         "in_format": image.format,
-        "out_format": tex.format_name + (" (cut-out)" if tex.has_alpha else ""),
+        "out_format": tex.format_name + _alpha_label(tex),
+        "soft_alpha": tex.soft_alpha,
         "in_bytes": len(data),
         "out_bytes": len(tex.data),
         "warnings": warnings,
     }
+
+
+def _alpha_label(tex) -> str:
+    if not tex.has_alpha:
+        return ""
+    return " (cut-out)" if tex.format_name == "CMPR" else " (alpha)"
+
+
+# Buckets for how much of a texture is partly transparent (texture check).
+SOFT_ALPHA_BUCKETS = [0.01, 0.05, 0.10, 0.25, 0.50, 1.0]
 
 
 def _texture_note_kind(warning: str) -> str:
@@ -442,6 +454,16 @@ def cmd_texture_check(args: argparse.Namespace) -> int:
     print(f"{len(results)} textures in {elapsed:.0f} s: {len(ok)} converted, {len(failed)} failed")
     for kind, count in sorted(kinds.items(), key=lambda kv: -kv[1]):
         print(f"  {kind:<28} {count:>6}")
+    soft = [r["soft_alpha"] for r in ok if r["soft_alpha"] > 0.0]
+    if soft:
+        print(
+            f"  partly transparent texels, share per texture (cut-out limit {CUTOUT_MAX_SOFT:.0%}):"
+        )
+        low = 0.0
+        for high in SOFT_ALPHA_BUCKETS:
+            count = sum(1 for f in soft if low < f <= high)
+            print(f"    {low * 100:>3.0f}% - {high * 100:>3.0f}%  {count:>6} textures")
+            low = high
     total_in = sum(r["in_bytes"] for r in ok)
     total_out = sum(r["out_bytes"] for r in ok)
     print(f"  size: {human_size(total_in)} as DDS -> {human_size(total_out)} for the Wii")

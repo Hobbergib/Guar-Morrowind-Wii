@@ -201,6 +201,26 @@ class DxtAlphaToCmprTests(unittest.TestCase):
                 for c in range(3):
                     self.assertLessEqual(abs(want[p * 4 + c] - got[p * 4 + c]), 43)
 
+    def test_cutout_with_soft_edges_becomes_cmpr(self):
+        # Mostly solid or clear, with a few antialiased edge texels (8 of 64).
+        blocks = b""
+        for b in range(4):
+            alphas = [15] * 8 + [0] * 8
+            if b < 2:
+                alphas[7], alphas[8], alphas[6], alphas[9] = 12, 4, 9, 6
+            blocks += dxt3_block(alphas, 0xF800, 0x001F, [0, 1] * 8)
+        tex, _ = convert(read_dds(dds(8, 8, b"DXT3", [blocks])))
+        self.assertEqual(tex.gx_format, GX_TF_CMPR)
+        self.assertTrue(tex.has_alpha)
+        self.assertAlmostEqual(tex.soft_alpha, 8 / 64)
+        # Soft texels land on the alpha-test threshold's side: 12*17=204 is
+        # solid, 4*17=68 is clear.
+        # In block 0 (top-left), block texel 7 is image pixel (3, 1) and
+        # block texel 8 is (0, 2).
+        got = decode_gx_level(tex)[2]
+        self.assertEqual(got[(1 * 8 + 3) * 4 + 3], 255)
+        self.assertEqual(got[(2 * 8 + 0) * 4 + 3], 0)
+
     def test_smooth_alpha_stays_rgb5a3(self):
         blocks = dxt3_block(list(range(16)), 0xF800, 0x001F, [0] * 16) * 4
         tex, _ = convert(read_dds(dds(8, 8, b"DXT3", [blocks])))
