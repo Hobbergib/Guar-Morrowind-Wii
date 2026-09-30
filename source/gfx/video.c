@@ -1,0 +1,114 @@
+#include <malloc.h>
+#include <string.h>
+
+#include <gccore.h>
+
+#include "gfx/video.h"
+
+#define GP_FIFO_SIZE (256 * 1024)
+
+static GXRModeObj *s_rmode;
+static void *s_xfb[2];
+static u32 s_current_fb;
+static void *s_gp_fifo;
+static bool s_first_frame = true;
+static bool s_widescreen;
+static bool s_sharp_copy;
+
+static void apply_copy_filter(void)
+{
+    GX_SetCopyFilter(s_rmode->aa, s_rmode->sample_pattern,
+                     s_sharp_copy ? GX_FALSE : GX_TRUE, s_rmode->vfilter);
+}
+
+void video_init(void)
+{
+    VIDEO_Init();
+
+    s_rmode = VIDEO_GetPreferredMode(NULL);
+    s_widescreen = (CONF_GetAspectRatio() == CONF_ASPECT_16_9);
+
+    /* Two external framebuffers: display one while GX copies into the other. */
+    s_xfb[0] = MEM_K0_TO_K1(SYS_AllocateFramebuffer(s_rmode));
+    s_xfb[1] = MEM_K0_TO_K1(SYS_AllocateFramebuffer(s_rmode));
+
+    VIDEO_Configure(s_rmode);
+    VIDEO_SetNextFramebuffer(s_xfb[0]);
+    VIDEO_SetBlack(TRUE); /* hide garbage until the first real frame */
+    VIDEO_Flush();
+    VIDEO_WaitVSync();
+    if (s_rmode->viTVMode & VI_NON_INTERLACE)
+        VIDEO_WaitVSync();
+
+    /* The FIFO is where GX commands queue up for the GPU. */
+    s_gp_fifo = memalign(32, GP_FIFO_SIZE);
+    memset(s_gp_fifo, 0, GP_FIFO_SIZE);
+    GX_Init(s_gp_fifo, GP_FIFO_SIZE);
+
+    GXColor clear = { 0x1c, 0x16, 0x12, 0xff };
+    GX_SetCopyClear(clear, GX_MAX_Z24);
+
+    f32 yscale = GX_GetYScaleFactor(s_rmode->efbHeight, s_rmode->xfbHeight);
+    u32 xfb_height = GX_SetDispCopyYScale(yscale);
+
+    GX_SetViewport(0, 0, s_rmode->fbWidth, s_rmode->efbHeight, 0, 1);
+    GX_SetScissor(0, 0, s_rmode->fbWidth, s_rmode->efbHeight);
+    GX_SetDispCopySrc(0, 0, s_rmode->fbWidth, s_rmode->efbHeight);
+    GX_SetDispCopyDst(s_rmode->fbWidth, xfb_height);
+
+    /* Default to sharp in progressive modes, filtered when interlaced. */
+    s_sharp_copy = (s_rmode->viTVMode & VI_NON_INTERLACE) != 0;
+    apply_copy_filter();
+
+    GX_SetFieldMode(s_rmode->field_rendering,
+                    (s_rmode->viHeight == 2 * s_rmode->xfbHeight) ? GX_ENABLE : GX_DISABLE);
+
+    if (s_rmode->aa)
+        GX_SetPixelFmt(GX_PF_RGB565_Z16, GX_ZC_LINEAR);
+    else
+        GX_SetPixelFmt(GX_PF_RGB8_Z24, GX_ZC_LINEAR);
+
+    GX_SetCullMode(GX_CULL_BACK);
+    GX_SetDispCopyGamma(GX_GM_1_0);
+
+    GX_CopyDisp(s_xfb[s_current_fb], GX_TRUE);
+}
+
+void video_begin_frame(void)
+{
+    GX_SetViewport(0, 0, s_rmode->fbWidth, s_rmode->efbHeight, 0, 1);
+}
+
+void video_end_frame(void)
+{
+    GX_SetZMode(GX_TRUE, GX_LEQUAL, GX_TRUE);
+    GX_SetColorUpdate(GX_TRUE);
+    GX_CopyDisp(s_xfb[s_current_fb], GX_TRUE);
+    GX_DrawDone();
+
+    VIDEO_SetNextFramebuffer(s_xfb[s_current_fb]);
+    if (s_first_frame) {
+        VIDEO_SetBlack(FALSE);
+        s_first_frame = false;
+    }
+    VIDEO_Flush();
+    VIDEO_WaitVSync();
+
+    s_current_fb ^= 1;
+}
+
+const GXRModeObj *video_mode(void)
+{
+    return s_rmode;
+}
+
+bool video_is_widescreen(void)
+{
+    return s_widescreen;
+}
+
+void video_set_sharp_copy(bool sharp)
+{
+    s_sharp_copy = sharp;
+    apply_copy_filter();
+}

@@ -1,0 +1,23 @@
+# Wii build output
+/build/
+*.elf
+*.dol
+*.map
+/dist/
+
+# Game data and converter output. Never commit Bethesda assets.
+/gamedata/
+/converted/
+*.bsa
+*.esm
+*.esp
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+
+# Editors / OS
+.vscode/
+.idea/
+.DS_Store
