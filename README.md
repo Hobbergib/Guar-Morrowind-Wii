@@ -234,16 +234,19 @@ python tools/converter/guarconv.py data which --openmw-cfg openmw.cfg "textures\
 
 `plugins merge` reports what each file adds, changes, and deletes, and lists records that several plugins change (where load order matters). `--out` writes the merged result as one `.esp` for checking in OpenMW-CS.
 
-## Tests
+## Tests and formatting
 
 ```sh
-python -m unittest discover -s tools/converter/tests   # converter
-make -C tests/host                                     # engine code that runs on a PC (any C compiler)
+make test          # converter tests + PC-side engine tests (no devkitPro needed)
+make format        # format C and Python code with pinned tool versions
+make format-check  # what CI runs
 ```
 
-GitHub Actions runs both and builds `guar.dol` on every push. The Homebrew Channel package is attached to each run as an artifact.
+GitHub Actions runs these and builds `guar.dol` on every push. The Homebrew Channel package is attached to each run as an artifact.
 
-Keep your game data outside the repository, or in `gamedata/`, which is gitignored.
+## Contributing
+
+Contributions are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md) for code conventions, and [docs/architecture.md](docs/architecture.md) for the design and roadmap.
 
 ## License
 

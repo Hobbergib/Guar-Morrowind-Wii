@@ -2,6 +2,8 @@
 # guar - Wii engine build (devkitPPC + libogc)
 #
 #   make doctor     check that everything needed is installed (see README.md)
+#   make test       run the converter and host-side tests
+#   make format     format C (clang-format) and Python (ruff) code
 #   make            build guar.dol
 #   make clean      remove build output
 #   make dolphin    build and launch in Dolphin (override with DOLPHIN=...)
@@ -14,12 +16,17 @@
 #   make dolphin DOLPHIN="flatpak run org.DolphinEmu.dolphin-emu"
 DOLPHIN ?= dolphin-emu
 
-# 'make doctor' has to work before devkitPro is installed, so it skips the rest.
-ifeq ($(MAKECMDGOALS),doctor)
-.PHONY: doctor
-doctor:
-	@sh tools/doctor.sh
-else
+# These goals work without devkitPro. When only they are requested, the Wii
+# build setup below is skipped entirely. They are defined at the bottom of
+# the file so none of them becomes the default goal.
+NO_TOOLCHAIN_GOALS := doctor test format format-check
+ifneq ($(MAKECMDGOALS),)
+ifeq ($(filter-out $(NO_TOOLCHAIN_GOALS),$(MAKECMDGOALS)),)
+SKIP_WII_BUILD := 1
+endif
+endif
+
+ifndef SKIP_WII_BUILD
 
 ifeq ($(strip $(DEVKITPRO)),)
 $(error DEVKITPRO is not set. Install devkitPro (see "Setup" in README.md), then log out and back in, or run: source /etc/profile.d/devkit-env.sh)
@@ -140,4 +147,38 @@ $(OFILES_SOURCES) : $(HFILES)
 endif
 #---------------------------------------------------------------------------------
 
-endif # doctor
+endif # SKIP_WII_BUILD
+
+#---------------------------------------------------------------------------------
+# Targets that don't need devkitPro
+#---------------------------------------------------------------------------------
+C_SOURCES = $(shell git ls-files '*.c' '*.h')
+
+# Formatters are pinned so every contributor gets identical output. They're
+# installed into a private virtualenv (.tools/) on first use.
+TOOLS        := .tools
+CLANG_FORMAT := $(TOOLS)/bin/clang-format
+RUFF         := $(TOOLS)/bin/ruff
+
+$(TOOLS)/.installed: tools/requirements-dev.txt
+	python3 -m venv $(TOOLS)
+	$(TOOLS)/bin/pip install --quiet --requirement tools/requirements-dev.txt
+	@touch $@
+
+.PHONY: doctor test format format-check
+doctor:
+	@sh tools/doctor.sh
+
+test:
+	python3 -m unittest discover -s tools/converter/tests
+	$(MAKE) --no-print-directory -C tests/host
+
+format: $(TOOLS)/.installed
+	$(CLANG_FORMAT) -i $(C_SOURCES)
+	$(RUFF) format tools
+	$(RUFF) check --fix tools
+
+format-check: $(TOOLS)/.installed
+	$(CLANG_FORMAT) --dry-run -Werror $(C_SOURCES)
+	$(RUFF) format --check tools
+	$(RUFF) check tools

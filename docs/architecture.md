@@ -6,10 +6,40 @@
 2. **Fixed budgets, enforced at build time.** Every cell must fit its memory slot. The converter measures and reports. Nothing should first fail at hour six of a playthrough.
 3. **No fragmentation.** Streamed content lives in arenas that are reset whole. The general heap is only used for long-lived allocations at startup.
 4. **One target.** There is exactly one piece of hardware. No abstraction layers the Wii doesn't need.
+5. **Frame rate over looks.** A steady frame rate matters more than any visual feature. Nothing goes in that can't hold the frame budget (see Performance).
+6. **Plain code over clever code.** Other people will maintain this. Prefer obvious C and Python to compact tricks, and explain *why* in comments. See [CONTRIBUTING.md](../CONTRIBUTING.md).
+7. **Bare minimum first.** Get each piece working end to end in its simplest form before adding features to it.
+
+## Performance
+
+**Target:** a locked 30 fps in the 3D world (every frame under 33.3 ms) and 60 fps in menus. This is a starting point, to be revisited once real cells can be measured. A frame that sometimes takes 40 ms is worse than one that always takes 33.
+
+How we keep it:
+
+- **Measure from day one.** The engine shows CPU time per frame, and later GPU time, as an on-screen bar. Every feature is judged by what it does to that bar in the heaviest scene it appears in.
+- **Budgets, not hopes.** Each system gets a slice of the frame (for example rendering, physics, AI, scripts), and the converter checks per-cell limits (triangles, draw calls, textures, references) at build time.
+- **Work scales with distance, not with world size.** Actors far from the player aren't simulated (see "actors processing range" below). Distant scenery is pre-merged.
+- **No surprises mid-frame.** No file loading, heap allocation, or shader-like setup on the main thread during gameplay. Loading happens in the background, before it's needed.
+- **Cheap GX paths first.** Pre-built display lists, compressed textures (CMPR), and a small fixed set of TEV material setups chosen by the converter.
+
+## Ideas borrowed from OpenMW
+
+[OpenMW](https://gitlab.com/OpenMW/openmw) solves many of the same problems on PCs. These techniques carry over, adapted to the Wii. OpenMW is GPL-3.0: read it for ideas and file-format details, but don't copy its code into this project unless the project adopts GPL-3.0.
+
+| OpenMW technique | Where in OpenMW | Guar version |
+|---|---|---|
+| **Cell preloading** in a background thread, including cells behind nearby doors and the grid the player is heading toward | `apps/openmw/mwworld/cellpreloader.cpp`; `[Cells] preload *` settings | Stream the next cells from disc/SD into their cell arenas on a background thread; predict from player velocity and nearby doors |
+| **Actors processing range**: AI, animation, and physics only run for actors within a distance (default 7168 units) | `[Game] actors processing range` | Same idea with a smaller range, tuned to the frame budget |
+| **Mesh optimization at load**: flatten static transforms, remove redundant nodes, merge geometry | `components/resource/scenemanager.cpp` (SceneUtil optimizer) | Done once by the converter: each static NIF becomes one pre-transformed, merged display list per material |
+| **Object paging**: merge many small static objects into chunks, with a size-based cutoff for distant ones | `apps/openmw/mwrender/objectpaging.cpp` | Converter pre-merges static objects per cell (and per LOD) into batched display lists |
+| **Distant terrain** as a quadtree with levels of detail and composite (pre-blended) textures | `components/terrain/quadtreeworld.cpp`, `compositemaprenderer.cpp` | Converter bakes terrain LOD chunks and pre-blended textures; the Wii only picks which chunk to draw |
+| **Small feature culling**: skip objects smaller than a couple of pixels | `[Camera] small feature culling` | Per-object screen-size check; distant clutter is dropped |
+| **Resource cache with expiry**: meshes and textures stay cached for a few seconds after last use | `components/resource/*`; `[Cells] cache expiry delay` | Shared asset cache in MEM2 with LRU eviction (see Memory plan) |
+| **Async physics** on worker threads | `[Physics] async num threads` | The Wii has a single CPU core, so not directly. Instead keep collision simple: pre-built, simplified collision from the converter |
 
 ## Memory plan
 
-The Wii has 24 MB of fast MEM1 and 64 MB of MEM2.
+The Wii has 24 MB of fast MEM1 and 64 MB of MEM2, and a single 729 MHz CPU core.
 
 | Pool | Where | Contents |
 |---|---|---|
@@ -40,9 +70,11 @@ Hot data (display lists, collision, the actors being processed) goes in MEM1. Bu
 
 ## Plugins
 
+Any mix of master files and plugins is supported: `Morrowind.esm`, `Tribunal.esm`, `Bloodmoon.esm`, community masters such as `Tamriel_Data.esm`, and any number of `.esp` plugins on top. OpenMW's `.omwgame`/`.omwaddon` files use the same format and work too. Masters and plugins go through exactly the same merge; a master is simply a file that others list as a dependency.
+
 Plugin support happens in the converter, not on the Wii:
 
-1. The player picks a load order: masters (`.esm`) then plugins (`.esp`), given on the command line or read from an OpenMW `openmw.cfg`.
+1. The player picks a load order: masters then plugins, given on the command line or read from an OpenMW `openmw.cfg`. The converter checks that each file's masters are loaded before it.
 2. `loadorder.py` merges it the way the original engine and OpenMW do:
    - Most records: the last file to define a record ID wins; a deleted record is removed.
    - Cells: the cell's own fields come from the last file, but references (placed objects) merge one at a time. A reference's identity is *the file that created it plus its number in that file*, so plugins can each move, delete, or add single objects without clobbering each other.
@@ -83,20 +115,39 @@ The swing thresholds are first guesses. Tune them on hardware and in Dolphin: ma
 
 Ideas not built yet: a Nunchuk flick to cast the readied spell; a shield-bash gesture.
 
+### Keyboard (planned)
+
+Both the Wii and Dolphin support a USB keyboard (in Dolphin: Config > Wii > "Connect USB Keyboard"), and libogc has a driver for it (`wiikeyboard/keyboard.h`). It will be added as one more input device with its own binding table, like the controllers. It's useful for typing (character names, the console, search) and for PC-style controls. Nothing else in the engine needs to change for it, because game code only reads actions.
+
 ## Roadmap
 
-- [x] Repository, build system, converter skeleton
+### Done
+
+- [x] Repository, build system, CI, converter skeleton
+- [x] Video, GX, and input test running in Dolphin
 - [x] Motion input: pointer look, swing-to-attack, button attacks (needs tuning on hardware)
 - [x] Converter: read ESM/ESP, merge a load order (records, cell references, dialogue), asset VFS
-- [ ] Video, GX, and input test running in Dolphin and on hardware
-- [ ] Converter: read NIF, emit a flattened, quantized display list
-- [ ] Converter: DDS to CMPR
-- [ ] Render one static interior cell and fly a camera through it
+
+### Next: one Morrowind model on screen
+
+The smallest end-to-end slice of the real pipeline: one static model and its texture, from the player's own game data, drawn by the engine at a steady frame rate.
+
+1. **Frame timer.** Measure CPU time per frame and show it as a bar, so performance is visible from the start.
+2. **Converter: textures.** Read DDS files and write a Wii texture: DXT1 maps almost directly to the Wii's CMPR format, and textures with alpha become RGB5A3. Mipmaps are kept. Test with the public-domain (CC0) textures from OpenMW's example suite.
+3. **Converter: static meshes.** Read the NIF parts a static object needs (nodes, triangle shapes, texture properties). Flatten the node transforms, then write a small Guar model file: big-endian positions, normals and UVs, plus a ready-to-run GX display list per texture.
+4. **Engine: file loading.** Read converted files from the SD card (`sd:/guar/`), using Dolphin's SD card folder when emulating.
+5. **Engine: 3D basics.** A perspective camera, one textured and lit material setup, and a fly camera driven by the existing input (sticks, or Wii Remote pointer turning).
+6. **Try it** on a simple static object from your own `Morrowind.bsa`, in Dolphin and on hardware. Check the frame-time bar.
+
+### Later (in rough order)
+
+- [ ] Render one static interior cell and fly through it (with the per-cell budget report)
 - [ ] Font atlas and text rendering; first oversized UI screen
-- [ ] Exterior terrain, 3x3 cell streaming with per-cell arenas
+- [ ] Exterior terrain; 3x3 cell streaming with per-cell arenas and background preloading
 - [ ] Collision and walking
-- [ ] Distant land (offline-generated LOD)
-- [ ] Actors: skinned animation
+- [ ] Distant land (converter-generated LOD)
+- [ ] Actors: skinned animation, with a processing range
 - [ ] Dialogue and the MWScript interpreter
 - [ ] Inventory, magic, map, and stats menus
 - [ ] Combat, saves, and full quest compatibility
+- [ ] USB keyboard support

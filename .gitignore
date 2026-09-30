@@ -24,3 +24,6 @@ __pycache__/
 
 # Host test binaries
 /tests/host/build/
+
+# Pinned formatters (make format)
+/.tools/
