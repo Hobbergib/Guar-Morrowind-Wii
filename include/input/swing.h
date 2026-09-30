@@ -36,6 +36,7 @@ typedef struct SwingEvent {
 typedef enum SwingState {
     SWING_IDLE,     /* waiting for a swing to start */
     SWING_TRACKING, /* swing started; collecting its direction */
+    SWING_WINDUP,   /* the remote was pulled back; waiting for the thrust */
     SWING_COOLDOWN, /* swing reported; ignoring the follow-through */
 } SwingState;
 

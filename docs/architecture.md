@@ -151,6 +151,7 @@ Each device has a binding table that maps raw buttons to actions (`input.c`). Th
 - **Buttons instead:** every device also has an Attack button (hold to charge, release to swing). It picks the attack type the way Morrowind does: moving forward or back thrusts, strafing slashes, standing still chops. Motion attacks can be turned off (`input_set_motion_attacks`).
 - Swings are ignored while a Classic Controller is in use.
 - **Thrusts** start at a lower acceleration than slashes and chops: 0.9 g forward, versus 1.3 g for a swing. A straight push lacks the wrist whip that makes swings spike; on hardware, thrusts needed a forceful push before this change.
+- **Wind-ups:** people pull the remote back before a strong thrust. A backward pull isn't an attack; the detector waits up to half a second for the push that follows. On hardware, strong thrusts came out as chops before this change, because the pull-back was taken as the attack.
 - The test scene shows each swing's measured push (forward, up, sideways in g) and the strongest motion of the last second. Use them to tune `swing.c` from real numbers.
 
 **GameCube controllers** work in any of the four ports, so a broken socket doesn't matter. Buttons from every port count; the sticks come from the port used most recently.

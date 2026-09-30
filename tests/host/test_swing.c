@@ -210,6 +210,31 @@ static void test_gentle_thrust_counts_but_gentle_swing_does_not(void)
     CHECK(r.events == 0, "a gentle slash below the swing threshold gave %d events", r.events);
 }
 
+static void test_windup_then_thrust(void)
+{
+    /* A strong thrust usually starts by pulling the remote back. That
+     * pull-back must not become the attack; the push after it is a thrust. */
+    Run r;
+    run_init(&r, 0.1f);
+    feed(&r, 4, 0, -2.0f, 0.2f); /* pull back */
+    feed(&r, 3, 0, 3.0f, 0.3f);  /* stop the pull-back and thrust */
+    feed(&r, 3, 0, -3.0f, 0.0f); /* brake at the end */
+    feed(&r, 40, 0, 0, 0);
+    expect_one("wind-up then thrust", &r, ATTACK_THRUST);
+    CHECK(r.last.strength > 0.8f, "a strong thrust should be strong (%.2f)", r.last.strength);
+}
+
+static void test_pullback_alone_is_not_an_attack(void)
+{
+    Run r;
+    run_init(&r, 0.0f);
+    feed(&r, 4, 0, -2.0f, 0.0f); /* pull back */
+    feed(&r, 12, 0, 0.6f, 0.0f); /* ease to a stop */
+    feed(&r, 40, 0, 0, 0);
+    CHECK(r.events == 0, "pulling back gave %d events", r.events);
+    CHECK(!swing_active(&r.det), "detector should settle after a lone pull-back");
+}
+
 static void test_event_reports_direction(void)
 {
     Run r;
@@ -242,6 +267,8 @@ int main(void)
     test_button_attack_direction();
     test_gentle_thrust_counts_but_gentle_swing_does_not();
     test_event_reports_direction();
+    test_windup_then_thrust();
+    test_pullback_alone_is_not_an_attack();
 
     if (s_failures) {
         printf("%d check(s) failed\n", s_failures);

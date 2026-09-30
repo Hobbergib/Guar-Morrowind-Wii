@@ -20,6 +20,7 @@
 #define THRUST_START_G  0.9f  /* forward acceleration that starts a swing */
 #define THRUST_FULL_G   2.0f  /* forward push that counts as full strength */
 #define TRACK_FRAMES    4     /* frames of motion used to pick the direction */
+#define WINDUP_FRAMES   30    /* how long a pull-back waits for its thrust */
 #define CALM_G          0.5f  /* below this the remote counts as settled */
 #define QUIET_FRAMES    6     /* settled frames needed to end the cooldown */
 #define MIN_COOLDOWN    12    /* never accept a new swing sooner than this */
@@ -120,15 +121,30 @@ static float clamp01(float v)
     return v < 0.0f ? 0.0f : (v > 1.0f ? 1.0f : v);
 }
 
-static void classify(const SwingDetector *s, SwingEvent *out)
+/* The tracked push's average acceleration, split into room directions. */
+static void push_components(const SwingDetector *s, float *vertical, float *forward, float *side)
 {
     float up[3], fwd[3], side_axis[3];
     room_axes(s, up, fwd, side_axis);
-
     float n = s->samples > 0 ? (float)s->samples : 1.0f;
-    float vertical = dot3(s->sum, up) / n;
-    float forward = dot3(s->sum, fwd) / n;
-    float side = dot3(s->sum, side_axis) / n;
+    *vertical = dot3(s->sum, up) / n;
+    *forward = dot3(s->sum, fwd) / n;
+    *side = dot3(s->sum, side_axis) / n;
+}
+
+/* Pulling the remote back toward yourself is how people wind up a strong
+ * thrust. It isn't an attack itself: the thrust comes right after it. */
+static bool is_windup(const SwingDetector *s)
+{
+    float vertical, forward, side;
+    push_components(s, &vertical, &forward, &side);
+    return forward < 0.0f && -forward > fabsf(vertical) && -forward > fabsf(side);
+}
+
+static void classify(const SwingDetector *s, SwingEvent *out)
+{
+    float vertical, forward, side;
+    push_components(s, &vertical, &forward, &side);
     out->swung = true;
     out->up = vertical;
     out->forward = forward;
@@ -152,6 +168,21 @@ static void classify(const SwingDetector *s, SwingEvent *out)
     out->strength = clamp01((s->peak - START_G) / (FULL_G - START_G));
 }
 
+static bool starts_swing(const SwingDetector *s, float dyn_mag)
+{
+    return dyn_mag >= START_G || s->motion[1] >= THRUST_START_G;
+}
+
+static void start_tracking(SwingDetector *s, const float dyn[3], float dyn_mag)
+{
+    s->state = SWING_TRACKING;
+    s->frames = 1;
+    s->samples = 1;
+    s->peak = dyn_mag;
+    for (int i = 0; i < 3; i++)
+        s->sum[i] = dyn[i];
+}
+
 bool swing_update(SwingDetector *s, const float accel[3], SwingEvent *out)
 {
     if (s->state == SWING_IDLE)
@@ -172,14 +203,8 @@ bool swing_update(SwingDetector *s, const float accel[3], SwingEvent *out)
 
     switch (s->state) {
     case SWING_IDLE:
-        if (dyn_mag >= START_G || s->motion[1] >= THRUST_START_G) {
-            s->state = SWING_TRACKING;
-            s->frames = 1;
-            s->samples = 1;
-            s->peak = dyn_mag;
-            for (int i = 0; i < 3; i++)
-                s->sum[i] = dyn[i];
-        }
+        if (starts_swing(s, dyn_mag))
+            start_tracking(s, dyn, dyn_mag);
         return false;
 
     case SWING_TRACKING:
@@ -195,12 +220,28 @@ bool swing_update(SwingDetector *s, const float accel[3], SwingEvent *out)
             s->samples++;
         }
         if (s->frames >= TRACK_FRAMES || dyn_mag < CALM_G || braking) {
+            if (is_windup(s)) {
+                /* The forward push that ends a pull-back is often the thrust
+                 * itself, so look at this frame again as a possible start. */
+                s->state = SWING_WINDUP;
+                s->frames = 0;
+                if (starts_swing(s, dyn_mag) && s->motion[1] > 0.0f)
+                    start_tracking(s, dyn, dyn_mag);
+                return false;
+            }
             classify(s, out);
             s->state = SWING_COOLDOWN;
             s->frames = 0;
             s->quiet_frames = 0;
             return true;
         }
+        return false;
+
+    case SWING_WINDUP:
+        if (starts_swing(s, dyn_mag))
+            start_tracking(s, dyn, dyn_mag);
+        else if (s->frames >= WINDUP_FRAMES)
+            s->state = SWING_IDLE; /* pulled back, but no thrust followed */
         return false;
 
     case SWING_COOLDOWN:
