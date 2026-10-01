@@ -29,6 +29,7 @@ static int s_scroll; /* lines scrolled back from the newest */
 
 static char s_input[INPUT_MAX + 1];
 static int s_input_len;
+static int s_cursor; /* 0..s_input_len */
 
 /* History, as a ring like the output. s_history_pos is the entry shown while
  * browsing with Up/Down; s_history_count means "not browsing". */
@@ -130,6 +131,11 @@ const char *console_input(void)
     return s_input;
 }
 
+int console_cursor(void)
+{
+    return s_cursor;
+}
+
 /* ---- commands ---- */
 
 bool console_add_command(const char *name, const char *usage, ConsoleCommand run)
@@ -144,16 +150,18 @@ bool console_add_command(const char *name, const char *usage, ConsoleCommand run
     return true;
 }
 
+/* Changed settings are marked with a * so they stand out in a list. */
 static void print_setting(const Setting *s)
 {
     char value[32];
     settings_format(s, value, sizeof value);
+    const char *mark = settings_is_default(s) ? "" : "*";
     if (s->type == SETTING_BOOL)
-        console_printf("%s = %s (on/off): %s", s->key, value, s->help);
+        console_printf("%s%s = %s (on/off): %s", mark, s->key, value, s->help);
     else if (s->type == SETTING_INT)
-        console_printf("%s = %s (%.0f-%.0f): %s", s->key, value, s->min, s->max, s->help);
+        console_printf("%s%s = %s (%.0f-%.0f): %s", mark, s->key, value, s->min, s->max, s->help);
     else
-        console_printf("%s = %s (%.2f-%.2f): %s", s->key, value, s->min, s->max, s->help);
+        console_printf("%s%s = %s (%.2f-%.2f): %s", mark, s->key, value, s->min, s->max, s->help);
 }
 
 static void cmd_help(int argc, char **argv)
@@ -219,6 +227,21 @@ static void cmd_reset(int argc, char **argv)
     print_setting(s);
 }
 
+static void cmd_changed(int argc, char **argv)
+{
+    (void)argc;
+    (void)argv;
+    int shown = 0;
+    for (int i = 0; i < settings_count(); i++) {
+        if (!settings_is_default(settings_at(i))) {
+            print_setting(settings_at(i));
+            shown++;
+        }
+    }
+    if (shown == 0)
+        console_print("every setting is at its default");
+}
+
 static void cmd_clear(int argc, char **argv)
 {
     (void)argc;
@@ -231,7 +254,7 @@ void console_reset(void)
     s_open = false;
     s_output_first = s_output_count = s_scroll = 0;
     s_input[0] = '\0';
-    s_input_len = 0;
+    s_input_len = s_cursor = 0;
     s_history_first = s_history_count = s_history_pos = 0;
     s_command_count = 0;
 
@@ -239,6 +262,7 @@ void console_reset(void)
     console_add_command("get", "get [prefix]      show settings, e.g. get swing", cmd_get);
     console_add_command("set", "set <key> <value> change a setting", cmd_set);
     console_add_command("reset", "reset <key|all>   restore defaults", cmd_reset);
+    console_add_command("changed", "changed           show settings you've changed", cmd_changed);
     console_add_command("clear", "clear             clear the output", cmd_clear);
 }
 
@@ -283,7 +307,23 @@ void console_run(const char *line)
 static void set_input(const char *text)
 {
     snprintf(s_input, sizeof s_input, "%s", text);
-    s_input_len = (int)strlen(s_input);
+    s_input_len = s_cursor = (int)strlen(s_input);
+}
+
+static void insert_char(char c)
+{
+    if (s_input_len >= INPUT_MAX)
+        return;
+    memmove(s_input + s_cursor + 1, s_input + s_cursor, (size_t)(s_input_len - s_cursor + 1));
+    s_input[s_cursor++] = c;
+    s_input_len++;
+}
+
+/* Removes the character at index 'at' (0..len-1). */
+static void remove_char(int at)
+{
+    memmove(s_input + at, s_input + at + 1, (size_t)(s_input_len - at));
+    s_input_len--;
 }
 
 static void add_history(const char *line)
@@ -338,9 +378,23 @@ void console_key(int key)
         return;
     }
     case CONSOLE_KEY_BACKSPACE:
-        if (s_input_len > 0)
-            s_input[--s_input_len] = '\0';
+        if (s_cursor > 0)
+            remove_char(--s_cursor);
         return;
+    case CONSOLE_KEY_DELETE:
+        if (s_cursor < s_input_len)
+            remove_char(s_cursor);
+        return;
+    case CONSOLE_KEY_LEFT:
+        if (s_cursor > 0)
+            s_cursor--;
+        return;
+    case CONSOLE_KEY_RIGHT:
+        if (s_cursor < s_input_len)
+            s_cursor++;
+        return;
+    case CONSOLE_KEY_HOME: s_cursor = 0; return;
+    case CONSOLE_KEY_END: s_cursor = s_input_len; return;
     case CONSOLE_KEY_ESCAPE: s_open = false; return;
     case CONSOLE_KEY_UP: browse_history(-1); return;
     case CONSOLE_KEY_DOWN: browse_history(1); return;
@@ -348,10 +402,8 @@ void console_key(int key)
     case CONSOLE_KEY_PAGE_DOWN: scroll(-SCROLL_STEP); return;
     default: break;
     }
-    if (key >= 0x20 && key < 0x7f && s_input_len < INPUT_MAX) {
-        s_input[s_input_len++] = (char)key;
-        s_input[s_input_len] = '\0';
-    }
+    if (key >= 0x20 && key < 0x7f)
+        insert_char((char)key);
 }
 
 bool console_is_open(void)

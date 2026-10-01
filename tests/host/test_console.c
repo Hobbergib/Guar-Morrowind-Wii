@@ -152,6 +152,52 @@ static void test_typing_and_history(void)
     CHECK(!console_is_open(), "escape closes the console");
 }
 
+static void test_cursor_editing(void)
+{
+    setup();
+    type("set test.frames 9");
+    console_key(CONSOLE_KEY_LEFT);
+    console_key('1'); /* "set test.frames 19" */
+    CHECK(strcmp(console_input(), "set test.frames 19") == 0, "insert: %s", console_input());
+    console_key(CONSOLE_KEY_HOME);
+    CHECK(console_cursor() == 0, "home: %d", console_cursor());
+    console_key(CONSOLE_KEY_DELETE);
+    console_key(CONSOLE_KEY_DELETE);
+    console_key(CONSOLE_KEY_DELETE);
+    type("SET");
+    CHECK(strcmp(console_input(), "SET test.frames 19") == 0, "delete and retype: %s",
+          console_input());
+    console_key(CONSOLE_KEY_END);
+    console_key(CONSOLE_KEY_RIGHT); /* already at the end */
+    console_key(CONSOLE_KEY_BACKSPACE);
+    console_key('2');
+    CHECK(strcmp(console_input(), "SET test.frames 12") == 0, "backspace at end: %s",
+          console_input());
+    console_key(CONSOLE_KEY_HOME);
+    console_key(CONSOLE_KEY_BACKSPACE); /* nothing before the cursor */
+    console_key(CONSOLE_KEY_LEFT);
+    CHECK(console_cursor() == 0, "cursor stays at 0: %d", console_cursor());
+    console_key(CONSOLE_KEY_ENTER);
+    CHECK(s_frames == 12, "edited command ran (%d)", s_frames);
+
+    console_key(CONSOLE_KEY_UP);
+    CHECK(console_cursor() == (int)strlen(console_input()), "recalled command puts the cursor at "
+                                                            "the end");
+}
+
+static void test_changed(void)
+{
+    setup();
+    console_run("changed");
+    CHECK(strstr(last_output(), "default") != NULL, "nothing changed yet: %s", last_output());
+    console_run("set test.speed 2");
+    int before = console_output_count();
+    console_run("changed");
+    CHECK(console_output_count() - before == 1, "one setting changed, listed %d",
+          console_output_count() - before);
+    CHECK(last_output()[0] == '*', "changed settings are marked: %s", last_output());
+}
+
 static void test_input_limit_and_wrapping(void)
 {
     setup();
@@ -194,6 +240,8 @@ int main(void)
     test_registry_full();
     test_set_and_get();
     test_typing_and_history();
+    test_cursor_editing();
+    test_changed();
     test_input_limit_and_wrapping();
 
     if (s_failures) {

@@ -7,6 +7,7 @@
  *   get [prefix]      show settings and their ranges ("get swing")
  *   set <key> <value> change a setting ("set swing.start_g 1.5")
  *   reset <key|all>   put settings back to their defaults
+ *   changed           show settings that differ from their defaults
  *   clear             clear the output
  *
  * Other modules add their own commands with console_add_command(). Later
@@ -34,6 +35,11 @@ enum {
     CONSOLE_KEY_DOWN,       /* next command from the history */
     CONSOLE_KEY_PAGE_UP,    /* scroll the output back */
     CONSOLE_KEY_PAGE_DOWN,  /* scroll the output forward */
+    CONSOLE_KEY_LEFT,       /* move the cursor in the command line */
+    CONSOLE_KEY_RIGHT,
+    CONSOLE_KEY_HOME,
+    CONSOLE_KEY_END,
+    CONSOLE_KEY_DELETE, /* delete the character under the cursor */
 };
 
 typedef void (*ConsoleCommand)(int argc, char **argv);
@@ -63,5 +69,6 @@ int console_output_count(void);
 int console_output_end(void);
 const char *console_output_line(int index);
 const char *console_input(void);
+int console_cursor(void); /* cursor position within console_input() */
 
 #endif

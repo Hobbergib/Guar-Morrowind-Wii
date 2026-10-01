@@ -208,6 +208,7 @@ Your Wii needs the **Homebrew Channel**. If it doesn't have it yet, follow <http
 - A blue square you can move.
 - The Wii Remote cursor.
 - A look indicator in the bottom-right corner.
+- How many reports per second the Wii Remote is sending (about 100 on a Wii, 200 in Dolphin). If the pointer ever feels laggy, check this number: a low one means the remote's data is arriving late.
 - A frame-time bar in the bottom-left corner:
   - blue is CPU time, orange is time waiting for the GPU
   - the white tick is the 60 fps budget, the gold tick the 30 fps budget
@@ -234,9 +235,11 @@ Plug a USB keyboard into the back of the Wii and press **`** (the key left of 1)
 | `get swing` | Show the swing settings, their ranges, and what they do (`get` alone lists everything) |
 | `set swing.start_g 1.6` | Change a setting right away |
 | `reset swing.start_g` | Put one setting back (`reset all` for everything) |
+| `changed` | List the settings you've changed (they're also marked with `*` in `get`) |
+| `keyboard off` | Stop the keyboard driver until you restart (for tracking down problems) |
 | `clear` | Clear the output |
 
-Up and Down recall earlier commands; Page Up and Page Down scroll. Changes last until you exit, until settings can be saved to the SD card (coming next).
+Editing works like a normal text box: Left, Right, Home, and End move the cursor, and Backspace and Delete remove text. Held keys repeat (`get keyboard` shows the timing). Up and Down recall earlier commands; Page Up and Page Down scroll the output. Changes last until you exit, until settings can be saved to the SD card (coming next).
 
 Dolphin can emulate a USB keyboard (Config > Wii > Connect USB Keyboard), but only its Windows version reads the keys. On Linux, use a real Wii.
 

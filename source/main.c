@@ -170,7 +170,7 @@ static void draw_status(const SwingEvent *last_attack)
     y += LINE_HEIGHT;
     if (ptr.valid)
         debugtext_printf(TEXT_X, y, 2, k_text, "Pointer: %.0f, %.0f%s", ptr.x, ptr.y,
-                         ptr.on_screen ? "" : " (edge)");
+                         ptr.held ? " (held: swing)" : (ptr.on_screen ? "" : " (edge)"));
     else
         debugtext_draw(TEXT_X, y, 2, k_text, "Pointer: -");
     y += LINE_HEIGHT;
@@ -193,6 +193,9 @@ static void draw_status(const SwingEvent *last_attack)
     draw_charge_bar(TEXT_X, y);
 
     const FrameTimes *t = frametime_get();
+    if (remote != INPUT_DEVICE_NONE)
+        debugtext_printf(TEXT_X, PERFBAR_Y - 44.0f, 1, k_text_dim, "Wii Remote: %d reports/s",
+                         input_wiimote_reports_per_second());
     debugtext_draw(TEXT_X, PERFBAR_Y - 30.0f, 1, k_text_dim,
                    "Exit: HOME (Enter key in Dolphin) or Start+Z on GameCube");
     debugtext_printf(TEXT_X, PERFBAR_Y - 16.0f, 1, k_text_dim,

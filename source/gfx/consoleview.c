@@ -36,6 +36,9 @@ void consoleview_draw(void)
     if (end < console_output_count())
         debugtext_printf(x + 8.0f * (CONSOLE_COLUMNS - 12), top + PAD, 1, k_prompt, "(scrolled)");
 
-    debugtext_printf(x, top + PAD + LINE_HEIGHT * VIEW_LINES, 1, k_prompt, "] %s_",
-                     console_input());
+    /* The command line, with an underline cursor under the edit position
+     * ("] " is two characters; the font is 8 pixels wide). */
+    f32 prompt_y = top + PAD + LINE_HEIGHT * VIEW_LINES;
+    debugtext_printf(x, prompt_y, 1, k_prompt, "] %s", console_input());
+    draw2d_rect(x + 8.0f * (2 + console_cursor()), prompt_y + 8.0f, 8.0f, 2.0f, k_prompt);
 }

@@ -51,6 +51,7 @@ const Setting *settings_find(const char *key);
 bool settings_parse(const Setting *setting, const char *text);
 
 void settings_reset(const Setting *setting);
+bool settings_is_default(const Setting *setting);
 
 /* The current value as text: "1.50", "12", "on". */
 void settings_format(const Setting *setting, char *buf, size_t size);

@@ -76,6 +76,9 @@ static int s_gamecube_port;  /* the port used most recently, 0-3 */
 static InputDevice s_wiimote_kind = INPUT_DEVICE_NONE; /* what's on Wii Remote channel 1 */
 static PointerState s_pointer;
 static int s_wiimote_frames; /* frames since Wii Remote 1 connected */
+
+/* Wii Remote reports counted over a one-second window. */
+static int s_report_count, s_report_frames, s_reports_per_second;
 static f32 s_move_x, s_move_y;
 static f32 s_look_x, s_look_y;
 
@@ -324,7 +327,11 @@ void input_update(void)
     }
 
     /* ---- Wii Remote, channel 1, plus whatever is plugged into it ---- */
-    WPAD_ScanPads();
+    s_report_count += WPAD_ScanPads();
+    if (++s_report_frames >= (int)(video_refresh_hz() + 0.5f)) {
+        s_reports_per_second = s_report_count;
+        s_report_count = s_report_frames = 0;
+    }
     u32 exp_type = WPAD_EXP_NONE;
     bool wii_connected = (WPAD_Probe(WPAD_CHAN_0, &exp_type) == WPAD_ERR_NONE);
     update_wiimote_setup(wii_connected);
@@ -459,6 +466,11 @@ InputDevice input_last_device(void)
     return s_last_device;
 }
 
+int input_wiimote_reports_per_second(void)
+{
+    return s_reports_per_second;
+}
+
 InputPointer input_pointer(void)
 {
     /* Only show the cursor while a Wii Remote is the active device. Past the
@@ -469,6 +481,7 @@ InputPointer input_pointer(void)
     f32 extra = canvas_extra_x();
     p.valid = s_pointer.valid;
     p.on_screen = s_pointer.on_screen;
+    p.held = swing_active(&s_swing);
     p.x = clamp_range(s_pointer.x, -extra, 640.0f + extra);
     p.y = clamp_range(s_pointer.y, 0.0f, 480.0f);
     return p;

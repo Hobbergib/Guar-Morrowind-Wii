@@ -19,7 +19,8 @@ A short, current snapshot: what's done, what's been measured, where the code dif
   - History: the thrust was a forward push at first. Three rounds of hardware testing (a lower thrust threshold, then wind-up handling, then tracking gentle pull-backs) kept turning pull-backs and hard slashes into thrusts, so the maintainer suggested up-is-thrust. The wind-up and speed tracking were removed with it.
 - **Nunchuk and Classic Controller work in Dolphin** (stick, buttons, pointer). They weren't recognized before: libogc turned on the accelerometer and IR camera at the same moment it set up the attachment, and the attachment's setup stopped after its first step. The remote now starts with buttons only and turns the rest on a second after it connects (`update_wiimote_setup` in `input.c`). Found by logging Dolphin's Wii Remote traffic.
 - **Settings registry** (`core/settings.c`): swing, pointer, look, and stick tuning are registered settings with ranges and help text. Fixed table in static memory.
-- **Debug console** (`core/console.c`, `gfx/consoleview.c`) with **USB keyboard** input (`input/keyboard.c`): ` or F1 opens it; `help`, `get`, `set`, `reset`, `clear`; history and scrolling; output wraps at spaces. About 10 KB of static memory. Tested on a PC (`tests/host/test_console.c`) and drawn in Dolphin; typing needs a real Wii, because Dolphin only reads the emulated keyboard on Windows.
+- **Debug console** (`core/console.c`, `gfx/consoleview.c`) with **USB keyboard** input (`input/keyboard.c`): ` or F1 opens it; `help`, `get`, `set`, `reset`, `changed`, `keyboard off`, `clear`; a movable cursor (arrows, Home, End, Delete); held keys repeat; history and scrolling; output wraps at spaces. Changed settings are marked with `*`. About 10 KB of static memory. Tested on a PC (`tests/host/test_console.c`) and drawn in Dolphin; typing needs a real Wii, because Dolphin only reads the emulated keyboard on Windows.
+- **Diagnostics:** the test scene shows the Wii Remote's reports per second and marks the pointer `(held: swing)` while a swing freezes it.
 - **Frame timer:** CPU time, GPU wait, worst frame in the last second, and missed refreshes, as text and a bar (the "measure from day one" item).
 - **Debug text** from a built-in 8×8 font (one I4 texture, flushed with `DCFlushRange` per the cache-flush Day one rule).
 - Arena allocator.
@@ -66,6 +67,10 @@ A short, current snapshot: what's done, what's been measured, where the code dif
 | Swings after the pull-back fix | A pull-back before a thrust often registered as a thrust of about 30%, and the real thrust was missed. Reproduced in a PC test (27%) and fixed | PAL Wii, Wii Remote |
 | Swings after the gentle wind-up fix | Some slashes, and hard sideways slashes, came out as thrusts; pull-backs triggered early, more so when forceful. Led to the up-is-thrust rule | PAL Wii, Wii Remote |
 | Swings with up-is-thrust | Still inconsistent overall, but an upward tilt gives a thrust consistently. Judged good enough for now; revisit with MotionPlus | PAL Wii, Wii Remote |
+| Debug console and keyboard | All commands worked on the Wii with a USB keyboard | PAL Wii |
+| Pointer lag after using the keyboard | Once, after console use and plugging the keyboard in and out a few times, the pointer became unusably laggy; gone after a restart and not reproduced. Cause unknown (see open questions) | PAL Wii |
+| Test scene CPU time | 0.19–0.20 ms with the console closed (0.15–0.18 ms before the console); about 0.4 ms with the console open, mostly drawing its text | Dolphin (headless build) |
+| Wii Remote reports | About 190 a second | Dolphin (emulated remote) |
 | Keyboard driver start-up | `KEYBOARD_Init` takes under 1 ms and succeeds without a keyboard plugged in | Dolphin (headless build) |
 | GameCube controller, ports 1–4 | All work | PAL Wii |
 | Nunchuk and Classic Controller | Not recognized in Dolphin before the fix; recognized after it, with stick, buttons, and pointer working. The maintainer confirmed all inputs in Dolphin | Dolphin (headless build, emulated attachments; maintainer's Dolphin) |
@@ -91,6 +96,7 @@ A short, current snapshot: what's done, what's been measured, where the code dif
 - Is a locked 30 fps in the world (60 in menus) the right starting target?
 - The 25% cut-out limit: 1,590 alpha textures fall at or under it and 176 above it. The table has no clear natural break, so keep 25% until textures can be seen on models. The mesh converter will decide per material anyway (Phase 2).
 - MotionPlus and the Nunchuk at the same time: libogc reports MotionPlus as the extension, in the same slot as the Nunchuk (`expansion_t` in `wiiuse.h`). Whether both can be read at once needs research before MotionPlus is planned, since Nunchuk players need both.
+- **Pointer lag after keyboard use (seen once).** Two candidates. (1) Swing settings: a low `swing.start_g` (or changed cooldowns) makes ordinary pointer movement count as swings, and the pointer is held still during each one; a restart resets settings, which fits. (2) libogc's keyboard driver: after a keyboard is unplugged it keeps polling the stale USB handle every 10 ms, and rescans every 3 s; whether that can slow the Wii Remote's Bluetooth traffic inside IOS is unknown. If it happens again, the reports-per-second number (2 would show it as low), `changed` (1), and `keyboard off` (does it recover?) tell them apart.
 - The one-second Wii Remote setup delay is a safe guess. The Nunchuk setup finished within a few frames in Dolphin; on hardware it may differ. If the attachment is ever missed on hardware, lengthen `WIIMOTE_SETUP_FRAMES`.
 - App icon: the maintainer's placeholder is AI-generated from a fan-wiki screenshot of the game, so it stays local (`hbc/icon.png` is git-ignored and `make package` copies it). An original icon is needed before a public release.
 
@@ -104,6 +110,7 @@ PAL Wii, GameCube controller, Wii Remote, an off-brand Wii Remote with MotionPlu
 
 ## Testing requests
 
-1. The debug console on the Wii with the USB keyboard: the status line says the keyboard is connected; ` opens the console; `help`, `get swing`, `set swing.start_g 1.6` (swings should need more force), `reset all`; Up/Down history; Esc closes it.
-2. Try a few swing settings from the console and report any that feel better.
-3. The Nunchuk on hardware once it arrives (to finish Phase 0).
+1. Console editing on the Wii: hold Backspace (it should keep deleting), move with Left/Right/Home/End, insert in the middle, Delete.
+2. The Wii Remote reports-per-second number on the Wii (expected about 100). Then plug and unplug the keyboard a few times and check the number and the pointer again. If the lag comes back: note the number, run `changed`, then `keyboard off` and see whether the pointer recovers.
+3. HOME still exits cleanly with the keyboard plugged in.
+4. The Nunchuk on hardware once it arrives (to finish Phase 0).

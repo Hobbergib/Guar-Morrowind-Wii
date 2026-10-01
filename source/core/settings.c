@@ -124,6 +124,11 @@ void settings_reset(const Setting *setting)
     store(setting, setting->default_value);
 }
 
+bool settings_is_default(const Setting *setting)
+{
+    return current(setting) == setting->default_value;
+}
+
 void settings_format(const Setting *setting, char *buf, size_t size)
 {
     switch (setting->type) {
