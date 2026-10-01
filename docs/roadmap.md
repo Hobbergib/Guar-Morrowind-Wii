@@ -108,6 +108,7 @@ Everything here speeds up every later phase.
   - [ ] Arena usage and high-water marks, draw call count, current cell, and active storage device.
   - [ ] Toggled with a button combo instead of always on.
 - [ ] **Settings registry and file.** The registry described above, saved as a plain-text INI-style `settings.cfg` that can be edited on a PC. No menu yet; debug toggles can be flipped from the file or a button combo.
+- [ ] **Debug console with a USB keyboard** (proposed; pulled forward from Phase 7 at the maintainer's request). Engine commands only: `help`, `set` and `get` for settings (so swing and pointer values can be tuned live on a Wii), log level, and overlay toggles. Phase 7 adds MWScript commands to the same console.
 - [ ] **Storage abstraction.** A Day one item from `optimizations.md`:
   - mount SD and USB, and find the data folder on either
   - prefer USB, with a setting to override
@@ -227,7 +228,7 @@ The packaging details (PyInstaller or something else, code signing, whether the 
 - [ ] **Measure** the compiler's code size and per-command memory use on hardware. Speed isn't a concern: it runs once per typed command, never per frame.
 - [ ] **Console**, ported from OpenMW's console and script extensions. Console output goes to the log as well.
 - [ ] **Console input on a Wii:**
-  - **USB keyboard:** libogc has a driver, and Dolphin can emulate one.
+  - **USB keyboard:** libogc has a driver. Dolphin can emulate one, but only its Windows version reads the keys.
   - **On-screen keyboard:** driven by the pointer or D-pad.
   - **Command history and favorites:** common commands (`coc`, `tgm`, `tcl`, `player->additem`) can be picked without typing.
 
@@ -317,6 +318,7 @@ New ideas go here with a one-line description. They move into a phase only when 
 
 - **Wii MotionPlus support (optional):** its gyroscope would tell slashes, chops, and thrusts apart much more reliably. It must stay optional, since most players don't have one. First check whether libogc can read MotionPlus and a Nunchuk at the same time (see status.md). The maintainer has a Wii Remote with MotionPlus built in for testing.
 - **Drawing a bow:** like Wii Sports Resort's archery. Aim with the pointer, hold the attack button, and pull the Nunchuk back to draw; let go to shoot. Morrowind's bows already work this way (hold to draw, release to fire), so the draw length can set the shot's strength.
+- **Wii mode: the weapon follows the pointer.** With motion controls, the first-person hands and weapon turn toward where the Wii Remote points, as in Red Steel and other Wii shooters and sword games, and swings are timed by the player's motion. Only for motion controls: GameCube and Classic Controller play stays close to the original game.
 - **Crossbows:** aim with the pointer and fire with B. That also works with the Wii Zapper, which is only a shell around a Wii Remote and Nunchuk.
 - **Nunchuk flick** to cast the readied spell.
 - **Shield-bash gesture.**

@@ -143,15 +143,15 @@ Each device has a binding table that maps raw buttons to actions (`input.c`). Th
 - **Looking around:** with a Wii Remote, pointing toward the edges of the screen turns the camera, and pointing past an edge turns at full speed, as in Metroid Prime 3. The middle of the screen is a dead zone, so you can aim without turning. GameCube uses the C-stick, Classic uses the right stick.
 - **Weapon swings:** `swing.c` watches the accelerometer and turns a physical swing into one of Morrowind's three attacks:
   - side to side: **slash**
-  - up and down: **chop**
-  - a forward push: **thrust**
+  - downward: **chop**
+  - upward: **thrust**
 
-  The direction comes from the first few frames of the motion, measured against a running gravity estimate, so it doesn't matter how the remote is tilted. How hard you swing becomes the attack's strength, which replaces Morrowind's hold-to-charge.
+  Pushing toward or away from the screen does nothing. The direction comes from the first few frames of the motion, measured against a running gravity estimate, so it doesn't matter how the remote is tilted. How hard you swing becomes the attack's strength, which replaces Morrowind's hold-to-charge.
 - The cursor is held still during a swing, because the IR camera loses the sensor bar mid-swing.
 - **Buttons instead:** every device also has an Attack button (hold to charge, release to swing). It picks the attack type the way Morrowind does: moving forward or back thrusts, strafing slashes, standing still chops. Motion attacks can be turned off (`input_set_motion_attacks`).
 - Swings are ignored while a Classic Controller is in use.
-- **Thrusts** start at a lower acceleration than slashes and chops: 0.9 g forward, versus 1.3 g for a swing. A straight push lacks the wrist whip that makes swings spike; on hardware, thrusts needed a forceful push before this change.
-- **Wind-ups:** people pull the remote back before a strong thrust. A backward pull isn't an attack; the detector waits up to half a second for the push that follows. On hardware, strong thrusts came out as chops before this change, because the pull-back was taken as the attack. Stopping the pull-back takes a forward push as big as the pull-back, so the detector keeps a rough forward speed (acceleration added up each frame), and a mostly forward push only starts a thrust once the remote moves forward again. Chops and slashes after a pull-back don't wait.
+- **Why upward is a thrust:** a forward push was the thrust at first. With only an accelerometer, though, a pull-back, the push that stops it, and the forward part of a hard slash all look like forward pushes, and several rounds of tuning on hardware didn't separate them reliably. Reading only the plane facing the screen avoids the problem. MotionPlus, if added, could bring a real forward thrust back.
+- **Precision isn't the goal.** Wii games that use a plain Wii Remote get their feel from timing and pointing, not from reading swing direction exactly. Swings are judged by that standard.
 - The test scene shows each swing's measured push (forward, up, sideways in g) and the strongest motion of the last second. Use them to tune `swing.c` from real numbers.
 
 **Wii Remote setup:** a remote starts with buttons only, and its accelerometer and IR camera come on a second after it connects. Turning them on while libogc was still setting up a Nunchuk or Classic Controller left the attachment unrecognized.
@@ -171,7 +171,7 @@ Ideas not built yet:
 
 ### Keyboard (planned)
 
-Both the Wii and Dolphin support a USB keyboard (in Dolphin: Config > Wii > "Connect USB Keyboard"), and libogc has a driver for it (`wiikeyboard/keyboard.h`). It will be added as one more input device with its own binding table, like the controllers. It's useful for typing (character names, the console, search) and for PC-style controls. Nothing else in the engine needs to change for it, because game code only reads actions.
+The Wii supports a USB keyboard, and libogc has a driver for it (`wiikeyboard/keyboard.h`). It will be added as one more input device with its own binding table, like the controllers. It's useful for typing (character names, the console, search) and for PC-style controls. Nothing else in the engine needs to change for it, because game code only reads actions. Dolphin can emulate one (Config > Wii > "Connect USB Keyboard"), but only its Windows version reads the keys, so on Linux the keyboard is tested on a real Wii.
 
 ## Roadmap
 

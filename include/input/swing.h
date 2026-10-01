@@ -2,11 +2,11 @@
  * swing.h - turns Wii Remote accelerometer readings into weapon swings.
  *
  * Morrowind has three melee attacks: slash (side to side), chop (overhead,
- * downward), and thrust (stab forward). A physical swing is classified into
- * one of them from the direction the remote accelerates at the start of the
- * motion, measured relative to gravity so it works however the remote is
- * tilted. How hard the swing was becomes the attack's strength, which stands
- * in for Morrowind's hold-to-charge attack.
+ * downward), and thrust (a stab). A physical swing is classified from the
+ * direction the remote accelerates at the start of the motion, measured
+ * relative to gravity so it works however the remote is tilted: sideways is
+ * a slash, down is a chop, and up is a thrust. How hard the swing was becomes the attack's
+ * strength, which stands in for Morrowind's hold-to-charge attack.
  *
  * This file is plain C with no libogc dependency, so it can be unit-tested
  * on a PC (see tests/host/).
@@ -36,7 +36,6 @@ typedef struct SwingEvent {
 typedef enum SwingState {
     SWING_IDLE,     /* waiting for a swing to start */
     SWING_TRACKING, /* swing started; collecting its direction */
-    SWING_WINDUP,   /* the remote was pulled back; waiting for the thrust */
     SWING_COOLDOWN, /* swing reported; ignoring the follow-through */
 } SwingState;
 
@@ -45,16 +44,11 @@ typedef struct SwingDetector {
     int frames; /* frames spent in the current state */
     bool have_gravity;
     float grav[3];    /* running estimate of gravity in remote space (points up) */
-    float sum[3];     /* dynamic acceleration summed while tracking */
+    float sum[3];     /* motion (up, forward, sideways) summed while tracking */
     int samples;      /* frames added into sum */
-    float peak;       /* largest dynamic acceleration seen while tracking, in g */
+    float peak;       /* largest acceleration across the screen while tracking, in g */
     int quiet_frames; /* consecutive calm frames during cooldown */
     float motion[3]; /* this frame's acceleration relative to the room: up, forward, sideways (g) */
-    /* Forward speed since the swing (or its wind-up) began: forward
-     * acceleration summed per frame (g-frames). Tells when a pull-back has
-     * been stopped. */
-    float speed;
-    float pullback; /* fastest backward speed since tracking began (g-frames) */
 } SwingDetector;
 
 void swing_init(SwingDetector *s);

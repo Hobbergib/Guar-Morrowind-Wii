@@ -221,7 +221,7 @@ Your Wii needs the **Homebrew Channel**. If it doesn't have it yet, follow <http
 | Attack | Hold and release R | Swing the remote, or hold and release B | Hold and release R |
 | Cursor | | Point at the screen | |
 
-- **Swings:** side to side is a slash (wide bar), up and down is a chop (tall bar), and a forward push is a thrust (square). Harder swings draw bigger and brighter.
+- **Swings:** side to side is a slash (wide bar), downward is a chop (tall bar), and upward is a thrust (square). Pushing toward or away from the screen does nothing. Harder swings draw bigger and brighter.
 - **Button attacks:** the direction you're moving picks the attack, like in Morrowind. Holding longer fills the charge bar.
 
 ### Troubleshooting

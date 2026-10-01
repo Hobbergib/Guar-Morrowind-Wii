@@ -98,10 +98,11 @@ static void chop(Run *r, float g)
     feed(r, 3, g, -0.2f * g, 0);
     feed(r, 40, 0, 0, 0);
 }
+/* A thrust is an upward swing (an uppercut), mirroring the chop. */
 static void thrust(Run *r, float g)
 {
-    feed(r, 3, 0, g, 0.1f * g);
-    feed(r, 3, 0, -g, 0);
+    feed(r, 3, g, 0.2f * g, 0.1f * g);
+    feed(r, 3, -g, -0.2f * g, 0);
     feed(r, 40, 0, 0, 0);
 }
 
@@ -196,101 +197,58 @@ static void test_pointer_hold(void)
     CHECK(!swing_active(&r.det), "detector still active after settling");
 }
 
-static void test_gentle_thrust_counts_but_gentle_swing_does_not(void)
-{
-    /* A straight push starts at a lower level than a whipping swing. */
-    Run r;
-    run_init(&r, 0.2f);
-    thrust(&r, 1.1f);
-    expect_one("gentle thrust", &r, ATTACK_THRUST);
-    CHECK(r.last.forward > 0.9f, "thrust should report its forward push (%.2f)", r.last.forward);
-
-    run_init(&r, 0.2f);
-    slash(&r, 1.1f);
-    CHECK(r.events == 0, "a gentle slash below the swing threshold gave %d events", r.events);
-}
-
-static void test_windup_then_thrust(void)
-{
-    /* A strong thrust usually starts by pulling the remote back. That
-     * pull-back must not become the attack; the push after it is a thrust. */
-    Run r;
-    run_init(&r, 0.1f);
-    feed(&r, 4, 0, -2.0f, 0.2f); /* pull back */
-    feed(&r, 6, 0, 3.0f, 0.3f);  /* stop the pull-back, then push forward */
-    feed(&r, 3, 0, -3.0f, 0.0f); /* brake at the end */
-    feed(&r, 40, 0, 0, 0);
-    expect_one("wind-up then thrust", &r, ATTACK_THRUST);
-    CHECK(r.last.strength > 0.8f, "a strong thrust should be strong (%.2f)", r.last.strength);
-}
-
-static void test_pullback_alone_is_not_an_attack(void)
+static void test_gentle_swings_do_not_count(void)
 {
     Run r;
-    run_init(&r, 0.0f);
-    feed(&r, 4, 0, -2.0f, 0.0f); /* pull back */
-    feed(&r, 12, 0, 0.6f, 0.0f); /* ease to a stop */
-    feed(&r, 40, 0, 0, 0);
-    CHECK(r.events == 0, "pulling back gave %d events", r.events);
-    CHECK(!swing_active(&r.det), "detector should settle after a lone pull-back");
+    const char *names[] = { "slash", "chop", "thrust" };
+    void (*swings[])(Run *, float) = { slash, chop, thrust };
+    for (int i = 0; i < 3; i++) {
+        run_init(&r, 0.2f);
+        swings[i](&r, 1.1f);
+        CHECK(r.events == 0, "a gentle %s below the swing threshold gave %d events", names[i],
+              r.events);
+    }
 }
 
-static void test_pullback_with_sharp_stop_is_not_an_attack(void)
+static void test_pushes_toward_the_screen_are_ignored(void)
 {
-    /* Stopping a pull-back takes a forward push as big as the pull-back.
-     * On hardware that push came out as a small thrust. */
+    /* Pulling back, stopping, and pushing forward look alike without
+     * MotionPlus, so none of them is an attack. */
     const float pitches[] = { 0.0f, 0.5f, -0.5f };
     for (unsigned i = 0; i < sizeof(pitches) / sizeof(pitches[0]); i++) {
         Run r;
         run_init(&r, pitches[i]);
         r.noise = 0.1f;
-        feed(&r, 4, 0, -2.0f, 0.1f); /* pull back */
-        feed(&r, 4, 0, 2.0f, 0.0f);  /* stop just as hard */
+        feed(&r, 4, 0, -2.5f, 0.1f); /* pull back */
+        feed(&r, 4, 0, 2.5f, 0.0f);  /* stop just as hard */
         feed(&r, 40, 0, 0, 0);
-        CHECK(r.events == 0, "pitch %.2f: a pull-back that stops sharply gave %d events",
+        feed(&r, 4, 0, 3.0f, 0.2f);  /* push forward */
+        feed(&r, 4, 0, -3.0f, 0.0f); /* and stop */
+        feed(&r, 40, 0, 0, 0);
+        CHECK(r.events == 0, "pitch %.2f: pushes toward and away from the screen gave %d events",
               pitches[i], r.events);
-
-        run_init(&r, pitches[i]);
-        feed(&r, 5, 0, -1.5f, 0.0f); /* slower pull-back */
-        feed(&r, 3, 0, 2.5f, 0.0f);  /* short, hard stop */
-        feed(&r, 40, 0, 0, 0);
-        CHECK(r.events == 0, "pitch %.2f: a short hard stop gave %d events", pitches[i], r.events);
     }
 }
 
-static void test_gentle_windup_then_thrust(void)
+static void test_hard_slash_stays_a_slash(void)
 {
-    /* A pull-back gentler than a swing still winds up a thrust. Stopping it
-     * must not become a weak thrust, which would also start the cooldown and
-     * swallow the real thrust that follows. */
-    const float pitches[] = { 0.0f, 0.4f, -0.4f };
-    for (unsigned i = 0; i < sizeof(pitches) / sizeof(pitches[0]); i++) {
-        Run r;
-        run_init(&r, pitches[i]);
-        feed(&r, 5, 0, -1.1f, 0.0f); /* gentle pull-back */
-        feed(&r, 4, 0, 1.2f, 0.0f);  /* stop it */
-        feed(&r, 5, 0, 2.5f, 0.2f);  /* thrust */
-        feed(&r, 4, 0, -2.5f, 0.0f); /* brake */
-        feed(&r, 40, 0, 0, 0);
-        char name[64];
-        snprintf(name, sizeof name, "gentle wind-up then thrust, pitch %.2f", pitches[i]);
-        expect_one(name, &r, ATTACK_THRUST);
-        CHECK(r.last.strength > 0.5f, "%s: the thrust should be strong (%.2f)", name,
-              r.last.strength);
-    }
+    /* A forceful slash also moves the remote forward a lot. On hardware that
+     * came out as a thrust when forward pushes counted. */
+    Run r;
+    run_init(&r, 0.1f);
+    feed(&r, 3, 0.3f, 3.0f, 2.6f); /* more forward than sideways at first */
+    feed(&r, 3, 0, -1.5f, -3.0f);
+    feed(&r, 40, 0, 0, 0);
+    expect_one("hard slash", &r, ATTACK_SLASH);
 }
 
-static void test_windup_then_chop(void)
+static void test_thrust_reports_upward(void)
 {
-    /* Pulling back and then chopping down: the chop shouldn't have to wait
-     * for the remote to move forward again. */
     Run r;
     run_init(&r, 0.0f);
-    feed(&r, 4, 0, -1.5f, 0.0f); /* pull back */
-    feed(&r, 3, -2.5f, 0.8f, 0); /* chop down while the pull-back stops */
-    feed(&r, 3, 2.5f, 0.0f, 0);  /* brake */
-    feed(&r, 40, 0, 0, 0);
-    expect_one("wind-up then chop", &r, ATTACK_CHOP);
+    thrust(&r, 2.5f);
+    expect_one("upward thrust", &r, ATTACK_THRUST);
+    CHECK(r.last.up > 1.5f, "an upward thrust should report positive up (%.2f)", r.last.up);
 }
 
 static void test_event_reports_direction(void)
@@ -323,13 +281,11 @@ int main(void)
     test_strength();
     test_pointer_hold();
     test_button_attack_direction();
-    test_gentle_thrust_counts_but_gentle_swing_does_not();
+    test_gentle_swings_do_not_count();
+    test_pushes_toward_the_screen_are_ignored();
+    test_hard_slash_stays_a_slash();
+    test_thrust_reports_upward();
     test_event_reports_direction();
-    test_windup_then_thrust();
-    test_pullback_alone_is_not_an_attack();
-    test_pullback_with_sharp_stop_is_not_an_attack();
-    test_windup_then_chop();
-    test_gentle_windup_then_thrust();
 
     if (s_failures) {
         printf("%d check(s) failed\n", s_failures);

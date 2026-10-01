@@ -133,7 +133,7 @@ Supported devices: GameCube controller, Wii Remote (with IR pointer), Wii Remote
 - **Pointer:** light smoothing plus a small dead zone; big UI targets make it forgiving.
 - **Gameplay with Wii Remote + Nunchuk:** Nunchuk stick moves, pointer aims, camera turns when the cursor nears the screen edge (as in Metroid Prime 3). Make turn zone and speed configurable.
 - **GameCube button budget is tight:** one shoulder button (Z), no Back/Select, no stick clicks. Use Z as a modifier or hold-vs-tap for less common actions. The Classic Controller Pro is closest to the Xbox layout.
-- Optional flourish: map chop/slash/thrust to Wii Remote swing directions, always with a button fallback. (Implemented in `input/swing.c`; thresholds still need tuning on hardware.)
+- Optional flourish: map chop/slash/thrust to Wii Remote swing directions, always with a button fallback. (Implemented in `input/swing.c`: sideways slashes, downward chops, upward thrusts.)
 - Current bindings in `input.c` are **placeholders**. Real layouts still need designing.
 - Dev exit: HOME on Wii Remote or Classic, Start+Z on GameCube.
 

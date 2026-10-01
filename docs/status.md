@@ -15,9 +15,8 @@ A short, current snapshot: what's done, what's been measured, where the code dif
   - Wii Remote alone, with Nunchuk, or with a Classic Controller.
   - The last-used device decides what's shown.
 - **Pointer:** smoothing and a jitter dead zone. Near the edges it keeps tracking past the screen (using libogc's smoothed IR position) and holds its position through short dropouts. Pointer-look turns at full speed past an edge.
-- **Wii Remote swings** become slash, chop, or thrust, measured against gravity so remote tilt doesn't matter. A lower threshold for thrusts, a wind-up (pull-back) before a thrust isn't taken as the attack, and every device has a button attack with Morrowind's direction rule. Swing logic is tested on a PC (`tests/host/`).
-  - Stopping a pull-back no longer counts as a thrust. The detector keeps a rough forward speed, so a thrust only counts once the remote moves forward again (`WINDUP_MARGIN`, 40% of the pull-back's speed).
-  - Pull-backs are tracked from the thrust level (0.9 g) instead of the swing level (1.3 g). A gentler pull-back used to go unnoticed, so stopping it became a weak thrust (about 27%) and the cooldown swallowed the real thrust.
+- **Wii Remote swings** become Morrowind's attacks, measured against gravity so remote tilt doesn't matter: sideways is a slash, down is a chop, up is a thrust. Pushes toward or away from the screen are ignored. Every device also has a button attack with Morrowind's direction rule. Swing logic is tested on a PC (`tests/host/`).
+  - History: the thrust was a forward push at first. Three rounds of hardware testing (a lower thrust threshold, then wind-up handling, then tracking gentle pull-backs) kept turning pull-backs and hard slashes into thrusts, so the maintainer suggested up-is-thrust. The wind-up and speed tracking were removed with it.
 - **Nunchuk and Classic Controller work in Dolphin** (stick, buttons, pointer). They weren't recognized before: libogc turned on the accelerometer and IR camera at the same moment it set up the attachment, and the attachment's setup stopped after its first step. The remote now starts with buttons only and turns the rest on a second after it connects (`update_wiimote_setup` in `input.c`). Found by logging Dolphin's Wii Remote traffic.
 - **Frame timer:** CPU time, GPU wait, worst frame in the last second, and missed refreshes, as text and a bar (the "measure from day one" item).
 - **Debug text** from a built-in 8×8 font (one I4 texture, flushed with `DCFlushRange` per the cache-flush Day one rule).
@@ -62,9 +61,10 @@ A short, current snapshot: what's done, what's been measured, where the code dif
 | Light thrust | Forward push +1.25 g → thrust, 32% strength | PAL Wii, Wii Remote |
 | Forceful thrust | Measured push −2.43 g (the pull-back), strongest motion +3.34 g forward → came out as a chop. Fixed by wind-up handling | PAL Wii, Wii Remote |
 | Swings after the wind-up fix | Thrusts much more consistent. Moving the pointer quickly at a steady speed gives no attacks. A pull-back on its own gave small thrusts: fixed since | PAL Wii, Wii Remote |
-| Swings after the pull-back fix | A pull-back before a thrust often registered as a thrust of about 30%, and the real thrust was missed. Reproduced in a PC test (27%) and fixed; retest pending | PAL Wii, Wii Remote |
+| Swings after the pull-back fix | A pull-back before a thrust often registered as a thrust of about 30%, and the real thrust was missed. Reproduced in a PC test (27%) and fixed | PAL Wii, Wii Remote |
+| Swings after the gentle wind-up fix | Some slashes, and hard sideways slashes, came out as thrusts; pull-backs triggered early, more so when forceful. Led to the up-is-thrust rule; retest pending | PAL Wii, Wii Remote |
 | GameCube controller, ports 1–4 | All work | PAL Wii |
-| Nunchuk and Classic Controller | Not recognized in Dolphin before the fix; recognized after it, with stick, buttons, and pointer working | Dolphin (headless build, emulated attachments) |
+| Nunchuk and Classic Controller | Not recognized in Dolphin before the fix; recognized after it, with stick, buttons, and pointer working. The maintainer confirmed all inputs in Dolphin | Dolphin (headless build, emulated attachments; maintainer's Dolphin) |
 
 ---
 
@@ -75,6 +75,8 @@ A short, current snapshot: what's done, what's been measured, where the code dif
 - **Swing attacks were built during Phase 0.** soul.md calls them an optional flourish. They have a button fallback, and hardware tuning takes several rounds of testing, so starting early was worth it.
 - **Cut-out textures are chosen by a rule for now:** at most 25% partly transparent texels. The mesh converter will decide per material from each model's alpha settings (Phase 2).
 - **Converted textures are separate `.gtx` files, not a pack yet.** They become pack entries when the pack writer exists (Phase 2).
+- **Thrust is an upward swing, not a forward push.** Morrowind's thrust is a stab; reading forward pushes reliably needs MotionPlus. Revisit if MotionPlus support is added.
+- **Debug console proposed for Phase 1** (engine commands and a USB keyboard), ahead of Phase 7's MWScript console, at the maintainer's request.
 - **Frame-rate target:** architecture.md sets a locked 30 fps in the world and 60 fps in menus. soul.md and roadmap.md don't name a number.
 
 ---
@@ -97,5 +99,5 @@ PAL Wii, GameCube controller, Wii Remote, an off-brand Wii Remote with MotionPlu
 
 ## Testing requests
 
-1. Swings on hardware: gentle and strong thrusts with a pull-back first (one thrust, at the right strength), a pull-back on its own (no attack), a pull-back followed by a chop, and slashes.
+1. Swings on hardware with the new rule: slashes both ways (gentle and hard), chops, upward thrusts, and pulling back or pushing toward the screen (no attack). Also a quick raise before a chop: does it come out as a thrust?
 2. Nunchuk and Classic Controller in Dolphin (stick, buttons), then the Nunchuk on hardware once it arrives (to finish Phase 0). Also check the pointer still comes on after connecting.
