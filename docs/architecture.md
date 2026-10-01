@@ -80,7 +80,7 @@ Hot data (display lists, collision, the actors being processed) goes in MEM1. Bu
 
 ## Engine modules
 
-- `core/`: arenas, the frame timer, the settings registry, the debug console; later file I/O and logging
+- `core/`: arenas, the frame timer, the settings registry and file, the debug console, the log, and storage (SD and USB)
 - `gfx/`: video and GX setup, 2D drawing, later the 3D renderer (TEV material setups, fog, EFB-copy effects)
 - `input/`: device polling, action mapping, pointer, last-used-device tracking
 - Planned: `world/` (cells, streaming), `scene/` (meshes, skinning), `ui/` (layouts, focus, fonts, prompts), `script/` (MWScript interpreter), `audio/`, `game/` (stats, dialogue, combat)
@@ -179,7 +179,15 @@ The Wii supports a USB keyboard, and libogc has a driver for it (`wiikeyboard/ke
 
 **Debug console** (`core/console.c`, drawn by `gfx/consoleview.c`): a command line over the top of the screen, opened with ` or F1 on a USB keyboard. It has built-in `help`, `get`, `set`, `reset`, and `clear`, and other modules add commands with `console_add_command()`. Its output and history are fixed buffers in static memory (about 10 KB). The console knows nothing about keyboards or drawing, so it's unit-tested on a PC (`tests/host/test_console.c`). In Phase 7, MWScript commands (`coc`, `tgm`, ...) come through the same console.
 
-Adding a tunable: give the variable a home in its module, then register it with `settings_add_float/int/bool` at startup. It shows up in `get` straight away.
+Adding a tunable: give the variable a home in its module, then register it with `settings_add_float/int/bool` at startup. It shows up in `get` straight away, and is saved in `settings.cfg` when changed.
+
+**Settings file** (`core/settingsfile.c`): `guar/settings.cfg`, loaded after every module has registered its settings. Only settings that differ from their defaults are written, so improved defaults reach players who never changed them. It's saved after every change from the console, through a temporary file that's then swapped in.
+
+## Storage and logging
+
+**Storage** (`core/storage.c`): all file access goes through here. At start-up the SD card and USB drive are both mounted (libfat, which keeps a 128 KB sector cache per device on the general heap, allocated once). The device with a `guar` folder holds the data; USB wins if both do. Reads and writes block for now; streamed game data will use a loader thread (Phase 3).
+
+**Log** (`core/log.c`, `core/logfile.c`): `log_info("category", ...)` and friends. Lines collect in a 16 KB static buffer and go to `guar/logs/guar.log` on warnings, errors, a nearly full buffer, start-up, and exit, so writing to the SD card never interrupts a quiet frame. Every line also goes to the debug console and to stdout (Dolphin's OSReport log).
 
 ## Roadmap
 

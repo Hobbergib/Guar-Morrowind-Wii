@@ -56,6 +56,30 @@ bool settings_is_default(const Setting *setting);
 /* The current value as text: "1.50", "12", "on". */
 void settings_format(const Setting *setting, char *buf, size_t size);
 
+/*
+ * The settings file, settings.cfg: plain text that can be edited on a PC.
+ *
+ *   # comment
+ *   swing.start_g = 1.60
+ *
+ * Only settings that differ from their defaults are written, so improved
+ * defaults reach players who never changed a setting.
+ */
+
+/* Writes the file's text into buf. Returns its length, or 0 if it didn't fit. */
+size_t settings_write_text(char *buf, size_t size);
+
+/* Applies a file's text. Problems (unknown keys, bad values) are reported
+ * through warn, with 1-based line numbers. Returns how many settings were
+ * applied. Modifies text (it splits lines in place). */
+typedef void (*SettingsWarning)(int line, const char *message);
+int settings_read_text(char *text, SettingsWarning warn);
+
+/* Called after a setting is changed from the console, so the file can be
+ * saved. NULL turns it off. */
+void settings_set_change_hook(void (*hook)(void));
+void settings_changed(void);
+
 /* Forget every registration (for tests). */
 void settings_clear(void);
 

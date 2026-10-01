@@ -198,6 +198,76 @@ static void test_changed(void)
     CHECK(last_output()[0] == '*', "changed settings are marked: %s", last_output());
 }
 
+static int s_warnings;
+static int s_last_warning_line;
+
+static void count_warning(int line, const char *message)
+{
+    (void)message;
+    s_warnings++;
+    s_last_warning_line = line;
+}
+
+static int s_saves;
+static void count_save(void)
+{
+    s_saves++;
+}
+
+static void test_settings_file(void)
+{
+    setup();
+    char buf[1024];
+    size_t len = settings_write_text(buf, sizeof buf);
+    CHECK(len > 0 && strstr(buf, "test.speed") == NULL, "defaults aren't written:\n%s", buf);
+
+    s_speed = 2.25f;
+    s_enabled = false;
+    len = settings_write_text(buf, sizeof buf);
+    CHECK(strstr(buf, "test.speed = 2.25\n") != NULL, "changed float written:\n%s", buf);
+    CHECK(strstr(buf, "other.enabled = off\n") != NULL, "changed bool written:\n%s", buf);
+    CHECK(strstr(buf, "test.frames") == NULL, "unchanged int not written");
+    CHECK(settings_write_text(buf, 40) == 0, "too small a buffer should fail");
+
+    /* Read it back into fresh defaults. */
+    len = settings_write_text(buf, sizeof buf);
+    setup();
+    s_warnings = 0;
+    CHECK(settings_read_text(buf, count_warning) == 2, "two settings applied");
+    CHECK(s_speed == 2.25f && !s_enabled, "values round-trip (%.2f, %d)", s_speed, s_enabled);
+    CHECK(s_warnings == 0, "a written file reads without warnings (%d)", s_warnings);
+
+    setup();
+    s_warnings = 0;
+    char text[] = "# comment\r\n"
+                  "\n"
+                  "[section headers are ignored]\n"
+                  "  test.frames=30  \r\n"
+                  "test.nothing = 1\n"
+                  "test.speed = fast\n"
+                  "just some words\n"
+                  "OTHER.ENABLED = no";
+    CHECK(settings_read_text(text, count_warning) == 2, "two good lines applied");
+    CHECK(s_frames == 30 && !s_enabled, "values from a hand-edited file (%d, %d)", s_frames,
+          s_enabled);
+    CHECK(s_warnings == 3 && s_last_warning_line == 7, "3 warnings, last on line 7 (%d, %d)",
+          s_warnings, s_last_warning_line);
+    CHECK(s_speed == 1.5f, "a bad value leaves the default (%.2f)", s_speed);
+}
+
+static void test_change_hook(void)
+{
+    setup();
+    s_saves = 0;
+    settings_set_change_hook(count_save);
+    console_run("set test.speed 2");
+    console_run("set test.speed nonsense");
+    console_run("reset test.speed");
+    console_run("reset all");
+    console_run("get");
+    CHECK(s_saves == 3, "set, reset, and reset all should save (%d saves)", s_saves);
+}
+
 static void test_input_limit_and_wrapping(void)
 {
     setup();
@@ -242,6 +312,8 @@ int main(void)
     test_typing_and_history();
     test_cursor_editing();
     test_changed();
+    test_settings_file();
+    test_change_hook();
     test_input_limit_and_wrapping();
 
     if (s_failures) {

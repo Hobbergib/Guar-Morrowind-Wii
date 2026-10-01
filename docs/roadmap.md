@@ -97,11 +97,12 @@ The user's selections are saved as a new profile.
 
 Everything here speeds up every later phase.
 
-- [ ] **Logging.**
-  - Levels (error, warn, info, debug) and categories (gfx, io, script…).
-  - Writes to `guar/logs/guar.log` on whichever device holds the data, and keeps the previous run as `guar.prev.log`.
-  - Buffered in memory, since per-line writes are slow on SD. Flushed periodically, on errors, and on exit, and if possible from the crash handler.
-  - Mirrored to stdout, so it shows in Dolphin's log.
+- [x] **Logging** (`core/log.c`, `core/logfile.c`).
+  - [x] Levels (error, warn, info, debug; `log.level` setting) and categories (free-form: "storage", "settings", …).
+  - [x] Writes to `guar/logs/guar.log` on whichever device holds the data, and keeps the previous run as `guar.prev.log`.
+  - [x] Buffered in memory (16 KB), since per-line writes are slow on SD. Flushed on warnings and errors, when three-quarters full, after start-up, and on exit. Not on a timer, so a quiet game never pauses to write.
+  - [ ] Flush from a crash handler.
+  - [x] Mirrored to stdout (Dolphin's log, category OSReport) and to the debug console.
 - [x] **Debug text.** A tiny built-in bitmap font (public-domain font8x8, embedded in the binary). The real font system comes in Phase 6.
 - [ ] **Debug overlay.**
   - [x] Frame time (CPU, GPU wait, worst frame, missed refreshes) as text and a bar.
@@ -109,12 +110,14 @@ Everything here speeds up every later phase.
   - [ ] Toggled with a button combo instead of always on.
 - [ ] **Settings registry and file.** The registry described above, saved as a plain-text INI-style `settings.cfg` that can be edited on a PC. No menu yet; debug toggles can be flipped from the file or a button combo.
   - [x] Registry (`core/settings.c`): swing, pointer, look, and stick settings registered.
-  - [ ] Saving and loading `settings.cfg` (needs the storage abstraction).
+  - [x] Saving and loading `settings.cfg` (`core/settingsfile.c`): only changed settings are written; saved after every change from the console, through a temporary file.
 - [x] **Debug console with a USB keyboard** (pulled forward from Phase 7 at the maintainer's request). Engine commands: `help`, `get`, `set`, `reset`, `clear`, so swing and pointer values can be tuned live on a Wii. Log level and overlay toggles come with those features. Phase 7 adds MWScript commands to the same console.
-- [ ] **Storage abstraction.** A Day one item from `optimizations.md`:
-  - mount SD and USB, and find the data folder on either
-  - prefer USB, with a setting to override
-  - read on a loader thread
+- [ ] **Storage abstraction** (`core/storage.c`). A Day one item from `optimizations.md`:
+  - [x] mount SD and USB, and find the data folder on either
+  - [x] prefer USB
+  - [ ] a setting to override the preference (it has to be readable before the data folder is chosen; decide where it lives when the game data needs it)
+  - [ ] read on a loader thread (comes with the first streamed data, Phase 3)
+  - [x] safe saves: write a temporary file, then swap it in
 - [ ] **Continuous integration.**
   - [x] Builds the Wii engine with devkitPro's Docker image.
   - [x] Runs the converter tests and PC-side engine tests on Linux, and checks formatting.

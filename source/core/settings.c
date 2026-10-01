@@ -8,6 +8,7 @@
 
 static Setting s_settings[SETTINGS_MAX];
 static int s_count;
+static void (*s_change_hook)(void);
 
 static float current(const Setting *s)
 {
@@ -138,7 +139,101 @@ void settings_format(const Setting *setting, char *buf, size_t size)
     }
 }
 
+size_t settings_write_text(char *buf, size_t size)
+{
+    size_t len = 0;
+    int n = snprintf(buf, size,
+                     "# Guar settings: one \"key = value\" per line.\n"
+                     "# Only settings you've changed are listed. In the console, \"get\" shows\n"
+                     "# every setting with its range, and \"reset all\" clears this file.\n");
+    if (n < 0 || (size_t)n >= size)
+        return 0;
+    len = (size_t)n;
+
+    for (int i = 0; i < s_count; i++) {
+        const Setting *s = &s_settings[i];
+        if (settings_is_default(s))
+            continue;
+        char value[32];
+        settings_format(s, value, sizeof value);
+        n = snprintf(buf + len, size - len, "%s = %s\n", s->key, value);
+        if (n < 0 || (size_t)n >= size - len)
+            return 0;
+        len += (size_t)n;
+    }
+    return len;
+}
+
+static char *trim(char *s)
+{
+    while (*s == ' ' || *s == '\t')
+        s++;
+    char *end = s + strlen(s);
+    while (end > s && (end[-1] == ' ' || end[-1] == '\t' || end[-1] == '\r'))
+        *--end = '\0';
+    return s;
+}
+
+int settings_read_text(char *text, SettingsWarning warn)
+{
+    int applied = 0;
+    int line_number = 0;
+    char *line = text;
+    while (line) {
+        char *next = strchr(line, '\n');
+        if (next)
+            *next++ = '\0';
+        line_number++;
+
+        line = trim(line);
+        if (*line == '\0' || *line == '#' || *line == ';' || *line == '[') {
+            line = next;
+            continue;
+        }
+
+        char message[96];
+        char *equals = strchr(line, '=');
+        if (!equals) {
+            snprintf(message, sizeof message, "expected \"key = value\": %.60s", line);
+            if (warn)
+                warn(line_number, message);
+            line = next;
+            continue;
+        }
+        *equals = '\0';
+        char *key = trim(line);
+        char *value = trim(equals + 1);
+
+        const Setting *s = settings_find(key);
+        if (!s) {
+            snprintf(message, sizeof message, "unknown setting %.60s", key);
+            if (warn)
+                warn(line_number, message);
+        } else if (!settings_parse(s, value)) {
+            snprintf(message, sizeof message, "bad value for %.40s: %.30s", key, value);
+            if (warn)
+                warn(line_number, message);
+        } else {
+            applied++;
+        }
+        line = next;
+    }
+    return applied;
+}
+
+void settings_set_change_hook(void (*hook)(void))
+{
+    s_change_hook = hook;
+}
+
+void settings_changed(void)
+{
+    if (s_change_hook)
+        s_change_hook();
+}
+
 void settings_clear(void)
 {
     s_count = 0;
+    s_change_hook = NULL;
 }

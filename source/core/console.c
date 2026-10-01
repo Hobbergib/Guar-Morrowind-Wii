@@ -204,6 +204,7 @@ static void cmd_set(int argc, char **argv)
         return;
     }
     print_setting(s);
+    settings_changed();
 }
 
 static void cmd_reset(int argc, char **argv)
@@ -216,6 +217,7 @@ static void cmd_reset(int argc, char **argv)
         for (int i = 0; i < settings_count(); i++)
             settings_reset(settings_at(i));
         console_print("all settings reset");
+        settings_changed();
         return;
     }
     const Setting *s = settings_find(argv[1]);
@@ -225,6 +227,7 @@ static void cmd_reset(int argc, char **argv)
     }
     settings_reset(s);
     print_setting(s);
+    settings_changed();
 }
 
 static void cmd_changed(int argc, char **argv)

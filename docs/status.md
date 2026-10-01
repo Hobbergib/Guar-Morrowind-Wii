@@ -2,7 +2,7 @@
 
 A short, current snapshot: what's done, what's been measured, where the code differs from the plans, and what needs deciding. Update it after every work session that changes something (see "Reporting back" in [optimizations.md](optimizations.md)). The phases are in [roadmap.md](roadmap.md).
 
-**Current phase:** Phase 1 (developer tooling) has started: the settings registry and a debug console with USB keyboard are in. Phase 0 is done apart from testing the Nunchuk on hardware (it works in Dolphin). Parts of Phase 2 (ESM merge, textures) were built early. Motion controls are parked at "good enough" until MotionPlus support.
+**Current phase:** Phase 1 (developer tooling) is mostly done: settings registry and file, debug console with USB keyboard, logging, and SD/USB storage are in; the debug overlay's extra stats, the overlay toggle, and Windows/macOS CI remain. Phase 0 is done apart from testing the Nunchuk on hardware (it works in Dolphin). Parts of Phase 2 (ESM merge, textures) were built early. Motion controls are parked at "good enough" until MotionPlus support.
 
 ---
 
@@ -20,6 +20,9 @@ A short, current snapshot: what's done, what's been measured, where the code dif
 - **Nunchuk and Classic Controller work in Dolphin** (stick, buttons, pointer). They weren't recognized before: libogc turned on the accelerometer and IR camera at the same moment it set up the attachment, and the attachment's setup stopped after its first step. The remote now starts with buttons only and turns the rest on a second after it connects (`update_wiimote_setup` in `input.c`). Found by logging Dolphin's Wii Remote traffic.
 - **Settings registry** (`core/settings.c`): swing, pointer, look, and stick tuning are registered settings with ranges and help text. Fixed table in static memory.
 - **Debug console** (`core/console.c`, `gfx/consoleview.c`) with **USB keyboard** input (`input/keyboard.c`): ` or F1 opens it; `help`, `get`, `set`, `reset`, `changed`, `keyboard off`, `clear`; a movable cursor (arrows, Home, End, Delete); held keys repeat; history and scrolling; output wraps at spaces. Changed settings are marked with `*`. About 10 KB of static memory. Tested on a PC (`tests/host/test_console.c`) and drawn in Dolphin; typing needs a real Wii, because Dolphin only reads the emulated keyboard on Windows.
+- **Storage** (`core/storage.c`): mounts the SD card and USB drive, uses the one with a `guar` folder (USB first), and creates the folder on the SD card if neither has it. Safe saves through a temporary file.
+- **Log** (`core/log.c`, `core/logfile.c`): levels, categories, a 16 KB buffer, `guar/logs/guar.log` with the previous run kept as `guar.prev.log`, mirrored to the console and Dolphin's log.
+- **Settings file** (`core/settingsfile.c`): `guar/settings.cfg`, changed settings only, loaded at start-up and saved after each change.
 - **Diagnostics:** the test scene shows the Wii Remote's reports per second and marks the pointer `(held: swing)` while a swing freezes it.
 - **Frame timer:** CPU time, GPU wait, worst frame in the last second, and missed refreshes, as text and a bar (the "measure from day one" item).
 - **Debug text** from a built-in 8×8 font (one I4 texture, flushed with `DCFlushRange` per the cache-flush Day one rule).
@@ -73,6 +76,7 @@ A short, current snapshot: what's done, what's been measured, where the code dif
 | Pointer lag after using the keyboard | Once, after console use and plugging the keyboard in and out a few times, the pointer became unusably laggy; gone after a restart and not reproduced. Cause unknown (see open questions) | PAL Wii |
 | Test scene CPU time | 0.19–0.20 ms with the console closed (0.15–0.18 ms before the console); about 0.4 ms with the console open, mostly drawing its text | Dolphin (headless build) |
 | Wii Remote reports | About 190 a second | Dolphin (emulated remote) |
+| Settings file and log on an SD card | settings.cfg written after `set`, loaded on the next run (2 settings); guar.log written and rotated to guar.prev.log; log lines in Dolphin's OSReport log. Each settings save took about 60 ms (a hitch of a few frames, acceptable for console use) | Dolphin (headless build, emulated SD card with folder sync) |
 | Keyboard driver start-up | `KEYBOARD_Init` takes under 1 ms and succeeds without a keyboard plugged in | Dolphin (headless build) |
 | GameCube controller, ports 1–4 | All work | PAL Wii |
 | Nunchuk and Classic Controller | Not recognized in Dolphin before the fix; recognized after it, with stick, buttons, and pointer working. The maintainer confirmed all inputs in Dolphin | Dolphin (headless build, emulated attachments; maintainer's Dolphin) |
@@ -89,6 +93,9 @@ A short, current snapshot: what's done, what's been measured, where the code dif
 - **Thrust is an upward swing, not a forward push.** Morrowind's thrust is a stab; reading forward pushes reliably needs MotionPlus. Revisit if MotionPlus support is added.
 - **Debug console built in Phase 1** (engine commands and a USB keyboard), ahead of Phase 7's MWScript console, at the maintainer's request. The settings file waits for the storage abstraction, so `set` lasts until exit.
 - **Phase 1 order:** settings and console came before logging and storage, so swing and pointer values can be tuned on the Wii without rebuilding.
+- **No loader thread yet.** Storage reads and writes block; nothing streams yet. The loader thread comes with the first streamed data (Phase 3).
+- **No setting to prefer SD over USB yet.** It must be readable before the data folder is chosen, so where it lives is decided when the game data needs it.
+- **The log isn't flushed on a timer** (the roadmap said periodically): flushes happen on warnings, errors, a nearly full buffer, start-up, and exit, so a quiet frame never waits on the SD card.
 - **Frame-rate target:** architecture.md sets a locked 30 fps in the world and 60 fps in menus. soul.md and roadmap.md don't name a number.
 
 ---
@@ -112,7 +119,7 @@ PAL Wii, GameCube controller, Wii Remote, an off-brand Wii Remote with MotionPlu
 
 ## Testing requests
 
-1. Console editing on the Wii: hold Backspace (it should keep deleting), move with Left/Right/Home/End, insert in the middle, Delete.
-2. The Wii Remote reports-per-second number on the Wii (expected about 100). Then plug and unplug the keyboard a few times and check the number and the pointer again. If the lag comes back: note the number, run `changed`, then `keyboard off` and see whether the pointer recovers.
-3. HOME still exits cleanly with the keyboard plugged in.
+1. Swinging while pressing buttons: the pointer should only pause briefly after each swing now.
+2. Settings and log on the Wii's SD card: `set` a value, exit with HOME, restart, and check `changed` still shows it. Then look on the SD card for `guar/settings.cfg` and `guar/logs/guar.log` and send the log.
+3. A USB drive (optional): with a `guar` folder on it, the scene's bottom line should say `Storage: USB`.
 4. The Nunchuk on hardware once it arrives (to finish Phase 0).

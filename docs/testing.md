@@ -43,6 +43,7 @@ Use this every time there's a new build to try. The first-time setup (installing
    - [ ] Sticks change the `Move` and `Look` numbers; the pointer changes `Pointer`.
    - [ ] The frame-time bar (bottom left) stays left of the white tick, and `missed` stays 0.
    - [ ] HOME exits back to Dolphin (**Enter** in Dolphin's default keys), or Start+Z on the GameCube controller.
+   - [ ] The bottom of the screen says `Storage: SD` (or `USB`), not `none`.
    - [ ] On a Wii with a USB keyboard: the status text says `Keyboard: ` opens the console`, and ` (or F1) opens and closes the console.
 
    Dolphin only reads input while its game window has focus, so click it first.
@@ -53,6 +54,7 @@ Use this every time there's a new build to try. The first-time setup (installing
    - what worked, what didn't, and what you tested on (Dolphin, or your Wii with which controllers)
    - screenshots help: press **F9** in Dolphin, and they're saved in `~/.local/share/dolphin-emu/ScreenShots/`
    - if a command failed, paste its **whole** output
+   - for problems on the Wii, `guar/logs/guar.log` from the SD card (or USB drive) helps
 
 ## When a build fails
 

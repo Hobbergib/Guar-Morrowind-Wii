@@ -236,10 +236,20 @@ Plug a USB keyboard into the back of the Wii and press **`** (the key left of 1)
 | `set swing.start_g 1.6` | Change a setting right away |
 | `reset swing.start_g` | Put one setting back (`reset all` for everything) |
 | `changed` | List the settings you've changed (they're also marked with `*` in `get`) |
+| `storage` | Show which SD card or USB drive holds the `guar` folder |
 | `keyboard off` | Stop the keyboard driver until you restart (for tracking down problems) |
 | `clear` | Clear the output |
 
-Editing works like a normal text box: Left, Right, Home, and End move the cursor, and Backspace and Delete remove text. Held keys repeat (`get keyboard` shows the timing). Up and Down recall earlier commands; Page Up and Page Down scroll the output. Changes last until you exit, until settings can be saved to the SD card (coming next).
+Editing works like a normal text box: Left, Right, Home, and End move the cursor, and Backspace and Delete remove text. Held keys repeat (`get keyboard` shows the timing). Up and Down recall earlier commands; Page Up and Page Down scroll the output. Log messages show up in the console too.
+
+### Settings and logs
+
+Guar keeps its files in a `guar` folder on the SD card or a USB drive (USB if both have one). It makes the folder on the SD card the first time.
+
+- `guar/settings.cfg`: settings you've changed in the console, saved straight away. It's plain text, so you can also edit it on your PC: one `key = value` per line. Delete it to go back to the defaults.
+- `guar/logs/guar.log`: what happened during the last run. The run before is kept as `guar.prev.log`. Include it when reporting a problem.
+
+The bottom of the test scene shows which device is in use. In Dolphin the SD card is an image file. To see its files, tick **Config > Wii > SD Card Settings > Enable Folder Synchronization**; after Dolphin closes, they're in `~/.local/share/dolphin-emu/Load/WiiSDSync/`. Dolphin's log window (**View > Show Log**, with **OSReport** ticked under Log Types) shows the log live.
 
 Dolphin can emulate a USB keyboard (Config > Wii > Connect USB Keyboard), but only its Windows version reads the keys. On Linux, use a real Wii.
 

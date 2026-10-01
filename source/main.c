@@ -28,10 +28,15 @@
 #include <string.h>
 
 #include <gccore.h>
+#include <ogc/lwp_watchdog.h>
 
 #include "core/arena.h"
 #include "core/console.h"
 #include "core/frametime.h"
+#include "core/log.h"
+#include "core/logfile.h"
+#include "core/settingsfile.h"
+#include "core/storage.h"
 #include "gfx/consoleview.h"
 #include "gfx/debugtext.h"
 #include "gfx/draw2d.h"
@@ -61,6 +66,14 @@ static const GXColor k_text_dim = { 0xb0, 0xa0, 0x88, 0xff };
 #define PERFBAR_Y   (UI_HEIGHT - UI_SAFE_Y - 30.0f)
 
 #define ATTACK_FLASH_FRAMES 30
+
+static u64 s_start_ticks;
+
+/* The log's clock: seconds since start-up. */
+static double seconds_since_start(void)
+{
+    return ticks_to_microsecs(gettime() - s_start_ticks) / 1e6;
+}
 
 static void draw_device_tiles(void)
 {
@@ -193,6 +206,9 @@ static void draw_status(const SwingEvent *last_attack)
     draw_charge_bar(TEXT_X, y);
 
     const FrameTimes *t = frametime_get();
+    const char *device = storage_device();
+    debugtext_printf(TEXT_X, PERFBAR_Y - 58.0f, 1, k_text_dim, "Storage: %s",
+                     device ? device : "none (settings and logs aren't saved)");
     if (remote != INPUT_DEVICE_NONE)
         debugtext_printf(TEXT_X, PERFBAR_Y - 44.0f, 1, k_text_dim, "Wii Remote: %d reports/s",
                          input_wiimote_reports_per_second());
@@ -256,8 +272,18 @@ int main(int argc, char **argv)
     debugtext_init();
     console_reset();
     console_print("Guar debug console. Type help for commands; Esc or ` closes it.");
+
+    s_start_ticks = gettime();
+    SYS_STDIO_Report(true); /* stdout goes to Dolphin's log */
+    log_init(seconds_since_start, true);
+    log_info("guar", "starting (built " __DATE__ " " __TIME__ ")");
+    storage_init();
+    logfile_start();
+
     input_init();
     keyboard_init();
+    settingsfile_load(); /* after every module has registered its settings */
+    log_flush();
     frametime_init(video_refresh_hz());
 
     /* Per-frame scratch memory, reset every frame. */
@@ -332,7 +358,10 @@ int main(int argc, char **argv)
         video_end_frame();
     }
 
+    log_info("guar", "exiting");
+    log_flush();
     keyboard_shutdown();
+    storage_shutdown();
 
     /* Returning from main goes back to the loader (e.g. the Homebrew Channel). */
     return 0;
