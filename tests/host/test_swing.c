@@ -217,7 +217,7 @@ static void test_windup_then_thrust(void)
     Run r;
     run_init(&r, 0.1f);
     feed(&r, 4, 0, -2.0f, 0.2f); /* pull back */
-    feed(&r, 3, 0, 3.0f, 0.3f);  /* stop the pull-back and thrust */
+    feed(&r, 6, 0, 3.0f, 0.3f);  /* stop the pull-back, then push forward */
     feed(&r, 3, 0, -3.0f, 0.0f); /* brake at the end */
     feed(&r, 40, 0, 0, 0);
     expect_one("wind-up then thrust", &r, ATTACK_THRUST);
@@ -233,6 +233,42 @@ static void test_pullback_alone_is_not_an_attack(void)
     feed(&r, 40, 0, 0, 0);
     CHECK(r.events == 0, "pulling back gave %d events", r.events);
     CHECK(!swing_active(&r.det), "detector should settle after a lone pull-back");
+}
+
+static void test_pullback_with_sharp_stop_is_not_an_attack(void)
+{
+    /* Stopping a pull-back takes a forward push as big as the pull-back.
+     * On hardware that push came out as a small thrust. */
+    const float pitches[] = { 0.0f, 0.5f, -0.5f };
+    for (unsigned i = 0; i < sizeof(pitches) / sizeof(pitches[0]); i++) {
+        Run r;
+        run_init(&r, pitches[i]);
+        r.noise = 0.1f;
+        feed(&r, 4, 0, -2.0f, 0.1f); /* pull back */
+        feed(&r, 4, 0, 2.0f, 0.0f);  /* stop just as hard */
+        feed(&r, 40, 0, 0, 0);
+        CHECK(r.events == 0, "pitch %.2f: a pull-back that stops sharply gave %d events",
+              pitches[i], r.events);
+
+        run_init(&r, pitches[i]);
+        feed(&r, 5, 0, -1.5f, 0.0f); /* slower pull-back */
+        feed(&r, 3, 0, 2.5f, 0.0f);  /* short, hard stop */
+        feed(&r, 40, 0, 0, 0);
+        CHECK(r.events == 0, "pitch %.2f: a short hard stop gave %d events", pitches[i], r.events);
+    }
+}
+
+static void test_windup_then_chop(void)
+{
+    /* Pulling back and then chopping down: the chop shouldn't have to wait
+     * for the remote to move forward again. */
+    Run r;
+    run_init(&r, 0.0f);
+    feed(&r, 4, 0, -1.5f, 0.0f); /* pull back */
+    feed(&r, 3, -2.5f, 0.8f, 0); /* chop down while the pull-back stops */
+    feed(&r, 3, 2.5f, 0.0f, 0);  /* brake */
+    feed(&r, 40, 0, 0, 0);
+    expect_one("wind-up then chop", &r, ATTACK_CHOP);
 }
 
 static void test_event_reports_direction(void)
@@ -269,6 +305,8 @@ int main(void)
     test_event_reports_direction();
     test_windup_then_thrust();
     test_pullback_alone_is_not_an_attack();
+    test_pullback_with_sharp_stop_is_not_an_attack();
+    test_windup_then_chop();
 
     if (s_failures) {
         printf("%d check(s) failed\n", s_failures);

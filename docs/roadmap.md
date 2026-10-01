@@ -315,7 +315,9 @@ If needed, reach for these: main quest only, no spellmaking or enchanting, vanil
 
 New ideas go here with a one-line description. They move into a phase only when the current phase is done.
 
-- **Wii MotionPlus support (optional):** its gyroscope would tell slashes, chops, and thrusts apart much more reliably. It must stay optional, since most players don't have one.
+- **Wii MotionPlus support (optional):** its gyroscope would tell slashes, chops, and thrusts apart much more reliably. It must stay optional, since most players don't have one. First check whether libogc can read MotionPlus and a Nunchuk at the same time (see status.md). The maintainer has a Wii Remote with MotionPlus built in for testing.
+- **Drawing a bow:** like Wii Sports Resort's archery. Aim with the pointer, hold the attack button, and pull the Nunchuk back to draw; let go to shoot. Morrowind's bows already work this way (hold to draw, release to fire), so the draw length can set the shot's strength.
+- **Crossbows:** aim with the pointer and fire with B. That also works with the Wii Zapper, which is only a shell around a Wii Remote and Nunchuk.
 - **Nunchuk flick** to cast the readied spell.
 - **Shield-bash gesture.**
 - **Repository name:** "Guar" is the codename; the repo is still called Morrowind-Wii. Revisit before any public release.

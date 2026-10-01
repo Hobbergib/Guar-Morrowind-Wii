@@ -16,6 +16,7 @@ A short, current snapshot: what's done, what's been measured, where the code dif
   - The last-used device decides what's shown.
 - **Pointer:** smoothing and a jitter dead zone. Near the edges it keeps tracking past the screen (using libogc's smoothed IR position) and holds its position through short dropouts. Pointer-look turns at full speed past an edge.
 - **Wii Remote swings** become slash, chop, or thrust, measured against gravity so remote tilt doesn't matter. A lower threshold for thrusts, a wind-up (pull-back) before a thrust isn't taken as the attack, and every device has a button attack with Morrowind's direction rule. Swing logic is tested on a PC (`tests/host/`).
+  - Stopping a pull-back no longer counts as a thrust. The detector keeps a rough forward speed, so a thrust only counts once the remote moves forward again (`WINDUP_MARGIN`, 40% of the pull-back's speed).
 - **Frame timer:** CPU time, GPU wait, worst frame in the last second, and missed refreshes, as text and a bar (the "measure from day one" item).
 - **Debug text** from a built-in 8×8 font (one I4 texture, flushed with `DCFlushRange` per the cache-flush Day one rule).
 - Arena allocator.
@@ -52,10 +53,13 @@ A short, current snapshot: what's done, what's been measured, where the code dif
 | Content files | Morrowind.esm, Tribunal.esm, and Bloodmoon.esm all read back byte for byte | Steam copy |
 | Merged world | 357,692 placed objects, 31,822 dialogue responses, 2,887 cells. Tribunal overrides 1,028 records, Bloodmoon 1,043 | The three masters |
 | Morrowind.bsa | 11,090 files, 295.5 MB: NIF 183.3 MB (5,798 files), DDS 94.2 MB (5,187), KF 18.1 MB (97) | Steam copy |
-| All textures | 6,245 converted, 0 failures, 40–50 s | Maintainer's PC, all three BSAs |
-| Texture memory | 147.5 MB as DDS → 195.6 MB (first version) → 173.5 MB (opaque DXT3/5 as CMPR) → *pending* (soft-edged cut-outs as CMPR) | Whole game; the Wii only ever holds what nearby cells use |
+| All textures | 6,245 converted, 0 failures, 32–50 s | Maintainer's PC, all three BSAs |
+| Texture memory | 147.5 MB as DDS → 195.6 MB (first version) → 173.5 MB (opaque DXT3/5 as CMPR) → **114.8 MB** (cut-outs up to 25% partly transparent as CMPR), 22% smaller than the DDS files | Whole game; the Wii only ever holds what nearby cells use |
+| Texture formats | CMPR: 4,090 DXT1, 1,601 DXT3 cut-outs, 199 opaque DXT3, 91 DXT1 cut-outs. RGB5A3: 171 DXT3 and 13 RGBA with smooth alpha. RGB565: 80 RGBA | Whole game |
+| Partly transparent texels per alpha texture | 0–1%: 113, 1–5%: 257, 5–10%: 704, 10–25%: 516, 25–50%: 116, 50–100%: 60 | Whole game |
 | Light thrust | Forward push +1.25 g → thrust, 32% strength | PAL Wii, Wii Remote |
-| Forceful thrust | Measured push −2.43 g (the pull-back), strongest motion +3.34 g forward → came out as a chop. Fixed by wind-up handling; retest pending | PAL Wii, Wii Remote |
+| Forceful thrust | Measured push −2.43 g (the pull-back), strongest motion +3.34 g forward → came out as a chop. Fixed by wind-up handling | PAL Wii, Wii Remote |
+| Swings after the wind-up fix | Thrusts much more consistent. Moving the pointer quickly at a steady speed gives no attacks. A pull-back on its own gave small thrusts: fixed since, retest pending | PAL Wii, Wii Remote |
 
 ---
 
@@ -73,13 +77,19 @@ A short, current snapshot: what's done, what's been measured, where the code dif
 ## Open questions
 
 - Is a locked 30 fps in the world (60 in menus) the right starting target?
-- The 25% cut-out limit: the next `texture check` shows how partly transparent texels are spread, to confirm or adjust it.
+- The 25% cut-out limit: 1,590 alpha textures fall at or under it and 176 above it. The table has no clear natural break, so keep 25% until textures can be seen on models. The mesh converter will decide per material anyway (Phase 2).
+- MotionPlus and the Nunchuk at the same time: libogc reports MotionPlus as the extension, in the same slot as the Nunchuk (`expansion_t` in `wiiuse.h`). Whether both can be read at once needs research before MotionPlus is planned, since Nunchuk players need both.
+
+---
+
+## Hardware on hand
+
+PAL Wii, GameCube controller, Wii Remote, an off-brand Wii Remote with MotionPlus built in, and a USB keyboard. A Nunchuk is on order; until it arrives, the Nunchuk and Classic Controller are tested in Dolphin.
 
 ---
 
 ## Testing requests
 
-1. `texture check` on the full game (new totals and the partly-transparent table).
-2. Swings on hardware: strong thrusts with a pull-back first, slashes and chops, and slow movements (no false attacks).
-3. GameCube controller in ports 2–4.
-4. Nunchuk and Classic Controller on hardware (to finish Phase 0).
+1. Swings on hardware: a pull-back on its own (no attack), strong thrusts with a pull-back first, a pull-back followed by a chop, and slashes.
+2. GameCube controller in ports 2–4.
+3. Nunchuk and Classic Controller in Dolphin now, on hardware once the Nunchuk arrives (to finish Phase 0).

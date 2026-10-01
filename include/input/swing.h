@@ -50,6 +50,11 @@ typedef struct SwingDetector {
     float peak;       /* largest dynamic acceleration seen while tracking, in g */
     int quiet_frames; /* consecutive calm frames during cooldown */
     float motion[3]; /* this frame's acceleration relative to the room: up, forward, sideways (g) */
+    /* Forward speed since the swing (or its wind-up) began: forward
+     * acceleration summed per frame (g-frames). Tells when a pull-back has
+     * been stopped. */
+    float speed;
+    float pullback; /* fastest backward speed since tracking began (g-frames) */
 } SwingDetector;
 
 void swing_init(SwingDetector *s);

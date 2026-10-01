@@ -17,10 +17,15 @@
 /* A thrust is a straight push without the wrist whip that makes slashes and
  * chops spike, so a forward push starts a swing at a lower level. Tuned on
  * hardware: thrusts needed a forceful push with only START_G. */
-#define THRUST_START_G  0.9f  /* forward acceleration that starts a swing */
-#define THRUST_FULL_G   2.0f  /* forward push that counts as full strength */
-#define TRACK_FRAMES    4     /* frames of motion used to pick the direction */
-#define WINDUP_FRAMES   30    /* how long a pull-back waits for its thrust */
+#define THRUST_START_G 0.9f /* forward acceleration that starts a swing */
+#define THRUST_FULL_G  2.0f /* forward push that counts as full strength */
+#define TRACK_FRAMES   4    /* frames of motion used to pick the direction */
+#define WINDUP_FRAMES  30   /* how long a pull-back waits for its thrust */
+/* Stopping a pull-back takes a forward push as strong as the pull-back
+ * itself, which looked like a thrust on hardware. A thrust only counts once
+ * the remote moves forward again, at this fraction of the pull-back's
+ * speed. */
+#define WINDUP_MARGIN   0.4f
 #define CALM_G          0.5f  /* below this the remote counts as settled */
 #define QUIET_FRAMES    6     /* settled frames needed to end the cooldown */
 #define MIN_COOLDOWN    12    /* never accept a new swing sooner than this */
@@ -183,6 +188,25 @@ static void start_tracking(SwingDetector *s, const float dyn[3], float dyn_mag)
         s->sum[i] = dyn[i];
 }
 
+/* During a wind-up, a mostly forward push may only be the pull-back
+ * stopping. It can start a swing once the remote is moving forward again;
+ * a push in another direction (a chop or slash) can start one right away. */
+static bool windup_allows_start(const SwingDetector *s)
+{
+    float fwd = s->motion[1];
+    bool mostly_forward = fwd > fabsf(s->motion[0]) && fwd > fabsf(s->motion[2]);
+    return !mostly_forward || s->speed > WINDUP_MARGIN * s->pullback;
+}
+
+/* Speed is counted from the first tracked frame and carries on through a
+ * wind-up and the swing after it. Also keeps the fastest backward speed. */
+static void add_speed(SwingDetector *s)
+{
+    s->speed += s->motion[1];
+    if (-s->speed > s->pullback)
+        s->pullback = -s->speed;
+}
+
 bool swing_update(SwingDetector *s, const float accel[3], SwingEvent *out)
 {
     if (s->state == SWING_IDLE)
@@ -203,11 +227,16 @@ bool swing_update(SwingDetector *s, const float accel[3], SwingEvent *out)
 
     switch (s->state) {
     case SWING_IDLE:
-        if (starts_swing(s, dyn_mag))
+        if (starts_swing(s, dyn_mag)) {
+            s->speed = 0.0f;
+            s->pullback = 0.0f;
+            add_speed(s);
             start_tracking(s, dyn, dyn_mag);
+        }
         return false;
 
     case SWING_TRACKING:
+        add_speed(s);
         if (dyn_mag > s->peak)
             s->peak = dyn_mag;
         /* Only the push phase says where the swing is going. It ends when
@@ -221,11 +250,11 @@ bool swing_update(SwingDetector *s, const float accel[3], SwingEvent *out)
         }
         if (s->frames >= TRACK_FRAMES || dyn_mag < CALM_G || braking) {
             if (is_windup(s)) {
-                /* The forward push that ends a pull-back is often the thrust
-                 * itself, so look at this frame again as a possible start. */
+                /* The push that ends a pull-back can run straight into the
+                 * thrust, so look at this frame again as a possible start. */
                 s->state = SWING_WINDUP;
                 s->frames = 0;
-                if (starts_swing(s, dyn_mag) && s->motion[1] > 0.0f)
+                if (starts_swing(s, dyn_mag) && windup_allows_start(s))
                     start_tracking(s, dyn, dyn_mag);
                 return false;
             }
@@ -238,7 +267,8 @@ bool swing_update(SwingDetector *s, const float accel[3], SwingEvent *out)
         return false;
 
     case SWING_WINDUP:
-        if (starts_swing(s, dyn_mag))
+        add_speed(s);
+        if (starts_swing(s, dyn_mag) && windup_allows_start(s))
             start_tracking(s, dyn, dyn_mag);
         else if (s->frames >= WINDUP_FRAMES)
             s->state = SWING_IDLE; /* pulled back, but no thrust followed */
