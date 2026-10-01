@@ -147,6 +147,8 @@ static void register_settings(void)
                      "frames before another swing can start");
     settings_add_int("swing.cooldown_max", &swing->max_cooldown, 1, 240,
                      "longest wait (frames) for the remote to settle");
+    settings_add_int("swing.pointer_hold", &swing->pointer_hold, 0, 60,
+                     "frames the cursor stays still after a swing");
 
     PointerTuning *pointer = pointer_tuning();
     settings_add_float("pointer.smoothing", &pointer->smoothing, 0.05f, 1.0f,
@@ -205,7 +207,7 @@ static void update_pointer(const WPADData *wd)
 {
     /* Swinging the remote throws the IR camera around; hold the cursor
      * where it was until the swing settles. */
-    if (swing_active(&s_swing))
+    if (swing_holds_pointer(&s_swing))
         return;
 
     bool tracking = wd && wd->ir.smooth_valid;
@@ -243,7 +245,7 @@ static void update_look(void)
         break;
     case INPUT_DEVICE_WIIMOTE:
     case INPUT_DEVICE_WIIMOTE_NUNCHUK:
-        if (s_pointer.valid && !swing_active(&s_swing)) {
+        if (s_pointer.valid && !swing_holds_pointer(&s_swing)) {
             f32 extra = canvas_extra_x();
             s_look_x = edge_turn(s_pointer.x, -extra, 640.0f + extra);
             s_look_y = -edge_turn(s_pointer.y, 0.0f, 480.0f); /* screen y grows downward */
@@ -481,7 +483,7 @@ InputPointer input_pointer(void)
     f32 extra = canvas_extra_x();
     p.valid = s_pointer.valid;
     p.on_screen = s_pointer.on_screen;
-    p.held = swing_active(&s_swing);
+    p.held = swing_holds_pointer(&s_swing);
     p.x = clamp_range(s_pointer.x, -extra, 640.0f + extra);
     p.y = clamp_range(s_pointer.y, 0.0f, 480.0f);
     return p;

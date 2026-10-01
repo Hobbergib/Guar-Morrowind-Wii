@@ -27,6 +27,7 @@ static SwingTuning s_tuning = {
     .quiet_frames = 6,
     .min_cooldown = 12,
     .max_cooldown = 60,
+    .pointer_hold = 10,
 };
 
 #define GRAVITY_ALPHA   0.08f /* low-pass rate for the gravity estimate */
@@ -226,9 +227,10 @@ bool swing_update(SwingDetector *s, const float accel[3], SwingEvent *out)
     return false;
 }
 
-bool swing_active(const SwingDetector *s)
+bool swing_holds_pointer(const SwingDetector *s)
 {
-    return s->state != SWING_IDLE;
+    return s->state == SWING_TRACKING ||
+           (s->state == SWING_COOLDOWN && s->frames < s_tuning.pointer_hold);
 }
 
 AttackType attack_type_from_movement(float move_x, float move_y)

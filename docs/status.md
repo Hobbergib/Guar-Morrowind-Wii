@@ -68,6 +68,8 @@ A short, current snapshot: what's done, what's been measured, where the code dif
 | Swings after the gentle wind-up fix | Some slashes, and hard sideways slashes, came out as thrusts; pull-backs triggered early, more so when forceful. Led to the up-is-thrust rule | PAL Wii, Wii Remote |
 | Swings with up-is-thrust | Still inconsistent overall, but an upward tilt gives a thrust consistently. Judged good enough for now; revisit with MotionPlus | PAL Wii, Wii Remote |
 | Debug console and keyboard | All commands worked on the Wii with a USB keyboard | PAL Wii |
+| Pointer "lag" while swinging and pressing buttons | Reproducible and temporary: the pointer showed `(held: swing)`. It was held until the remote settled (up to about a second, longer while waving), so continuous swinging froze it. Now held for 10 frames after a swing | PAL Wii |
+| Wii Remote reports | About 90 a second (80–93), steady, on both the original and the off-brand remote | PAL Wii |
 | Pointer lag after using the keyboard | Once, after console use and plugging the keyboard in and out a few times, the pointer became unusably laggy; gone after a restart and not reproduced. Cause unknown (see open questions) | PAL Wii |
 | Test scene CPU time | 0.19–0.20 ms with the console closed (0.15–0.18 ms before the console); about 0.4 ms with the console open, mostly drawing its text | Dolphin (headless build) |
 | Wii Remote reports | About 190 a second | Dolphin (emulated remote) |

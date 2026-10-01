@@ -50,6 +50,7 @@ typedef struct SwingTuning {
     int quiet_frames; /* settled frames needed to end the cooldown */
     int min_cooldown; /* never accept a new swing sooner than this */
     int max_cooldown; /* give up waiting for the remote to settle */
+    int pointer_hold; /* frames the pointer stays still after a swing is recognized */
 } SwingTuning;
 
 SwingTuning *swing_tuning(void);
@@ -75,9 +76,11 @@ void swing_init(SwingDetector *s);
  */
 bool swing_update(SwingDetector *s, const float accel[3], SwingEvent *out);
 
-/* True while a swing is being tracked or its follow-through is settling.
- * The IR pointer is unreliable during that time and should be held still. */
-bool swing_active(const SwingDetector *s);
+/* True while the IR pointer should be held still: while a swing is being
+ * tracked, and for a short time after it (SwingTuning.pointer_hold), because
+ * the camera loses the sensor bar mid-swing. Shorter than the cooldown, so
+ * waving the remote around doesn't freeze the cursor. */
+bool swing_holds_pointer(const SwingDetector *s);
 
 /* Morrowind's rule for button attacks: moving forward or back thrusts,
  * strafing slashes, standing still chops. Stick values are -1..1. */

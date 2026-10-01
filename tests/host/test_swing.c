@@ -189,12 +189,24 @@ static void test_pointer_hold(void)
 {
     Run r;
     run_init(&r, 0.0f);
-    CHECK(!swing_active(&r.det), "idle detector reports active");
+    CHECK(!swing_holds_pointer(&r.det), "idle detector holds the pointer");
     feed(&r, 2, 0, 0, 2.5f);
-    CHECK(swing_active(&r.det), "detector not active mid-swing");
+    CHECK(swing_holds_pointer(&r.det), "pointer not held mid-swing");
     feed(&r, 3, 0, 0, -2.5f);
     feed(&r, 60, 0, 0, 0);
-    CHECK(!swing_active(&r.det), "detector still active after settling");
+    CHECK(!swing_holds_pointer(&r.det), "pointer still held after settling");
+
+    /* Waving the remote around keeps the swing cooldown going, but the
+     * pointer is only held briefly after each swing. */
+    run_init(&r, 0.0f);
+    feed(&r, 2, 0, 0, 2.5f);
+    feed(&r, 3, 0, 0, -2.5f);
+    int held = 0;
+    for (int i = 0; i < 40; i++) {
+        feed(&r, 1, 0, 0, (i & 1) ? 0.8f : -0.8f); /* never calm enough to settle */
+        held += swing_holds_pointer(&r.det);
+    }
+    CHECK(held <= swing_tuning()->pointer_hold, "pointer held %d of 40 frames while waving", held);
 }
 
 static void test_gentle_swings_do_not_count(void)
