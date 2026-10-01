@@ -1,0 +1,205 @@
+/*
+ * test_console.c - the settings registry and the debug console.
+ */
+#include <math.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "core/console.h"
+#include "core/settings.h"
+
+static int s_failures;
+
+#define CHECK(cond, ...)                                  \
+    do {                                                  \
+        if (!(cond)) {                                    \
+            s_failures++;                                 \
+            printf("  FAIL %s:%d: ", __FILE__, __LINE__); \
+            printf(__VA_ARGS__);                          \
+            printf("\n");                                 \
+        }                                                 \
+    } while (0)
+
+static float s_speed = 1.5f;
+static int s_frames = 10;
+static bool s_enabled = true;
+
+static void setup(void)
+{
+    s_speed = 1.5f;
+    s_frames = 10;
+    s_enabled = true;
+    settings_clear();
+    settings_add_float("test.speed", &s_speed, 0.5f, 3.0f, "a speed");
+    settings_add_int("test.frames", &s_frames, 1, 60, "a frame count");
+    settings_add_bool("other.enabled", &s_enabled, "a switch");
+    console_reset();
+}
+
+static const char *last_output(void)
+{
+    return console_output_line(console_output_count() - 1);
+}
+
+static void type(const char *text)
+{
+    for (const char *p = text; *p; p++)
+        console_key((unsigned char)*p);
+}
+
+static void test_registry(void)
+{
+    setup();
+    CHECK(settings_count() == 3, "3 settings registered, got %d", settings_count());
+    CHECK(!settings_add_float("test.speed", &s_speed, 0, 1, ""), "duplicate key accepted");
+    CHECK(settings_find("TEST.SPEED") != NULL, "lookup should ignore case");
+    CHECK(settings_find("test.nothing") == NULL, "unknown key found");
+
+    const Setting *speed = settings_find("test.speed");
+    CHECK(settings_parse(speed, "2.25") && s_speed == 2.25f, "set float (%.2f)", s_speed);
+    CHECK(settings_parse(speed, "99") && s_speed == 3.0f, "float clamps to max (%.2f)", s_speed);
+    CHECK(!settings_parse(speed, "fast") && s_speed == 3.0f, "bad text should be rejected");
+    CHECK(!settings_parse(speed, "nan") && s_speed == 3.0f, "nan should be rejected");
+    settings_reset(speed);
+    CHECK(s_speed == 1.5f, "reset restores the registered value (%.2f)", s_speed);
+
+    const Setting *frames = settings_find("test.frames");
+    CHECK(settings_parse(frames, "12.6") && s_frames == 13, "int rounds (%d)", s_frames);
+    CHECK(settings_parse(frames, "-5") && s_frames == 1, "int clamps to min (%d)", s_frames);
+
+    const Setting *enabled = settings_find("other.enabled");
+    CHECK(settings_parse(enabled, "off") && !s_enabled, "bool off");
+    CHECK(settings_parse(enabled, "TRUE") && s_enabled, "bool true");
+    CHECK(!settings_parse(enabled, "maybe"), "bad bool should be rejected");
+
+    char buf[32];
+    settings_format(speed, buf, sizeof buf);
+    CHECK(strcmp(buf, "1.50") == 0, "format float: %s", buf);
+    settings_format(enabled, buf, sizeof buf);
+    CHECK(strcmp(buf, "on") == 0, "format bool: %s", buf);
+}
+
+static void test_registry_full(void)
+{
+    static float values[SETTINGS_MAX + 1];
+    static char keys[SETTINGS_MAX + 1][16];
+    settings_clear();
+    int added = 0;
+    for (int i = 0; i <= SETTINGS_MAX; i++) {
+        snprintf(keys[i], sizeof keys[i], "k.%d", i);
+        added += settings_add_float(keys[i], &values[i], 0, 1, "");
+    }
+    CHECK(added == SETTINGS_MAX, "a full table should refuse more (%d added)", added);
+}
+
+static void test_set_and_get(void)
+{
+    setup();
+    console_run("set test.speed 2");
+    CHECK(s_speed == 2.0f, "set command changed nothing (%.2f)", s_speed);
+    CHECK(strstr(last_output(), "test.speed = 2.00") != NULL, "set echoes: %s", last_output());
+
+    console_run("set test.speed");
+    CHECK(strstr(last_output(), "usage") != NULL, "missing value: %s", last_output());
+    console_run("set nothing 1");
+    CHECK(strstr(last_output(), "no setting") != NULL, "unknown key: %s", last_output());
+    console_run("set test.speed quick");
+    CHECK(strstr(last_output(), "isn't a valid value") != NULL, "bad value: %s", last_output());
+    CHECK(s_speed == 2.0f, "a bad value changed the setting (%.2f)", s_speed);
+
+    int before = console_output_count();
+    console_run("get test");
+    CHECK(console_output_count() - before == 2, "get test should list 2 settings, listed %d",
+          console_output_count() - before);
+    console_run("get zzz");
+    CHECK(strstr(last_output(), "no settings") != NULL, "get with no match: %s", last_output());
+
+    console_run("reset all");
+    CHECK(s_speed == 1.5f, "reset all (%.2f)", s_speed);
+
+    console_run("dance");
+    CHECK(strstr(last_output(), "unknown command") != NULL, "unknown: %s", last_output());
+    console_run("   ");
+    CHECK(strstr(last_output(), "unknown command") != NULL, "blank lines print nothing");
+}
+
+static void test_typing_and_history(void)
+{
+    setup();
+    console_set_open(true);
+    type("set test.frames 20");
+    CHECK(strcmp(console_input(), "set test.frames 20") == 0, "input: %s", console_input());
+    console_key(CONSOLE_KEY_BACKSPACE);
+    console_key('5');
+    console_key(CONSOLE_KEY_ENTER);
+    CHECK(s_frames == 25, "typed command ran (%d)", s_frames);
+    CHECK(console_input()[0] == '\0', "input should clear after Enter");
+
+    type("get other");
+    console_key(CONSOLE_KEY_ENTER);
+    console_key(CONSOLE_KEY_UP);
+    CHECK(strcmp(console_input(), "get other") == 0, "up recalls last: %s", console_input());
+    console_key(CONSOLE_KEY_UP);
+    CHECK(strcmp(console_input(), "set test.frames 25") == 0, "up again: %s", console_input());
+    console_key(CONSOLE_KEY_UP);
+    CHECK(strcmp(console_input(), "set test.frames 25") == 0, "stops at oldest");
+    console_key(CONSOLE_KEY_DOWN);
+    console_key(CONSOLE_KEY_DOWN);
+    CHECK(console_input()[0] == '\0', "down past newest gives an empty line");
+
+    console_key(CONSOLE_KEY_ESCAPE);
+    CHECK(!console_is_open(), "escape closes the console");
+}
+
+static void test_input_limit_and_wrapping(void)
+{
+    setup();
+    for (int i = 0; i < 200; i++)
+        console_key('x');
+    CHECK((int)strlen(console_input()) < CONSOLE_COLUMNS, "input grew past the line (%d)",
+          (int)strlen(console_input()));
+
+    console_run("clear");
+    char longtext[CONSOLE_COLUMNS * 2 + 10];
+    memset(longtext, 'a', sizeof longtext - 1);
+    longtext[sizeof longtext - 1] = '\0';
+    console_print(longtext);
+    CHECK(console_output_count() == 3, "long text should wrap to 3 lines, got %d",
+          console_output_count());
+    console_run("clear");
+    console_print("word word word word word word word word word word word word word word word "
+                  "word word");
+    CHECK(console_output_count() == 2, "should wrap to 2 lines, got %d", console_output_count());
+    CHECK(console_output_line(0)[strlen(console_output_line(0)) - 1] == 'd',
+          "breaks at a space, not mid-word: \"%s\"", console_output_line(0));
+    CHECK(strncmp(console_output_line(1), "  word", 6) == 0, "continuation is indented: \"%s\"",
+          console_output_line(1));
+    console_print("one\ntwo");
+    CHECK(strcmp(last_output(), "two") == 0, "newlines split lines: %s", last_output());
+
+    for (int i = 0; i < 500; i++)
+        console_printf("line %d", i);
+    CHECK(strcmp(last_output(), "line 499") == 0, "newest kept: %s", last_output());
+    CHECK(console_output_end() == console_output_count(), "not scrolled");
+    console_key(CONSOLE_KEY_PAGE_UP);
+    CHECK(console_output_end() < console_output_count(), "page up scrolls back");
+    console_key(CONSOLE_KEY_PAGE_DOWN);
+    CHECK(console_output_end() == console_output_count(), "page down returns");
+}
+
+int main(void)
+{
+    test_registry();
+    test_registry_full();
+    test_set_and_get();
+    test_typing_and_history();
+    test_input_limit_and_wrapping();
+
+    if (s_failures) {
+        printf("%d check(s) failed\n", s_failures);
+        return EXIT_FAILURE;
+    }
+    printf("all console tests passed\n");
+    return EXIT_SUCCESS;
+}

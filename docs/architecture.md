@@ -80,7 +80,7 @@ Hot data (display lists, collision, the actors being processed) goes in MEM1. Bu
 
 ## Engine modules
 
-- `core/`: arenas, file I/O, logging
+- `core/`: arenas, the frame timer, the settings registry, the debug console; later file I/O and logging
 - `gfx/`: video and GX setup, 2D drawing, later the 3D renderer (TEV material setups, fog, EFB-copy effects)
 - `input/`: device polling, action mapping, pointer, last-used-device tracking
 - Planned: `world/` (cells, streaming), `scene/` (meshes, skinning), `ui/` (layouts, focus, fonts, prompts), `script/` (MWScript interpreter), `audio/`, `game/` (stats, dialogue, combat)
@@ -169,9 +169,17 @@ Ideas not built yet:
 - drawing a bow by pulling the Nunchuk back (as in Wii Sports Resort's archery), and aiming crossbows with the pointer (which also suits the Wii Zapper)
 - optional **Wii MotionPlus** support. Its gyroscope measures rotation, which would make telling slashes, chops, and thrusts apart much more reliable. It must stay optional, since most players don't have one.
 
-### Keyboard (planned)
+### Keyboard
 
-The Wii supports a USB keyboard, and libogc has a driver for it (`wiikeyboard/keyboard.h`). It will be added as one more input device with its own binding table, like the controllers. It's useful for typing (character names, the console, search) and for PC-style controls. Nothing else in the engine needs to change for it, because game code only reads actions. Dolphin can emulate one (Config > Wii > "Connect USB Keyboard"), but only its Windows version reads the keys, so on Linux the keyboard is tested on a real Wii.
+The Wii supports a USB keyboard, and libogc has a driver for it (`wiikeyboard/keyboard.h`). `input/keyboard.c` reads it; for now it only types into the debug console. Later it becomes one more input device with its own binding table, like the controllers, for typing (character names, search) and PC-style controls. Nothing else in the engine needs to change for it, because game code only reads actions. Dolphin can emulate one (Config > Wii > "Connect USB Keyboard"), but only its Windows version reads the keys, so on Linux the keyboard is tested on a real Wii.
+
+## Settings and the debug console
+
+**Settings registry** (`core/settings.c`): every tunable value is registered once, with a key such as `swing.start_g`, a type (bool, int, float), a range, and a line of help. The value itself stays in the module that uses it. Swing and pointer tuning live in structs (`swing_tuning()`, `pointer_tuning()`) so they can be registered; `input.c` registers them, plus the look and stick dead zones and motion attacks. The console works from the registry, and so will the settings file (Phase 1) and the settings menu (Phase 6). The table is fixed-size static memory.
+
+**Debug console** (`core/console.c`, drawn by `gfx/consoleview.c`): a command line over the top of the screen, opened with ` or F1 on a USB keyboard. It has built-in `help`, `get`, `set`, `reset`, and `clear`, and other modules add commands with `console_add_command()`. Its output and history are fixed buffers in static memory (about 10 KB). The console knows nothing about keyboards or drawing, so it's unit-tested on a PC (`tests/host/test_console.c`). In Phase 7, MWScript commands (`coc`, `tgm`, ...) come through the same console.
+
+Adding a tunable: give the variable a home in its module, then register it with `settings_add_float/int/bool` at startup. It shows up in `get` straight away.
 
 ## Roadmap
 

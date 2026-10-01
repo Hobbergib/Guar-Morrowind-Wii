@@ -2,7 +2,7 @@
 
 A short, current snapshot: what's done, what's been measured, where the code differs from the plans, and what needs deciding. Update it after every work session that changes something (see "Reporting back" in [optimizations.md](optimizations.md)). The phases are in [roadmap.md](roadmap.md).
 
-**Current phase:** Phase 0 is done apart from testing the Nunchuk and Classic Controller on hardware. Phase 1 (developer tooling) is next. Parts of Phase 2 (ESM merge, textures) were built early.
+**Current phase:** Phase 1 (developer tooling) has started: the settings registry and a debug console with USB keyboard are in. Phase 0 is done apart from testing the Nunchuk on hardware (it works in Dolphin). Parts of Phase 2 (ESM merge, textures) were built early. Motion controls are parked at "good enough" until MotionPlus support.
 
 ---
 
@@ -18,6 +18,8 @@ A short, current snapshot: what's done, what's been measured, where the code dif
 - **Wii Remote swings** become Morrowind's attacks, measured against gravity so remote tilt doesn't matter: sideways is a slash, down is a chop, up is a thrust. Pushes toward or away from the screen are ignored. Every device also has a button attack with Morrowind's direction rule. Swing logic is tested on a PC (`tests/host/`).
   - History: the thrust was a forward push at first. Three rounds of hardware testing (a lower thrust threshold, then wind-up handling, then tracking gentle pull-backs) kept turning pull-backs and hard slashes into thrusts, so the maintainer suggested up-is-thrust. The wind-up and speed tracking were removed with it.
 - **Nunchuk and Classic Controller work in Dolphin** (stick, buttons, pointer). They weren't recognized before: libogc turned on the accelerometer and IR camera at the same moment it set up the attachment, and the attachment's setup stopped after its first step. The remote now starts with buttons only and turns the rest on a second after it connects (`update_wiimote_setup` in `input.c`). Found by logging Dolphin's Wii Remote traffic.
+- **Settings registry** (`core/settings.c`): swing, pointer, look, and stick tuning are registered settings with ranges and help text. Fixed table in static memory.
+- **Debug console** (`core/console.c`, `gfx/consoleview.c`) with **USB keyboard** input (`input/keyboard.c`): ` or F1 opens it; `help`, `get`, `set`, `reset`, `clear`; history and scrolling; output wraps at spaces. About 10 KB of static memory. Tested on a PC (`tests/host/test_console.c`) and drawn in Dolphin; typing needs a real Wii, because Dolphin only reads the emulated keyboard on Windows.
 - **Frame timer:** CPU time, GPU wait, worst frame in the last second, and missed refreshes, as text and a bar (the "measure from day one" item).
 - **Debug text** from a built-in 8×8 font (one I4 texture, flushed with `DCFlushRange` per the cache-flush Day one rule).
 - Arena allocator.
@@ -62,7 +64,9 @@ A short, current snapshot: what's done, what's been measured, where the code dif
 | Forceful thrust | Measured push −2.43 g (the pull-back), strongest motion +3.34 g forward → came out as a chop. Fixed by wind-up handling | PAL Wii, Wii Remote |
 | Swings after the wind-up fix | Thrusts much more consistent. Moving the pointer quickly at a steady speed gives no attacks. A pull-back on its own gave small thrusts: fixed since | PAL Wii, Wii Remote |
 | Swings after the pull-back fix | A pull-back before a thrust often registered as a thrust of about 30%, and the real thrust was missed. Reproduced in a PC test (27%) and fixed | PAL Wii, Wii Remote |
-| Swings after the gentle wind-up fix | Some slashes, and hard sideways slashes, came out as thrusts; pull-backs triggered early, more so when forceful. Led to the up-is-thrust rule; retest pending | PAL Wii, Wii Remote |
+| Swings after the gentle wind-up fix | Some slashes, and hard sideways slashes, came out as thrusts; pull-backs triggered early, more so when forceful. Led to the up-is-thrust rule | PAL Wii, Wii Remote |
+| Swings with up-is-thrust | Still inconsistent overall, but an upward tilt gives a thrust consistently. Judged good enough for now; revisit with MotionPlus | PAL Wii, Wii Remote |
+| Keyboard driver start-up | `KEYBOARD_Init` takes under 1 ms and succeeds without a keyboard plugged in | Dolphin (headless build) |
 | GameCube controller, ports 1–4 | All work | PAL Wii |
 | Nunchuk and Classic Controller | Not recognized in Dolphin before the fix; recognized after it, with stick, buttons, and pointer working. The maintainer confirmed all inputs in Dolphin | Dolphin (headless build, emulated attachments; maintainer's Dolphin) |
 
@@ -76,7 +80,8 @@ A short, current snapshot: what's done, what's been measured, where the code dif
 - **Cut-out textures are chosen by a rule for now:** at most 25% partly transparent texels. The mesh converter will decide per material from each model's alpha settings (Phase 2).
 - **Converted textures are separate `.gtx` files, not a pack yet.** They become pack entries when the pack writer exists (Phase 2).
 - **Thrust is an upward swing, not a forward push.** Morrowind's thrust is a stab; reading forward pushes reliably needs MotionPlus. Revisit if MotionPlus support is added.
-- **Debug console proposed for Phase 1** (engine commands and a USB keyboard), ahead of Phase 7's MWScript console, at the maintainer's request.
+- **Debug console built in Phase 1** (engine commands and a USB keyboard), ahead of Phase 7's MWScript console, at the maintainer's request. The settings file waits for the storage abstraction, so `set` lasts until exit.
+- **Phase 1 order:** settings and console came before logging and storage, so swing and pointer values can be tuned on the Wii without rebuilding.
 - **Frame-rate target:** architecture.md sets a locked 30 fps in the world and 60 fps in menus. soul.md and roadmap.md don't name a number.
 
 ---
@@ -87,7 +92,7 @@ A short, current snapshot: what's done, what's been measured, where the code dif
 - The 25% cut-out limit: 1,590 alpha textures fall at or under it and 176 above it. The table has no clear natural break, so keep 25% until textures can be seen on models. The mesh converter will decide per material anyway (Phase 2).
 - MotionPlus and the Nunchuk at the same time: libogc reports MotionPlus as the extension, in the same slot as the Nunchuk (`expansion_t` in `wiiuse.h`). Whether both can be read at once needs research before MotionPlus is planned, since Nunchuk players need both.
 - The one-second Wii Remote setup delay is a safe guess. The Nunchuk setup finished within a few frames in Dolphin; on hardware it may differ. If the attachment is ever missed on hardware, lengthen `WIIMOTE_SETUP_FRAMES`.
-- App icon: the maintainer made a placeholder. Before it goes into the repo, confirm it isn't taken from the game (a render or screenshot of a game model counts as game data).
+- App icon: the maintainer's placeholder is AI-generated from a fan-wiki screenshot of the game, so it stays local (`hbc/icon.png` is git-ignored and `make package` copies it). An original icon is needed before a public release.
 
 ---
 
@@ -99,5 +104,6 @@ PAL Wii, GameCube controller, Wii Remote, an off-brand Wii Remote with MotionPlu
 
 ## Testing requests
 
-1. Swings on hardware with the new rule: slashes both ways (gentle and hard), chops, upward thrusts, and pulling back or pushing toward the screen (no attack). Also a quick raise before a chop: does it come out as a thrust?
-2. Nunchuk and Classic Controller in Dolphin (stick, buttons), then the Nunchuk on hardware once it arrives (to finish Phase 0). Also check the pointer still comes on after connecting.
+1. The debug console on the Wii with the USB keyboard: the status line says the keyboard is connected; ` opens the console; `help`, `get swing`, `set swing.start_g 1.6` (swings should need more force), `reset all`; Up/Down history; Esc closes it.
+2. Try a few swing settings from the console and report any that feel better.
+3. The Nunchuk on hardware once it arrives (to finish Phase 0).

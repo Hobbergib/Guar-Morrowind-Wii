@@ -43,6 +43,7 @@ Use this every time there's a new build to try. The first-time setup (installing
    - [ ] Sticks change the `Move` and `Look` numbers; the pointer changes `Pointer`.
    - [ ] The frame-time bar (bottom left) stays left of the white tick, and `missed` stays 0.
    - [ ] HOME exits back to Dolphin (**Enter** in Dolphin's default keys), or Start+Z on the GameCube controller.
+   - [ ] On a Wii with a USB keyboard: the status text says `Keyboard: ` opens the console`, and ` (or F1) opens and closes the console.
 
    Dolphin only reads input while its game window has focus, so click it first.
 

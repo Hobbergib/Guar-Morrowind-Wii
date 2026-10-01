@@ -108,7 +108,9 @@ Everything here speeds up every later phase.
   - [ ] Arena usage and high-water marks, draw call count, current cell, and active storage device.
   - [ ] Toggled with a button combo instead of always on.
 - [ ] **Settings registry and file.** The registry described above, saved as a plain-text INI-style `settings.cfg` that can be edited on a PC. No menu yet; debug toggles can be flipped from the file or a button combo.
-- [ ] **Debug console with a USB keyboard** (proposed; pulled forward from Phase 7 at the maintainer's request). Engine commands only: `help`, `set` and `get` for settings (so swing and pointer values can be tuned live on a Wii), log level, and overlay toggles. Phase 7 adds MWScript commands to the same console.
+  - [x] Registry (`core/settings.c`): swing, pointer, look, and stick settings registered.
+  - [ ] Saving and loading `settings.cfg` (needs the storage abstraction).
+- [x] **Debug console with a USB keyboard** (pulled forward from Phase 7 at the maintainer's request). Engine commands: `help`, `get`, `set`, `reset`, `clear`, so swing and pointer values can be tuned live on a Wii. Log level and overlay toggles come with those features. Phase 7 adds MWScript commands to the same console.
 - [ ] **Storage abstraction.** A Day one item from `optimizations.md`:
   - mount SD and USB, and find the data folder on either
   - prefer USB, with a setting to override

@@ -39,6 +39,21 @@ typedef enum SwingState {
     SWING_COOLDOWN, /* swing reported; ignoring the follow-through */
 } SwingState;
 
+/* Tuning shared by every detector. input.c registers these as settings
+ * ("swing.*"), so they can be changed from the console. Frames are display
+ * frames: 60 per second (50 on PAL at 50 Hz). */
+typedef struct SwingTuning {
+    float start_g;    /* acceleration across the screen that starts a swing */
+    float full_g;     /* acceleration that counts as full strength */
+    int track_frames; /* frames of motion used to pick the direction */
+    float calm_g;     /* below this the remote counts as settled */
+    int quiet_frames; /* settled frames needed to end the cooldown */
+    int min_cooldown; /* never accept a new swing sooner than this */
+    int max_cooldown; /* give up waiting for the remote to settle */
+} SwingTuning;
+
+SwingTuning *swing_tuning(void);
+
 typedef struct SwingDetector {
     SwingState state;
     int frames; /* frames spent in the current state */

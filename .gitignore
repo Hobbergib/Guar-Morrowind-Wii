@@ -12,6 +12,10 @@
 *.esm
 *.esp
 
+# The Homebrew Channel icon is a local placeholder until there's an
+# original one; `make package` copies it if it exists.
+/hbc/icon.png
+
 # Python
 __pycache__/
 *.pyc

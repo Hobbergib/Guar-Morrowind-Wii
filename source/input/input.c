@@ -3,14 +3,17 @@
 #include <gccore.h>
 #include <wiiuse/wpad.h>
 
+#include "core/settings.h"
 #include "input/input.h"
 #include "input/pointer.h"
 #include "gfx/video.h"
 
-#define STICK_DEADZONE 0.20f
 #define GC_STICK_RANGE 80.0f /* typical usable range of PAD_StickX/Y */
-#define LOOK_BOX       0.55f /* pointer look: inner fraction of the screen that doesn't turn */
 #define CHARGE_FRAMES  60    /* button attack: frames of holding for a full-strength swing */
+
+/* Tunable from the console; registered in register_settings(). */
+static float s_stick_deadzone = 0.20f;
+static float s_look_box = 0.55f; /* pointer look: inner fraction of the screen that doesn't turn */
 
 /*
  * Button bindings, one table per device. A binding fires when ALL of its bits
@@ -89,11 +92,11 @@ static SwingEvent s_attack_event;
 
 static f32 apply_deadzone(f32 v)
 {
-    if (fabsf(v) < STICK_DEADZONE)
+    if (fabsf(v) < s_stick_deadzone)
         return 0.0f;
     /* Rescale so movement starts at 0 just outside the deadzone. */
     f32 sign = v < 0.0f ? -1.0f : 1.0f;
-    f32 out = (fabsf(v) - STICK_DEADZONE) / (1.0f - STICK_DEADZONE);
+    f32 out = (fabsf(v) - s_stick_deadzone) / (1.0f - s_stick_deadzone);
     return sign * (out > 1.0f ? 1.0f : out);
 }
 
@@ -126,6 +129,38 @@ static u32 actions_from(const u32 map[ACTION_COUNT], u32 held)
     return bits;
 }
 
+static void register_settings(void)
+{
+    SwingTuning *swing = swing_tuning();
+    settings_add_float("swing.start_g", &swing->start_g, 0.5f, 4.0f,
+                       "acceleration (g) that starts a swing");
+    settings_add_float("swing.full_g", &swing->full_g, 1.0f, 6.0f,
+                       "acceleration (g) for a full-strength swing");
+    settings_add_int("swing.track_frames", &swing->track_frames, 1, 15,
+                     "frames of motion that pick the direction");
+    settings_add_float("swing.calm_g", &swing->calm_g, 0.1f, 2.0f,
+                       "below this (g) the remote counts as still");
+    settings_add_int("swing.cooldown_min", &swing->min_cooldown, 0, 120,
+                     "frames before another swing can start");
+    settings_add_int("swing.cooldown_max", &swing->max_cooldown, 1, 240,
+                     "longest wait (frames) for the remote to settle");
+
+    PointerTuning *pointer = pointer_tuning();
+    settings_add_float("pointer.smoothing", &pointer->smoothing, 0.05f, 1.0f,
+                       "how fast the cursor follows (1 = no smoothing)");
+    settings_add_float("pointer.deadzone", &pointer->deadzone, 0.0f, 10.0f,
+                       "ignore aim jitter smaller than this (pixels)");
+    settings_add_int("pointer.grace", &pointer->grace, 0, 120,
+                     "frames to hold the cursor when tracking drops");
+
+    settings_add_float("look.box", &s_look_box, 0.0f, 0.95f,
+                       "middle part of the screen where pointing doesn't turn");
+    settings_add_float("input.stick_deadzone", &s_stick_deadzone, 0.0f, 0.6f,
+                       "ignore stick movement smaller than this");
+    settings_add_bool("input.motion_attacks", &s_motion_attacks,
+                      "Wii Remote swings attack (off: B button only)");
+}
+
 void input_init(void)
 {
     PAD_Init();
@@ -134,6 +169,7 @@ void input_init(void)
      * once the remote has connected. */
     swing_init(&s_swing);
     pointer_init(&s_pointer);
+    register_settings();
 }
 
 /* Width of the extra canvas on each side in widescreen (see draw2d.h). */
@@ -183,10 +219,10 @@ static f32 edge_turn(f32 pos, f32 lo, f32 hi)
 {
     f32 half = (hi - lo) * 0.5f;
     f32 n = clamp1((pos - (lo + half)) / half);
-    if (fabsf(n) <= LOOK_BOX)
+    if (fabsf(n) <= s_look_box)
         return 0.0f;
     f32 sign = n < 0.0f ? -1.0f : 1.0f;
-    return sign * (fabsf(n) - LOOK_BOX) / (1.0f - LOOK_BOX);
+    return sign * (fabsf(n) - s_look_box) / (1.0f - s_look_box);
 }
 
 static void update_look(void)

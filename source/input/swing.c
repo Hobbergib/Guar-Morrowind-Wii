@@ -15,16 +15,20 @@
  * pull-back, the push that stops it, and the forward part of a hard slash
  * all looked like thrusts on hardware.
  *
- * Tuning values are in g and in frames (60 per second). Tune them on
- * hardware and in Dolphin (emulated "Swing" input).
+ * Tuning values are in g and in frames, and can be changed from the console
+ * ("get swing"). Tune them on hardware and in Dolphin (emulated "Swing"
+ * input).
  */
-#define START_G         1.3f  /* acceleration across the screen that starts a swing */
-#define FULL_G          3.0f  /* acceleration that counts as full strength */
-#define TRACK_FRAMES    4     /* frames of motion used to pick the direction */
-#define CALM_G          0.5f  /* below this the remote counts as settled */
-#define QUIET_FRAMES    6     /* settled frames needed to end the cooldown */
-#define MIN_COOLDOWN    12    /* never accept a new swing sooner than this */
-#define MAX_COOLDOWN    60    /* give up waiting for the remote to settle */
+static SwingTuning s_tuning = {
+    .start_g = 1.3f,
+    .full_g = 3.0f,
+    .track_frames = 4,
+    .calm_g = 0.5f,
+    .quiet_frames = 6,
+    .min_cooldown = 12,
+    .max_cooldown = 60,
+};
+
 #define GRAVITY_ALPHA   0.08f /* low-pass rate for the gravity estimate */
 #define STILL_TOLERANCE 0.12f /* |reading| within 1 g +- this means "not moving" */
 
@@ -116,6 +120,11 @@ static void room_axes(const SwingDetector *s, float up[3], float fwd[3], float s
     cross3(fwd, up, side);
 }
 
+SwingTuning *swing_tuning(void)
+{
+    return &s_tuning;
+}
+
 static float clamp01(float v)
 {
     return v < 0.0f ? 0.0f : (v > 1.0f ? 1.0f : v);
@@ -137,7 +146,8 @@ static void classify(const SwingDetector *s, SwingEvent *out)
     out->up = up;
     out->forward = s->sum[1] / n;
     out->sideways = side;
-    out->strength = clamp01((s->peak - START_G) / (FULL_G - START_G));
+    float range = s_tuning.full_g - s_tuning.start_g;
+    out->strength = range > 0.01f ? clamp01((s->peak - s_tuning.start_g) / range) : 1.0f;
 
     if (fabsf(up) >= fabsf(side)) {
         out->type = up > 0.0f ? ATTACK_THRUST : ATTACK_CHOP;
@@ -178,7 +188,7 @@ bool swing_update(SwingDetector *s, const float accel[3], SwingEvent *out)
 
     switch (s->state) {
     case SWING_IDLE:
-        if (strength >= START_G)
+        if (strength >= s_tuning.start_g)
             start_tracking(s, strength);
         return false;
 
@@ -189,12 +199,12 @@ bool swing_update(SwingDetector *s, const float accel[3], SwingEvent *out)
          * the acceleration fades or turns against the push: the rest is
          * braking in the other direction. */
         bool braking = s->motion[0] * s->sum[0] + s->motion[2] * s->sum[2] < 0.0f;
-        if (strength >= CALM_G && !braking) {
+        if (strength >= s_tuning.calm_g && !braking) {
             for (int i = 0; i < 3; i++)
                 s->sum[i] += s->motion[i];
             s->samples++;
         }
-        if (s->frames >= TRACK_FRAMES || strength < CALM_G || braking) {
+        if (s->frames >= s_tuning.track_frames || strength < s_tuning.calm_g || braking) {
             classify(s, out);
             s->state = SWING_COOLDOWN;
             s->frames = 0;
@@ -204,9 +214,9 @@ bool swing_update(SwingDetector *s, const float accel[3], SwingEvent *out)
         return false;
 
     case SWING_COOLDOWN:
-        s->quiet_frames = (len3(dyn) < CALM_G) ? s->quiet_frames + 1 : 0;
-        if ((s->frames >= MIN_COOLDOWN && s->quiet_frames >= QUIET_FRAMES) ||
-            s->frames >= MAX_COOLDOWN) {
+        s->quiet_frames = (len3(dyn) < s_tuning.calm_g) ? s->quiet_frames + 1 : 0;
+        if ((s->frames >= s_tuning.min_cooldown && s->quiet_frames >= s_tuning.quiet_frames) ||
+            s->frames >= s_tuning.max_cooldown) {
             s->state = SWING_IDLE;
             s->frames = 0;
         }

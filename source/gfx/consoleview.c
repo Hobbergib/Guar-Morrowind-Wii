@@ -1,0 +1,41 @@
+#include "core/console.h"
+#include "gfx/consoleview.h"
+#include "gfx/debugtext.h"
+#include "gfx/draw2d.h"
+
+#define LINE_HEIGHT 10.0f /* 8-pixel font plus a gap */
+#define VIEW_LINES  20    /* output lines shown above the prompt */
+#define PAD         6.0f
+
+static const GXColor k_background = { 0x10, 0x0c, 0x08, 0xf4 };
+static const GXColor k_edge = { 0xc8, 0xa8, 0x6a, 0xff };
+static const GXColor k_output = { 0xf0, 0xe6, 0xd2, 0xff };
+static const GXColor k_prompt = { 0xff, 0xd8, 0x80, 0xff };
+
+void consoleview_draw(void)
+{
+    if (!console_is_open())
+        return;
+
+    /* Full width, from the top of the screen down, so the text stays inside
+     * the TV-safe area horizontally. */
+    f32 x = UI_SAFE_X;
+    f32 top = UI_SAFE_Y;
+    f32 height = PAD * 2.0f + LINE_HEIGHT * (VIEW_LINES + 1);
+    draw2d_rect(draw2d_left(), 0.0f, draw2d_right() - draw2d_left(), top + height, k_background);
+    draw2d_rect(draw2d_left(), top + height, draw2d_right() - draw2d_left(), 2.0f, k_edge);
+
+    int end = console_output_end();
+    int first = end - VIEW_LINES;
+    if (first < 0)
+        first = 0;
+    f32 y = top + PAD + LINE_HEIGHT * (VIEW_LINES - (end - first));
+    for (int i = first; i < end; i++, y += LINE_HEIGHT)
+        debugtext_draw(x, y, 1, k_output, console_output_line(i));
+
+    if (end < console_output_count())
+        debugtext_printf(x + 8.0f * (CONSOLE_COLUMNS - 12), top + PAD, 1, k_prompt, "(scrolled)");
+
+    debugtext_printf(x, top + PAD + LINE_HEIGHT * VIEW_LINES, 1, k_prompt, "] %s_",
+                     console_input());
+}

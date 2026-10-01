@@ -18,6 +18,8 @@
  *   - a look indicator in the bottom-right corner (C-stick, Classic right
  *     stick, or pointing the Wii Remote toward the screen edges)
  *   - a frame-time bar in the bottom-left corner (see gfx/perfbar.h)
+ *   - the debug console (core/console.h) over the top of the screen when
+ *     opened with ` or F1 on a USB keyboard
  * Exit: HOME on a Wii Remote/Classic, or Start+Z on a GameCube controller.
  */
 #include <malloc.h>
@@ -28,12 +30,15 @@
 #include <gccore.h>
 
 #include "core/arena.h"
+#include "core/console.h"
 #include "core/frametime.h"
+#include "gfx/consoleview.h"
 #include "gfx/debugtext.h"
 #include "gfx/draw2d.h"
 #include "gfx/perfbar.h"
 #include "gfx/video.h"
 #include "input/input.h"
+#include "input/keyboard.h"
 
 #define FRAME_ARENA_SIZE (256 * 1024)
 
@@ -151,6 +156,13 @@ static void draw_status(const SwingEvent *last_attack)
     debugtext_printf(TEXT_X, y, 2, k_text, "Wii Remote 1: %s",
                      remote == INPUT_DEVICE_NONE ? "-" : input_device_name(remote));
     y += LINE_HEIGHT;
+    if (!keyboard_available())
+        debugtext_draw(TEXT_X, y, 2, k_text, "Keyboard: no driver");
+    else if (keyboard_connected())
+        debugtext_draw(TEXT_X, y, 2, k_text, "Keyboard: ` opens the console");
+    else
+        debugtext_draw(TEXT_X, y, 2, k_text, "Keyboard: -");
+    y += LINE_HEIGHT;
     debugtext_printf(TEXT_X, y, 2, k_text, "Held: %s", held);
     y += LINE_HEIGHT;
     debugtext_printf(TEXT_X, y, 2, k_text, "Move %+.2f %+.2f  Look %+.2f %+.2f", input_move_x(),
@@ -239,7 +251,10 @@ int main(int argc, char **argv)
 
     video_init();
     debugtext_init();
+    console_reset();
+    console_print("Guar debug console. Type help for commands; Esc or ` closes it.");
     input_init();
+    keyboard_init();
     frametime_init(video_refresh_hz());
 
     /* Per-frame scratch memory, reset every frame. */
@@ -256,6 +271,7 @@ int main(int argc, char **argv)
         frametime_begin();
         arena_reset(&frame_arena);
         input_update();
+        keyboard_update();
 
         if (input_pressed(ACTION_SYSTEM_EXIT))
             break;
@@ -308,8 +324,12 @@ int main(int argc, char **argv)
             draw2d_rect(ptr.x - 2, ptr.y - 10, 4, 20, k_cursor);
         }
 
+        consoleview_draw();
+
         video_end_frame();
     }
+
+    keyboard_shutdown();
 
     /* Returning from main goes back to the loader (e.g. the Homebrew Channel). */
     return 0;

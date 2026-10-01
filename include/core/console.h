@@ -1,0 +1,67 @@
+/*
+ * console.h - the debug console: a command line drawn over the game.
+ *
+ * Open it with the ` key (or F1) on a USB keyboard. Built-in commands:
+ *
+ *   help              list commands
+ *   get [prefix]      show settings and their ranges ("get swing")
+ *   set <key> <value> change a setting ("set swing.start_g 1.5")
+ *   reset <key|all>   put settings back to their defaults
+ *   clear             clear the output
+ *
+ * Other modules add their own commands with console_add_command(). Later
+ * (Phase 7) MWScript console commands such as coc and tgm come through here
+ * too.
+ *
+ * This file knows nothing about keyboards or drawing: input/keyboard.c feeds
+ * it keys and gfx/consoleview.c draws it. Plain C with no libogc dependency,
+ * so it can be unit-tested on a PC (see tests/host/). All its memory is
+ * static (.bss): about 10 KB of output and history lines.
+ */
+#ifndef GUAR_CORE_CONSOLE_H
+#define GUAR_CORE_CONSOLE_H
+
+#include <stdbool.h>
+
+#define CONSOLE_COLUMNS 72 /* characters per line (fits the TV-safe area); longer output wraps */
+
+/* Keys besides printable ASCII, which console_key() inserts as typed. */
+enum {
+    CONSOLE_KEY_BACKSPACE = 8,
+    CONSOLE_KEY_ENTER = 13,
+    CONSOLE_KEY_ESCAPE = 27,
+    CONSOLE_KEY_UP = 0x100, /* previous command from the history */
+    CONSOLE_KEY_DOWN,       /* next command from the history */
+    CONSOLE_KEY_PAGE_UP,    /* scroll the output back */
+    CONSOLE_KEY_PAGE_DOWN,  /* scroll the output forward */
+};
+
+typedef void (*ConsoleCommand)(int argc, char **argv);
+
+/* Clears everything and registers the built-in commands. Call at startup.
+ * (Not console_init: libogc's <ogc/console.h> defines that as a macro.) */
+void console_reset(void);
+
+/* Returns false if the name is taken or the command table is full. */
+bool console_add_command(const char *name, const char *usage, ConsoleCommand run);
+
+bool console_is_open(void);
+void console_set_open(bool open);
+
+/* One key from the keyboard; see the enum above. */
+void console_key(int key);
+
+/* Runs a command line as if it had been typed. */
+void console_run(const char *line);
+
+void console_print(const char *text);
+void console_printf(const char *format, ...) __attribute__((format(printf, 1, 2)));
+
+/* For drawing. Output line 0 is the oldest kept; the view shows the lines
+ * ending at console_output_end() (less than the count while scrolled back). */
+int console_output_count(void);
+int console_output_end(void);
+const char *console_output_line(int index);
+const char *console_input(void);
+
+#endif

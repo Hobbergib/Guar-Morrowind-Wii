@@ -26,6 +26,17 @@ typedef struct PointerState {
     int lost_frames; /* consecutive frames without tracking */
 } PointerState;
 
+/* Tuning shared by every pointer. input.c registers these as settings
+ * ("pointer.*"), so they can be changed from the console. */
+typedef struct PointerTuning {
+    float smoothing; /* 0..1 per frame; higher is snappier but noisier */
+    float deadzone;  /* pixels; ignore jitter smaller than this */
+    int grace;       /* frames to hold the last position after tracking drops */
+    float overshoot; /* furthest tracked past an edge, as a fraction of the canvas */
+} PointerTuning;
+
+PointerTuning *pointer_tuning(void);
+
 void pointer_init(PointerState *p);
 
 /*

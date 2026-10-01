@@ -34,7 +34,7 @@ source/            engine code (Wii)
   input/           controller support and action mapping
 include/           engine headers, mirroring source/
 data/              small files embedded into the binary
-hbc/               Homebrew Channel metadata (meta.xml, icon.png)
+hbc/               Homebrew Channel metadata (meta.xml; a local icon.png is packaged if present)
 tools/converter/   PC-side data converter (Python)
 tests/host/        PC-side unit tests for engine code (C)
 docs/              design notes
@@ -223,6 +223,22 @@ Your Wii needs the **Homebrew Channel**. If it doesn't have it yet, follow <http
 
 - **Swings:** side to side is a slash (wide bar), downward is a chop (tall bar), and upward is a thrust (square). Pushing toward or away from the screen does nothing. Harder swings draw bigger and brighter.
 - **Button attacks:** the direction you're moving picks the attack, like in Morrowind. Holding longer fills the charge bar.
+
+### Debug console (USB keyboard)
+
+Plug a USB keyboard into the back of the Wii and press **`** (the key left of 1) or **F1** to open the console. **Esc** closes it.
+
+| Command | What it does |
+|---|---|
+| `help` | List commands |
+| `get swing` | Show the swing settings, their ranges, and what they do (`get` alone lists everything) |
+| `set swing.start_g 1.6` | Change a setting right away |
+| `reset swing.start_g` | Put one setting back (`reset all` for everything) |
+| `clear` | Clear the output |
+
+Up and Down recall earlier commands; Page Up and Page Down scroll. Changes last until you exit, until settings can be saved to the SD card (coming next).
+
+Dolphin can emulate a USB keyboard (Config > Wii > Connect USB Keyboard), but only its Windows version reads the keys. On Linux, use a real Wii.
 
 ### Troubleshooting
 
