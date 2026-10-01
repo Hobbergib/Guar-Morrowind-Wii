@@ -60,6 +60,11 @@ static const u32 k_classic_map[ACTION_COUNT] = {
 };
 /* clang-format on */
 
+/* How long a newly connected Wii Remote gets to finish setting up its
+ * Nunchuk or Classic Controller before the accelerometer and IR camera are
+ * turned on (one second at 60 Hz). */
+#define WIIMOTE_SETUP_FRAMES 60
+
 static u32 s_actions_now;
 static u32 s_actions_prev;
 static InputDevice s_last_device = INPUT_DEVICE_NONE;
@@ -67,6 +72,7 @@ static u32 s_gamecube_ports; /* bit n set: a controller is in port n + 1 */
 static int s_gamecube_port;  /* the port used most recently, 0-3 */
 static InputDevice s_wiimote_kind = INPUT_DEVICE_NONE; /* what's on Wii Remote channel 1 */
 static PointerState s_pointer;
+static int s_wiimote_frames; /* frames since Wii Remote 1 connected */
 static f32 s_move_x, s_move_y;
 static f32 s_look_x, s_look_y;
 
@@ -124,8 +130,8 @@ void input_init(void)
 {
     PAD_Init();
     WPAD_Init();
-    WPAD_SetDataFormat(WPAD_CHAN_0, WPAD_FMT_BTNS_ACC_IR);
-    WPAD_SetVRes(WPAD_CHAN_0, 640, 480);
+    /* The accelerometer and IR camera are turned on in update_wiimote_setup(),
+     * once the remote has connected. */
     swing_init(&s_swing);
     pointer_init(&s_pointer);
 }
@@ -225,6 +231,28 @@ static void update_button_attack(void)
     s_attack_hold = 0;
 }
 
+/*
+ * libogc turns on the data format the moment a Wii Remote connects, which is
+ * also when it sets up a Nunchuk or Classic Controller. Doing both at once
+ * can leave the attachment unrecognized (seen in Dolphin: the handshake
+ * stops after its first step) or the pointer dead. So the remote starts with
+ * buttons only, and the accelerometer and IR camera come on once the
+ * attachment has had time to set up.
+ */
+static void update_wiimote_setup(bool connected)
+{
+    if (!connected) {
+        if (s_wiimote_frames > 0) /* make the next connection start with buttons only */
+            WPAD_SetDataFormat(WPAD_CHAN_0, WPAD_FMT_BTNS);
+        s_wiimote_frames = 0;
+        return;
+    }
+    if (++s_wiimote_frames == WIIMOTE_SETUP_FRAMES) {
+        WPAD_SetDataFormat(WPAD_CHAN_0, WPAD_FMT_BTNS_ACC_IR);
+        WPAD_SetVRes(WPAD_CHAN_0, 640, 480);
+    }
+}
+
 void input_update(void)
 {
     s_attack_ready = false;
@@ -263,6 +291,7 @@ void input_update(void)
     WPAD_ScanPads();
     u32 exp_type = WPAD_EXP_NONE;
     bool wii_connected = (WPAD_Probe(WPAD_CHAN_0, &exp_type) == WPAD_ERR_NONE);
+    update_wiimote_setup(wii_connected);
     s_wiimote_kind = INPUT_DEVICE_NONE;
 
     if (wii_connected) {
@@ -295,8 +324,11 @@ void input_update(void)
          * gravity, but ignore swings while a Classic Controller is in use
          * (the remote is just hanging off the player's wrist). */
         const float accel[3] = { wd->gforce.x, wd->gforce.y, wd->gforce.z };
+        bool have_accel = (wd->data_present & WPAD_DATA_ACCEL) != 0;
+        if (!have_accel)
+            swing_init(&s_swing); /* still setting up: see update_wiimote_setup() */
         SwingEvent swing;
-        if (swing_update(&s_swing, accel, &swing) && kind != INPUT_DEVICE_CLASSIC) {
+        if (have_accel && swing_update(&s_swing, accel, &swing) && kind != INPUT_DEVICE_CLASSIC) {
             s_last_device = kind;
             if (s_motion_attacks) {
                 s_attack_event = swing;

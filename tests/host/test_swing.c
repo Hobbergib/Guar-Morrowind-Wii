@@ -258,6 +258,28 @@ static void test_pullback_with_sharp_stop_is_not_an_attack(void)
     }
 }
 
+static void test_gentle_windup_then_thrust(void)
+{
+    /* A pull-back gentler than a swing still winds up a thrust. Stopping it
+     * must not become a weak thrust, which would also start the cooldown and
+     * swallow the real thrust that follows. */
+    const float pitches[] = { 0.0f, 0.4f, -0.4f };
+    for (unsigned i = 0; i < sizeof(pitches) / sizeof(pitches[0]); i++) {
+        Run r;
+        run_init(&r, pitches[i]);
+        feed(&r, 5, 0, -1.1f, 0.0f); /* gentle pull-back */
+        feed(&r, 4, 0, 1.2f, 0.0f);  /* stop it */
+        feed(&r, 5, 0, 2.5f, 0.2f);  /* thrust */
+        feed(&r, 4, 0, -2.5f, 0.0f); /* brake */
+        feed(&r, 40, 0, 0, 0);
+        char name[64];
+        snprintf(name, sizeof name, "gentle wind-up then thrust, pitch %.2f", pitches[i]);
+        expect_one(name, &r, ATTACK_THRUST);
+        CHECK(r.last.strength > 0.5f, "%s: the thrust should be strong (%.2f)", name,
+              r.last.strength);
+    }
+}
+
 static void test_windup_then_chop(void)
 {
     /* Pulling back and then chopping down: the chop shouldn't have to wait
@@ -307,6 +329,7 @@ int main(void)
     test_pullback_alone_is_not_an_attack();
     test_pullback_with_sharp_stop_is_not_an_attack();
     test_windup_then_chop();
+    test_gentle_windup_then_thrust();
 
     if (s_failures) {
         printf("%d check(s) failed\n", s_failures);

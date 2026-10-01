@@ -17,6 +17,8 @@ A short, current snapshot: what's done, what's been measured, where the code dif
 - **Pointer:** smoothing and a jitter dead zone. Near the edges it keeps tracking past the screen (using libogc's smoothed IR position) and holds its position through short dropouts. Pointer-look turns at full speed past an edge.
 - **Wii Remote swings** become slash, chop, or thrust, measured against gravity so remote tilt doesn't matter. A lower threshold for thrusts, a wind-up (pull-back) before a thrust isn't taken as the attack, and every device has a button attack with Morrowind's direction rule. Swing logic is tested on a PC (`tests/host/`).
   - Stopping a pull-back no longer counts as a thrust. The detector keeps a rough forward speed, so a thrust only counts once the remote moves forward again (`WINDUP_MARGIN`, 40% of the pull-back's speed).
+  - Pull-backs are tracked from the thrust level (0.9 g) instead of the swing level (1.3 g). A gentler pull-back used to go unnoticed, so stopping it became a weak thrust (about 27%) and the cooldown swallowed the real thrust.
+- **Nunchuk and Classic Controller work in Dolphin** (stick, buttons, pointer). They weren't recognized before: libogc turned on the accelerometer and IR camera at the same moment it set up the attachment, and the attachment's setup stopped after its first step. The remote now starts with buttons only and turns the rest on a second after it connects (`update_wiimote_setup` in `input.c`). Found by logging Dolphin's Wii Remote traffic.
 - **Frame timer:** CPU time, GPU wait, worst frame in the last second, and missed refreshes, as text and a bar (the "measure from day one" item).
 - **Debug text** from a built-in 8×8 font (one I4 texture, flushed with `DCFlushRange` per the cache-flush Day one rule).
 - Arena allocator.
@@ -59,7 +61,10 @@ A short, current snapshot: what's done, what's been measured, where the code dif
 | Partly transparent texels per alpha texture | 0–1%: 113, 1–5%: 257, 5–10%: 704, 10–25%: 516, 25–50%: 116, 50–100%: 60 | Whole game |
 | Light thrust | Forward push +1.25 g → thrust, 32% strength | PAL Wii, Wii Remote |
 | Forceful thrust | Measured push −2.43 g (the pull-back), strongest motion +3.34 g forward → came out as a chop. Fixed by wind-up handling | PAL Wii, Wii Remote |
-| Swings after the wind-up fix | Thrusts much more consistent. Moving the pointer quickly at a steady speed gives no attacks. A pull-back on its own gave small thrusts: fixed since, retest pending | PAL Wii, Wii Remote |
+| Swings after the wind-up fix | Thrusts much more consistent. Moving the pointer quickly at a steady speed gives no attacks. A pull-back on its own gave small thrusts: fixed since | PAL Wii, Wii Remote |
+| Swings after the pull-back fix | A pull-back before a thrust often registered as a thrust of about 30%, and the real thrust was missed. Reproduced in a PC test (27%) and fixed; retest pending | PAL Wii, Wii Remote |
+| GameCube controller, ports 1–4 | All work | PAL Wii |
+| Nunchuk and Classic Controller | Not recognized in Dolphin before the fix; recognized after it, with stick, buttons, and pointer working | Dolphin (headless build, emulated attachments) |
 
 ---
 
@@ -79,6 +84,8 @@ A short, current snapshot: what's done, what's been measured, where the code dif
 - Is a locked 30 fps in the world (60 in menus) the right starting target?
 - The 25% cut-out limit: 1,590 alpha textures fall at or under it and 176 above it. The table has no clear natural break, so keep 25% until textures can be seen on models. The mesh converter will decide per material anyway (Phase 2).
 - MotionPlus and the Nunchuk at the same time: libogc reports MotionPlus as the extension, in the same slot as the Nunchuk (`expansion_t` in `wiiuse.h`). Whether both can be read at once needs research before MotionPlus is planned, since Nunchuk players need both.
+- The one-second Wii Remote setup delay is a safe guess. The Nunchuk setup finished within a few frames in Dolphin; on hardware it may differ. If the attachment is ever missed on hardware, lengthen `WIIMOTE_SETUP_FRAMES`.
+- App icon: the maintainer made a placeholder. Before it goes into the repo, confirm it isn't taken from the game (a render or screenshot of a game model counts as game data).
 
 ---
 
@@ -90,6 +97,5 @@ PAL Wii, GameCube controller, Wii Remote, an off-brand Wii Remote with MotionPlu
 
 ## Testing requests
 
-1. Swings on hardware: a pull-back on its own (no attack), strong thrusts with a pull-back first, a pull-back followed by a chop, and slashes.
-2. GameCube controller in ports 2–4.
-3. Nunchuk and Classic Controller in Dolphin now, on hardware once the Nunchuk arrives (to finish Phase 0).
+1. Swings on hardware: gentle and strong thrusts with a pull-back first (one thrust, at the right strength), a pull-back on its own (no attack), a pull-back followed by a chop, and slashes.
+2. Nunchuk and Classic Controller in Dolphin (stick, buttons), then the Nunchuk on hardware once it arrives (to finish Phase 0). Also check the pointer still comes on after connecting.

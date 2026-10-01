@@ -89,7 +89,7 @@ The user's selections are saved as a new profile.
 - [x] Converter skeleton with the BSA reader
 - [x] Extras built early: Wii Remote swing attacks with button fallback, pointer look
 
-**Done when:** the input test runs in Dolphin and on hardware with all controller types. *Tested on a PAL Wii with a Wii Remote and a GameCube controller; the Nunchuk and Classic Controller are still to test on hardware.*
+**Done when:** the input test runs in Dolphin and on hardware with all controller types. *Tested on a PAL Wii with a Wii Remote and GameCube controllers in all four ports. The Nunchuk and Classic Controller work in Dolphin; the Nunchuk is still to test on hardware.*
 
 ---
 

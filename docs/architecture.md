@@ -154,6 +154,8 @@ Each device has a binding table that maps raw buttons to actions (`input.c`). Th
 - **Wind-ups:** people pull the remote back before a strong thrust. A backward pull isn't an attack; the detector waits up to half a second for the push that follows. On hardware, strong thrusts came out as chops before this change, because the pull-back was taken as the attack. Stopping the pull-back takes a forward push as big as the pull-back, so the detector keeps a rough forward speed (acceleration added up each frame), and a mostly forward push only starts a thrust once the remote moves forward again. Chops and slashes after a pull-back don't wait.
 - The test scene shows each swing's measured push (forward, up, sideways in g) and the strongest motion of the last second. Use them to tune `swing.c` from real numbers.
 
+**Wii Remote setup:** a remote starts with buttons only, and its accelerometer and IR camera come on a second after it connects. Turning them on while libogc was still setting up a Nunchuk or Classic Controller left the attachment unrecognized.
+
 **GameCube controllers** work in any of the four ports, so a broken socket doesn't matter. Buttons from every port count; the sticks come from the port used most recently.
 
 The pointer-look dead box (`LOOK_BOX`) and turn speed will become player settings.

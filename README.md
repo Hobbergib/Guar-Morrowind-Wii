@@ -162,6 +162,10 @@ Dolphin's default keyboard mapping for the Wii Remote:
 | 1 / 2 | `1` / `2` |
 | − / + | `Q` / `E` |
 | HOME | Enter |
+| Nunchuk stick | `W` `A` `S` `D` |
+| Nunchuk C / Z | Left Ctrl / Left Shift |
+
+The Wii Remote's pointer, motion, and swings switch on about a second after it connects. That gives a Nunchuk or Classic Controller time to set up first.
 
 If you use the Flatpak version of Dolphin: `make dolphin DOLPHIN="flatpak run org.DolphinEmu.dolphin-emu"`.
 

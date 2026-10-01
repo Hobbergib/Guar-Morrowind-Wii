@@ -173,9 +173,12 @@ static void classify(const SwingDetector *s, SwingEvent *out)
     out->strength = clamp01((s->peak - START_G) / (FULL_G - START_G));
 }
 
+/* A pull-back is tracked from the same level as a thrust, so it can be
+ * recognized as a wind-up. Otherwise stopping a gentle pull-back looks like a
+ * weak thrust, and the cooldown after it swallows the real thrust. */
 static bool starts_swing(const SwingDetector *s, float dyn_mag)
 {
-    return dyn_mag >= START_G || s->motion[1] >= THRUST_START_G;
+    return dyn_mag >= START_G || fabsf(s->motion[1]) >= THRUST_START_G;
 }
 
 static void start_tracking(SwingDetector *s, const float dyn[3], float dyn_mag)
