@@ -1,0 +1,35 @@
+# Notes for AI assistants
+
+Read these before making design decisions:
+
+1. [docs/soul.md](docs/soul.md): what this project is, why it's built this way, and its working agreements. When code and that file disagree, ask the maintainer rather than guess.
+2. [docs/status.md](docs/status.md): what's done, measured, and different from the plans right now.
+3. [docs/roadmap.md](docs/roadmap.md): the build order (phases), content policy, and "OpenMW behavior, not vanilla".
+4. [docs/architecture.md](docs/architecture.md): the current design and performance rules.
+5. [docs/optimizations.md](docs/optimizations.md): techniques to use when measurements call for them (plus the "Day one" rules).
+6. [CONTRIBUTING.md](CONTRIBUTING.md): code conventions.
+
+## Working agreements (from soul.md)
+
+- Verify every libogc/GX function, struct field, and enum against the headers in `$DEVKITPRO/libogc/include` (and the libogc sources) before using it. Don't guess.
+- You can't see the screen. Ask the maintainer to describe or screenshot rendering results, and to test on real hardware, which reveals memory and timing problems Dolphin hides.
+- Say which arena or memory pool any new system lives in. No streamed allocations on the general heap.
+- If work can move into the converter, it goes there.
+- Keep modules small and focused. Every `.c` file needs a unique name, because object files share one build folder.
+- Put testing and verification requests in one consolidated list at the end of a response.
+- Be honest about difficulty and scope.
+- Work in roadmap order; new ideas go in the roadmap's parking lot, not into the current phase.
+- At the end of a session that changes anything, update docs/status.md (done, measured, deviations, open questions).
+- Never commit game data.
+
+## Commands
+
+```sh
+make doctor        # check the toolchain
+make               # build guar.dol (needs devkitPro: DEVKITPRO, DEVKITPPC)
+make test          # converter tests + host-side engine tests (no devkitPro needed)
+make format        # clang-format + ruff with pinned versions (CI runs make format-check)
+make dolphin       # build and run in Dolphin
+```
+
+The maintainer works on CachyOS (Arch) with bash and is new to git and GitHub. Give complete copy-pasteable commands that start with `cd ~/Morrowind-Wii`. For manual testing, point to [docs/testing.md](docs/testing.md).

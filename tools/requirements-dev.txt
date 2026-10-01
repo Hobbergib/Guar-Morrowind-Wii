@@ -1,0 +1,4 @@
+# Formatting and lint tools, pinned so everyone's output matches.
+# Installed automatically into .tools/ by `make format` / `make format-check`.
+clang-format==18.1.8
+ruff==0.15.8

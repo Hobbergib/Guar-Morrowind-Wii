@@ -1,0 +1,34 @@
+/*
+ * debugtext.h - simple text for debug overlays and test screens.
+ *
+ * Uses a built-in 8x8 pixel font (see debugfont.c) covering printable ASCII.
+ * This is for developers, not for the game's own UI, which will use proper
+ * fonts rendered by the converter.
+ */
+#ifndef GUAR_GFX_DEBUGTEXT_H
+#define GUAR_GFX_DEBUGTEXT_H
+
+#include <gccore.h>
+
+#define DEBUGFONT_FIRST  0x20 /* ' ' */
+#define DEBUGFONT_GLYPHS 95   /* ' ' through '~' */
+
+extern const u8 k_debugfont[DEBUGFONT_GLYPHS][8];
+
+/* Builds the font texture. Call once at startup, after video_init(). */
+void debugtext_init(void);
+
+/*
+ * Draws text with its top-left corner at (x, y) in UI canvas coordinates.
+ * Each character is 8 * scale pixels square; '\n' starts a new line.
+ * Characters outside printable ASCII are drawn as '?'. The text gets a dark
+ * shadow so it stays readable on any background.
+ * Call between draw2d_begin() and video_end_frame().
+ */
+void debugtext_draw(f32 x, f32 y, int scale, GXColor color, const char *text);
+
+/* Like debugtext_draw(), with printf-style formatting (up to 255 characters). */
+void debugtext_printf(f32 x, f32 y, int scale, GXColor color, const char *format, ...)
+    __attribute__((format(printf, 5, 6)));
+
+#endif

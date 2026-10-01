@@ -1,2 +1,315 @@
-# Morrowind-Wii
-An attempt to remake Morrowind's engine to the Wii with working plugin support and motion/GC control.
+# Guar
+
+An in-development engine for playing *The Elder Scrolls III: Morrowind* on the Nintendo Wii, using your own copy of the game data.
+
+**Status: pre-alpha.** The current build is a video and input test. It renders a 2D scene with GX and responds to GameCube controllers, Wii Remotes (pointer and swings), Nunchuks, and Classic Controllers.
+
+Goals:
+
+- **Plugin support.** Use your load order of `.esp`/`.esm` files and mod assets. Plugins are merged by the converter on your PC.
+- **Wii Remote motion controls.**
+  - The pointer drives the cursor and looks around.
+  - Swings become Morrowind's slash, chop, and thrust attacks.
+- **GameCube controller** and Classic Controller support, with button attacks that work the way they do in Morrowind.
+
+Guar is not affiliated with or endorsed by Bethesda Softworks. It contains no game assets. You need a legitimate copy of Morrowind to use it.
+
+## How it works
+
+Guar is split into two halves:
+
+- **The converter** (`tools/converter/`, Python) runs on your PC. It reads the original Morrowind data files and bakes them into compact, Wii-native formats: big-endian, textures in CMPR, meshes as GX display lists, audio as DSP ADPCM, and cells packed to fit fixed memory budgets.
+- **The engine** (`source/`, C with devkitPPC and libogc) runs on the Wii. It only loads pre-baked data, so it stays small and predictable.
+
+Plugins are handled by the converter: it applies your load order (with the same override rules as Morrowind and OpenMW) and bakes the merged result. Change your load order, re-run the converter.
+
+See [`docs/architecture.md`](docs/architecture.md) for the design, [`docs/roadmap.md`](docs/roadmap.md) for the plan, and [`docs/status.md`](docs/status.md) for where things stand.
+
+## Repository layout
+
+```
+source/            engine code (Wii)
+  core/            memory arenas, utilities
+  gfx/             video setup, GX, 2D drawing
+  input/           controller support and action mapping
+include/           engine headers, mirroring source/
+data/              small files embedded into the binary
+hbc/               Homebrew Channel metadata (meta.xml, icon.png)
+tools/converter/   PC-side data converter (Python)
+tests/host/        PC-side unit tests for engine code (C)
+docs/              design notes
+```
+
+## Setup
+
+These steps are for **Arch Linux** (and Arch-based distros like EndeavourOS and Manjaro). Everything comes from `pacman`: the official Arch repositories plus devkitPro's own repository, which provides the Wii compiler. **Nothing from the AUR is needed.**
+
+### What you're installing
+
+| Program | Package | Why |
+|---|---|---|
+| Wii compiler, libogc, `wiiload`, `elf2dol` | `wii-dev` (devkitPro repo) | Builds `guar.dol` and sends it to a Wii |
+| make, gcc | `base-devel` | Runs the build; compiles the PC-side tests |
+| git | `git` | Gets this repository |
+| Python 3.9+ | `python` | The data converter and its tests |
+| Dolphin | `dolphin-emu` | Wii emulator, for testing without hardware |
+
+### 1. Official packages
+
+```sh
+sudo pacman -S --needed base-devel git python dolphin-emu
+```
+
+### 2. devkitPro (the Wii compiler)
+
+devkitPro is not in the Arch repositories, so you first add their signing key and their repository to pacman.
+
+**Trust devkitPro's signing key:**
+
+```sh
+sudo pacman-key --recv BC26F752D25B92CE272E0F44F7FD5492264BB9D0 --keyserver keyserver.ubuntu.com
+sudo pacman-key --lsign BC26F752D25B92CE272E0F44F7FD5492264BB9D0
+sudo pacman -U https://pkg.devkitpro.org/devkitpro-keyring.pkg.tar.zst
+```
+
+**Add their repositories to the end of `/etc/pacman.conf`:**
+
+```sh
+sudo tee -a /etc/pacman.conf > /dev/null <<'EOF'
+
+[dkp-libs]
+Server = https://pkg.devkitpro.org/packages
+
+[dkp-linux]
+Server = https://pkg.devkitpro.org/packages/linux/$arch/
+EOF
+```
+
+**Install the Wii development tools:**
+
+```sh
+sudo pacman -Syu
+sudo pacman -S wii-dev
+```
+
+When pacman asks which members of `wii-dev` to install, press Enter to take all of them.
+
+`wii-dev` sets `DEVKITPRO` and `DEVKITPPC` for new login sessions. Either **log out and back in**, or load them into your current terminal:
+
+```sh
+source /etc/profile.d/devkit-env.sh
+```
+
+If anything in this step fails, devkitPro's own guide is at <https://devkitpro.org/wiki/devkitPro_pacman>.
+
+### 3. Get the code and check your setup
+
+```sh
+git clone https://github.com/Hobbergib/Morrowind-Wii.git
+cd Morrowind-Wii
+make doctor
+```
+
+`make doctor` lists anything that's missing, with the command that fixes it.
+
+**If `git clone` asks for a username and password:** the repository is private. GitHub doesn't accept account passwords for git, so sign in with the GitHub CLI instead:
+
+```sh
+sudo pacman -S github-cli
+gh auth login                # choose GitHub.com, HTTPS, "Yes" to authenticate git, then log in with a web browser
+gh repo clone Hobbergib/Morrowind-Wii
+```
+
+### Other operating systems
+
+- **Windows:** use devkitPro's graphical installer and pick the Wii tools. Build from the "MSys2" shell it installs.
+- **macOS and other Linux distros:** install devkitPro pacman and then `wii-dev`.
+- **Dolphin:** download it from <https://dolphin-emu.org>.
+
+Both devkitPro installs are described at <https://devkitpro.org/wiki/Getting_Started>.
+
+## Build and run
+
+```sh
+make            # builds guar.dol
+make dolphin    # builds and opens it in Dolphin
+make run        # builds and sends it to a Wii running the Homebrew Channel
+make package    # builds dist/apps/guar/ for an SD card
+make clean      # deletes build output
+```
+
+Don't want to build? Every push is built by GitHub Actions. Open the repository's **Actions** tab, pick the latest successful run, and download the `guar-hbc` artifact. It contains `apps/guar/`, ready for an SD card, and `boot.dol` inside it opens in Dolphin.
+
+### In Dolphin
+
+1. Run `make dolphin`. You can also start Dolphin yourself and use **File > Open** on `guar.dol`.
+2. Set up controllers under **Controllers**:
+   - **GameCube Port 1:** Standard Controller. Map a gamepad or keys under **Configure**.
+   - **Wii Remote 1:** Emulated Wii Remote. Under **Configure**:
+     - **Point** follows your mouse cursor by default.
+     - The **Extension** dropdown attaches a Nunchuk or Classic Controller.
+     - To test swings without a real remote, map keys to **Swing** (Up, Down, Left, Right, Forward) on the **Motion Simulation** tab.
+   - **Real Wii Remote:** needs Bluetooth passthrough or a Mayflash DolphinBar. See Dolphin's wiki.
+3. Exit with HOME on the Wii Remote (the **Enter** key in Dolphin's default mapping), or Start+Z on the GameCube controller.
+
+Dolphin's default keyboard mapping for the Wii Remote:
+
+| Wii Remote | Key |
+|---|---|
+| Pointer | mouse |
+| A / B | left / right click |
+| D-pad | arrow keys |
+| 1 / 2 | `1` / `2` |
+| − / + | `Q` / `E` |
+| HOME | Enter |
+
+If you use the Flatpak version of Dolphin: `make dolphin DOLPHIN="flatpak run org.DolphinEmu.dolphin-emu"`.
+
+### On a real Wii
+
+Your Wii needs the **Homebrew Channel**. If it doesn't have it yet, follow <https://wii.hacks.guide>.
+
+**From an SD card** (always works):
+
+1. Run `make package`.
+2. Copy `dist/apps/guar/` onto the SD card as `apps/guar/`, so the card contains `apps/guar/boot.dol` and `apps/guar/meta.xml`. Use a FAT32 card.
+3. Put the card in the Wii, open the Homebrew Channel, and start **Guar**.
+
+**Over Wi-Fi** (faster for testing changes):
+
+1. Connect the Wii to the same network as your PC and open the Homebrew Channel.
+2. Find the Wii's IP address in your router's list of connected devices.
+3. Send the build:
+
+   ```sh
+   export WIILOAD=tcp:192.168.1.50   # your Wii's IP
+   make run
+   ```
+
+   It starts on the Wii straight away.
+
+### What you should see
+
+![The test scene running in Dolphin](docs/images/test-scene.png)
+
+*The current build in Dolphin (16:9).*
+
+- Four controller tiles along the top: GameCube, Wii Remote, Wii Remote + Nunchuk, and Classic. The tile for the controller you touched last lights up.
+- Status text showing what the game sees:
+  - which controller you're using, and whether a GameCube controller and a Wii Remote are connected
+  - which actions are held
+  - stick values
+  - the pointer position
+  - the last attack and its strength
+- A blue square you can move.
+- The Wii Remote cursor.
+- A look indicator in the bottom-right corner.
+- A frame-time bar in the bottom-left corner:
+  - blue is CPU time, orange is time waiting for the GPU
+  - the white tick is the 60 fps budget, the gold tick the 30 fps budget
+  - a thin white line marks the worst frame of the last second
+  - a red box appears if a frame was missed
+
+| Input | GameCube | Wii Remote (+ Nunchuk) | Classic |
+|---|---|---|---|
+| Move the square | Control stick | Nunchuk stick | Left stick |
+| Look (bottom-right box) | C-stick | Point toward the screen edges | Right stick |
+| Attack | Hold and release R | Swing the remote, or hold and release B | Hold and release R |
+| Cursor | | Point at the screen | |
+
+- **Swings:** side to side is a slash (wide bar), up and down is a chop (tall bar), and a forward push is a thrust (square). Harder swings draw bigger and brighter.
+- **Button attacks:** the direction you're moving picks the attack, like in Morrowind. Holding longer fills the charge bar.
+
+### Troubleshooting
+
+| Problem | Fix |
+|---|---|
+| `Password authentication is not supported` when cloning | Sign in with `gh auth login` (step 3) |
+| `DEVKITPRO is not set` | Log out and back in, or `source /etc/profile.d/devkit-env.sh` |
+| `error: target not found: wii-dev` | The devkitPro repositories aren't in `/etc/pacman.conf`, or you skipped `sudo pacman -Syu` (step 2) |
+| `invalid or corrupted package (PGP signature)` | The devkitPro key isn't trusted yet (start of step 2) |
+| `dolphin-emu: command not found` | `sudo pacman -S dolphin-emu`, or pass `DOLPHIN=...` (see above) |
+| `make run` can't connect | The Homebrew Channel must be open on the Wii, and `WIILOAD` must hold the Wii's current IP |
+| Dolphin says it can't boot `guar.dol` | Update to the latest code and `make clean && make`. Older builds made a file that current Dolphin rejects |
+| Status shows `GameCube ports: -` in Dolphin | Dolphin thinks the controller is unplugged. In Controllers > Port 1 > Configure, set **Device** (top left) to your gamepad, or tick **Always Connected** under Options |
+| Buttons don't respond in Dolphin | Click the Dolphin game window first; Dolphin ignores input while another window has focus |
+| Dolphin seems frozen after switching windows | Check whether the CPU/GPU numbers at the bottom still change. If they do, the game is running and Dolphin has stopped passing input, a known Dolphin-on-Linux issue. Tick **Background Input** in Dolphin's Controllers window |
+| No cursor in Dolphin | Move the mouse over the Dolphin window; check that Point is mapped in the Wii Remote settings |
+
+## Using the converter
+
+Requires Python 3.9 or newer, with no extra packages yet. Run these commands from the project folder (`cd ~/Morrowind-Wii` first).
+
+**Where your game data is:** with Steam on Linux it's usually `~/.local/share/Steam/steamapps/common/Morrowind/Data Files`. The game has to be installed in Steam, but it doesn't need to have been run. If yours is elsewhere, `find ~ -name Morrowind.esm 2>/dev/null` finds it. Save the path so the commands below are shorter:
+
+```sh
+MW="$HOME/.local/share/Steam/steamapps/common/Morrowind/Data Files"
+```
+
+```sh
+# Archives
+python tools/converter/guarconv.py bsa stats   /path/to/Morrowind/Data\ Files/Morrowind.bsa
+python tools/converter/guarconv.py bsa list    /path/to/Morrowind.bsa --ext .nif
+python tools/converter/guarconv.py bsa extract /path/to/Morrowind.bsa "meshes\\x\\example.nif" out.nif
+
+# Content files and load order
+python tools/converter/guarconv.py esm info "$MW/Morrowind.esm"
+python tools/converter/guarconv.py esm check "$MW"/*.esm   # add "$MW"/*.esp if you have plugins
+python tools/converter/guarconv.py plugins merge --data /path/to/Data\ Files \
+    Morrowind.esm Tribunal.esm Bloodmoon.esm SomeMod.esp
+python tools/converter/guarconv.py plugins merge --openmw-cfg ~/.config/openmw/openmw.cfg
+python tools/converter/guarconv.py plugins merge --openmw-cfg openmw.cfg --out merged.esp
+
+# Which mod provides an asset
+python tools/converter/guarconv.py data which --data "$MW" "textures\\tx_rock_01.dds"
+
+# Textures: check that every texture converts, with totals
+python tools/converter/guarconv.py texture check --data "$MW"
+
+# Convert one texture and preview the result as a PNG (pick a name from the list)
+python tools/converter/guarconv.py bsa list "$MW/Morrowind.bsa" --ext .dds | head -20
+python tools/converter/guarconv.py texture convert --data "$MW" "textures\\NAME.dds" converted/test.gtx
+python tools/converter/guarconv.py texture preview converted/test.gtx converted/test.png
+xdg-open "$PWD/converted/test.png"
+```
+
+`texture convert` reads straight from the game's archives (base game archives first, and loose files win, as in the game). The Wii's compact CMPR format (4 bits per texel) is used for:
+
+- DXT1 textures, with no quality loss
+- opaque DXT3/DXT5 textures, also with no quality loss
+- cut-outs (leaves, fences, hair): textures that are solid or invisible apart from soft edges, which the game's alpha test makes hard anyway. A few texels change color slightly.
+
+Only textures with smooth transparency use the larger RGB5A3.
+
+Anything larger than 512×512 is reduced using its own smaller mipmaps (`--max-size` changes the limit). The preview PNG shows exactly what the Wii will display. `converted/` is gitignored. The file format is described in [docs/formats.md](docs/formats.md).
+
+`plugins merge` reports what each file adds, changes, and deletes, and lists records that several plugins change (where load order matters). `--out` writes the merged result as one `.esp` for checking in OpenMW-CS.
+
+## Tests and formatting
+
+```sh
+make test          # converter tests + PC-side engine tests (no devkitPro needed)
+make format        # format C and Python code with pinned tool versions
+make format-check  # what CI runs
+```
+
+GitHub Actions runs these and builds `guar.dol` on every push. The Homebrew Channel package is attached to each run as an artifact.
+
+## Contributing
+
+Contributions are welcome. Useful pages:
+
+- [docs/soul.md](docs/soul.md): what the project is, and why it's built this way
+- [CONTRIBUTING.md](CONTRIBUTING.md): code conventions
+- [docs/roadmap.md](docs/roadmap.md): the build order, phase by phase
+- [docs/status.md](docs/status.md): what's done and measured so far
+- [docs/architecture.md](docs/architecture.md): the current design
+- [docs/optimizations.md](docs/optimizations.md): optimization techniques and when to use them
+- [docs/testing.md](docs/testing.md): a checklist for testing a new build
+- [docs/github-basics.md](docs/github-basics.md): GitHub and git basics
+
+## License
+
+Guar is free software under the [GNU General Public License, version 3](LICENSE) (GPL-3.0-only), the same license as [OpenMW](https://openmw.org). Code can therefore be shared between the two projects.
+
+It contains no Bethesda assets. *The Elder Scrolls III: Morrowind* is a trademark of Bethesda Softworks / ZeniMax Media. You need your own copy of the game.

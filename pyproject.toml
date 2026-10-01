@@ -1,0 +1,8 @@
+# Settings for the Python tools (the converter). Nothing here is installed;
+# it only configures the linter and formatter:  ruff check tools  /  ruff format tools
+[tool.ruff]
+line-length = 100
+target-version = "py39"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP"]

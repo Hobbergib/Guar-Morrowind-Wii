@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<app version="1">
+  <name>Guar</name>
+  <coder>Hobbergib and contributors</coder>
+  <version>0.0.1</version>
+  <release_date>20260930</release_date>
+  <short_description>Morrowind engine for Wii (pre-alpha)</short_description>
+  <long_description>An in-development engine for playing The Elder Scrolls III: Morrowind on the Wii using your own game data. Currently an input and rendering test.
+
+Exit: HOME, or Start+Z on a GameCube controller.</long_description>
+</app>

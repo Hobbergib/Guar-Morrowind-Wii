@@ -1,0 +1,19 @@
+# C formatting for the engine. Run: make format  (CI runs make format-check)
+BasedOnStyle: LLVM
+IndentWidth: 4
+ColumnLimit: 100
+BreakBeforeBraces: Linux
+IndentCaseLabels: false
+PointerAlignment: Right
+AllowShortFunctionsOnASingleLine: None
+AllowShortCaseLabelsOnASingleLine: true
+AllowShortIfStatementsOnASingleLine: Never
+AllowShortLoopsOnASingleLine: false
+AlignConsecutiveMacros: Consecutive
+AlignConsecutiveAssignments: None
+AlignTrailingComments: true
+AlignEscapedNewlines: Left
+SortIncludes: Never
+SpaceBeforeParens: ControlStatements
+BreakStringLiterals: false
+Cpp11BracedListStyle: false

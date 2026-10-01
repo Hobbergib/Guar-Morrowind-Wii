@@ -1,0 +1,96 @@
+/*
+ * input.h - device-independent input.
+ *
+ * Raw buttons from every supported controller are mapped to logical actions.
+ * The game and UI only ever ask about actions. The device the player touched
+ * most recently decides which button prompts are shown and whether the
+ * pointer cursor is visible.
+ */
+#ifndef GUAR_INPUT_INPUT_H
+#define GUAR_INPUT_INPUT_H
+
+#include <gctypes.h>
+
+#include "input/swing.h"
+
+typedef enum InputDevice {
+    INPUT_DEVICE_NONE = 0,
+    INPUT_DEVICE_GAMECUBE,
+    INPUT_DEVICE_WIIMOTE, /* Wii Remote with nothing attached */
+    INPUT_DEVICE_WIIMOTE_NUNCHUK,
+    INPUT_DEVICE_CLASSIC,
+    INPUT_DEVICE_COUNT
+} InputDevice;
+
+/* Keep this under 32 entries: actions are stored as a bitset. */
+typedef enum InputAction {
+    ACTION_ACTIVATE = 0,
+    ACTION_BACK,
+    ACTION_MENU,
+    ACTION_JUMP,
+    ACTION_TAB_PREV,
+    ACTION_TAB_NEXT,
+    ACTION_UI_UP,
+    ACTION_UI_DOWN,
+    ACTION_UI_LEFT,
+    ACTION_UI_RIGHT,
+    ACTION_ATTACK,      /* button attack: hold to charge, release to swing */
+    ACTION_SYSTEM_EXIT, /* development: return to the Homebrew Channel */
+    ACTION_COUNT
+} InputAction;
+
+typedef struct InputPointer {
+    bool valid;     /* false when no Wii Remote is aimed near the screen */
+    bool on_screen; /* false while aiming past an edge (x, y then sit on that edge) */
+    f32 x, y;       /* UI canvas coordinates */
+} InputPointer;
+
+void input_init(void);
+void input_update(void); /* call once per frame */
+
+bool input_held(InputAction action);
+bool input_pressed(InputAction action); /* went down this frame */
+
+/* Movement stick, -1..1, +y is forward. Uses the last-used device's stick. */
+f32 input_move_x(void);
+f32 input_move_y(void);
+
+/* Camera turn rate, -1..1, +x turns right, +y looks up. Comes from the
+ * C-stick, the Classic right stick, or, with a Wii Remote, from pointing
+ * toward the edges of the screen (the middle of the screen is a dead zone,
+ * so the cursor can aim without turning). */
+f32 input_look_x(void);
+f32 input_look_y(void);
+
+/* True on the frame an attack is released, from a physical Wii Remote swing
+ * or from releasing ACTION_ATTACK. Button attacks pick their type the way
+ * Morrowind does: thrust when moving forward or back, slash when strafing,
+ * chop when standing still; holding longer gives more strength. */
+bool input_attack(SwingEvent *out);
+
+/* The Wii Remote's current acceleration relative to the room, in g, gravity
+ * removed: up, forward (where it points), sideways. For diagnostics. */
+void input_motion(f32 out[3]);
+
+/* 0..1 while ACTION_ATTACK is held, for drawing a wind-up. */
+f32 input_attack_charge(void);
+
+/* Motion attacks (Wii Remote swings) are on by default. */
+void input_set_motion_attacks(bool enabled);
+bool input_motion_attacks(void);
+
+InputDevice input_last_device(void);
+InputPointer input_pointer(void);
+
+const char *input_device_name(InputDevice device);
+const char *input_action_name(InputAction action);
+
+/* Connection status, for diagnostics. input_gamecube_ports(): bit n is set
+ * when a GameCube controller is in port n + 1. input_gamecube_port(): the
+ * port used most recently (0-3). input_wiimote_kind(): what is on Wii Remote
+ * channel 1 (INPUT_DEVICE_NONE when nothing is). */
+u32 input_gamecube_ports(void);
+int input_gamecube_port(void);
+InputDevice input_wiimote_kind(void);
+
+#endif
