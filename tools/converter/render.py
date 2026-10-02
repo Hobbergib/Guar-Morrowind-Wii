@@ -15,7 +15,14 @@ from __future__ import annotations
 import math
 from typing import Callable
 
-from mesh import ATTR_COLOR, ATTR_NORMAL, ATTR_UV, RENDER_TWO_SIDED, GxModel
+from mesh import (
+    ATTR_COLOR,
+    ATTR_NORMAL,
+    ATTR_UV,
+    RENDER_NO_DEPTH_WRITE,
+    RENDER_TWO_SIDED,
+    GxModel,
+)
 
 BACKGROUND = (64, 72, 88)
 LIGHT = (0.4, -0.6, 0.7)  # toward the light, model space
@@ -93,6 +100,11 @@ def render(
         blend = bool(mat.alpha_flags & 1)
         threshold = mat.alpha_threshold
         two_sided = bool(mat.render_flags & RENDER_TWO_SIDED)
+        # Same rule as the engine (scene/model.c): purely blended batches
+        # don't write depth until blended batches are sorted.
+        depth_write = not (mat.render_flags & RENDER_NO_DEPTH_WRITE) and not (
+            blend and not alpha_test
+        )
         has_n = bool(batch.attributes & ATTR_NORMAL)
         has_c = bool(batch.attributes & ATTR_COLOR)
         has_uv = bool(batch.attributes & ATTR_UV)
@@ -189,7 +201,7 @@ def render(
                         r = int(r * a + color[o] * (1 - a))
                         g = int(g * a + color[o + 1] * (1 - a))
                         b = int(b * a + color[o + 2] * (1 - a))
-                    else:
+                    if depth_write:
                         depth[i] = z
                     color[o : o + 3] = bytes((r, g, b))
     return bytes(color)

@@ -52,7 +52,10 @@ static void reset_camera(void)
 
 void modelviewer_init(void)
 {
-    arena_init(&s_arena, "viewer", memalign(32, VIEWER_ARENA_SIZE), VIEWER_ARENA_SIZE);
+    void *memory = memalign(32, VIEWER_ARENA_SIZE);
+    if (!memory)
+        log_error("viewer", "no memory for the %u MB viewer arena", VIEWER_ARENA_SIZE >> 20);
+    arena_init(&s_arena, "viewer", memory, VIEWER_ARENA_SIZE);
     console_add_command("view", "view [n]          list converted models, or show model n",
                         cmd_view);
 

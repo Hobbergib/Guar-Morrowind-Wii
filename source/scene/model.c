@@ -109,6 +109,10 @@ bool model_load(Model *m, const char *relative, Arena *arena)
             return fail(relative, "damaged (a display list is outside the file)");
         if (b->texture != NO_TEXTURE && b->texture >= h->texture_count)
             return fail(relative, "damaged (a batch uses a texture that isn't listed)");
+        if (((b->attributes & ATTR_NORMAL) && !h->normals_count) ||
+            ((b->attributes & ATTR_COLOR) && !h->colors_count) ||
+            ((b->attributes & ATTR_UV) && !h->uvs_count))
+            return fail(relative, "damaged (a batch uses an array the file doesn't have)");
     }
 
     /* Texture names follow the batch table: a length byte, then the name. */
@@ -303,8 +307,14 @@ static void setup_batch(const Model *m, const GmdBatch *b)
     else
         GX_SetBlendMode(GX_BM_NONE, GX_BL_ONE, GX_BL_ZERO, GX_LO_CLEAR);
 
+    /* Depth writes follow NiZBufferProperty, as in OpenMW, which sorts
+     * blended objects back to front. Nothing is sorted yet, so purely
+     * blended batches (no alpha test) don't write depth for now: otherwise
+     * layered effects hide each other. Blended foliage has an alpha test
+     * and writes depth. */
     bool depth_test = !(b->render_flags & RENDER_NO_DEPTH_TEST);
-    bool depth_write = !(b->render_flags & RENDER_NO_DEPTH_WRITE) && !blend;
+    bool depth_write =
+        !(b->render_flags & RENDER_NO_DEPTH_WRITE) && !(blend && !(b->alpha_flags & ALPHA_TEST));
     GX_SetZMode(depth_test ? GX_TRUE : GX_FALSE, GX_LEQUAL, depth_write ? GX_TRUE : GX_FALSE);
 
     /* GX treats clockwise triangles as front-facing; Morrowind's front

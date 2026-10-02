@@ -581,15 +581,38 @@ def _error_kind(message: str) -> str:
     return re.sub(r"\d+", "N", message)
 
 
+def _find_directory(path: str, directory: str) -> int | None:
+    """Where a whole path component named directory starts, if one does
+    (and isn't the last component)."""
+    pos = 0
+    while (pos := path.find(directory + "\\", pos)) != -1:
+        if pos == 0 or path[pos - 1] == "\\":
+            return pos
+        pos += len(directory)
+    return None
+
+
 def texture_candidates(name: str) -> list[str]:
-    """Where the game looks for a texture a model names: inside textures\\
-    (added if missing), and with the extension swapped for .dds, since
-    Morrowind's DDS files replaced the original TGA and BMP ones."""
+    """Where the game looks for a texture a model names, in order, following
+    OpenMW's correctTexturePath (components/misc/resourcehelpers.cpp):
+
+    1. Anything before a "textures" (or "bookart") folder in the name is
+       dropped; a name without one goes in textures.
+    2. The .dds version first (Bethesda converted the textures to DDS but
+       kept the .tga and .bmp names in models), then the name as written.
+    3. The same two, directly in textures, without subfolders."""
     path = name.replace("/", "\\").lower().lstrip("\\")
-    if not path.startswith("textures\\"):
+    for top in ("textures", "bookart"):
+        pos = _find_directory(path, top)
+        if pos is not None:
+            path = path[pos:]
+            break
+    else:
         path = "textures\\" + path
-    stem, dot, _ext = path.rpartition(".")
-    return [path, stem + ".dds"] if dot else [path, path + ".dds"]
+    stem, dot, ext = path.rpartition(".")
+    named = [stem + ".dds", path] if dot and "\\" not in ext and ext != "dds" else [path]
+    flat = ["textures\\" + p.rsplit("\\", 1)[-1] for p in named]
+    return list(dict.fromkeys(named + flat))
 
 
 def cmd_mesh_check(args: argparse.Namespace) -> int:
@@ -802,12 +825,16 @@ def gtx_path(game_path: str) -> str:
     return stem.replace("\\", "/") + ".gtx"
 
 
-def _output_texture_path(texture: str, vfs: Vfs, missing: list[str]) -> str:
-    """Where a model's texture goes in the output, noting it if it's missing."""
+def _output_texture_path(
+    texture: str, vfs: Vfs, missing: list[str], sources: dict[str, str]
+) -> str:
+    """Where a model's texture goes in the output. Notes the game file it
+    comes from in sources, or the texture in missing."""
     found = find_texture(texture, vfs)
     if found is None:
         missing.append(texture)
-        return gtx_path(texture_candidates(texture)[1])
+        return gtx_path(texture_candidates(texture)[0])
+    sources[gtx_path(found)] = found
     return gtx_path(found)
 
 
@@ -831,6 +858,7 @@ def cmd_mesh_convert(args: argparse.Namespace) -> int:
     vfs = build_vfs(args)
     out_dir = Path(args.out)
     done_textures: set[str] = set()
+    texture_sources: dict[str, str] = {}  # output .gtx path -> the game file it comes from
     converted: list[str] = []
     status = 0
     for name in args.models:
@@ -839,7 +867,10 @@ def cmd_mesh_convert(args: argparse.Namespace) -> int:
             game_path = model_game_path(name, vfs)
             flat = flatten_model(read_nif(vfs.read(game_path), game_path))
             model = build_model(
-                flat, functools.partial(_output_texture_path, vfs=vfs, missing=missing)
+                flat,
+                functools.partial(
+                    _output_texture_path, vfs=vfs, missing=missing, sources=texture_sources
+                ),
             )
         except (OSError, NifError, MeshError) as e:
             # Keep going, so one wrong name doesn't lose the others.
@@ -867,8 +898,12 @@ def cmd_mesh_convert(args: argparse.Namespace) -> int:
             if texture in done_textures:
                 continue
             done_textures.add(texture)
-            source = texture[: -len(".gtx")].replace("/", "\\") + ".dds"
-            if source not in vfs:
+            source = texture_sources.get(texture)
+            if source is None:
+                continue  # missing, reported above
+            if not source.endswith(".dds"):
+                print(f"  {texture}: not converted, only DDS textures convert so far ({source})")
+                status = 1
                 continue
             image = read_dds(vfs.read(source), source)
             tex, _warnings = convert(image, max_size=args.max_size)
@@ -878,7 +913,8 @@ def cmd_mesh_convert(args: argparse.Namespace) -> int:
             print(f"  {texture}: {tex.format_name} {tex.width}x{tex.height}")
 
     listing = out_dir / "models.txt"
-    known = listing.read_text().split() if listing.is_file() else []
+    known = [line.strip() for line in listing.read_text().splitlines()] if listing.is_file() else []
+    known = [line for line in known if line]
     for rel in converted:
         if rel not in known:
             known.append(rel)

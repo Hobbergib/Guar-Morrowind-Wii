@@ -319,6 +319,20 @@ class BuildTest(unittest.TestCase):
         self.assertEqual(model.batches[0].attributes, ATTR_NORMAL | ATTR_COLOR)
         self.assertEqual(model.uvs, [])
 
+    def test_array_size_limit(self):
+        # GX skips vertices whose position index is 0xFFFF, so the limit is
+        # 65,535 entries. Checked here with a lower limit.
+        import mesh
+
+        original = mesh.MAX_ENTRIES
+        mesh.MAX_ENTRIES = 3
+        try:
+            with self.assertRaisesRegex(MeshError, "too many positions for 16-bit indices: 4"):
+                build_model(flatten_model(read_nif(barrel())))
+        finally:
+            mesh.MAX_ENTRIES = original
+        self.assertEqual(original, 0xFFFF)
+
     def test_nothing_to_draw(self):
         with self.assertRaisesRegex(MeshError, "nothing to draw"):
             build_model(flatten_model(read_nif(nif([("NiNode", node("Root"))]))))
@@ -430,6 +444,22 @@ class CommandTest(unittest.TestCase):
             self.assertEqual(status, 0)
             self.assertNotIn("not found", report.getvalue())
             self.assertEqual(png.read_bytes()[:4], b"\x89PNG")
+
+    def test_non_dds_texture_is_reported(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            data = Path(tmp) / "Data Files"
+            (data / "meshes").mkdir(parents=True)
+            (data / "textures").mkdir()
+            (data / "meshes" / "barrel.nif").write_bytes(barrel())
+            (data / "textures" / "tx_barrel_01.tga").write_bytes(b"not converted")
+            out = Path(tmp) / "out"
+            with contextlib.redirect_stdout(io.StringIO()) as report:
+                status = guarconv.main(
+                    ["mesh", "convert", "--data", str(data), "barrel.nif", "--out", str(out)]
+                )
+            self.assertEqual(status, 1)
+            self.assertIn("not converted, only DDS textures convert so far", report.getvalue())
+            self.assertTrue((out / "meshes" / "barrel.gmd").is_file())
 
     def test_info_shows_each_converted_shape(self):
         with tempfile.TemporaryDirectory() as tmp:

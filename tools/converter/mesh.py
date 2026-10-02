@@ -66,7 +66,9 @@ RENDER_NO_DEPTH_TEST = 0x02
 RENDER_NO_DEPTH_WRITE = 0x04
 
 NO_TEXTURE = 0xFFFF
-MAX_INDEX = 0xFFFF
+# GX skips a vertex whose 16-bit position index is 0xFFFF, so arrays hold at
+# most 65,535 entries (indices 0 to 0xFFFE).
+MAX_ENTRIES = 0xFFFF
 
 # NiTexturingProperty clamp modes: 0 clamp both, 1 clamp S wrap T, 2 wrap S
 # clamp T, 3 wrap both.
@@ -495,9 +497,9 @@ def build_model(
             batch.indices.extend((vertex_ids[a], vertex_ids[b], vertex_ids[c]))
 
     for name, pool in (("positions", positions), ("normals", normals), ("colors", colors)):
-        if len(pool.items) > MAX_INDEX + 1:
+        if len(pool.items) > MAX_ENTRIES:
             raise MeshError(f"too many {name} for 16-bit indices: {len(pool.items)}")
-    if len(uvs.items) > MAX_INDEX + 1:
+    if len(uvs.items) > MAX_ENTRIES:
         raise MeshError(f"too many texture coordinates for 16-bit indices: {len(uvs.items)}")
     if len(textures) >= NO_TEXTURE:
         raise MeshError("too many textures")

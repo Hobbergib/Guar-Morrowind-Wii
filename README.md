@@ -182,6 +182,8 @@ Your Wii needs the **Homebrew Channel**. If it doesn't have it yet, follow <http
 
 After a run, `make sdlog` shows the log from the card (`guar/logs/guar.log`).
 
+**App icon:** the Homebrew Channel shows `hbc/icon.png` if you save a 128×48 PNG there; `make sd` says whether it found one. It's not in the repository (git ignores it), so a placeholder made from the game's art stays on your PC. An original icon comes before any public release.
+
 **Over Wi-Fi** (faster for testing changes):
 
 1. Connect the Wii to the same network as your PC and open the Homebrew Channel.

@@ -19,7 +19,9 @@ typedef struct Arena {
     size_t high_water; /* largest 'used' ever seen; use it to tune budgets */
 } Arena;
 
-/* Wrap an existing block of memory. 'mem' should be 32-byte aligned. */
+/* Wrap an existing block of memory. 'mem' should be 32-byte aligned. If it's
+ * NULL (a failed allocation), the arena is empty and every arena_alloc()
+ * returns NULL. */
 void arena_init(Arena *a, const char *name, void *mem, size_t size);
 
 /* Returns NULL when the arena is full. 'align' must be a power of two;

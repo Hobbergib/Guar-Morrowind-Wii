@@ -130,7 +130,14 @@ package: $(BUILD)
 	@mkdir -p dist/apps/$(TARGET)
 	@cp $(OUTPUT).dol dist/apps/$(TARGET)/boot.dol
 	@cp hbc/meta.xml dist/apps/$(TARGET)/meta.xml
-	@if [ -f hbc/icon.png ]; then cp hbc/icon.png dist/apps/$(TARGET)/icon.png; fi
+	@if [ -f hbc/icon.png ]; then \
+		cp hbc/icon.png dist/apps/$(TARGET)/icon.png; \
+		size=$$(python3 -c "import struct; d = open('hbc/icon.png', 'rb').read(24); print('%dx%d' % struct.unpack('>II', d[16:24]) if d[1:4] == b'PNG' else 'not a PNG')" 2>/dev/null); \
+		if [ "$$size" = "128x48" ]; then echo "icon: hbc/icon.png"; \
+		else echo "icon: hbc/icon.png is $${size:-unreadable}; the Homebrew Channel expects a 128x48 PNG"; fi; \
+	else \
+		echo "icon: none (save a 128x48 PNG as hbc/icon.png to show one)"; \
+	fi
 	@echo packaged to dist/apps/$(TARGET)
 
 sd: package

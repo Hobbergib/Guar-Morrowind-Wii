@@ -6,7 +6,7 @@ void arena_init(Arena *a, const char *name, void *mem, size_t size)
 {
     a->name = name;
     a->base = (u8 *)mem;
-    a->size = size;
+    a->size = mem ? size : 0; /* no memory: every allocation fails cleanly */
     a->used = 0;
     a->high_water = 0;
 }

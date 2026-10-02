@@ -436,13 +436,24 @@ class CommandTest(unittest.TestCase):
             )
 
     def test_texture_candidates(self):
+        # OpenMW's order: .dds first, then the name as written, then both
+        # directly in textures\\.
         self.assertEqual(
-            guarconv.texture_candidates("Tx_A.tga"), ["textures\\tx_a.tga", "textures\\tx_a.dds"]
+            guarconv.texture_candidates("Tx_A.tga"), ["textures\\tx_a.dds", "textures\\tx_a.tga"]
         )
         self.assertEqual(
             guarconv.texture_candidates("textures/b/c.bmp"),
-            ["textures\\b\\c.bmp", "textures\\b\\c.dds"],
+            ["textures\\b\\c.dds", "textures\\b\\c.bmp", "textures\\c.dds", "textures\\c.bmp"],
         )
+        # Anything before a textures folder is dropped.
+        self.assertEqual(
+            guarconv.texture_candidates("Data Files\\Textures\\x.dds")[0], "textures\\x.dds"
+        )
+        # "textures" only counts as a whole folder name.
+        self.assertEqual(
+            guarconv.texture_candidates("mytextures\\y.tga")[0], "textures\\mytextures\\y.dds"
+        )
+        self.assertEqual(guarconv.texture_candidates("bookart\\z.tga")[0], "bookart\\z.dds")
 
 
 if __name__ == "__main__":
