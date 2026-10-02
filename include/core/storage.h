@@ -40,6 +40,13 @@ bool storage_path(char *out, size_t size, const char *relative);
  * it's missing, unreadable, or doesn't fit. */
 bool storage_read_text(const char *relative, char *buf, size_t size);
 
+/* Reads a whole file into the arena, 32-byte aligned and flushed from the
+ * CPU cache so the GPU can read it (textures, models). Returns NULL if the
+ * file is missing, unreadable, or doesn't fit; the arena is unchanged then.
+ * size_out (optional) receives the file size. */
+struct Arena;
+void *storage_load(const char *relative, struct Arena *arena, size_t *size_out);
+
 /* Replaces a file without risking the old copy: writes "<name>.tmp", then
  * swaps it in. If power fails in between, storage_read_text() falls back to
  * the .tmp file. */

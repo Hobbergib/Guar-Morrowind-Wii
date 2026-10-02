@@ -70,6 +70,7 @@ The Wii has 24 MB of fast MEM1 and 64 MB of MEM2, and a single 729 MHz CPU core.
 | Pool | Where | Contents |
 |---|---|---|
 | Frame arena | MEM1 | Per-frame scratch, reset every frame |
+| Viewer arena | Heap (MEM1), 8 MB, taken once at start-up | The model viewer's current model and textures, reset when it shows another. Development only; the cell slots and asset cache replace it |
 | Cell slots | MEM1 / MEM2 | One arena per loaded cell: display lists, collision, references |
 | Shared asset cache | MEM2 | Textures and meshes reused across cells, LRU-evicted |
 | UI arena | MEM1 | The currently open menu's widgets and text |
@@ -83,7 +84,8 @@ Hot data (display lists, collision, the actors being processed) goes in MEM1. Bu
 - `core/`: arenas, the frame timer, the settings registry and file, the debug console, the log, and storage (SD and USB)
 - `gfx/`: video and GX setup, 2D drawing, later the 3D renderer (TEV material setups, fog, EFB-copy effects)
 - `input/`: device polling, action mapping, pointer, last-used-device tracking
-- Planned: `world/` (cells, streaming), `scene/` (meshes, skinning), `ui/` (layouts, focus, fonts, prompts), `script/` (MWScript interpreter), `audio/`, `game/` (stats, dialogue, combat)
+- `scene/`: converted models (`model.c`: loading `.gmd` files and drawing their display lists) and the model viewer page (`modelviewer.c`); later skinning
+- Planned: `world/` (cells, streaming), `ui/` (layouts, focus, fonts, prompts), `script/` (MWScript interpreter), `audio/`, `game/` (stats, dialogue, combat)
 
 ## UI
 
@@ -107,6 +109,8 @@ Details and reasons are in [soul.md](soul.md), under "Rendering on the Wii". In 
 - EFB copies (render-to-texture) for water refraction, subtle bloom, blob shadows, the local map, and a blurred world behind menus.
 - Alpha-tested foliage is drawn after opaque geometry.
 - Converter-baked display lists with compact vertex formats: 16-bit fixed-point positions and 8-bit normals.
+
+**Models today** (`scene/model.c`, format in [formats.md](formats.md)): the converter flattens each NIF into vertex arrays plus one display list per material, all indexed with 16-bit indices, using vertex format 2 (draw2d has 0 and 1). Each position is stored relative to the model's center at the model's own scale, and that center and scale go into the model matrix, so one vertex format serves every model at full 16-bit precision. Per batch the engine sets the vertex descriptor, one lit color channel (material color from the batch or the vertex colors, ambient plus the emissive color), one TEV stage (texture × color), the alpha test and blending from the NIF's alpha settings, and the cull mode. GX treats clockwise triangles as front-facing while Morrowind's front faces are counterclockwise, so models cull with `GX_CULL_FRONT`. The light is a fixed sun until cells bring real lighting. 3D drawing happens before `draw2d_begin()`, and `model_end()` restores the alpha and cull state the 2D code assumes.
 
 ## Plugins
 

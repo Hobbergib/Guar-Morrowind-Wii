@@ -137,7 +137,8 @@ Everything here speeds up every later phase.
 - [ ] **NIF reader** → flattened, quantized display lists (16-bit fixed-point positions, 8-bit normals, one display list per material).
   - [x] Reader for every record type Morrowind uses (`nif.py`, ported from OpenMW), with `mesh check` and `mesh info`.
   - [x] All of the game's models read to the last byte (`mesh check` on real data: 7,481 files, 0 failures).
-  - [ ] Flatten the scene graph and write display lists.
+  - [x] Flatten the scene graph and write display lists (`mesh.py`, `.gmd` files): static shapes, with materials, in `mesh convert` and `mesh check`.
+  - [ ] Skinned meshes (in batches of up to 10 bones), particles, billboards, and animated nodes.
 - [x] **DDS → Wii textures** with mipmaps and a size cap: CMPR for opaque textures and cut-outs, RGB5A3 for smooth alpha. All 6,245 of the game's textures convert.
 - [ ] **Pack file writer** with an index. The pack records the load order it was built from. Today's per-texture `.gtx` files become entries in it.
 - [ ] **Budget report:** per-cell memory sizes, flagging anything over budget.
@@ -149,7 +150,7 @@ Everything here speeds up every later phase.
 
 ## Phase 3: First rendered cell (M)
 
-A good first step inside this phase: draw **one static model** (for example a barrel) with its texture and a fly camera, before a whole cell.
+A good first step inside this phase: draw **one static model** (for example a barrel) with its texture and a fly camera, before a whole cell. *Started early, in Phase 2, as a model viewer page (`scene/modelviewer.c`), to check the `.gmd` format on GX.*
 
 - [ ] Load and draw one interior cell (the Census and Excise Office in Seyda Neen) with a free-fly camera.
 - [ ] Basic TEV material setups, vertex lighting, fog.

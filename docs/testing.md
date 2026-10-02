@@ -37,7 +37,7 @@ Use this every time there's a new build to try. The first-time setup (installing
 5. **Test what's new.** Each pull request, or my message about it, lists what to try.
 
 6. **Always check these too:**
-   - [ ] It boots straight to the test scene, with no error from Dolphin.
+   - [ ] It boots straight to the test scene (or the model viewer, if `guar/data/models.txt` exists), with no error from Dolphin. Start or + switches between them.
    - [ ] The status text lists your controllers as connected. `GameCube ports: -` means no GameCube controller is seen; in Dolphin that usually means it thinks the controller is unplugged (see Troubleshooting in the README).
    - [ ] Pressing buttons shows them after `Held:`, and the tile for that controller lights up.
    - [ ] Sticks change the `Move` and `Look` numbers; the pointer changes `Pointer`.

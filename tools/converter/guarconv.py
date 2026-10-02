@@ -25,6 +25,7 @@ from __future__ import annotations
 
 import argparse
 import concurrent.futures
+import functools
 import io
 import os
 import re
@@ -35,7 +36,7 @@ from pathlib import Path, PureWindowsPath
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from bsa import BsaArchive, BsaError  # noqa: E402
+from bsa import BsaArchive, BsaError, normalize_name  # noqa: E402
 from esm import (  # noqa: E402
     ContentFile,
     EsmError,
@@ -45,6 +46,7 @@ from esm import (  # noqa: E402
     write_record,
 )
 from loadorder import LoadOrderError, flatten, merge  # noqa: E402
+from mesh import MeshError, build_model, flatten_model, read_gmd, write_gmd  # noqa: E402
 from nif import (  # noqa: E402
     GEOMETRY_DATA_TYPES,
     NifError,
@@ -53,6 +55,7 @@ from nif import (  # noqa: E402
     texture_names,
     triangle_count,
 )
+from render import render  # noqa: E402
 from texture import (  # noqa: E402
     CUTOUT_MAX_SOFT,
     TextureError,
@@ -535,7 +538,7 @@ def _mesh_worker(name: str) -> dict:
                 vertices += counts[0]
                 triangles += counts[1]
                 largest = max(largest, counts)
-    return {
+    result = {
         "name": name,
         "bytes": len(data),
         "types": dict(types),
@@ -546,6 +549,30 @@ def _mesh_worker(name: str) -> dict:
         "largest": largest,
         "textures": texture_names(nif),
     }
+    if name.endswith(".nif"):
+        result.update(_convert_in_memory(nif))
+    return result
+
+
+def _convert_in_memory(nif) -> dict:
+    """Converts a model without writing it, for mesh check."""
+    try:
+        flat = flatten_model(nif)
+        out = {"skipped": flat.skipped, "notes": sorted(set(flat.notes))}
+        if not flat.shapes:
+            out["convert"] = "nothing to draw"
+            return out
+        model = build_model(flat)
+    except MeshError as e:
+        return {"convert": f"error: {e}"}
+    out.update(
+        convert="ok",
+        gmd_bytes=len(write_gmd(model)),
+        batches=len(model.batches),
+        positions=len(model.positions),
+        out_triangles=model.triangle_count,
+    )
+    return out
 
 
 def _error_kind(message: str) -> str:
@@ -621,6 +648,8 @@ def cmd_mesh_check(args: argparse.Namespace) -> int:
     if len(missing) > 10:
         print(f"    ...and {len(missing) - 10} more")
 
+    _report_conversion([r for r in ok if "convert" in r])
+
     files_using: dict[str, int] = defaultdict(int)
     total: dict[str, int] = defaultdict(int)
     for r in ok:
@@ -653,6 +682,161 @@ def cmd_mesh_info(args: argparse.Namespace) -> int:
     textures = texture_names(nif)
     if textures:
         print("textures: " + ", ".join(dict.fromkeys(textures)))
+    return 0
+
+
+def _report_conversion(results: list[dict]) -> None:
+    """The conversion half of mesh check: what became .gmd data and what
+    was left out."""
+    converted = [r for r in results if r["convert"] == "ok"]
+    empty = [r for r in results if r["convert"] == "nothing to draw"]
+    errors = [r for r in results if r["convert"].startswith("error")]
+    print(
+        f"  converted to .gmd: {len(converted)} models, {len(empty)} with nothing to draw "
+        f"yet, {len(errors)} errors"
+    )
+    if converted:
+        nif_bytes = sum(r["bytes"] for r in converted)
+        gmd_bytes = sum(r["gmd_bytes"] for r in converted)
+        print(
+            f"    size: {human_size(nif_bytes)} as NIF -> {human_size(gmd_bytes)} as .gmd; "
+            f"{sum(r['batches'] for r in converted)} batches, "
+            f"{sum(r['out_triangles'] for r in converted)} triangles"
+        )
+        big = max(converted, key=lambda r: r["positions"])
+        print(f"    most positions in one model: {big['positions']} ({big['name']})")
+        biggest = max(converted, key=lambda r: r["gmd_bytes"])
+        print(f"    largest .gmd: {human_size(biggest['gmd_bytes'])} ({biggest['name']})")
+    skipped: dict[str, list[str]] = defaultdict(list)
+    for r in results:
+        for reason, n in r.get("skipped", {}).items():
+            skipped[reason].extend([r["name"]] * n)
+    for reason, names in sorted(skipped.items(), key=lambda kv: -len(kv[1])):
+        print(f"    left out: {len(names)} {reason} shapes, e.g. {names[0]}")
+    notes: dict[str, list[str]] = defaultdict(list)
+    for r in results:
+        for note in r.get("notes", ()):
+            notes[note].append(r["name"])
+    for note, names in sorted(notes.items()):
+        print(f"    note: {len(names)} models with {note}, e.g. {names[0]}")
+    groups: dict[str, list[dict]] = defaultdict(list)
+    for r in errors:
+        groups[_error_kind(r["convert"])].append(r)
+    for kind, rs in sorted(groups.items(), key=lambda kv: -len(kv[1])):
+        print(f"FAIL {len(rs)} models: {kind}")
+        print(f"     e.g. {rs[0]['name']}: {rs[0]['convert']}")
+
+
+def find_texture(name: str, vfs: Vfs) -> str | None:
+    """The game data path of a texture a model names, or None if missing."""
+    for candidate in texture_candidates(name):
+        if candidate in vfs:
+            return candidate
+    return None
+
+
+def gtx_path(game_path: str) -> str:
+    """Where a converted texture goes, relative to the output folder:
+    textures\\tx_a.dds -> textures/tx_a.gtx."""
+    stem = game_path.rsplit(".", 1)[0] if "." in game_path else game_path
+    return stem.replace("\\", "/") + ".gtx"
+
+
+def _output_texture_path(texture: str, vfs: Vfs, missing: list[str]) -> str:
+    """Where a model's texture goes in the output, noting it if it's missing."""
+    found = find_texture(texture, vfs)
+    if found is None:
+        missing.append(texture)
+        return gtx_path(texture_candidates(texture)[1])
+    return gtx_path(found)
+
+
+def model_game_path(name: str, vfs: Vfs) -> str:
+    for candidate in (name, "meshes\\" + name):
+        if candidate in vfs:
+            return normalize_name(candidate)
+    raise OSError(f"{name}: not found in the game data")
+
+
+def cmd_mesh_convert(args: argparse.Namespace) -> int:
+    """Converts models and the textures they use into a folder laid out
+    like the Wii's data folder, and lists the models in models.txt."""
+    vfs = build_vfs(args)
+    out_dir = Path(args.out)
+    done_textures: set[str] = set()
+    converted: list[str] = []
+    status = 0
+    for name in args.models:
+        game_path = model_game_path(name, vfs)
+        nif = read_nif(vfs.read(game_path), game_path)
+        flat = flatten_model(nif)
+        missing: list[str] = []
+        model = build_model(flat, functools.partial(_output_texture_path, vfs=vfs, missing=missing))
+        rel = gtx_path(game_path)[: -len(".gtx")] + ".gmd"
+        target = out_dir / rel
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(write_gmd(model))
+        converted.append(rel)
+        print(
+            f"{game_path}: {len(model.batches)} batches, {model.triangle_count} triangles, "
+            f"{len(model.positions)} positions -> {rel} ({human_size(target.stat().st_size)})"
+        )
+        for reason, n in sorted(flat.skipped.items()):
+            print(f"  left out: {n} {reason} shapes")
+        for note in sorted(set(flat.notes)):
+            print(f"  note: {note}")
+        for texture in missing:
+            print(f"  texture not found: {texture}")
+            status = 1
+
+        for texture in model.textures:
+            if texture in done_textures:
+                continue
+            done_textures.add(texture)
+            source = texture[: -len(".gtx")].replace("/", "\\") + ".dds"
+            if source not in vfs:
+                continue
+            image = read_dds(vfs.read(source), source)
+            tex, _warnings = convert(image, max_size=args.max_size)
+            tex_target = out_dir / texture
+            tex_target.parent.mkdir(parents=True, exist_ok=True)
+            tex_target.write_bytes(write_gtx(tex))
+            print(f"  {texture}: {tex.format_name} {tex.width}x{tex.height}")
+
+    listing = out_dir / "models.txt"
+    known = listing.read_text().split() if listing.is_file() else []
+    for rel in converted:
+        if rel not in known:
+            known.append(rel)
+    listing.write_text("".join(line + "\n" for line in known))
+    print(f"wrote {len(converted)} models to {out_dir} ({len(known)} in models.txt)")
+    return status
+
+
+def _data_root(gmd: Path) -> Path:
+    """The output folder a .gmd file was written to (the parent of meshes/)."""
+    for parent in gmd.resolve().parents:
+        if parent.name.lower() == "meshes":
+            return parent.parent
+    return gmd.resolve().parent
+
+
+def cmd_mesh_preview(args: argparse.Namespace) -> int:
+    path = Path(args.input)
+    model = read_gmd(path.read_bytes(), args.input)
+    root = Path(args.root) if args.root else _data_root(path)
+
+    def load_texture(name: str):
+        tex_file = root / name
+        if not tex_file.is_file():
+            print(f"  texture not found: {tex_file}")
+            return None
+        return decode_gx_level(read_gtx(tex_file.read_bytes(), name), 0)
+
+    width, height = args.width, args.height
+    rgba = render(model, width, height, load_texture)
+    Path(args.output).write_bytes(write_png(width, height, rgba))
+    print(f"wrote {args.output} ({width}x{height}, {model.triangle_count} triangles)")
     return 0
 
 
@@ -789,6 +973,27 @@ def build_parser() -> argparse.ArgumentParser:
     _add_load_order_args(p)
     p.set_defaults(func=cmd_mesh_check)
 
+    p = mesh_sub.add_parser(
+        "convert", help="convert models and their textures for the Wii (.gmd and .gtx)"
+    )
+    p.add_argument(
+        "models", nargs="+", help="models in the game data, like o\\contain_barrel_01.nif"
+    )
+    p.add_argument(
+        "--out", required=True, help="output folder (copy it to guar/data on the SD card)"
+    )
+    _add_load_order_args(p)
+    p.add_argument("--max-size", type=int, default=512, metavar="N", help="as for texture convert")
+    p.set_defaults(func=cmd_mesh_convert)
+
+    p = mesh_sub.add_parser("preview", help="render a .gmd file to a PNG, from its Wii data")
+    p.add_argument("input")
+    p.add_argument("output", help="the .png file to write")
+    p.add_argument("--root", help="folder the textures are in (default: the one above meshes/)")
+    p.add_argument("--width", type=int, default=480)
+    p.add_argument("--height", type=int, default=360)
+    p.set_defaults(func=cmd_mesh_preview)
+
     p = mesh_sub.add_parser("info", help="show a model's scene graph, shapes, and textures")
     p.add_argument(
         "input",
@@ -809,7 +1014,7 @@ def main(argv: list[str] | None = None) -> int:
         # at nothing so Python doesn't complain while exiting.
         os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stdout.fileno())
         return 0
-    except (BsaError, EsmError, LoadOrderError, NifError, TextureError, OSError) as e:
+    except (BsaError, EsmError, LoadOrderError, MeshError, NifError, TextureError, OSError) as e:
         print(f"error: {e}", file=sys.stderr)
         return 1
 

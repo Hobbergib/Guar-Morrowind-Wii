@@ -11,6 +11,7 @@
 #include <ogc/usbstorage.h>
 #include <sdcard/wiisd_io.h>
 
+#include "core/arena.h"
 #include "core/console.h"
 #include "core/log.h"
 #include "core/storage.h"
@@ -163,6 +164,34 @@ bool storage_read_text(const char *relative, char *buf, size_t size)
     /* A save that was cut short leaves only the new copy, as .tmp. */
     snprintf(tmp, sizeof tmp, "%s.tmp", path);
     return read_file(tmp, buf, size);
+}
+
+void *storage_load(const char *relative, Arena *arena, size_t *size_out)
+{
+    char path[PATH_MAX_LEN];
+    struct stat st;
+    if (!storage_path(path, sizeof path, relative) || stat(path, &st) != 0 || st.st_size <= 0)
+        return NULL;
+    size_t size = (size_t)st.st_size;
+    size_t mark = arena_mark(arena);
+    void *data = arena_alloc(arena, size, 32);
+    if (!data) {
+        log_warn("storage", "%s: %u bytes don't fit in the %s arena", relative, (unsigned)size,
+                 arena->name);
+        return NULL;
+    }
+    FILE *f = fopen(path, "rb");
+    bool ok = f && fread(data, 1, size, f) == size;
+    if (f)
+        fclose(f);
+    if (!ok) {
+        arena_rewind(arena, mark);
+        return NULL;
+    }
+    DCFlushRange(data, (u32)size);
+    if (size_out)
+        *size_out = size;
+    return data;
 }
 
 static bool write_file(const char *path, const char *mode, const void *data, size_t len)

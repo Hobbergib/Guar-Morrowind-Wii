@@ -260,6 +260,35 @@ The bottom of the test scene shows which device is in use. In Dolphin the SD car
 
 Dolphin can emulate a USB keyboard (Config > Wii > Connect USB Keyboard), but only its Windows version reads the keys. On Linux, use a real Wii.
 
+### Model viewer
+
+The second page of the test scene draws Morrowind models converted on your PC. Your game's files never go into the repository: you convert them yourself, into `converted/` (which git ignores), and copy them to the SD card.
+
+```sh
+cd ~/Morrowind-Wii
+MW="$HOME/.local/share/Steam/steamapps/common/Morrowind/Data Files"
+python3 tools/converter/guarconv.py mesh convert --data "$MW" --out converted/data "o\\contain_barrel_01.nif"
+make sddata
+```
+
+`mesh convert` takes several models at once, and each run adds to the list in `converted/data/models.txt`, which the viewer pages through. `make sddata` copies `converted/data` to `guar/data` on the mounted SD card. To check a model on your PC first:
+
+```sh
+python3 tools/converter/guarconv.py mesh preview converted/data/meshes/o/contain_barrel_01.gmd converted/barrel.png
+```
+
+When `guar/data/models.txt` exists, the game opens on the viewer. **Start** (GameCube) or **+** switches between it and the input test page.
+
+| Input | GameCube | Wii Remote (+ Nunchuk) | Classic |
+|---|---|---|---|
+| Turn around the model | Control stick or C-stick | Point toward the screen edges, or the Nunchuk stick | Either stick |
+| Closer / farther | D-pad up / down | D-pad up / down | D-pad up / down |
+| Previous / next model | D-pad left / right | D-pad left / right | D-pad left / right |
+
+With a USB keyboard, the console command `view` lists the models and `view 3` shows the third.
+
+For now the viewer shows static models only: skinned meshes (bodies, creatures), particles, and animation aren't converted yet, and the light is a fixed sun.
+
 ### Troubleshooting
 
 | Problem | Fix |
@@ -317,6 +346,10 @@ python tools/converter/guarconv.py mesh check --data "$MW"
 
 # One model's scene graph: shapes, vertex and triangle counts, textures
 python tools/converter/guarconv.py mesh info --data "$MW" "o\\contain_barrel_01.nif"
+
+# Convert models for the Wii (see "Model viewer"), and preview one as a PNG
+python tools/converter/guarconv.py mesh convert --data "$MW" --out converted/data "o\\contain_barrel_01.nif"
+python tools/converter/guarconv.py mesh preview converted/data/meshes/o/contain_barrel_01.gmd converted/barrel.png
 ```
 
 `texture convert` reads straight from the game's archives (base game archives first, and loose files win, as in the game). The Wii's compact CMPR format (4 bits per texel) is used for:
@@ -329,7 +362,7 @@ Only textures with smooth transparency use the larger RGB5A3.
 
 Anything larger than 512×512 is reduced using its own smaller mipmaps (`--max-size` changes the limit). The preview PNG shows exactly what the Wii will display. `converted/` is gitignored. The file format is described in [docs/formats.md](docs/formats.md).
 
-`mesh check` and `mesh info` only read models so far (`tools/converter/nif.py`, ported from OpenMW's NIF code). Converting them for the Wii comes next.
+`mesh check` reads every model (`tools/converter/nif.py`, ported from OpenMW's NIF code) and also converts each one in memory, reporting sizes and what was left out. `mesh convert` flattens a model's node tree, merges shapes that share a material, and writes one display list per material (`tools/converter/mesh.py`); the textures it uses are converted alongside. The `.gmd` format is in [docs/formats.md](docs/formats.md).
 
 `plugins merge` reports what each file adds, changes, and deletes, and lists records that several plugins change (where load order matters). `--out` writes the merged result as one `.esp` for checking in OpenMW-CS.
 

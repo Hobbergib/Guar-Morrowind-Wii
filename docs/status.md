@@ -2,7 +2,7 @@
 
 A short, current snapshot: what's done, what's been measured, where the code differs from the plans, and what needs deciding. Update it after every work session that changes something (see "Reporting back" in [optimizations.md](optimizations.md)). The phases are in [roadmap.md](roadmap.md).
 
-**Current phase:** Phase 1 (developer tooling) is done apart from two deferred pieces: the loader thread and the SD/USB preference setting (both wait for game data), plus a crash-handler log flush. Phase 2, the converter core, has started: the NIF reader reads every model in the game. Its goal is the first Morrowind model on screen. Phase 0 is done apart from testing the Nunchuk on hardware (it works in Dolphin). Parts of Phase 2 (ESM merge, textures) were built early. Motion controls are parked at "good enough" until MotionPlus support.
+**Current phase:** Phase 1 (developer tooling) is done apart from two deferred pieces: the loader thread and the SD/USB preference setting (both wait for game data), plus a crash-handler log flush. Phase 2, the converter core, is under way: the NIF reader reads every model in the game, and static models convert to display lists. A model viewer page, the first step of Phase 3, draws them; a test cube works in Dolphin, and the first real model (the barrel) waits for a hardware test. Phase 0 is done apart from testing the Nunchuk on hardware (it works in Dolphin). Parts of Phase 2 (ESM merge, textures) were built early. Motion controls are parked at "good enough" until MotionPlus support.
 
 ---
 
@@ -31,6 +31,7 @@ A short, current snapshot: what's done, what's been measured, where the code dif
 - **Frame timer:** CPU time, GPU wait, worst frame in the last second, and missed refreshes, as text and a bar (the "measure from day one" item).
 - **Debug text** from a built-in 8×8 font (one I4 texture, flushed with `DCFlushRange` per the cache-flush Day one rule).
 - Arena allocator.
+- **Model viewer** (`scene/model.c`, `scene/modelviewer.c`): a second page of the test scene that loads converted models (`.gmd`) and their textures (`.gtx`) from `guar/data`, listed in `models.txt`, and draws them with GX: indexed display lists, a lit color channel, a texture stage, alpha test and blending, culling. Orbit camera on the sticks (or pointing at the screen edges), zoom and model switching on the D-pad, `view` console command. Start or + switches pages. The model and its textures live in an 8 MB viewer arena. Checked in Dolphin with a textured test cube, which matches the converter's PC preview.
 
 **Converter (Python, standard library only):**
 - BSA reader.
@@ -46,7 +47,9 @@ A short, current snapshot: what's done, what's been measured, where the code dif
   - Mipmaps are kept, and the size is capped.
   - The CMPR layout was checked against Dolphin's decoder.
 - **NIF reader** (`nif.py`): every record type OpenMW reads for Morrowind's NIF version (4.0.0.2): nodes, shapes, materials, textures, skinning, animation, particles, lights. A file only counts as read if it parses to the last byte and every link points at a real record. Ported from OpenMW's `components/nif`. Tested with files built in the tests, plus the one Morrowind-version file in PyFFI's test suite. Reads all 7,481 of the game's models and animations.
-- Tools for testing on real data without sharing files: `esm check`, `plugins merge`, `texture check`, `texture preview`, `mesh check`, `mesh info`.
+- **Model conversion** (`mesh.py`, `.gmd` files, see formats.md): flattens a model's node tree, drops what OpenMW hides (collision, hidden nodes, shadows, editor markers), works out each shape's material as OpenMW does (texture, wrap, alpha, material colors, vertex color mode, depth and two-sided flags), merges shapes per material, and writes quantized vertex arrays (16-bit positions, 8-bit normals, 16-bit texture coordinates, RGBA8 colors), each deduplicated separately, with one GX display list per material. Skinned shapes, particles, and lines are left out for now.
+- `mesh preview`: a small software renderer that draws a `.gmd` file, with its textures, to a PNG from the same data the Wii reads.
+- Tools for testing on real data without sharing files: `esm check`, `plugins merge`, `texture check`, `texture preview`, `mesh check` (also converts every model in memory), `mesh info`, `mesh preview`.
 
 **Project:**
 - GPL-3.0-only license.
@@ -91,6 +94,8 @@ A short, current snapshot: what's done, what's been measured, where the code dif
 | Collision meshes | A RootCollisionNode in 3,399 models (drawn only for collision, never shown) | Whole game |
 | Textures models name | 4,408 different; 45 not found in the game data (missing in the original game too, e.g. `test skull.psd`); 2 textures embedded in models | Whole game |
 | Barrel (`o\contain_barrel_01.nif`) | 2 shapes, 356 vertices, 336 triangles, 2 textures, plus a 19-vertex collision shape | |
+| Model conversion speed | About 6 µs per vertex in one process (a 25,000-vertex model in 0.15 s), so the whole game takes about 30 s of CPU time, spread over all cores | Synthetic model, container |
+| Test cube in the viewer | Loaded in 1 ms (8 KB); drawn textured, lit, with back faces culled; matches the PC preview | Dolphin (headless build) |
 | Debug overlay | Toggle works and is remembered across restarts. 64 draw calls; CPU 0.19–0.20 ms, 0.25–0.26 ms with the console's text showing (back to 0.19–0.20 after `clear`) | PAL Wii |
 | Keyboard driver start-up | `KEYBOARD_Init` takes under 1 ms and succeeds without a keyboard plugged in | Dolphin (headless build) |
 | GameCube controller, ports 1–4 | All work | PAL Wii |
@@ -110,6 +115,9 @@ A short, current snapshot: what's done, what's been measured, where the code dif
 - **No loader thread yet.** Storage reads and writes block; nothing streams yet. The loader thread comes with the first streamed data (Phase 3).
 - **No setting to prefer SD over USB yet.** It must be readable before the data folder is chosen, so where it lives is decided when the game data needs it.
 - **The log isn't flushed on a timer** (the roadmap said periodically): flushes happen on warnings, errors, a nearly full buffer, start-up, and exit, so a quiet frame never waits on the SD card.
+- **Model viewer before the rest of Phase 2:** profiles, the pack file, and the budget report come first in roadmap order, but the `.gmd` format can only be checked by drawing it on GX, so a viewer for single models (the first step of Phase 3) came early. Models are separate `.gmd` files until the pack writer exists.
+- **Viewer lighting is a fixed sun** with emissive colors added to the ambient light. Morrowind's separate ambient material color isn't used yet (GX lights as material × (ambient + lights)); real lighting comes with cells.
+- **Static models only:** skinned shapes, particles, and lines aren't converted; animated nodes are frozen in their rest pose, and billboards don't turn toward the camera. Extra texture slots (dark, detail, glow, decal) and the 2 textures embedded in models are skipped and reported by `mesh check`.
 - **Frame-rate target:** architecture.md sets a locked 30 fps in the world and 60 fps in menus. soul.md and roadmap.md don't name a number.
 
 ---
@@ -133,5 +141,6 @@ PAL Wii, GameCube controller, Wii Remote, an off-brand Wii Remote with MotionPlu
 
 ## Testing requests
 
-1. A USB drive with a FAT32 first partition and a `guar` folder: the overlay should say `Storage USB`.
-2. The Nunchuk on hardware once it arrives (to finish Phase 0).
+1. The barrel, and a few other models, in the model viewer on the Wii (see "Model viewer" in the README).
+2. A USB drive with a FAT32 first partition and a `guar` folder: the overlay should say `Storage USB`.
+3. The Nunchuk on hardware once it arrives (to finish Phase 0).

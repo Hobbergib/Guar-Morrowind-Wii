@@ -21,11 +21,14 @@ DOLPHIN ?= dolphin-emu
 # Where `make sd` copies the app and `make sdlog` reads the log: the card
 # named WII, where Linux desktops mount it. Override with SD=/path/to/card.
 SD ?= /run/media/$(USER)/WII
+# Converted game data (guarconv mesh convert --out converted/data); never
+# committed, since it's made from the game's files.
+DATA ?= converted/data
 
 # These goals work without devkitPro. When only they are requested, the Wii
 # build setup below is skipped entirely. They are defined at the bottom of
 # the file so none of them becomes the default goal.
-NO_TOOLCHAIN_GOALS := doctor test format format-check sdlog
+NO_TOOLCHAIN_GOALS := doctor test format format-check sdlog sddata
 ifneq ($(MAKECMDGOALS),)
 ifeq ($(filter-out $(NO_TOOLCHAIN_GOALS),$(MAKECMDGOALS)),)
 SKIP_WII_BUILD := 1
@@ -50,7 +53,7 @@ include $(DEVKITPPC)/wii_rules
 #---------------------------------------------------------------------------------
 TARGET    := guar
 BUILD     := build
-SOURCES   := source source/core source/gfx source/input
+SOURCES   := source source/core source/gfx source/input source/scene
 DATA      := data
 INCLUDES  := include
 
@@ -199,6 +202,21 @@ doctor:
 test:
 	python3 -m unittest discover -s tools/converter/tests
 	$(MAKE) --no-print-directory -C tests/host
+
+sddata:
+	@if [ ! -d "$(SD)" ]; then \
+		echo "No SD card at $(SD). Insert it and open it in the file manager, then try again."; \
+		exit 1; \
+	fi
+	@if [ ! -f "$(DATA)/models.txt" ]; then \
+		echo "Nothing converted in $(DATA) yet. See \"Model viewer\" in README.md."; \
+		exit 1; \
+	fi
+	@mkdir -p "$(SD)/guar/data"
+	@cp -r "$(DATA)/." "$(SD)/guar/data/"
+	@sync
+	@echo "Copied $$(wc -l < "$(DATA)/models.txt") models (and their textures) to $(SD)/guar/data."
+	@echo "Eject the card in the file manager before taking it out."
 
 sdlog:
 	@if [ -f "$(SD)/guar/logs/guar.log" ]; then cat "$(SD)/guar/logs/guar.log"; \

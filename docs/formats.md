@@ -29,3 +29,73 @@ The texel data is exactly what GX reads:
 - **RGB5A3 texels:** if the top bit is set, the rest is opaque 5:5:5 RGB; otherwise it's 3-bit alpha followed by 4:4:4 RGB.
 
 To use one on the Wii: `GX_InitTexObj(&obj, data, width, height, format, wrap_s, wrap_t, levels > 1)`, then `GX_InitTexObjLOD` with a maximum LOD of `levels - 1`.
+
+## `.gmd`: model
+
+Written by `guarconv mesh convert` (`tools/converter/mesh.py`). One model, flattened: the NIF's node tree is gone, every shape is in the model's own space, and shapes sharing a material are merged into one **batch** with one GX display list. Morrowind is Z-up; so are models.
+
+The file is meant to be loaded whole into one 32-byte-aligned buffer (then `DCFlushRange`): every array and display list starts on a 32-byte boundary, and all offsets count from the start of the file.
+
+### Header (64 bytes)
+
+| Offset | Size | Field |
+|---|---|---|
+| 0 | 4 | Magic `GMDL` |
+| 4 | 2 | Version: 1 |
+| 6 | 2 | Number of batches |
+| 8 | 2 | Number of textures |
+| 10 | 1 | Fractional bits of texture coordinates (`frac` for `GX_VA_TEX0`) |
+| 11 | 1 | Reserved, zero |
+| 12 | 4 | Position scale (f32): model units per position step |
+| 16 | 12 | Position center (3 × f32) |
+| 28 | 4 | Bounding sphere radius (f32), around the center |
+| 32 | 8 | Positions: offset (u32), count (u32) |
+| 40 | 8 | Normals: offset, count |
+| 48 | 8 | Colors: offset, count |
+| 56 | 8 | Texture coordinates: offset, count |
+
+An array with a count of 0 has offset 0. The batch table follows the header at offset 64.
+
+### Batch table (32 bytes per batch)
+
+| Offset | Size | Field |
+|---|---|---|
+| 0 | 4 | Display list offset |
+| 4 | 4 | Display list size in bytes (a multiple of 32) |
+| 8 | 2 | Texture index, or 0xFFFF for none |
+| 10 | 2 | Triangle count (capped at 65535; for statistics) |
+| 12 | 1 | Vertex attributes: bit 0 normal, bit 1 color, bit 2 texture coordinate. Position is always present |
+| 13 | 1 | Vertex colors: 0 unused, 1 emissive, 2 ambient and diffuse (NiVertexColorProperty, resolved as OpenMW does) |
+| 14 | 2 | Alpha flags, as NiAlphaProperty: bit 0 blending, bits 1–4 source factor, bits 5–8 destination factor, bit 9 alpha test, bits 10–12 test function, bit 13 no sorting. 0 = opaque |
+| 16 | 1 | Alpha test threshold (0–255) |
+| 17 | 1 | Render flags: bit 0 two-sided (no culling), bit 1 no depth test, bit 2 no depth write |
+| 18 | 1 | Texture wrap, as NiTexturingProperty: 0 clamp both, 1 clamp S and wrap T, 2 wrap S and clamp T, 3 wrap both |
+| 19 | 4 | Diffuse color and alpha (RGBA8) |
+| 23 | 3 | Ambient color (RGB8) |
+| 26 | 3 | Emissive color (RGB8) |
+| 29 | 3 | Reserved, zero |
+
+Batches are sorted: opaque first, then alpha-tested, then blended, so drawing them in order is correct within one model.
+
+### Texture names
+
+After the batch table, padded to 32 bytes: one entry per texture, a length byte and that many bytes of path, relative to the data folder, like `textures/tx_wood_brown_posts_02.gtx`. Padded to 32 bytes at the end.
+
+### Vertex arrays
+
+For `GX_SetArray`, each with the stride shown:
+
+| Array | Element | Stride | GX format |
+|---|---|---|---|
+| Positions | 3 × s16 | 6 | `GX_VA_POS`, `GX_POS_XYZ`, `GX_S16`, frac 0 |
+| Normals | 3 × s8, 64 = 1.0 | 3 | `GX_VA_NRM`, `GX_NRM_XYZ`, `GX_S8` (GX fixes the frac at 6) |
+| Colors | RGBA8 | 4 | `GX_VA_CLR0`, `GX_CLR_RGBA`, `GX_RGBA8` |
+| Texture coordinates | 2 × s16 | 4 | `GX_VA_TEX0`, `GX_TEX_ST`, `GX_S16`, frac from the header |
+
+A position's model-space value is `center + scale × p`, so the engine puts `translate(center) × scale(scale)` in the model matrix rather than in the vertex format. Every model then uses the full 16-bit range, and one vertex format fits all models. Normals are already in model space; the scale is uniform, so the normal matrix is just the model's rotation.
+
+### Display lists
+
+Each batch's list is a series of `GX_TRIANGLES` commands for vertex format 2 (byte `0x92`, then a u16 vertex count, at most 65,535), padded with `GX_NOP` (0x00) to a multiple of 32 bytes. Every vertex is a run of u16 indices (`GX_INDEX16`) in GX's attribute order: position, then normal, color, and texture coordinate if the batch has them. Front faces are counterclockwise, as in the NIF files.
+
+Before `GX_CallDispList`, set the vertex descriptor to match the batch (`GX_SetVtxDesc(GX_VA_POS, GX_INDEX16)` and so on; `GX_NONE` for attributes the batch lacks), the arrays with `GX_SetArray`, and `GX_VTXFMT2`'s attribute formats.

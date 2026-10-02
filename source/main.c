@@ -21,6 +21,8 @@
  *     build, storage, arenas, draw calls, frame times, and the frame-time bar
  *   - the debug console (core/console.h) over the top of the screen when
  *     opened with ` or F1 on a USB keyboard
+ * A second page shows converted models (scene/modelviewer.h); it opens first
+ * when data/models.txt lists any. Start (GameCube) or + switches pages.
  * Exit: HOME on a Wii Remote/Classic, or Start+Z on a GameCube controller.
  */
 #include <malloc.h>
@@ -46,6 +48,7 @@
 #include "gfx/video.h"
 #include "input/input.h"
 #include "input/keyboard.h"
+#include "scene/modelviewer.h"
 
 #define FRAME_ARENA_SIZE (256 * 1024)
 
@@ -240,6 +243,15 @@ static void draw_attack_flash(const SwingEvent *ev, int frames_left)
     }
 }
 
+static void draw_pointer(void)
+{
+    InputPointer ptr = input_pointer();
+    if (ptr.valid) {
+        draw2d_rect(ptr.x - 10, ptr.y - 2, 20, 4, k_cursor);
+        draw2d_rect(ptr.x - 2, ptr.y - 10, 4, 20, k_cursor);
+    }
+}
+
 static void draw_look_indicator(void)
 {
     const f32 box = 64.0f, dot = 10.0f;
@@ -272,6 +284,7 @@ int main(int argc, char **argv)
     input_init();
     keyboard_init();
     debugoverlay_init();
+    modelviewer_init();
     settingsfile_load(); /* after every module has registered its settings */
     log_flush();
     frametime_init(video_refresh_hz());
@@ -280,6 +293,8 @@ int main(int argc, char **argv)
     Arena frame_arena;
     arena_init(&frame_arena, "frame", memalign(32, FRAME_ARENA_SIZE), FRAME_ARENA_SIZE);
     debugoverlay_track_arena(&frame_arena);
+    debugoverlay_track_arena(modelviewer_arena());
+    bool viewer_page = modelviewer_has_models();
 
     f32 px = UI_WIDTH * 0.5f, py = UI_HEIGHT * 0.5f;
     const f32 player_size = 40.0f, speed = 5.0f;
@@ -296,6 +311,10 @@ int main(int argc, char **argv)
 
         if (input_pressed(ACTION_SYSTEM_EXIT))
             break;
+        if (input_pressed(ACTION_MENU))
+            viewer_page = !viewer_page;
+        if (viewer_page)
+            modelviewer_update();
 
         update_motion_peak();
 
@@ -323,6 +342,18 @@ int main(int argc, char **argv)
             py = max_y;
 
         video_begin_frame();
+        if (viewer_page) {
+            modelviewer_draw_3d();
+            draw2d_begin();
+            modelviewer_draw_2d(TEXT_X, UI_SAFE_Y + 16.0f);
+            f32 top = debugoverlay_draw(TEXT_X, PERFBAR_Y + 14.0f);
+            debugtext_draw(TEXT_X, top - 14.0f, 1, k_text_dim,
+                           "Start or +: input test page   Exit: HOME or Start+Z");
+            draw_pointer();
+            consoleview_draw();
+            video_end_frame();
+            continue;
+        }
         draw2d_begin();
 
         draw2d_rect(UI_SAFE_X, UI_SAFE_Y, UI_WIDTH - 2 * UI_SAFE_X, UI_HEIGHT - 2 * UI_SAFE_Y,
@@ -335,18 +366,13 @@ int main(int argc, char **argv)
         draw_look_indicator();
         f32 overlay_top = debugoverlay_draw(TEXT_X, PERFBAR_Y + 14.0f);
         debugtext_draw(TEXT_X, overlay_top - 14.0f, 1, k_text_dim,
-                       "Exit: HOME (Enter key in Dolphin) or Start+Z on GameCube");
+                       "Start or +: model viewer   Exit: HOME or Start+Z");
         draw_attack_flash(&last_attack, attack_flash);
 
         draw2d_rect(px, py, player_size, player_size,
                     input_held(ACTION_ACTIVATE) ? k_player_on : k_player);
 
-        InputPointer ptr = input_pointer();
-        if (ptr.valid) {
-            draw2d_rect(ptr.x - 10, ptr.y - 2, 20, 4, k_cursor);
-            draw2d_rect(ptr.x - 2, ptr.y - 10, 4, 20, k_cursor);
-        }
-
+        draw_pointer();
         consoleview_draw();
 
         video_end_frame();

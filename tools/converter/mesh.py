@@ -1,0 +1,682 @@
+"""Converts Morrowind models (NIF) to Guar's Wii model files (.gmd).
+
+A NIF model is a tree of nodes, each with its own transform, with shapes at
+the leaves and render settings (texture, alpha, material colors) attached to
+nodes and inherited by their children. The Wii shouldn't walk trees, so the
+converter flattens each model the way OpenMW's scene optimizer does at load
+time:
+
+* Every shape is moved into the model's own space, so nodes disappear.
+* Shapes with the same material are merged into one batch: one GX display
+  list per material.
+
+What's left out, following OpenMW's loader (components/nifosg/nifloader.cpp):
+
+* Collision shapes (under a RootCollisionNode). Collision is converted
+  separately later.
+* Hidden nodes (flag bit 0) without a visibility controller.
+* Shapes named "shadow..." or "tri shadow...", and editor markers ("tri
+  editormarker..." in models marked with an "MRK" string).
+* For now: skinned shapes, particles, and lines. Animated nodes are frozen in
+  their rest pose, and billboards don't turn to face the camera yet.
+
+Vertex data uses compact GX formats (see docs/formats.md):
+
+* Positions: 16-bit integers. The model's center and scale go in the header
+  and become part of its matrix, so every model uses the full 16-bit range.
+* Normals: 8-bit, 64 = 1.0 (the fixed point GX uses for 8-bit normals).
+* Colors: RGBA8. Texture coordinates: 16-bit with a per-model fixed point.
+
+Each attribute has its own array and its own index in the display lists, so
+each array is deduplicated separately.
+"""
+
+from __future__ import annotations
+
+import dataclasses
+import math
+import struct
+from dataclasses import dataclass, field
+from typing import Callable
+
+from nif import NifFile, Record
+
+GMD_MAGIC = b"GMDL"
+GMD_VERSION = 1
+GMD_HEADER = struct.Struct(">4sHHHBx5f8I")  # 64 bytes
+GMD_HEADER_SIZE = GMD_HEADER.size
+GMD_BATCH = struct.Struct(">IIHHBBHBBB4B3B3B3x")  # 32 bytes
+
+# Models use this vertex format slot; draw2d uses 0 and 1.
+GX_VTXFMT = 2
+GX_TRIANGLES = 0x90
+GX_NOP = 0x00
+MAX_VERTICES_PER_COMMAND = 65535  # a multiple of 3
+
+ATTR_NORMAL = 0x01
+ATTR_COLOR = 0x02
+ATTR_UV = 0x04
+
+VERTEX_COLOR_NONE = 0
+VERTEX_COLOR_EMISSIVE = 1
+VERTEX_COLOR_AMBIENT_DIFFUSE = 2
+
+RENDER_TWO_SIDED = 0x01
+RENDER_NO_DEPTH_TEST = 0x02
+RENDER_NO_DEPTH_WRITE = 0x04
+
+NO_TEXTURE = 0xFFFF
+MAX_INDEX = 0xFFFF
+
+# NiTexturingProperty clamp modes: 0 clamp both, 1 clamp S wrap T, 2 wrap S
+# clamp T, 3 wrap both.
+CLAMP_WRAP_BOTH = 3
+
+IDENTITY = (1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0)
+
+
+class MeshError(Exception):
+    pass
+
+
+# --------------------------------------------------------------------------
+# Transforms: rotation (row-major 3x3), translation, uniform scale.
+# A point p maps to scale * (R p) + t, as in OpenMW's NiTransform.
+# --------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class Transform:
+    rotation: tuple[float, ...] = IDENTITY
+    translation: tuple[float, ...] = (0.0, 0.0, 0.0)
+    scale: float = 1.0
+
+    def then(self, child: Transform) -> Transform:
+        """This transform applied after child's (child is inside self)."""
+        r, c = self.rotation, child.rotation
+        rot = tuple(
+            sum(r[3 * i + k] * c[3 * k + j] for k in range(3)) for i in range(3) for j in range(3)
+        )
+        t = self.apply(child.translation)
+        return Transform(rot, t, self.scale * child.scale)
+
+    def rotate(self, v) -> tuple[float, float, float]:
+        r = self.rotation
+        return (
+            r[0] * v[0] + r[1] * v[1] + r[2] * v[2],
+            r[3] * v[0] + r[4] * v[1] + r[5] * v[2],
+            r[6] * v[0] + r[7] * v[1] + r[8] * v[2],
+        )
+
+    def apply(self, v) -> tuple[float, float, float]:
+        x, y, z = self.rotate(v)
+        s, t = self.scale, self.translation
+        return (s * x + t[0], s * y + t[1], s * z + t[2])
+
+
+def node_transform(rec: Record) -> Transform:
+    return Transform(rec.rotation, rec.translation, rec.scale)
+
+
+# --------------------------------------------------------------------------
+# Materials
+# --------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class Material:
+    texture: str | None  # game path of the base texture as the model names it
+    clamp: int = CLAMP_WRAP_BOTH
+    alpha_flags: int = 0  # NiAlphaProperty flags (blending, test function)
+    alpha_threshold: int = 0
+    diffuse: tuple[float, float, float, float] = (1.0, 1.0, 1.0, 1.0)
+    ambient: tuple[float, float, float] = (1.0, 1.0, 1.0)
+    emissive: tuple[float, float, float] = (0.0, 0.0, 0.0)
+    vertex_colors: int = VERTEX_COLOR_NONE
+    render_flags: int = 0
+    attributes: int = 0
+
+
+def resolve_material(
+    nif: NifFile, props: dict[str, Record], has_colors: bool, notes: list[str]
+) -> Material:
+    """The material a shape is drawn with, from the properties it inherits.
+    Follows applyDrawableProperties in OpenMW's nifloader.cpp."""
+    texture, clamp = None, CLAMP_WRAP_BOTH
+    tex_prop = props.get("NiTexturingProperty")
+    if tex_prop is not None:
+        if tex_prop.textures and tex_prop.textures[0] is not None:
+            slot = tex_prop.textures[0]
+            source = nif.get(slot["source"])
+            if source is not None and source.external:
+                texture = source.filename
+                clamp = slot["clamp"] & 3
+            elif source is not None:
+                notes.append("texture embedded in the model (not converted yet)")
+        if any(t is not None for t in tex_prop.textures[1:]):
+            notes.append("extra texture slots (dark, detail, glow, decal) not converted yet")
+
+    diffuse, ambient, emissive = (1.0, 1.0, 1.0, 1.0), (1.0, 1.0, 1.0), (0.0, 0.0, 0.0)
+    mat = props.get("NiMaterialProperty")
+    if mat is not None:
+        diffuse = (*mat.diffuse, mat.alpha)
+        ambient = mat.ambient
+        emissive = mat.emissive
+
+    vertex_colors = VERTEX_COLOR_AMBIENT_DIFFUSE if has_colors else VERTEX_COLOR_NONE
+    vc = props.get("NiVertexColorProperty")
+    if vc is not None:
+        if vc.vertex_mode == 0:  # source ignore
+            vertex_colors = VERTEX_COLOR_NONE
+        elif vc.vertex_mode == 1:  # source emissive
+            vertex_colors = VERTEX_COLOR_EMISSIVE
+        elif vc.lighting_mode == 0:  # source ambient/diffuse, lighting emissive only
+            vertex_colors = VERTEX_COLOR_NONE
+            diffuse = (0.0, 0.0, 0.0, diffuse[3])
+            ambient = (0.0, 0.0, 0.0)
+        else:
+            vertex_colors = VERTEX_COLOR_AMBIENT_DIFFUSE
+    if not has_colors:
+        # Told to use vertex colors that aren't there: OpenMW uses white.
+        if vertex_colors == VERTEX_COLOR_AMBIENT_DIFFUSE:
+            ambient, diffuse = (1.0, 1.0, 1.0), (1.0, 1.0, 1.0, 1.0)
+        elif vertex_colors == VERTEX_COLOR_EMISSIVE:
+            emissive = (1.0, 1.0, 1.0)
+        vertex_colors = VERTEX_COLOR_NONE
+
+    alpha_flags = alpha_threshold = 0
+    alpha = props.get("NiAlphaProperty")
+    if alpha is not None:
+        alpha_flags, alpha_threshold = alpha.flags, alpha.threshold
+
+    render_flags = 0
+    zbuf = props.get("NiZBufferProperty")
+    if zbuf is not None:
+        if not zbuf.flags & 1:
+            render_flags |= RENDER_NO_DEPTH_TEST
+        if not zbuf.flags & 2:
+            render_flags |= RENDER_NO_DEPTH_WRITE
+    stencil = props.get("NiStencilProperty")
+    if stencil is not None and stencil.draw_mode == 3:  # both sides
+        render_flags |= RENDER_TWO_SIDED
+
+    return Material(
+        texture,
+        clamp,
+        alpha_flags,
+        alpha_threshold,
+        diffuse,
+        ambient,
+        emissive,
+        vertex_colors,
+        render_flags,
+    )
+
+
+# --------------------------------------------------------------------------
+# Flattening
+# --------------------------------------------------------------------------
+
+
+@dataclass
+class ShapeInstance:
+    shape: Record
+    data: Record
+    transform: Transform
+    material: Material
+    triangles: list[tuple[int, int, int]]
+
+
+@dataclass
+class FlattenResult:
+    shapes: list[ShapeInstance] = field(default_factory=list)
+    skipped: dict[str, int] = field(default_factory=dict)  # reason -> shapes
+    notes: list[str] = field(default_factory=list)
+
+    def skip(self, reason: str) -> None:
+        self.skipped[reason] = self.skipped.get(reason, 0) + 1
+
+
+GEOMETRY_TYPES = {"NiTriShape", "NiTriStrips"}
+OTHER_DRAWABLES = {
+    "NiParticles": "particles",
+    "NiAutoNormalParticles": "particles",
+    "NiRotatingParticles": "particles",
+    "NiLines": "lines",
+}
+
+
+def shape_triangles(data: Record) -> list[tuple[int, int, int]]:
+    """Triangles of a shape's data, with strips unrolled and degenerate
+    triangles dropped. Winding is kept: counterclockwise is the front."""
+    if data.type == "NiTriShapeData":
+        t = data.triangles
+        tris = [(t[i], t[i + 1], t[i + 2]) for i in range(0, len(t) - 2, 3)]
+    else:
+        tris = []
+        for strip in data.strips:
+            for i in range(len(strip) - 2):
+                a, b, c = strip[i], strip[i + 1], strip[i + 2]
+                tris.append((a, b, c) if i % 2 == 0 else (b, a, c))
+    n = data.num_vertices
+    out = []
+    for a, b, c in tris:
+        if a == b or b == c or a == c:
+            continue
+        if max(a, b, c) >= n:
+            raise MeshError(f"triangle uses vertex {max(a, b, c)} of {n}")
+        out.append((a, b, c))
+    return out
+
+
+def _has_vis_controller(nif: NifFile, rec: Record) -> bool:
+    ctrl = nif.get(getattr(rec, "controller", -1))
+    seen = 0
+    while ctrl is not None and seen < 64:
+        if ctrl.type == "NiVisController":
+            return True
+        ctrl = nif.get(ctrl.next)
+        seen += 1
+    return False
+
+
+def _has_marker_string(nif: NifFile, rec: Record) -> bool:
+    extra = nif.get(rec.extra)
+    seen = 0
+    while extra is not None and seen < 64:
+        if extra.type == "NiStringExtraData" and extra.string == "MRK":
+            return True
+        extra = nif.get(extra.next)
+        seen += 1
+    return False
+
+
+def flatten_model(nif: NifFile) -> FlattenResult:
+    result = FlattenResult()
+    visited: set[int] = set()
+
+    def walk(link: int, parent: Transform, props: dict, hidden: bool, markers: bool) -> None:
+        rec = nif.get(link)
+        if rec is None or rec.index in visited:
+            return
+        visited.add(rec.index)
+        if not hasattr(rec, "flags") or not hasattr(rec, "translation"):
+            return  # not a scene object
+        # OpenMW ignores the root node's own transform, except for skeletons.
+        if rec.index == 0 and hasattr(rec, "children") and rec.name.lower() != "bip01":
+            world = parent
+        else:
+            world = parent.then(node_transform(rec))
+        props = dict(props)
+        for prop_link in rec.properties:
+            prop = nif.get(prop_link)
+            if prop is not None:
+                props[prop.type] = prop
+        if rec.type == "RootCollisionNode":
+            hidden = True
+        if rec.flags & 1 and not _has_vis_controller(nif, rec):
+            hidden = True
+
+        if rec.type in GEOMETRY_TYPES:
+            name = rec.name.lower()
+            if hidden:
+                result.skip("hidden or collision")
+            elif name.startswith(("shadow", "tri shadow")):
+                result.skip("shadow")
+            elif markers and name.startswith("tri editormarker"):
+                result.skip("editor marker")
+            elif rec.skin >= 0:
+                result.skip("skinned (not converted yet)")
+            else:
+                data = nif.get(rec.data)
+                if data is None or data.type not in ("NiTriShapeData", "NiTriStripsData"):
+                    result.skip("no geometry data")
+                else:
+                    notes: list[str] = []
+                    material = resolve_material(nif, props, bool(data.colors), notes)
+                    result.notes.extend(notes)
+                    tris = shape_triangles(data)
+                    if tris and data.vertices:
+                        result.shapes.append(ShapeInstance(rec, data, world, material, tris))
+                    else:
+                        result.skip("empty")
+        elif rec.type in OTHER_DRAWABLES and not hidden:
+            result.skip(f"{OTHER_DRAWABLES[rec.type]} (not converted yet)")
+
+        if rec.type == "NiSwitchNode":
+            children = rec.children[rec.initial_index : rec.initial_index + 1]
+        else:
+            children = getattr(rec, "children", ())
+        for child in children:
+            walk(child, world, props, hidden, markers)
+
+    for root in nif.roots:
+        rec = nif.get(root)
+        markers = rec is not None and hasattr(rec, "extra") and _has_marker_string(nif, rec)
+        walk(root, Transform(), {}, False, markers)
+    return result
+
+
+# --------------------------------------------------------------------------
+# Building the GX model
+# --------------------------------------------------------------------------
+
+
+@dataclass
+class GxBatch:
+    material: Material
+    texture_index: int  # into GxModel.textures, or NO_TEXTURE
+    attributes: int
+    indices: list[tuple[int, ...]]  # per corner: position, [normal], [color], [uv]
+
+    @property
+    def triangle_count(self) -> int:
+        return len(self.indices) // 3
+
+
+@dataclass
+class GxModel:
+    center: tuple[float, float, float]
+    scale: float  # model units per position step
+    radius: float
+    uv_frac: int
+    positions: list[tuple[int, int, int]]
+    normals: list[tuple[int, int, int]]
+    colors: list[tuple[int, int, int, int]]
+    uvs: list[tuple[int, int]]
+    textures: list[str]
+    batches: list[GxBatch]
+
+    @property
+    def triangle_count(self) -> int:
+        return sum(b.triangle_count for b in self.batches)
+
+
+class _Pool:
+    """Deduplicating array: each distinct value is stored once."""
+
+    def __init__(self) -> None:
+        self.items: list[tuple] = []
+        self.index: dict[tuple, int] = {}
+
+    def add(self, value: tuple) -> int:
+        i = self.index.get(value)
+        if i is None:
+            i = self.index[value] = len(self.items)
+            self.items.append(value)
+        return i
+
+
+def _clamp_byte(v: float) -> int:
+    return max(0, min(255, round(v * 255)))
+
+
+def _quantize_normal(n) -> tuple[int, int, int]:
+    length = math.sqrt(n[0] * n[0] + n[1] * n[1] + n[2] * n[2])
+    if length < 1e-6:
+        return (0, 0, 64)
+    return tuple(max(-64, min(64, round(c / length * 64))) for c in n)
+
+
+def uv_frac_for(max_abs: float) -> int:
+    """The most fractional bits that keep every texture coordinate in 16 bits."""
+    frac = 14
+    while frac > 0 and max_abs * (1 << frac) > 32767:
+        frac -= 1
+    return frac
+
+
+def build_model(
+    flat: FlattenResult, texture_path: Callable[[str], str] = lambda name: name
+) -> GxModel:
+    """Merges flattened shapes into one batch per material. texture_path
+    maps a texture name from the model to the name stored in the file."""
+    if not flat.shapes:
+        raise MeshError("nothing to draw")
+
+    # Model-space positions, and the bounds that set the quantization.
+    world_positions = []
+    for inst in flat.shapes:
+        v = inst.data.vertices
+        world_positions.append([inst.transform.apply(v[i : i + 3]) for i in range(0, len(v), 3)])
+    lo = [min(p[k] for ps in world_positions for p in ps) for k in range(3)]
+    hi = [max(p[k] for ps in world_positions for p in ps) for k in range(3)]
+    center = tuple((lo[k] + hi[k]) / 2 for k in range(3))
+    extent = max(max(hi[k] - center[k], center[k] - lo[k]) for k in range(3))
+    scale = extent / 32767 if extent > 0 else 1.0
+    radius = max(math.dist(p, center) for ps in world_positions for p in ps)
+
+    max_uv = 0.0
+    for inst in flat.shapes:
+        if inst.data.uv_sets:
+            max_uv = max(max_uv, max((abs(x) for x in inst.data.uv_sets[0]), default=0.0))
+    uv_frac = uv_frac_for(max_uv)
+    uv_one = 1 << uv_frac
+
+    positions, normals, colors, uvs = _Pool(), _Pool(), _Pool(), _Pool()
+    textures: list[str] = []
+    batches: dict[Material, GxBatch] = {}
+
+    for inst, world in zip(flat.shapes, world_positions):
+        data = inst.data
+        mat = inst.material
+        attrs = 0
+        if data.normals:
+            attrs |= ATTR_NORMAL
+        if data.colors and mat.vertex_colors != VERTEX_COLOR_NONE:
+            attrs |= ATTR_COLOR
+        if data.uv_sets and mat.texture is not None:
+            attrs |= ATTR_UV
+        key = dataclasses.replace(mat, attributes=attrs)
+        batch = batches.get(key)
+        if batch is None:
+            tex_index = NO_TEXTURE
+            if mat.texture is not None:
+                path = texture_path(mat.texture)
+                if path not in textures:
+                    textures.append(path)
+                tex_index = textures.index(path)
+            batch = batches[key] = GxBatch(key, tex_index, attrs, [])
+
+        vertex_ids = []
+        for i, p in enumerate(world):
+            ids = [positions.add(tuple(round((p[k] - center[k]) / scale) for k in range(3)))]
+            if attrs & ATTR_NORMAL:
+                n = inst.transform.rotate(data.normals[3 * i : 3 * i + 3])
+                ids.append(normals.add(_quantize_normal(n)))
+            if attrs & ATTR_COLOR:
+                c = data.colors[4 * i : 4 * i + 4]
+                ids.append(colors.add(tuple(_clamp_byte(x) for x in c)))
+            if attrs & ATTR_UV:
+                u, v = data.uv_sets[0][2 * i : 2 * i + 2]
+                ids.append(uvs.add((round(u * uv_one), round(v * uv_one))))
+            vertex_ids.append(tuple(ids))
+        for a, b, c in inst.triangles:
+            batch.indices.extend((vertex_ids[a], vertex_ids[b], vertex_ids[c]))
+
+    for name, pool in (("positions", positions), ("normals", normals), ("colors", colors)):
+        if len(pool.items) > MAX_INDEX + 1:
+            raise MeshError(f"too many {name} for 16-bit indices: {len(pool.items)}")
+    if len(uvs.items) > MAX_INDEX + 1:
+        raise MeshError(f"too many texture coordinates for 16-bit indices: {len(uvs.items)}")
+    if len(textures) >= NO_TEXTURE:
+        raise MeshError("too many textures")
+
+    # Opaque batches first, then alpha-tested, then blended, so the engine
+    # can draw them in file order.
+    def order(batch: GxBatch) -> int:
+        flags = batch.material.alpha_flags
+        return 2 if flags & 1 else 1 if flags & 0x200 else 0
+
+    return GxModel(
+        center=center,
+        scale=scale,
+        radius=radius,
+        uv_frac=uv_frac,
+        positions=positions.items,
+        normals=normals.items,
+        colors=colors.items,
+        uvs=uvs.items,
+        textures=textures,
+        batches=sorted(batches.values(), key=order),
+    )
+
+
+# --------------------------------------------------------------------------
+# Writing and reading .gmd files (docs/formats.md)
+# --------------------------------------------------------------------------
+
+
+def _pad32(data: bytearray, fill: int = 0) -> None:
+    data.extend(bytes([fill]) * (-len(data) % 32))
+
+
+def display_list(batch: GxBatch) -> bytes:
+    """GX_TRIANGLES commands with 16-bit indices, padded with GX_NOP."""
+    out = bytearray()
+    per_vertex = struct.Struct(">" + "H" * (1 + bin(batch.attributes).count("1")))
+    for start in range(0, len(batch.indices), MAX_VERTICES_PER_COMMAND):
+        chunk = batch.indices[start : start + MAX_VERTICES_PER_COMMAND]
+        out += struct.pack(">BH", GX_TRIANGLES | GX_VTXFMT, len(chunk))
+        for ids in chunk:
+            out += per_vertex.pack(*ids)
+    _pad32(out, GX_NOP)
+    return bytes(out)
+
+
+def write_gmd(model: GxModel) -> bytes:
+    out = bytearray(GMD_HEADER_SIZE)
+    batch_table = len(out)
+    out += bytes(GMD_BATCH.size * len(model.batches))
+    _pad32(out)
+
+    for name in model.textures:
+        encoded = name.encode("latin-1")
+        if len(encoded) > 255:
+            raise MeshError(f"texture name too long: {name}")
+        out += bytes([len(encoded)]) + encoded
+    _pad32(out)
+
+    arrays = []
+    for items, fmt in (
+        (model.positions, ">3h"),
+        (model.normals, ">3b"),
+        (model.colors, ">4B"),
+        (model.uvs, ">2h"),
+    ):
+        offset = len(out)
+        packer = struct.Struct(fmt)
+        for item in items:
+            out += packer.pack(*item)
+        _pad32(out)
+        arrays += [offset if items else 0, len(items)]
+
+    batch_entries = []
+    for batch in model.batches:
+        offset = len(out)
+        dl = display_list(batch)
+        out += dl
+        m = batch.material
+        batch_entries.append(
+            GMD_BATCH.pack(
+                offset,
+                len(dl),
+                batch.texture_index,
+                min(batch.triangle_count, 0xFFFF),
+                batch.attributes,
+                m.vertex_colors,
+                m.alpha_flags,
+                m.alpha_threshold,
+                m.render_flags,
+                m.clamp,
+                *(_clamp_byte(c) for c in m.diffuse),
+                *(_clamp_byte(c) for c in m.ambient),
+                *(_clamp_byte(c) for c in m.emissive),
+            )
+        )
+    out[batch_table : batch_table + len(b"".join(batch_entries))] = b"".join(batch_entries)
+
+    out[: GMD_HEADER.size] = GMD_HEADER.pack(
+        GMD_MAGIC,
+        GMD_VERSION,
+        len(model.batches),
+        len(model.textures),
+        model.uv_frac,
+        model.scale,
+        *model.center,
+        model.radius,
+        *arrays,
+    )
+    return bytes(out)
+
+
+def read_gmd(data: bytes, name: str = "<gmd>") -> GxModel:
+    """Reads a .gmd file back, decoding the display lists (for previews and
+    tests)."""
+    if len(data) < GMD_HEADER_SIZE or data[:4] != GMD_MAGIC:
+        raise MeshError(f"{name}: not a .gmd file")
+    fields = GMD_HEADER.unpack_from(data)
+    _, version, num_batches, num_textures, uv_frac = fields[:5]
+    if version != GMD_VERSION:
+        raise MeshError(f"{name}: unsupported .gmd version {version}")
+    scale, cx, cy, cz, radius = fields[5:10]
+    arrays = fields[10:]
+
+    pos = GMD_HEADER_SIZE + GMD_BATCH.size * num_batches
+    pos += -pos % 32
+    textures = []
+    for _ in range(num_textures):
+        n = data[pos]
+        textures.append(data[pos + 1 : pos + 1 + n].decode("latin-1"))
+        pos += 1 + n
+
+    def array(i: int, fmt: str) -> list[tuple]:
+        offset, count = arrays[2 * i], arrays[2 * i + 1]
+        packer = struct.Struct(fmt)
+        return [packer.unpack_from(data, offset + k * packer.size) for k in range(count)]
+
+    model = GxModel(
+        center=(cx, cy, cz),
+        scale=scale,
+        radius=radius,
+        uv_frac=uv_frac,
+        positions=array(0, ">3h"),
+        normals=array(1, ">3b"),
+        colors=array(2, ">4B"),
+        uvs=array(3, ">2h"),
+        textures=textures,
+        batches=[],
+    )
+    for b in range(num_batches):
+        f = GMD_BATCH.unpack_from(data, GMD_HEADER_SIZE + GMD_BATCH.size * b)
+        dl_offset, dl_size, tex, _tris, attrs, vc, aflags, athresh, rflags, clamp = f[:10]
+        rgba = f[10:14]
+        material = Material(
+            textures[tex] if tex != NO_TEXTURE else None,
+            clamp,
+            aflags,
+            athresh,
+            tuple(c / 255 for c in rgba),
+            tuple(c / 255 for c in f[14:17]),
+            tuple(c / 255 for c in f[17:20]),
+            vc,
+            rflags,
+            attrs,
+        )
+        per_vertex = 1 + bin(attrs).count("1")
+        indices = []
+        p, end = dl_offset, dl_offset + dl_size
+        while p < end:
+            op = data[p]
+            if op == GX_NOP:
+                p += 1
+                continue
+            if op != GX_TRIANGLES | GX_VTXFMT:
+                raise MeshError(f"{name}: unexpected display list command {op:#04x}")
+            (count,) = struct.unpack_from(">H", data, p + 1)
+            p += 3
+            for _ in range(count):
+                indices.append(struct.unpack_from(f">{per_vertex}H", data, p))
+                p += 2 * per_vertex
+        model.batches.append(GxBatch(material, tex, attrs, indices))
+    return model
