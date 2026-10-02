@@ -431,6 +431,24 @@ class CommandTest(unittest.TestCase):
             self.assertNotIn("not found", report.getvalue())
             self.assertEqual(png.read_bytes()[:4], b"\x89PNG")
 
+    def test_info_shows_each_converted_shape(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "model.nif"
+            records = [("NiVertexColorProperty", vertex_color_property(1, 1))]
+            path.write_bytes(one_shape(properties=[3], extra_records=records, colors=True))
+            with contextlib.redirect_stdout(io.StringIO()) as report:
+                self.assertEqual(guarconv.main(["mesh", "info", str(path)]), 0)
+            text = report.getvalue()
+            self.assertIn("as converted, per shape:", text)
+            self.assertIn("vertex colors used as emissive: R 1.00-1.00", text)
+            path.write_bytes(barrel())
+            with contextlib.redirect_stdout(io.StringIO()) as report:
+                guarconv.main(["mesh", "info", str(path)])
+            self.assertIn(
+                "alpha flags 0x12ed: blend SRC_ALPHA/INV_SRC_ALPHA, test GREATER 128",
+                report.getvalue(),
+            )
+
     def test_check_reports_conversion(self):
         with tempfile.TemporaryDirectory() as tmp:
             data = Path(tmp) / "Data Files"

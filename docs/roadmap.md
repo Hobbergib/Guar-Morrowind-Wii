@@ -123,7 +123,7 @@ Everything here speeds up every later phase.
   - [x] Runs the converter tests and PC-side engine tests on Linux, and checks formatting.
   - [x] Runs the converter tests on Windows and macOS too.
 
-**Done when:** a run produces a readable log file on both SD and USB, and the overlay shows live stats.
+**Done when:** a run produces a readable log file on both SD and USB, and the overlay shows live stats. *Met on a PAL Wii (SD card, then a FAT32 USB stick).*
 
 ---
 

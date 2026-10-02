@@ -683,7 +683,66 @@ def cmd_mesh_info(args: argparse.Namespace) -> int:
     textures = texture_names(nif)
     if textures:
         print("textures: " + ", ".join(dict.fromkeys(textures)))
+    flat = flatten_model(nif)
+    if flat.shapes:
+        print("as converted, per shape:")
+        for inst in flat.shapes:
+            for line in _describe_converted_shape(inst):
+                print("  " + line)
+    for reason, n in sorted(flat.skipped.items()):
+        print(f"left out: {n} {reason} shapes")
     return 0
+
+
+VERTEX_COLOR_MODES = {0: "not used", 1: "used as emissive", 2: "used as ambient and diffuse"}
+BLEND_FACTORS = [
+    "ONE", "ZERO", "SRC_COLOR", "INV_SRC_COLOR", "DST_COLOR", "INV_DST_COLOR",
+    "SRC_ALPHA", "INV_SRC_ALPHA", "DST_ALPHA", "INV_DST_ALPHA", "SRC_ALPHA_SATURATE",
+]  # fmt: skip
+TEST_FUNCTIONS = ["ALWAYS", "LESS", "EQUAL", "LEQUAL", "GREATER", "NOTEQUAL", "GEQUAL", "NEVER"]
+
+
+def _ranges(values, size: int, names: str) -> str:
+    """Per-channel min-max of a flat array, like 'R 0.10-1.00 G ...'."""
+    parts = []
+    for k, label in enumerate(names):
+        channel = values[k::size]
+        parts.append(f"{label} {min(channel):.2f}-{max(channel):.2f}")
+    return " ".join(parts)
+
+
+def _describe_converted_shape(inst) -> list[str]:
+    """What the converter made of one shape: material, colors, alpha."""
+    m, data, shape = inst.material, inst.data, inst.shape
+    tex = f"{m.texture} (wrap {m.clamp})" if m.texture else "none"
+    lines = [f"{shape.name or shape.type}: {len(inst.triangles)} triangles, texture {tex}"]
+    if data.colors:
+        lines.append(
+            f"    vertex colors {VERTEX_COLOR_MODES[m.vertex_colors]}: "
+            + _ranges(data.colors, 4, "RGBA")
+        )
+    if m.alpha_flags:
+        f = m.alpha_flags
+        desc = []
+        if f & 1:
+            desc.append(f"blend {BLEND_FACTORS[(f >> 1) & 15]}/{BLEND_FACTORS[(f >> 5) & 15]}")
+        if f & 0x200:
+            desc.append(f"test {TEST_FUNCTIONS[(f >> 10) & 7]} {m.alpha_threshold}")
+        lines.append(f"    alpha flags {f:#06x}: {', '.join(desc) or 'off'}")
+    lines.append(
+        "    material: diffuse {:.2f} {:.2f} {:.2f} alpha {:.2f}, ambient {:.2f} {:.2f} {:.2f}, "
+        "emissive {:.2f} {:.2f} {:.2f}".format(*m.diffuse, *m.ambient, *m.emissive)
+    )
+    if data.uv_sets and m.texture:
+        lines.append("    texture coordinates: " + _ranges(data.uv_sets[0], 2, "UV"))
+    flags = [
+        name
+        for bit, name in ((1, "two-sided"), (2, "no depth test"), (4, "no depth write"))
+        if m.render_flags & bit
+    ]
+    if flags:
+        lines.append("    " + ", ".join(flags))
+    return lines
 
 
 def _report_conversion(results: list[dict]) -> None:

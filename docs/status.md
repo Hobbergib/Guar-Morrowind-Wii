@@ -2,7 +2,7 @@
 
 A short, current snapshot: what's done, what's been measured, where the code differs from the plans, and what needs deciding. Update it after every work session that changes something (see "Reporting back" in [optimizations.md](optimizations.md)). The phases are in [roadmap.md](roadmap.md).
 
-**Current phase:** Phase 1 (developer tooling) is done apart from two deferred pieces: the loader thread and the SD/USB preference setting (both wait for game data), plus a crash-handler log flush. Phase 2, the converter core, is under way: the NIF reader reads every model in the game, and static models convert to display lists. A model viewer page, the first step of Phase 3, draws them: **the first Morrowind model, the barrel, is on screen on a real Wii**, textured and lit. Phase 0 is done apart from testing the Nunchuk on hardware (it works in Dolphin). Parts of Phase 2 (ESM merge, textures) were built early. Motion controls are parked at "good enough" until MotionPlus support.
+**Current phase:** Phase 1 (developer tooling) is done: its goal, a readable log on both SD and USB with live overlay stats, is met on the Wii. Left over: two deferred pieces: the loader thread and the SD/USB preference setting (both wait for game data), plus a crash-handler log flush. Phase 2, the converter core, is under way: the NIF reader reads every model in the game, and static models convert to display lists. A model viewer page, the first step of Phase 3, draws them: **the first Morrowind model, the barrel, is on screen on a real Wii**, textured and lit. Phase 0 is done apart from testing the Nunchuk on hardware (it works in Dolphin). Parts of Phase 2 (ESM merge, textures) were built early. Motion controls are parked at "good enough" until MotionPlus support.
 
 ---
 
@@ -100,6 +100,8 @@ A short, current snapshot: what's done, what's been measured, where the code dif
 | First real model on the Wii | `o\contain_barrel_01.nif`: 2 batches, 336 triangles, 2 CMPR textures (128×128, 128×32), 22 KB in memory, loaded from SD in 71 ms. Texture the right way up, no holes. CPU 0.16 ms, GPU 0.42 ms, worst 0.59 ms, 0 missed | PAL Wii, SD card |
 | All models converted in memory | 6,859 models converted, 460 with nothing to draw yet (skinned or particles only), 0 errors, 12 s. 256.8 MB as NIF → 99.3 MB as `.gmd`; 20,343 batches, 3.40 million triangles. Most positions in one model 17,622 (`i\in_prison_ship.nif`, under the 65,536 limit of 16-bit indices); largest `.gmd` 920 KB (same model) | Maintainer's PC, all three BSAs |
 | Left out of converted models | 8,342 hidden or collision shapes, 2,837 skinned shapes, 678 particle systems, 9 editor markers; 27 models use extra texture slots | Whole game |
+| Five more models on the Wii, from USB | House (10 batches, 1,288 triangles, 103 ms to load), lighthouse (5 batches, 1,980 triangles, 109 ms; CPU 0.15 ms, GPU 0.60 ms, worst 0.75 ms), tree stump, vine trellis, ghost fence: all draw with the right shapes and textures. The trellis's hanging vines show pink, yellow, and orange bands and its leaves purple patches (under investigation, see open questions). Viewer arena peak 345 KB (the ghost fence's two 256×256 RGB5A3 textures) | PAL Wii, USB stick (FAT32) |
+| USB storage | A FAT32 stick (formerly Ventoy) mounts in 0.07 s and holds the data folder (`Storage USB`); the SD card still mounts alongside | PAL Wii |
 | Debug overlay | Toggle works and is remembered across restarts. 64 draw calls; CPU 0.19–0.20 ms, 0.25–0.26 ms with the console's text showing (back to 0.19–0.20 after `clear`) | PAL Wii |
 | Keyboard driver start-up | `KEYBOARD_Init` takes under 1 ms and succeeds without a keyboard plugged in | Dolphin (headless build) |
 | GameCube controller, ports 1–4 | All work | PAL Wii |
@@ -134,6 +136,8 @@ A short, current snapshot: what's done, what's been measured, where the code dif
 - MotionPlus and the Nunchuk at the same time: libogc reports MotionPlus as the extension, in the same slot as the Nunchuk (`expansion_t` in `wiiuse.h`). Whether both can be read at once needs research before MotionPlus is planned, since Nunchuk players need both.
 - **Pointer lag after keyboard use (seen once).** Two candidates. (1) Swing settings: a low `swing.start_g` (or changed cooldowns) makes ordinary pointer movement count as swings, and the pointer is held still during each one; a restart resets settings, which fits. (2) libogc's keyboard driver: after a keyboard is unplugged it keeps polling the stale USB handle every 10 ms, and rescans every 3 s; whether that can slow the Wii Remote's Bluetooth traffic inside IOS is unknown. If it happens again, the reports-per-second number (2 would show it as low), `changed` (1), and `keyboard off` (does it recover?) tell them apart.
 - The one-second Wii Remote setup delay is a safe guess. The Nunchuk setup finished within a few frames in Dolphin; on hardware it may differ. If the attachment is ever missed on hardware, lengthen `WIIMOTE_SETUP_FRAMES`.
+- **The vine trellis's colors** (`x\ex_common_trellis_withvine.nif`): its vines draw with pink, yellow, and orange bands. Dolphin draws vertex colors exactly as the PC preview does (checked with a test model), so either the model's own vertex colors look like that, or the converter uses colors the game ignores. `mesh info` now prints, per shape, the texture, the vertex color mode and value range, alpha, and material, to tell which.
+- **The ghost fence** (`x\ex_gg_fence_s_h_01.nif`) draws as solid light-blue panels. In the game it's a glowing, see-through barrier; against the viewer's empty background, additive blending would look much the same, so this needs `mesh info` (its alpha flags) to judge. Its scrolling texture (a UV controller) isn't converted yet.
 - App icon: the maintainer's placeholder is AI-generated from a fan-wiki screenshot of the game, so it stays local (`hbc/icon.png` is git-ignored and `make package` copies it). An original icon is needed before a public release.
 
 ---
@@ -146,6 +150,5 @@ PAL Wii, GameCube controller, Wii Remote, an off-brand Wii Remote with MotionPlu
 
 ## Testing requests
 
-1. More models in the viewer: a tree, a building, something with alpha (leaves, a fence). `mesh convert` suggests similar names when one isn't found.
-2. The Ventoy stick, reformatted as FAT32 with a `guar` folder and a `guar` folder: the overlay should say `Storage USB`.
-3. The Nunchuk on hardware once it arrives (to finish Phase 0).
+1. `mesh info` and a `mesh preview` of the vine trellis and the ghost fence, to see where the trellis's colors come from and how the fence blends.
+2. The Nunchuk on hardware once it arrives (to finish Phase 0).
