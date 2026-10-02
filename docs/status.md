@@ -2,7 +2,7 @@
 
 A short, current snapshot: what's done, what's been measured, where the code differs from the plans, and what needs deciding. Update it after every work session that changes something (see "Reporting back" in [optimizations.md](optimizations.md)). The phases are in [roadmap.md](roadmap.md).
 
-**Current phase:** Phase 1 (developer tooling) is done apart from two deferred pieces: the loader thread and the SD/USB preference setting (both wait for game data), plus a crash-handler log flush. Phase 2, the converter core, is under way: the NIF reader reads every model in the game, and static models convert to display lists. A model viewer page, the first step of Phase 3, draws them; a test cube works in Dolphin, and the first real model (the barrel) waits for a hardware test. Phase 0 is done apart from testing the Nunchuk on hardware (it works in Dolphin). Parts of Phase 2 (ESM merge, textures) were built early. Motion controls are parked at "good enough" until MotionPlus support.
+**Current phase:** Phase 1 (developer tooling) is done apart from two deferred pieces: the loader thread and the SD/USB preference setting (both wait for game data), plus a crash-handler log flush. Phase 2, the converter core, is under way: the NIF reader reads every model in the game, and static models convert to display lists. A model viewer page, the first step of Phase 3, draws them: **the first Morrowind model, the barrel, is on screen on a real Wii**, textured and lit. Phase 0 is done apart from testing the Nunchuk on hardware (it works in Dolphin). Parts of Phase 2 (ESM merge, textures) were built early. Motion controls are parked at "good enough" until MotionPlus support.
 
 ---
 
@@ -31,7 +31,7 @@ A short, current snapshot: what's done, what's been measured, where the code dif
 - **Frame timer:** CPU time, GPU wait, worst frame in the last second, and missed refreshes, as text and a bar (the "measure from day one" item).
 - **Debug text** from a built-in 8×8 font (one I4 texture, flushed with `DCFlushRange` per the cache-flush Day one rule).
 - Arena allocator.
-- **Model viewer** (`scene/model.c`, `scene/modelviewer.c`): a second page of the test scene that loads converted models (`.gmd`) and their textures (`.gtx`) from `guar/data`, listed in `models.txt`, and draws them with GX: indexed display lists, a lit color channel, a texture stage, alpha test and blending, culling. Orbit camera on the sticks (or pointing at the screen edges), zoom and model switching on the D-pad, `view` console command. Start or + switches pages. The model and its textures live in an 8 MB viewer arena. Checked in Dolphin with a textured test cube, which matches the converter's PC preview.
+- **Model viewer** (`scene/model.c`, `scene/modelviewer.c`). The overlay counts its display lists after the 2D draw calls ("26 + 2 lists"): a second page of the test scene that loads converted models (`.gmd`) and their textures (`.gtx`) from `guar/data`, listed in `models.txt`, and draws them with GX: indexed display lists, a lit color channel, a texture stage, alpha test and blending, culling. Orbit camera on the sticks (or pointing at the screen edges), zoom and model switching on the D-pad, `view` console command. Start or + switches pages. The model and its textures live in an 8 MB viewer arena. Checked in Dolphin with a textured test cube, which matches the converter's PC preview.
 
 **Converter (Python, standard library only):**
 - BSA reader.
@@ -78,6 +78,7 @@ A short, current snapshot: what's done, what's been measured, where the code dif
 | Swings after the pull-back fix | A pull-back before a thrust often registered as a thrust of about 30%, and the real thrust was missed. Reproduced in a PC test (27%) and fixed | PAL Wii, Wii Remote |
 | Swings after the gentle wind-up fix | Some slashes, and hard sideways slashes, came out as thrusts; pull-backs triggered early, more so when forceful. Led to the up-is-thrust rule | PAL Wii, Wii Remote |
 | Swings with up-is-thrust | Still inconsistent overall, but an upward tilt gives a thrust consistently. Judged good enough for now; revisit with MotionPlus | PAL Wii, Wii Remote |
+| Swings, later check | Thrusts still come out too easily. Low priority; tune over time | PAL Wii, Wii Remote |
 | Debug console and keyboard | All commands worked on the Wii with a USB keyboard | PAL Wii |
 | Pointer "lag" while swinging and pressing buttons | Reproducible and temporary: the pointer showed `(held: swing)`. It was held until the remote settled (up to about a second, longer while waving), so continuous swinging froze it. Now held for 10 frames after a swing | PAL Wii |
 | Wii Remote reports | About 90 a second (80–93), steady, on both the original and the off-brand remote | PAL Wii |
@@ -96,6 +97,9 @@ A short, current snapshot: what's done, what's been measured, where the code dif
 | Barrel (`o\contain_barrel_01.nif`) | 2 shapes, 356 vertices, 336 triangles, 2 textures, plus a 19-vertex collision shape | |
 | Model conversion speed | About 6 µs per vertex in one process (a 25,000-vertex model in 0.15 s), so the whole game takes about 30 s of CPU time, spread over all cores | Synthetic model, container |
 | Test cube in the viewer | Loaded in 1 ms (8 KB); drawn textured, lit, with back faces culled; matches the PC preview | Dolphin (headless build) |
+| First real model on the Wii | `o\contain_barrel_01.nif`: 2 batches, 336 triangles, 2 CMPR textures (128×128, 128×32), 22 KB in memory, loaded from SD in 71 ms. Texture the right way up, no holes. CPU 0.16 ms, GPU 0.42 ms, worst 0.59 ms, 0 missed | PAL Wii, SD card |
+| All models converted in memory | 6,859 models converted, 460 with nothing to draw yet (skinned or particles only), 0 errors, 12 s. 256.8 MB as NIF → 99.3 MB as `.gmd`; 20,343 batches, 3.40 million triangles. Most positions in one model 17,622 (`i\in_prison_ship.nif`, under the 65,536 limit of 16-bit indices); largest `.gmd` 920 KB (same model) | Maintainer's PC, all three BSAs |
+| Left out of converted models | 8,342 hidden or collision shapes, 2,837 skinned shapes, 678 particle systems, 9 editor markers; 27 models use extra texture slots | Whole game |
 | Debug overlay | Toggle works and is remembered across restarts. 64 draw calls; CPU 0.19–0.20 ms, 0.25–0.26 ms with the console's text showing (back to 0.19–0.20 after `clear`) | PAL Wii |
 | Keyboard driver start-up | `KEYBOARD_Init` takes under 1 ms and succeeds without a keyboard plugged in | Dolphin (headless build) |
 | GameCube controller, ports 1–4 | All work | PAL Wii |
@@ -118,6 +122,7 @@ A short, current snapshot: what's done, what's been measured, where the code dif
 - **Model viewer before the rest of Phase 2:** profiles, the pack file, and the budget report come first in roadmap order, but the `.gmd` format can only be checked by drawing it on GX, so a viewer for single models (the first step of Phase 3) came early. Models are separate `.gmd` files until the pack writer exists.
 - **Viewer lighting is a fixed sun** with emissive colors added to the ambient light. Morrowind's separate ambient material color isn't used yet (GX lights as material × (ambient + lights)); real lighting comes with cells.
 - **Static models only:** skinned shapes, particles, and lines aren't converted; animated nodes are frozen in their rest pose, and billboards don't turn toward the camera. Extra texture slots (dark, detail, glow, decal) and the 2 textures embedded in models are skipped and reported by `mesh check`.
+- **Debug text costs CPU time:** a few hundredths of a millisecond more with a lot of text on screen (each string is one draw call, plus building its quads). Fine for debug screens; the real UI's font system (Phase 6) will be measured separately.
 - **Frame-rate target:** architecture.md sets a locked 30 fps in the world and 60 fps in menus. soul.md and roadmap.md don't name a number.
 
 ---
@@ -141,6 +146,6 @@ PAL Wii, GameCube controller, Wii Remote, an off-brand Wii Remote with MotionPlu
 
 ## Testing requests
 
-1. The barrel, and a few other models, in the model viewer on the Wii (see "Model viewer" in the README).
-2. A USB drive with a FAT32 first partition and a `guar` folder: the overlay should say `Storage USB`.
+1. More models in the viewer: a tree, a building, something with alpha (leaves, a fence). `mesh convert` suggests similar names when one isn't found.
+2. The Ventoy stick, reformatted as FAT32 with a `guar` folder and a `guar` folder: the overlay should say `Storage USB`.
 3. The Nunchuk on hardware once it arrives (to finish Phase 0).

@@ -178,7 +178,6 @@ void model_bounds(const Model *m, guVector *center, f32 *radius)
 
 void model_begin(Mtx44 projection, Mtx view)
 {
-    s_draw_calls = 0;
     GX_LoadProjectionMtx(projection, GX_PERSPECTIVE);
     GX_SetCurrentMtx(GX_PNMTX0);
 
@@ -354,7 +353,9 @@ void model_end(void)
     GX_SetCullMode(GX_CULL_NONE);
 }
 
-u32 model_draw_calls(void)
+u32 model_take_draw_calls(void)
 {
-    return s_draw_calls;
+    u32 calls = s_draw_calls;
+    s_draw_calls = 0;
+    return calls;
 }

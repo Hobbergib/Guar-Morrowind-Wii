@@ -10,7 +10,7 @@ Examples:
     python tools/converter/guarconv.py bsa list  gamedata/Morrowind.bsa --ext .nif
     python tools/converter/guarconv.py bsa stats gamedata/Morrowind.bsa
     python tools/converter/guarconv.py bsa extract gamedata/Morrowind.bsa \\
-        "meshes\\f\\flora_tree_ai_01.nif" out.nif
+        "meshes\\o\\contain_barrel_01.nif" out.nif
     python tools/converter/guarconv.py esm info gamedata/MyMod.esp
     python tools/converter/guarconv.py plugins merge --data gamedata \\
         Morrowind.esm Tribunal.esm Bloodmoon.esm MyMod.esp
@@ -25,6 +25,7 @@ from __future__ import annotations
 
 import argparse
 import concurrent.futures
+import difflib
 import functools
 import io
 import os
@@ -755,7 +756,14 @@ def model_game_path(name: str, vfs: Vfs) -> str:
     for candidate in (name, "meshes\\" + name):
         if candidate in vfs:
             return normalize_name(candidate)
-    raise OSError(f"{name}: not found in the game data")
+    # Suggest models with similar names, as they'd be typed (without meshes\\).
+    key = normalize_name(name).removeprefix("meshes\\")
+    models = [
+        n[len("meshes\\") :] for n in vfs.names() if n.startswith("meshes\\") and n.endswith(".nif")
+    ]
+    close = difflib.get_close_matches(key, models, n=5, cutoff=0.6)
+    hint = f"; similar: {', '.join(close)}" if close else ""
+    raise OSError(f"{name}: not found in the game data{hint}")
 
 
 def cmd_mesh_convert(args: argparse.Namespace) -> int:

@@ -1,3 +1,5 @@
+#include <stdio.h>
+
 #include "core/buildinfo.h"
 #include "core/frametime.h"
 #include "core/settings.h"
@@ -7,6 +9,7 @@
 #include "gfx/draw2d.h"
 #include "gfx/perfbar.h"
 #include "input/input.h"
+#include "scene/model.h"
 
 #define MAX_ARENAS  8
 #define LINE_HEIGHT 14.0f
@@ -49,6 +52,7 @@ static f32 kib(size_t bytes)
 
 f32 debugoverlay_draw(f32 x, f32 bottom)
 {
+    u32 lists = model_take_draw_calls(); /* every frame, so counts don't pile up */
     if (!s_visible)
         return bottom;
 
@@ -62,11 +66,18 @@ f32 debugoverlay_draw(f32 x, f32 bottom)
                      t->cpu_ms, t->gpu_ms, t->worst_busy_ms, t->missed);
 
     y -= LINE_HEIGHT;
-    if (input_wiimote_kind() != INPUT_DEVICE_NONE)
-        debugtext_printf(x, y, 1, k_text, "Draw calls %u   Wii Remote %d reports/s",
-                         (unsigned)draw2d_draw_calls(), input_wiimote_reports_per_second());
+    /* 2D draw calls (GX_Begin), plus model display lists when there are any. */
+    char calls[32];
+    if (lists)
+        snprintf(calls, sizeof calls, "%u + %u lists", (unsigned)draw2d_draw_calls(),
+                 (unsigned)lists);
     else
-        debugtext_printf(x, y, 1, k_text, "Draw calls %u", (unsigned)draw2d_draw_calls());
+        snprintf(calls, sizeof calls, "%u", (unsigned)draw2d_draw_calls());
+    if (input_wiimote_kind() != INPUT_DEVICE_NONE)
+        debugtext_printf(x, y, 1, k_text, "Draw calls %s   Wii Remote %d reports/s", calls,
+                         input_wiimote_reports_per_second());
+    else
+        debugtext_printf(x, y, 1, k_text, "Draw calls %s", calls);
 
     for (int i = s_arena_count - 1; i >= 0; i--) {
         const Arena *a = s_arenas[i];

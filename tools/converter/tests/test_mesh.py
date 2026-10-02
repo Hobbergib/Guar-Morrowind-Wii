@@ -401,6 +401,12 @@ class CommandTest(unittest.TestCase):
             self.assertEqual(status, 1)
             self.assertIn("error: nope.nif: not found", report.getvalue())
             self.assertIn("wrote 1 models", report.getvalue())
+            # A near miss gets suggestions.
+            with contextlib.redirect_stdout(io.StringIO()) as report:
+                guarconv.main(
+                    ["mesh", "convert", "--data", str(data), "o\\barel.nif", "--out", str(out)]
+                )
+            self.assertIn("similar: o\\barrel.nif", report.getvalue())
             self.assertTrue((out / "meshes" / "o" / "barrel.gmd").is_file())
             self.assertTrue((out / "textures" / "tx_barrel_01.gtx").is_file())
             self.assertEqual((out / "models.txt").read_text(), "meshes/o/barrel.gmd\n")

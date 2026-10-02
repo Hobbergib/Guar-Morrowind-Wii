@@ -150,7 +150,7 @@ Everything here speeds up every later phase.
 
 ## Phase 3: First rendered cell (M)
 
-A good first step inside this phase: draw **one static model** (for example a barrel) with its texture and a fly camera, before a whole cell. *Started early, in Phase 2, as a model viewer page (`scene/modelviewer.c`), to check the `.gmd` format on GX.*
+A good first step inside this phase: draw **one static model** (for example a barrel) with its texture and a fly camera, before a whole cell. *Started early, in Phase 2, as a model viewer page (`scene/modelviewer.c`), to check the `.gmd` format on GX. The barrel draws on a real Wii, with an orbit camera rather than a fly camera.*
 
 - [ ] Load and draw one interior cell (the Census and Excise Office in Seyda Neen) with a free-fly camera.
 - [ ] Basic TEV material setups, vertex lighting, fog.

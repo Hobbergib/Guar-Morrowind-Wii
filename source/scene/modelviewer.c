@@ -183,8 +183,12 @@ void modelviewer_draw_2d(f32 x, f32 y)
             debugtext_printf(x, y + 46.0f, 1, k_warn, "%d textures missing (drawn untextured)",
                              s_model.missing_textures);
     }
-    debugtext_draw(x, y + 62.0f, 1, k_text_dim,
-                   "Stick: turn   D-pad up/down: zoom   left/right: next model");
+    if (s_model_count > 1)
+        debugtext_draw(x, y + 62.0f, 1, k_text_dim,
+                       "Stick: turn   D-pad up/down: zoom   left/right: next model");
+    else
+        debugtext_draw(x, y + 62.0f, 1, k_text_dim,
+                       "Stick: turn   D-pad up/down: zoom   (convert more models to page through)");
 }
 
 static void cmd_view(int argc, char **argv)

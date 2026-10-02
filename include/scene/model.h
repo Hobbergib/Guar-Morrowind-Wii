@@ -57,7 +57,8 @@ void model_begin(Mtx44 projection, Mtx view);
 void model_draw(const Model *model, Mtx view);
 void model_end(void);
 
-/* Display lists called since the last model_begin(), for the overlay. */
-u32 model_draw_calls(void);
+/* Display lists called since the last call, which resets the count. The
+ * debug overlay calls it once a frame. */
+u32 model_take_draw_calls(void);
 
 #endif
