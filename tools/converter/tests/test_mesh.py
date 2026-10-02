@@ -148,7 +148,7 @@ class FlattenTest(unittest.TestCase):
         self.assertEqual([s.shape.name for s in flat.shapes], ["Tri Visible"])
         self.assertEqual(flat.skipped, {"hidden or collision": 2, "shadow": 2})
 
-    def test_hidden_with_vis_controller_is_kept(self):
+    def test_hidden_with_vis_controller_starts_hidden(self):
         vis_controller = i32(-1) + u16(0) + f32(1, 0, 0, 1) + i32(1) + i32(-1)
         hidden = object_net("Hidden", controller=4) + u16(0x0D) + f32(0, 0, 0) + f32(*IDENTITY)
         hidden += f32(1) + f32(0, 0, 0) + links() + boolean(False) + links(2) + links()
@@ -161,7 +161,9 @@ class FlattenTest(unittest.TestCase):
                 ("NiVisController", vis_controller),
             ]
         )
-        self.assertEqual(len(flatten_model(read_nif(data)).shapes), 1)
+        flat = flatten_model(read_nif(data))
+        self.assertEqual(flat.shapes, [])  # as OpenMW, until controllers are converted
+        self.assertEqual(flat.skipped, {"animated visibility (not converted yet)": 1})
 
     def test_editor_markers_only_in_marked_models(self):
         def model(marked):

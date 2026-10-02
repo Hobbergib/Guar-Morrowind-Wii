@@ -16,7 +16,9 @@ What's left out, following OpenMW's loader (components/nifosg/nifloader.cpp):
 
 * Collision shapes (under a RootCollisionNode). Collision is converted
   separately later.
-* Hidden nodes (flag bit 0) without a visibility controller.
+* Hidden nodes (flag bit 0). OpenMW starts them hidden even when a
+  visibility controller (NiVisController) can show them later; those are
+  reported separately, since controllers aren't converted yet.
 * Shapes named "shadow..." or "tri shadow...", and editor markers ("tri
   editormarker..." in models marked with an "MRK" string).
 * For now: skinned shapes, particles, and lines. Animated nodes are frozen in
@@ -300,7 +302,8 @@ def flatten_model(nif: NifFile) -> FlattenResult:
     result = FlattenResult()
     visited: set[int] = set()
 
-    def walk(link: int, parent: Transform, props: dict, hidden: bool, markers: bool) -> None:
+    def walk(link: int, parent: Transform, props: dict, hidden: str, markers: bool) -> None:
+        # hidden: why shapes under this node aren't drawn, or "".
         rec = nif.get(link)
         if rec is None or rec.index in visited:
             return
@@ -317,15 +320,20 @@ def flatten_model(nif: NifFile) -> FlattenResult:
             prop = nif.get(prop_link)
             if prop is not None:
                 props[prop.type] = prop
+        # As OpenMW's loader: a hidden node starts hidden, with or without a
+        # visibility controller (which would show it while it animates).
         if rec.type == "RootCollisionNode":
-            hidden = True
-        if rec.flags & 1 and not _has_vis_controller(nif, rec):
-            hidden = True
+            hidden = hidden or "hidden or collision"
+        if rec.flags & 1:
+            animated = _has_vis_controller(nif, rec)
+            hidden = hidden or (
+                "animated visibility (not converted yet)" if animated else "hidden or collision"
+            )
 
         if rec.type in GEOMETRY_TYPES:
             name = rec.name.lower()
             if hidden:
-                result.skip("hidden or collision")
+                result.skip(hidden)
             elif name.startswith(("shadow", "tri shadow")):
                 result.skip("shadow")
             elif markers and name.startswith("tri editormarker"):
@@ -358,7 +366,7 @@ def flatten_model(nif: NifFile) -> FlattenResult:
     for root in nif.roots:
         rec = nif.get(root)
         markers = rec is not None and hasattr(rec, "extra") and _has_marker_string(nif, rec)
-        walk(root, Transform(), {}, False, markers)
+        walk(root, Transform(), {}, "", markers)
     return result
 
 

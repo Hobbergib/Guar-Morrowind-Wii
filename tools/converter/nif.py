@@ -960,6 +960,8 @@ def describe_tree(nif: NifFile) -> list[str]:
                 text += ", vertex colors"
         if getattr(rec, "skin", -1) >= 0:
             text += ", skinned"
+        if getattr(rec, "flags", 0) & 1 and hasattr(rec, "translation"):
+            text += ", hidden"
         for link in getattr(rec, "properties", ()):
             prop = nif.get(link)
             if prop is None:

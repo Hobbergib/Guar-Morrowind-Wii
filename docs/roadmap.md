@@ -158,6 +158,7 @@ A good first step inside this phase: draw **one static model** (for example a ba
 
 - [ ] Load and draw one interior cell (the Census and Excise Office in Seyda Neen) with a free-fly camera.
 - [ ] Basic TEV material setups, vertex lighting, fog.
+- [ ] View-frustum culling per object, using each model's bounding sphere (in the `.gmd` header). The grid test showed the GPU's cost follows the vertices drawn, and a 3x3 exterior holds about 262,000 triangles (median), of which a camera sees roughly a third.
 - [ ] GPU-safe arena resets and cache flushing (Day one items).
 - [ ] **First debug render toggles:**
   - **Textures off:** set TEV to pass vertex color only. Easy.
