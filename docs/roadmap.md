@@ -144,6 +144,8 @@ Everything here speeds up every later phase.
   - [x] Writer and engine reader (`pack.py`, `core/pack.c`): hashed, sorted index; 32-byte-aligned files; records the profile and files; never half-written. `guarconv pack build` packs every static model and its textures; the viewer reads it.
   - [ ] Cells, the merged world records, and the Morrowind.ini values go in as the engine needs them.
 - [ ] **Budget report:** per-cell memory sizes, flagging anything over budget.
+  - [x] Measuring (`guarconv budget`): per cell, the memory of its models and textures (and for exteriors the 3x3 around it), draw calls, and triangles, from the pack; heaviest cells, and `--budget-mb` to flag cells over a limit.
+  - [ ] Budgets set from those numbers, and terrain and actors counted once they convert.
 - [ ] **Debug pack option:** also emit line-list versions of meshes for wireframe mode (see Phase 3).
 
 **Done when:** the converter turns a real Morrowind install into a pack file and prints a budget report.

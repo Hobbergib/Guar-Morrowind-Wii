@@ -612,6 +612,26 @@ def write_gmd(model: GxModel) -> bytes:
     return bytes(out)
 
 
+def gmd_summary(data: bytes, name: str = "<gmd>") -> tuple[int, int, list[str]]:
+    """A .gmd file's batch count, triangle count, and texture names, read
+    from its header and tables only (quick, for reports)."""
+    if len(data) < GMD_HEADER_SIZE or data[:4] != GMD_MAGIC:
+        raise MeshError(f"{name}: not a .gmd file")
+    fields = GMD_HEADER.unpack_from(data)
+    num_batches, num_textures = fields[2], fields[3]
+    triangles = 0
+    for b in range(num_batches):
+        triangles += GMD_BATCH.unpack_from(data, GMD_HEADER_SIZE + GMD_BATCH.size * b)[3]
+    pos = GMD_HEADER_SIZE + GMD_BATCH.size * num_batches
+    pos += -pos % 32
+    textures = []
+    for _ in range(num_textures):
+        n = data[pos]
+        textures.append(data[pos + 1 : pos + 1 + n].decode("latin-1"))
+        pos += 1 + n
+    return num_batches, triangles, textures
+
+
 def read_gmd(data: bytes, name: str = "<gmd>") -> GxModel:
     """Reads a .gmd file back, decoding the display lists (for previews and
     tests)."""

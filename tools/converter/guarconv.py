@@ -34,6 +34,7 @@ from pathlib import Path, PureWindowsPath
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+import budget  # noqa: E402
 import ini  # noqa: E402
 from bsa import BsaArchive, BsaError, normalize_name  # noqa: E402
 from esm import (  # noqa: E402
@@ -1214,6 +1215,84 @@ def cmd_pack_list(args: argparse.Namespace) -> int:
     return 0
 
 
+# ---- budget ------------------------------------------------------------------------
+
+WATCH_CELLS = ("vivec", "balmora", "ald-ruhn")  # the heavy cells soul.md names
+
+
+def cmd_budget(args: argparse.Namespace) -> int:
+    """What each cell costs the Wii: memory, draw calls, triangles."""
+    resolved = resolve_game(args)
+    reader = PackReader(args.pack)
+    info = reader.read(INFO_NAME).decode("utf-8") if reader.find(INFO_NAME) else ""
+    if f"profile: {resolved.profile.name}\n" not in info:
+        print(f"warning: {args.pack} wasn't built from profile {resolved.profile.name}")
+    world = merge([ContentFile.load(p) for p in resolved.content])
+    cells = budget.cell_costs(world, reader, _cell_label)
+
+    interiors = [c for c in cells if c.key[1] == "int"]
+    exteriors = [c for c in cells if c.key[1] == "ext"]
+    refs = sum(c.refs for c in cells)
+    print(
+        f"{len(cells)} cells ({len(interiors)} interiors, {len(exteriors)} exteriors), "
+        f"{refs} placed objects: {sum(c.drawn for c in cells)} drawn, "
+        f"{sum(c.not_converted for c in cells)} not converted yet (creatures, NPCs, effects), "
+        f"{sum(c.no_model for c in cells)} without a model (leveled lists, markers)"
+    )
+    print("Not counted yet: terrain, and the objects that aren't converted.")
+
+    def stats(title, values, fmt=str):
+        print(
+            f"  {title:<34} median {fmt(budget.percentile(values, 0.5)):>9}   "
+            f"90% {fmt(budget.percentile(values, 0.9)):>9}   max {fmt(max(values, default=0)):>9}"
+        )
+
+    print("Per cell:")
+    stats("interior memory", [c.memory for c in interiors], human_size)
+    stats("exterior memory, 3x3 around it", [c.memory_3x3 for c in exteriors], human_size)
+    stats("draw calls", [c.draw_calls for c in cells])
+    stats("triangles", [c.triangles for c in cells])
+
+    def table(title, rows, value):
+        print(title)
+        for c in rows[: args.top]:
+            print(
+                f"  {value(c):>9}  {c.draw_calls:>5} draws {c.triangles:>7} tris  {c.label:<44} "
+                f"{c.command}"
+            )
+
+    table(
+        "Heaviest interiors (memory):",
+        sorted(interiors, key=lambda c: -c.memory),
+        lambda c: human_size(c.memory),
+    )
+    table(
+        "Heaviest exteriors (memory of the 3x3 around them):",
+        sorted(exteriors, key=lambda c: -c.memory_3x3),
+        lambda c: human_size(c.memory_3x3),
+    )
+    table(
+        "Most draw calls:",
+        sorted(cells, key=lambda c: -c.draw_calls),
+        lambda c: human_size(c.memory_3x3 or c.memory),
+    )
+    watched = [c for c in cells if c.label.lower().startswith(WATCH_CELLS)]
+    table(
+        "Cells to watch (soul.md: Vivec, Balmora, Ald-ruhn), heaviest first:",
+        sorted(watched, key=lambda c: -(c.memory_3x3 or c.memory)),
+        lambda c: human_size(c.memory_3x3 or c.memory),
+    )
+
+    if args.budget_mb:
+        limit = args.budget_mb * 1024 * 1024
+        over = [c for c in cells if (c.memory_3x3 or c.memory) > limit]
+        print(f"Over {args.budget_mb} MB: {len(over)} cells")
+        for c in sorted(over, key=lambda c: -(c.memory_3x3 or c.memory))[: args.top]:
+            print(f"  {human_size(c.memory_3x3 or c.memory):>9}  {c.label}")
+        return 1 if over else 0
+    return 0
+
+
 def _add_game_args(p: argparse.ArgumentParser, writes: bool = False) -> None:
     p.add_argument(
         "--data",
@@ -1339,6 +1418,19 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("file")
     p.add_argument("match", nargs="?", help="only names containing this")
     p.set_defaults(func=cmd_pack_list)
+
+    p = sub.add_parser("budget", help="what each cell costs the Wii: memory, draw calls, triangles")
+    p.add_argument(
+        "--pack", default="converted/data/guar.pak", help="the pack (pack build) to measure"
+    )
+    p.add_argument(
+        "--top", type=int, default=10, metavar="N", help="cells to list per table (default 10)"
+    )
+    p.add_argument(
+        "--budget-mb", type=float, metavar="MB", help="flag cells needing more than this"
+    )
+    _add_game_args(p)
+    p.set_defaults(func=cmd_budget)
 
     prof = sub.add_parser("profile", help="choose which game files and mods a build uses")
     prof_sub = prof.add_subparsers(dest="profile_command", required=True)

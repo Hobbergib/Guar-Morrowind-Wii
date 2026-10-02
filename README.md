@@ -376,6 +376,9 @@ python3 tools/converter/guarconv.py pack build
 python3 tools/converter/guarconv.py pack info converted/data/guar.pak
 python3 tools/converter/guarconv.py pack list converted/data/guar.pak barrel
 
+# What each cell costs the Wii (needs the pack): memory, draw calls, triangles
+python3 tools/converter/guarconv.py budget
+
 # Convert models for the Wii (see "Model viewer"), and preview one as a PNG
 python3 tools/converter/guarconv.py mesh convert --out converted/data "o\\contain_barrel_01.nif"
 python3 tools/converter/guarconv.py mesh preview converted/data/meshes/o/contain_barrel_01.gmd converted/barrel.png
