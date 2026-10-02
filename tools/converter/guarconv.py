@@ -767,11 +767,18 @@ def cmd_mesh_convert(args: argparse.Namespace) -> int:
     converted: list[str] = []
     status = 0
     for name in args.models:
-        game_path = model_game_path(name, vfs)
-        nif = read_nif(vfs.read(game_path), game_path)
-        flat = flatten_model(nif)
         missing: list[str] = []
-        model = build_model(flat, functools.partial(_output_texture_path, vfs=vfs, missing=missing))
+        try:
+            game_path = model_game_path(name, vfs)
+            flat = flatten_model(read_nif(vfs.read(game_path), game_path))
+            model = build_model(
+                flat, functools.partial(_output_texture_path, vfs=vfs, missing=missing)
+            )
+        except (OSError, NifError, MeshError) as e:
+            # Keep going, so one wrong name doesn't lose the others.
+            print(f"error: {name}: {e}" if name not in str(e) else f"error: {e}")
+            status = 1
+            continue
         rel = gtx_path(game_path)[: -len(".gtx")] + ".gmd"
         target = out_dir / rel
         target.parent.mkdir(parents=True, exist_ok=True)
