@@ -93,7 +93,7 @@ The user's selections are saved as a new profile.
 
 ---
 
-## Phase 1: Developer tooling (M) ← next
+## Phase 1: Developer tooling (M) ← nearly done
 
 Everything here speeds up every later phase.
 
@@ -104,10 +104,10 @@ Everything here speeds up every later phase.
   - [ ] Flush from a crash handler.
   - [x] Mirrored to stdout (Dolphin's log, category OSReport) and to the debug console.
 - [x] **Debug text.** A tiny built-in bitmap font (public-domain font8x8, embedded in the binary). The real font system comes in Phase 6.
-- [ ] **Debug overlay.**
+- [x] **Debug overlay** (`gfx/debugoverlay.c`).
   - [x] Frame time (CPU, GPU wait, worst frame, missed refreshes) as text and a bar.
-  - [ ] Arena usage and high-water marks, draw call count, current cell, and active storage device.
-  - [ ] Toggled with a button combo instead of always on.
+  - [x] Arena usage and high-water marks, draw call count, and active storage device. (Current cell comes with cells, Phase 4.)
+  - [x] Toggled with a button combo (Z + D-pad Down, 1 + 2, ZL + ZR) or `debug.overlay`, remembered in settings.cfg.
 - [ ] **Settings registry and file.** The registry described above, saved as a plain-text INI-style `settings.cfg` that can be edited on a PC. No menu yet; debug toggles can be flipped from the file or a button combo.
   - [x] Registry (`core/settings.c`): swing, pointer, look, and stick settings registered.
   - [x] Saving and loading `settings.cfg` (`core/settingsfile.c`): only changed settings are written; saved after every change from the console, through a temporary file.
@@ -121,7 +121,7 @@ Everything here speeds up every later phase.
 - [ ] **Continuous integration.**
   - [x] Builds the Wii engine with devkitPro's Docker image.
   - [x] Runs the converter tests and PC-side engine tests on Linux, and checks formatting.
-  - [ ] Runs the converter tests on Windows and macOS too.
+  - [x] Runs the converter tests on Windows and macOS too.
 
 **Done when:** a run produces a readable log file on both SD and USB, and the overlay shows live stats.
 

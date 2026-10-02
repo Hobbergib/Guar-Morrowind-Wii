@@ -211,8 +211,12 @@ After a run, `make sdlog` shows the log from the card (`guar/logs/guar.log`).
 - A blue square you can move.
 - The Wii Remote cursor.
 - A look indicator in the bottom-right corner.
-- How many reports per second the Wii Remote is sending (about 100 on a Wii, 200 in Dolphin). If the pointer ever feels laggy, check this number: a low one means the remote's data is arriving late.
-- A frame-time bar in the bottom-left corner:
+- The debug overlay in the bottom-left corner. Show or hide it with **Z + D-pad Down** (GameCube), **1 + 2** (Wii Remote), or **ZL + ZR** (Classic); the choice is remembered.
+  - the build version and which storage device is in use
+  - memory arenas: how much is used, of how much, and the most ever used
+  - draw calls per frame, and how many reports per second the Wii Remote is sending (about 100 on a Wii, 200 in Dolphin; a low number means its data is arriving late)
+  - CPU and GPU time per frame, the worst frame, and missed frames
+- A frame-time bar at the bottom of the overlay:
   - blue is CPU time, orange is time waiting for the GPU
   - the white tick is the 60 fps budget, the gold tick the 30 fps budget
   - a thin white line marks the worst frame of the last second

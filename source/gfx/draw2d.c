@@ -27,8 +27,19 @@ static void use_color_mode(void)
     s_mode = MODE_COLOR;
 }
 
+/* Counted per frame; the previous frame's count is what the overlay shows. */
+static u32 s_draw_calls, s_last_draw_calls;
+
+u32 draw2d_draw_calls(void)
+{
+    return s_last_draw_calls;
+}
+
 void draw2d_begin(void)
 {
+    s_last_draw_calls = s_draw_calls;
+    s_draw_calls = 0;
+
     /* In 16:9 the same 480 lines span a wider area, so widen the canvas. */
     s_extra_x = video_is_widescreen() ? (UI_HEIGHT * 16.0f / 9.0f - UI_WIDTH) * 0.5f : 0.0f;
 
@@ -75,6 +86,7 @@ f32 draw2d_right(void)
 void draw2d_rect(f32 x, f32 y, f32 w, f32 h, GXColor c)
 {
     use_color_mode();
+    s_draw_calls++;
     GX_Begin(GX_QUADS, GX_VTXFMT0, 4);
     GX_Position2f32(x, y);
     GX_Color4u8(c.r, c.g, c.b, c.a);
@@ -111,11 +123,18 @@ void draw2d_bind_texture(GXTexObj *texture)
     s_mode = MODE_TEXTURE;
 }
 
-void draw2d_textured_rect(f32 x, f32 y, f32 w, f32 h, f32 u0, f32 v0, f32 u1, f32 v1, GXColor c)
+/* Textured quads in one draw call: begin with how many, emit each, end. */
+bool draw2d_textured_begin(int count)
 {
-    if (s_mode != MODE_TEXTURE)
-        return; /* nothing bound since the last untextured draw */
-    GX_Begin(GX_QUADS, GX_VTXFMT1, 4);
+    if (s_mode != MODE_TEXTURE || count <= 0)
+        return false; /* nothing bound since the last untextured draw */
+    s_draw_calls++;
+    GX_Begin(GX_QUADS, GX_VTXFMT1, (u16)(4 * count));
+    return true;
+}
+
+void draw2d_textured_quad(f32 x, f32 y, f32 w, f32 h, f32 u0, f32 v0, f32 u1, f32 v1, GXColor c)
+{
     GX_Position2f32(x, y);
     GX_Color4u8(c.r, c.g, c.b, c.a);
     GX_TexCoord2f32(u0, v0);
@@ -128,5 +147,17 @@ void draw2d_textured_rect(f32 x, f32 y, f32 w, f32 h, f32 u0, f32 v0, f32 u1, f3
     GX_Position2f32(x, y + h);
     GX_Color4u8(c.r, c.g, c.b, c.a);
     GX_TexCoord2f32(u0, v1);
+}
+
+void draw2d_textured_end(void)
+{
     GX_End();
+}
+
+void draw2d_textured_rect(f32 x, f32 y, f32 w, f32 h, f32 u0, f32 v0, f32 u1, f32 v1, GXColor c)
+{
+    if (!draw2d_textured_begin(1))
+        return;
+    draw2d_textured_quad(x, y, w, h, u0, v0, u1, v1, c);
+    draw2d_textured_end();
 }

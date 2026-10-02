@@ -21,6 +21,10 @@
 
 void draw2d_begin(void);
 
+/* Draw calls (GX_Begin) issued during the previous frame, for the debug
+ * overlay. Every rectangle and text glyph is one. */
+u32 draw2d_draw_calls(void);
+
 f32 draw2d_left(void);
 f32 draw2d_right(void);
 
@@ -33,5 +37,13 @@ void draw2d_rect_outline(f32 x, f32 y, f32 w, f32 h, f32 thickness, GXColor colo
 void draw2d_bind_texture(GXTexObj *texture);
 void draw2d_textured_rect(f32 x, f32 y, f32 w, f32 h, f32 u0, f32 v0, f32 u1, f32 v1,
                           GXColor color);
+
+/* Many textured quads in one draw call, which is much cheaper than one
+ * draw2d_textured_rect() each: draw2d_textured_begin(count), then exactly
+ * count draw2d_textured_quad() calls, then draw2d_textured_end(). begin
+ * returns false (draw nothing) when no texture is bound or count is 0. */
+bool draw2d_textured_begin(int count);
+void draw2d_textured_quad(f32 x, f32 y, f32 w, f32 h, f32 u0, f32 v0, f32 u1, f32 v1, GXColor c);
+void draw2d_textured_end(void);
 
 #endif

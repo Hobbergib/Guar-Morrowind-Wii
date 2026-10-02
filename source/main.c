@@ -17,7 +17,8 @@
  *   - a charge bar in the status text while Attack is held
  *   - a look indicator in the bottom-right corner (C-stick, Classic right
  *     stick, or pointing the Wii Remote toward the screen edges)
- *   - a frame-time bar in the bottom-left corner (see gfx/perfbar.h)
+ *   - the debug overlay in the bottom-left corner (gfx/debugoverlay.h):
+ *     build, storage, arenas, draw calls, frame times, and the frame-time bar
  *   - the debug console (core/console.h) over the top of the screen when
  *     opened with ` or F1 on a USB keyboard
  * Exit: HOME on a Wii Remote/Classic, or Start+Z on a GameCube controller.
@@ -39,9 +40,9 @@
 #include "core/settingsfile.h"
 #include "core/storage.h"
 #include "gfx/consoleview.h"
+#include "gfx/debugoverlay.h"
 #include "gfx/debugtext.h"
 #include "gfx/draw2d.h"
-#include "gfx/perfbar.h"
 #include "gfx/video.h"
 #include "input/input.h"
 #include "input/keyboard.h"
@@ -205,20 +206,6 @@ static void draw_status(const SwingEvent *last_attack)
                      s_motion_peak[0], s_motion_peak[2]);
     y += LINE_HEIGHT + 4.0f;
     draw_charge_bar(TEXT_X, y);
-
-    const FrameTimes *t = frametime_get();
-    const char *device = storage_device();
-    debugtext_printf(TEXT_X, PERFBAR_Y - 58.0f, 1, k_text_dim, "Build %s   Storage: %s",
-                     buildinfo_version(),
-                     device ? device : "none (settings and logs aren't saved)");
-    if (remote != INPUT_DEVICE_NONE)
-        debugtext_printf(TEXT_X, PERFBAR_Y - 44.0f, 1, k_text_dim, "Wii Remote: %d reports/s",
-                         input_wiimote_reports_per_second());
-    debugtext_draw(TEXT_X, PERFBAR_Y - 30.0f, 1, k_text_dim,
-                   "Exit: HOME (Enter key in Dolphin) or Start+Z on GameCube");
-    debugtext_printf(TEXT_X, PERFBAR_Y - 16.0f, 1, k_text_dim,
-                     "CPU %.2f ms  GPU %.2f ms  worst %.2f ms  missed %d", t->cpu_ms, t->gpu_ms,
-                     t->worst_busy_ms, t->missed);
 }
 
 /* Shows the most recent attack, fading out over ATTACK_FLASH_FRAMES. */
@@ -284,6 +271,7 @@ int main(int argc, char **argv)
 
     input_init();
     keyboard_init();
+    debugoverlay_init();
     settingsfile_load(); /* after every module has registered its settings */
     log_flush();
     frametime_init(video_refresh_hz());
@@ -291,6 +279,7 @@ int main(int argc, char **argv)
     /* Per-frame scratch memory, reset every frame. */
     Arena frame_arena;
     arena_init(&frame_arena, "frame", memalign(32, FRAME_ARENA_SIZE), FRAME_ARENA_SIZE);
+    debugoverlay_track_arena(&frame_arena);
 
     f32 px = UI_WIDTH * 0.5f, py = UI_HEIGHT * 0.5f;
     const f32 player_size = 40.0f, speed = 5.0f;
@@ -303,6 +292,7 @@ int main(int argc, char **argv)
         arena_reset(&frame_arena);
         input_update();
         keyboard_update();
+        debugoverlay_update();
 
         if (input_pressed(ACTION_SYSTEM_EXIT))
             break;
@@ -343,7 +333,9 @@ int main(int argc, char **argv)
         draw_device_tiles();
         draw_status(&last_attack);
         draw_look_indicator();
-        perfbar_draw(TEXT_X, PERFBAR_Y);
+        f32 overlay_top = debugoverlay_draw(TEXT_X, PERFBAR_Y + 14.0f);
+        debugtext_draw(TEXT_X, overlay_top - 14.0f, 1, k_text_dim,
+                       "Exit: HOME (Enter key in Dolphin) or Start+Z on GameCube");
         draw_attack_flash(&last_attack, attack_flash);
 
         draw2d_rect(px, py, player_size, player_size,

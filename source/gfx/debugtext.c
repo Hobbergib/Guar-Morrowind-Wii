@@ -48,8 +48,25 @@ void debugtext_init(void)
     GX_InvalidateTexAll();
 }
 
+static int glyph_index(char ch)
+{
+    int c = (unsigned char)ch;
+    if (c < DEBUGFONT_FIRST || c >= DEBUGFONT_FIRST + DEBUGFONT_GLYPHS)
+        c = '?';
+    return c - DEBUGFONT_FIRST;
+}
+
+/* One draw call per string: count the visible glyphs, then send them all. */
 static void draw_glyphs(f32 x, f32 y, f32 size, GXColor color, const char *text)
 {
+    int visible = 0;
+    for (const char *p = text; *p; p++) {
+        if (*p != ' ' && *p != '\n')
+            visible++;
+    }
+    if (!draw2d_textured_begin(visible))
+        return;
+
     const f32 du = 8.0f / ATLAS_WIDTH, dv = 8.0f / ATLAS_HEIGHT;
     f32 cx = x;
 
@@ -59,17 +76,15 @@ static void draw_glyphs(f32 x, f32 y, f32 size, GXColor color, const char *text)
             y += size;
             continue;
         }
-        int c = (unsigned char)*p;
-        if (c < DEBUGFONT_FIRST || c >= DEBUGFONT_FIRST + DEBUGFONT_GLYPHS)
-            c = '?';
-        int glyph = c - DEBUGFONT_FIRST;
-        if (c != ' ') {
+        if (*p != ' ') {
+            int glyph = glyph_index(*p);
             f32 u = (glyph % ATLAS_COLUMNS) * du;
             f32 v = (glyph / ATLAS_COLUMNS) * dv;
-            draw2d_textured_rect(cx, y, size, size, u, v, u + du, v + dv, color);
+            draw2d_textured_quad(cx, y, size, size, u, v, u + du, v + dv, color);
         }
         cx += size;
     }
+    draw2d_textured_end();
 }
 
 void debugtext_draw(f32 x, f32 y, int scale, GXColor color, const char *text)

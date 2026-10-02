@@ -2,7 +2,7 @@
 
 A short, current snapshot: what's done, what's been measured, where the code differs from the plans, and what needs deciding. Update it after every work session that changes something (see "Reporting back" in [optimizations.md](optimizations.md)). The phases are in [roadmap.md](roadmap.md).
 
-**Current phase:** Phase 1 (developer tooling) is mostly done: settings registry and file, debug console with USB keyboard, logging, and SD/USB storage are in; the debug overlay's extra stats, the overlay toggle, and Windows/macOS CI remain. Phase 0 is done apart from testing the Nunchuk on hardware (it works in Dolphin). Parts of Phase 2 (ESM merge, textures) were built early. Motion controls are parked at "good enough" until MotionPlus support.
+**Current phase:** Phase 1 (developer tooling) is done apart from two deferred pieces: the loader thread and the SD/USB preference setting (both wait for game data), plus a crash-handler log flush. Next is Phase 2, the converter core, leading to the first Morrowind model on screen. Phase 0 is done apart from testing the Nunchuk on hardware (it works in Dolphin). Parts of Phase 2 (ESM merge, textures) were built early. Motion controls are parked at "good enough" until MotionPlus support.
 
 ---
 
@@ -24,6 +24,9 @@ A short, current snapshot: what's done, what's been measured, where the code dif
 - **Log** (`core/log.c`, `core/logfile.c`): levels, categories, a 16 KB buffer, `guar/logs/guar.log` with the previous run kept as `guar.prev.log`, mirrored to the console and Dolphin's log.
 - **Settings file** (`core/settingsfile.c`): `guar/settings.cfg`, changed settings only, loaded at start-up and saved after each change.
 - **Build version** (git hash) on screen and at the top of the log; `make sd` copies to the SD card only when it's mounted and prints the version; `make sdlog` prints the log from the card. Added after a test ran the previous build because the card wasn't mounted when copying.
+- **Debug overlay** (`gfx/debugoverlay.c`): build, storage, arena usage and peaks, draw calls, Wii Remote reports, frame times, and the frame-time bar; toggled with Z + D-pad Down, 1 + 2, or ZL + ZR, and remembered.
+- **Batched debug text:** one draw call per string instead of per character.
+- **CI** also runs the converter tests on Windows and macOS. One test compared paths as text, which would have failed on Windows; it now compares paths.
 - **Diagnostics:** the test scene shows the Wii Remote's reports per second and marks the pointer `(held: swing)` while a swing freezes it.
 - **Frame timer:** CPU time, GPU wait, worst frame in the last second, and missed refreshes, as text and a bar (the "measure from day one" item).
 - **Debug text** from a built-in 8×8 font (one I4 texture, flushed with `DCFlushRange` per the cache-flush Day one rule).
@@ -78,6 +81,9 @@ A short, current snapshot: what's done, what's been measured, where the code dif
 | Test scene CPU time | 0.19–0.20 ms with the console closed (0.15–0.18 ms before the console); about 0.4 ms with the console open, mostly drawing its text | Dolphin (headless build) |
 | Wii Remote reports | About 190 a second | Dolphin (emulated remote) |
 | Settings file and log on an SD card | settings.cfg written after `set`, loaded on the next run (2 settings); guar.log written and rotated to guar.prev.log; log lines in Dolphin's OSReport log. Each settings save took about 60 ms (a hitch of a few frames, acceptable for console use) | Dolphin (headless build, emulated SD card with folder sync) |
+| Start-up with storage | Mount USB (none) 0.12 s, SD 0.10 s; settings loaded by 0.23 s after start | PAL Wii, SD card |
+| Settings saved across a restart | `set swing.start_g 1.6` was still set after exiting and restarting | PAL Wii, SD card |
+| Draw calls in the test scene | 764 per frame with a call per text character; 64 after batching each string. CPU 0.24 → 0.21 ms | Dolphin (headless build) |
 | Keyboard driver start-up | `KEYBOARD_Init` takes under 1 ms and succeeds without a keyboard plugged in | Dolphin (headless build) |
 | GameCube controller, ports 1–4 | All work | PAL Wii |
 | Nunchuk and Classic Controller | Not recognized in Dolphin before the fix; recognized after it, with stick, buttons, and pointer working. The maintainer confirmed all inputs in Dolphin | Dolphin (headless build, emulated attachments; maintainer's Dolphin) |
@@ -120,7 +126,6 @@ PAL Wii, GameCube controller, Wii Remote, an off-brand Wii Remote with MotionPlu
 
 ## Testing requests
 
-1. Swinging while pressing buttons: the pointer should only pause briefly after each swing now.
-2. Settings and log on the Wii's SD card (retest: the last attempt ran the previous build): `set` a value, exit with HOME, restart, and check `changed` still shows it. Then `make sdlog` and send the log.
-3. A USB drive (optional): with a `guar` folder on it, the scene's bottom line should say `Storage: USB`.
-4. The Nunchuk on hardware once it arrives (to finish Phase 0).
+1. The debug overlay on the Wii: hide and show it with 1 + 2 (and Z + D-pad Down on the GameCube controller); after a restart it should stay the way you left it. Note the CPU number and draw calls.
+2. A USB drive (when one is free): with a `guar` folder on it, the overlay should say `Storage USB`.
+3. The Nunchuk on hardware once it arrives (to finish Phase 0).

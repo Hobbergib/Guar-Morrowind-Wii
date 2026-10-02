@@ -390,9 +390,15 @@ class OpenMwCfgTests(TempFiles):
             "content=MyMod.esp\n"
         )
         dirs, content, archives = guarconv.parse_openmw_cfg(cfg)
+        # Compared as Paths so the test also passes on Windows, where Path()
+        # writes these with backslashes.
         self.assertEqual(
-            [str(d) for d in dirs],
-            ["/games/Morrowind/Data Files", '/mods/Rock & Roll/"quoted"', "/home/me/local"],
+            dirs,
+            [
+                Path("/games/Morrowind/Data Files"),
+                Path('/mods/Rock & Roll/"quoted"'),
+                Path("/home/me/local"),
+            ],
         )
         self.assertEqual(content, ["Morrowind.esm", "MyMod.esp"])
         self.assertEqual(archives, ["Morrowind.bsa"])

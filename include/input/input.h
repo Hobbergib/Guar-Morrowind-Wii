@@ -34,8 +34,9 @@ typedef enum InputAction {
     ACTION_UI_DOWN,
     ACTION_UI_LEFT,
     ACTION_UI_RIGHT,
-    ACTION_ATTACK,      /* button attack: hold to charge, release to swing */
-    ACTION_SYSTEM_EXIT, /* development: return to the Homebrew Channel */
+    ACTION_ATTACK,        /* button attack: hold to charge, release to swing */
+    ACTION_DEBUG_OVERLAY, /* development: show or hide the debug overlay */
+    ACTION_SYSTEM_EXIT,   /* development: return to the Homebrew Channel */
     ACTION_COUNT
 } InputAction;
 
