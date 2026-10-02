@@ -44,7 +44,13 @@ static f32 s_load_ms;
 /* Camera: orbits the model's center at a multiple of its radius. */
 static f32 s_yaw, s_pitch, s_distance;
 
+/* Stress test: draw the model grid x grid times ("grid" command), to
+ * measure what each draw call costs on the Wii. */
+#define MAX_GRID 30
+static int s_grid = 1;
+
 static void cmd_view(int argc, char **argv);
+static void cmd_grid(int argc, char **argv);
 
 static void reset_camera(void)
 {
@@ -62,6 +68,8 @@ void modelviewer_init(void)
     arena_init(&s_arena, "viewer", memory, VIEWER_ARENA_SIZE);
     console_add_command("view", "view [n|name]     list models, or show model n or the next match",
                         cmd_view);
+    console_add_command("grid", "grid <n>          draw the model n x n times (draw-call test)",
+                        cmd_grid);
 
     /* The pack lists its models; loose files come with models.txt. */
     const char *list_name = gamedata_from_pack() ? "pack/models.txt" : "models.txt";
@@ -158,6 +166,10 @@ void modelviewer_draw_3d(void)
     guVector center;
     f32 radius;
     model_bounds(&s_model, &center, &radius);
+    /* Copies sit 2.2 radii apart around the model's place; frame them all. */
+    f32 spacing = radius * 2.2f;
+    if (s_grid > 1)
+        radius = spacing * (f32)s_grid * 0.75f;
 
     /* Z is up. Yaw 0 looks along +Y (Morrowind's north). */
     f32 dist = radius * s_distance;
@@ -178,7 +190,13 @@ void modelviewer_draw_3d(void)
     guPerspective(projection, 50.0f, aspect, near, dist + radius * 2.0f);
 
     model_begin(projection, view);
-    model_draw(&s_model, view);
+    f32 first = -0.5f * spacing * (f32)(s_grid - 1);
+    for (int gy = 0; gy < s_grid; gy++) {
+        for (int gx = 0; gx < s_grid; gx++) {
+            guVector at = { first + spacing * (f32)gx, first + spacing * (f32)gy, 0.0f };
+            model_draw(&s_model, view, &at);
+        }
+    }
     model_end();
 }
 
@@ -203,6 +221,9 @@ void modelviewer_draw_2d(f32 x, f32 y)
             debugtext_printf(x, y + 46.0f, 1, k_warn, "%d textures missing (drawn untextured)",
                              s_model.missing_textures);
     }
+    if (s_grid > 1)
+        debugtext_printf(x, y + 74.0f, 1, k_warn, "Grid test: %d copies, %d draw calls",
+                         s_grid * s_grid, s_grid * s_grid * model_batch_count(&s_model));
     if (s_model_count > 1)
         debugtext_draw(x, y + 62.0f, 1, k_text_dim,
                        "Stick: turn   D-pad up/down: zoom   left/right (hold): next model");
@@ -210,6 +231,17 @@ void modelviewer_draw_2d(f32 x, f32 y)
         debugtext_draw(
             x, y + 62.0f, 1, k_text_dim,
             "Stick: turn   D-pad up/down: zoom   (build a pack to page through every model)");
+}
+
+static void cmd_grid(int argc, char **argv)
+{
+    int n = argc > 1 ? atoi(argv[1]) : 1;
+    if (n < 1 || n > MAX_GRID) {
+        console_printf("grid 1 to %d (1 turns it off)", MAX_GRID);
+        return;
+    }
+    s_grid = n;
+    console_printf("drawing %d copies: %d draw calls", n * n, n * n * model_batch_count(&s_model));
 }
 
 static void cmd_view(int argc, char **argv)

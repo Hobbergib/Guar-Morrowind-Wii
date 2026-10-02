@@ -10,6 +10,7 @@
  *                                            keep going)
  * The console command "view" lists models near the current one; "view <n>"
  * shows one, and "view <text>" the next one whose name contains the text.
+ * "grid <n>" draws the model n x n times, to measure what a draw call costs.
  *
  * Memory: the model and its textures live in the viewer's arena (8 MB,
  * taken once from the heap at start-up), which is reset whenever another

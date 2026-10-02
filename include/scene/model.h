@@ -14,7 +14,7 @@
  *
  * Drawing:
  *   model_begin(projection, view);   once per frame, before any 2D drawing
- *   model_draw(&model, view);         for each model
+ *   model_draw(&model, view, &pos); for each model (pos NULL: the origin)
  *   model_end();                      restores state the 2D code expects
  *
  * Morrowind is Z-up, and so is world space here.
@@ -55,7 +55,8 @@ u32 model_triangle_count(const Model *model);
 void model_bounds(const Model *model, guVector *center, f32 *radius);
 
 void model_begin(Mtx44 projection, Mtx view);
-void model_draw(const Model *model, Mtx view);
+/* Draws the model with its origin at position (NULL: the world origin). */
+void model_draw(const Model *model, Mtx view, const guVector *position);
 void model_end(void);
 
 /* Display lists called since the last call, which resets the count. The

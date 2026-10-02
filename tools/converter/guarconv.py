@@ -1251,7 +1251,9 @@ def cmd_budget(args: argparse.Namespace) -> int:
     stats("interior memory", [c.memory for c in interiors], human_size)
     stats("exterior memory, 3x3 around it", [c.memory_3x3 for c in exteriors], human_size)
     stats("draw calls", [c.draw_calls for c in cells])
+    stats("exterior draw calls, 3x3", [c.draw_calls_3x3 for c in exteriors])
     stats("triangles", [c.triangles for c in cells])
+    stats("exterior triangles, 3x3", [c.triangles_3x3 for c in exteriors])
 
     def table(title, rows, value):
         print(title)
@@ -1272,10 +1274,13 @@ def cmd_budget(args: argparse.Namespace) -> int:
         lambda c: human_size(c.memory_3x3),
     )
     table(
-        "Most draw calls:",
+        "Most draw calls in one cell:",
         sorted(cells, key=lambda c: -c.draw_calls),
         lambda c: human_size(c.memory_3x3 or c.memory),
     )
+    print("Most draw calls in a 3x3 exterior neighborhood:")
+    for c in sorted(exteriors, key=lambda c: -c.draw_calls_3x3)[: args.top]:
+        print(f"  {c.draw_calls_3x3:>9} draws {c.triangles_3x3:>7} tris  {c.label:<44} {c.command}")
     watched = [c for c in cells if c.label.lower().startswith(WATCH_CELLS)]
     table(
         "Cells to watch (soul.md: Vivec, Balmora, Ald-ruhn), heaviest first:",

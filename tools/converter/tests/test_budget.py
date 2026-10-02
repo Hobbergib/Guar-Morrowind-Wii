@@ -66,6 +66,7 @@ class BudgetTest(unittest.TestCase):
         here = cells[("CELL", "ext", 0, 0)]
         self.assertEqual(here.no_model, 1)
         self.assertEqual(here.memory_3x3, model + texture)  # its neighbor uses the same barrel
+        self.assertEqual(here.draw_calls_3x3, 2)  # its barrel and its neighbor's
         far = cells[("CELL", "ext", 5, 5)]
         self.assertEqual((far.memory, far.memory_3x3), (0, 0))
 

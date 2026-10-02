@@ -318,7 +318,7 @@ static void setup_batch(const Model *m, const GmdBatch *b)
     GX_SetCullMode((b->render_flags & RENDER_TWO_SIDED) ? GX_CULL_NONE : GX_CULL_FRONT);
 }
 
-void model_draw(const Model *m, Mtx view)
+void model_draw(const Model *m, Mtx view, const guVector *position)
 {
     const GmdHeader *h = m->header;
     if (!h)
@@ -327,9 +327,9 @@ void model_draw(const Model *m, Mtx view)
     /* Positions are stored as center + scale x (16-bit value). */
     Mtx model, modelview;
     guMtxScale(model, h->scale, h->scale, h->scale);
-    model[0][3] = h->center[0];
-    model[1][3] = h->center[1];
-    model[2][3] = h->center[2];
+    model[0][3] = h->center[0] + (position ? position->x : 0.0f);
+    model[1][3] = h->center[1] + (position ? position->y : 0.0f);
+    model[2][3] = h->center[2] + (position ? position->z : 0.0f);
     guMtxConcat(view, model, modelview);
     GX_LoadPosMtxImm(modelview, GX_PNMTX0);
     /* Normals are stored unscaled, in model space: only the view turns them. */

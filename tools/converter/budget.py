@@ -10,8 +10,9 @@ For every cell in the merged world, from the objects placed in it:
 * triangles: the same, per placed object.
 
 Exterior cells are loaded 3x3 around the player (see "Streaming" in
-docs/soul.md), so each exterior cell also gets the memory of its 3x3
-neighborhood, with assets shared between cells counted once.
+docs/soul.md), so each exterior cell also gets its 3x3 neighborhood's
+memory (assets shared between cells counted once), draw calls, and
+triangles (all nine drawn, before any culling).
 
 Not counted yet: terrain (LAND), objects whose models don't convert yet
 (skinned creatures and NPCs, particles), and the world records themselves.
@@ -50,6 +51,8 @@ class CellCost:
     triangles: int = 0
     memory: int = 0  # models + textures, each once
     memory_3x3: int = 0  # exterior cells: the 3x3 neighborhood
+    draw_calls_3x3: int = 0  # exterior cells: drawing all nine (no culling)
+    triangles_3x3: int = 0
 
 
 def model_pack_name(model: str) -> str:
@@ -125,6 +128,8 @@ def cell_costs(world, reader: PackReader, label_of) -> list[CellCost]:
                 if near is not None:
                     models_3x3 |= near.models
                     textures_3x3 |= near.textures
+                    cell.draw_calls_3x3 += near.draw_calls
+                    cell.triangles_3x3 += near.triangles
         cell.memory_3x3 = _memory(models_3x3, textures_3x3, sizes)
     return cells
 
