@@ -487,10 +487,15 @@ class DataUsesTests(TempFiles):
         # The exterior has two, so it's listed first.
         self.assertLess(text.index("coe 2 -7"), text.index("coc"))
 
-        with contextlib.redirect_stdout(io.StringIO()):
+        with contextlib.redirect_stdout(io.StringIO()) as report:
             self.assertEqual(
-                guarconv.main(["data", "uses", "--data", str(data), "x\\nothing.nif"]), 1
+                guarconv.main(["data", "uses", "--data", str(data), "x\\ex_trellis_vin.nif"]),
+                1,
             )
+        self.assertIn("never places it", report.getvalue())
+        self.assertIn(
+            "similar names that objects do use: x\\ex_trellis_vine.nif", report.getvalue()
+        )
 
 
 if __name__ == "__main__":

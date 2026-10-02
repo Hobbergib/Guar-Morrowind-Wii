@@ -326,15 +326,22 @@ def cmd_data_uses(args: argparse.Namespace) -> int:
     world = merge([ContentFile.load(p) for p in resolved.content])
     target = _model_key(args.model)
     ids = {}
+    used_models: set[str] = set()
     for key, (rec, _source) in world.records.items():
         # Objects are keyed (type, id); others, like LAND (type, x, y), have no model.
         if len(key) != 2 or not isinstance(key[1], str):
             continue
         model = rec.string("MODL")
-        if model and _model_key(model) == target:
+        if not model:
+            continue
+        used_models.add(_model_key(model))
+        if _model_key(model) == target:
             ids[key[1]] = key[0]
     if not ids:
-        print(f"no object uses {args.model}")
+        print(f"no object uses {args.model}: the game has it but never places it")
+        close = difflib.get_close_matches(target, sorted(used_models), n=8, cutoff=0.6)
+        if close:
+            print("models with similar names that objects do use: " + ", ".join(close))
         return 1
     print(f"{args.model} is used by: " + ", ".join(f"{t} {i}" for i, t in sorted(ids.items())))
 

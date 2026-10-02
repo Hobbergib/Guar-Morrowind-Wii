@@ -139,7 +139,7 @@ A short, current snapshot: what's done, what's been measured, where the code dif
 - MotionPlus and the Nunchuk at the same time: libogc reports MotionPlus as the extension, in the same slot as the Nunchuk (`expansion_t` in `wiiuse.h`). Whether both can be read at once needs research before MotionPlus is planned, since Nunchuk players need both.
 - **Pointer lag after keyboard use (seen once).** Two candidates. (1) Swing settings: a low `swing.start_g` (or changed cooldowns) makes ordinary pointer movement count as swings, and the pointer is held still during each one; a restart resets settings, which fits. (2) libogc's keyboard driver: after a keyboard is unplugged it keeps polling the stale USB handle every 10 ms, and rescans every 3 s; whether that can slow the Wii Remote's Bluetooth traffic inside IOS is unknown. If it happens again, the reports-per-second number (2 would show it as low), `changed` (1), and `keyboard off` (does it recover?) tell them apart.
 - The one-second Wii Remote setup delay is a safe guess. The Nunchuk setup finished within a few frames in Dolphin; on hardware it may differ. If the attachment is ever missed on hardware, lengthen `WIIMOTE_SETUP_FRAMES`.
-- **Settled: the vine trellis's colors come from the model.** Its vine has painted vertex colors from almost pure red (green 0.04, blue 0.02) to white, and its leaves vary too, with no NiVertexColorProperty, so they light ambient and diffuse, as in OpenMW. The PC preview shows the same colors. Most likely a flowering vine; worth a look in OpenMW if anyone finds one in the game.
+- **Settled: the vine trellis's colors come from the model.** Its vine has painted vertex colors from almost pure red (green 0.04, blue 0.02) to white, and its leaves vary too, with no NiVertexColorProperty, so they light ambient and diffuse, as in OpenMW. The PC preview shows the same colors. Most likely a flowering vine. `data uses` finds no object that places this model, so it seems to be an unused asset (being checked).
 - **Settled: the ghost fence blends correctly.** It's drawn with alpha 0.5 and normal blending (`0x00ed`), plus emissive 0.3; a test model with an opaque quad behind a half-transparent one blends correctly in Dolphin. Against the viewer's dark background it looks like a solid light sheet. Its scrolling texture (NiUVController) isn't converted yet.
 - App icon: the maintainer's placeholder is AI-generated from a fan-wiki screenshot of the game, so it stays local (`hbc/icon.png` is git-ignored and `make package` copies it). An original icon is needed before a public release.
 
@@ -153,5 +153,5 @@ PAL Wii, GameCube controller, Wii Remote, an off-brand Wii Remote with MotionPlu
 
 ## Testing requests
 
-1. `data uses` on the vine trellis, and a look at it in OpenMW to compare its colors.
+1. `data uses` on the vine trellis (unused?) and on the barrel (a known used model), to confirm the matching.
 2. The Nunchuk on hardware once it arrives (to finish Phase 0).
