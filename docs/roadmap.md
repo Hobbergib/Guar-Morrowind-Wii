@@ -137,7 +137,7 @@ Everything here speeds up every later phase.
 - [ ] **NIF reader** → flattened, quantized display lists (16-bit fixed-point positions, 8-bit normals, one display list per material).
   - [x] Reader for every record type Morrowind uses (`nif.py`, ported from OpenMW), with `mesh check` and `mesh info`.
   - [x] All of the game's models read to the last byte (`mesh check` on real data: 7,481 files, 0 failures).
-  - [x] Flatten the scene graph and write display lists (`mesh.py`, `.gmd` files): static shapes, with materials, in `mesh convert` and `mesh check`.
+  - [x] Flatten the scene graph and write display lists (`mesh.py`, `.gmd` files): static shapes, with materials, as triangle strips, in `mesh convert` and `mesh check`.
   - [ ] Skinned meshes (in batches of up to 10 bones), particles, billboards, and animated nodes.
 - [x] **DDS → Wii textures** with mipmaps and a size cap: CMPR for opaque textures and cut-outs, RGB5A3 for smooth alpha. All 6,245 of the game's textures convert.
 - [ ] **Pack file writer** with an index. The pack records the load order it was built from. Today's per-texture `.gtx` files become entries in it.

@@ -64,6 +64,7 @@ Ranked roughly by expected payoff.
 
 ### Draw calls and geometry
 
+- **Proven (GameCube practice): triangle strips.** GX has no cache of transformed vertices, so it transforms and lights every vertex in a display list; triangle lists send three per triangle, strips about one. *Done in the converter, after the grid test on the Wii showed the GPU's frame time follows triangle count (about 0.12 µs per triangle with lists) and barely notices draw calls.*
 - **Adapted: merge NPC body parts.** Morrowind NPCs are assembled from separate parts (head, hair, chest, hands, armor pieces). Merge them into one skinned mesh at cell load, into the cell's arena. Big draw-call savings in crowds (Balmora, Vivec).
 - **Proven: shared animations.** All humanoid NPCs share the same base animation files. Load them once into a permanent pool, never per NPC.
 - **Experimental: precomputed visibility for interiors.** Quake-style potentially visible sets computed offline. Interiors are enclosed rooms and corridors, so each room draws only the rooms visible from it. Could be a big win in Vivec cantons and Daedric ruins.

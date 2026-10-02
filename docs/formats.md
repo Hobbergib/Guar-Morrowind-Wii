@@ -96,7 +96,7 @@ A position's model-space value is `center + scale × p`, so the engine puts `tra
 
 ### Display lists
 
-Each batch's list is a series of `GX_TRIANGLES` commands for vertex format 2 (byte `0x92`, then a u16 vertex count, at most 65,535), padded with `GX_NOP` (0x00) to a multiple of 32 bytes. Every vertex is a run of u16 indices (`GX_INDEX16`) in GX's attribute order: position, then normal, color, and texture coordinate if the batch has them. Front faces are counterclockwise, as in the NIF files.
+Each batch's list is a series of `GX_TRIANGLESTRIP` commands (byte `0x9A`: strip, vertex format 2), then `GX_TRIANGLES` commands (`0x92`) for the triangles no strip took, each followed by a u16 vertex count (at most 65,535), padded with `GX_NOP` (0x00) to a multiple of 32 bytes. Strips follow GX's order: triangle k is vertices k, k+1, k+2, with every odd triangle's winding flipped, so all keep the original front face. The converter joins triangles into strips because GX transforms every vertex it's sent; a strip of n triangles sends n + 2 vertices instead of 3n. Files written before strips (lists only) are still valid. Every vertex is a run of u16 indices (`GX_INDEX16`) in GX's attribute order: position, then normal, color, and texture coordinate if the batch has them. Front faces are counterclockwise, as in the NIF files.
 
 Before `GX_CallDispList`, set the vertex descriptor to match the batch (`GX_SetVtxDesc(GX_VA_POS, GX_INDEX16)` and so on; `GX_NONE` for attributes the batch lacks), the arrays with `GX_SetArray`, and `GX_VTXFMT2`'s attribute formats.
 

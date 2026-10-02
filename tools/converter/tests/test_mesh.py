@@ -19,6 +19,7 @@ from mesh import (  # noqa: E402
     ATTR_UV,
     GMD_HEADER_SIZE,
     GX_TRIANGLES,
+    GX_TRIANGLESTRIP,
     GX_VTXFMT,
     RENDER_NO_DEPTH_WRITE,
     RENDER_TWO_SIDED,
@@ -29,8 +30,10 @@ from mesh import (  # noqa: E402
     build_model,
     display_list,
     flatten_model,
+    gmd_vertices_sent,
     read_gmd,
     shape_triangles,
+    triangle_strips,
     uv_frac_for,
     write_gmd,
 )
@@ -338,16 +341,87 @@ class BuildTest(unittest.TestCase):
             build_model(flatten_model(read_nif(nif([("NiNode", node("Root"))]))))
 
 
+def canonical(corners: list) -> list[tuple]:
+    """Triangles from a flat corner list, each rotated to start at its
+    smallest vertex (keeping its winding), sorted: equal for the same
+    triangles in any order."""
+    out = []
+    for i in range(0, len(corners), 3):
+        t = corners[i : i + 3]
+        k = t.index(min(t))
+        out.append(tuple(t[k:] + t[:k]))
+    return sorted(out)
+
+
+def strip_triangles(strip: list) -> list:
+    """A strip unrolled the way GX draws it: odd triangles flipped."""
+    out = []
+    for k in range(len(strip) - 2):
+        a, b, c = strip[k : k + 3]
+        out.extend((a, b, c) if k % 2 == 0 else (b, a, c))
+    return out
+
+
+def quad_grid(n: int) -> list[tuple]:
+    """n x n quads, two counterclockwise triangles each."""
+    triangles = []
+    for y in range(n):
+        for x in range(n):
+            a, b = y * (n + 1) + x, y * (n + 1) + x + 1
+            c, d = a + n + 1, b + n + 1
+            triangles += [(a, b, d), (a, d, c)]
+    return triangles
+
+
+class StripTest(unittest.TestCase):
+    def test_grid_becomes_strips(self):
+        triangles = quad_grid(8)
+        strips, singles = triangle_strips(triangles)
+        drawn = [v for strip in strips for v in strip_triangles(strip)]
+        drawn += [v for t in singles for v in t]
+        # Every triangle exactly once, facing the same way.
+        self.assertEqual(canonical(drawn), canonical([v for t in triangles for v in t]))
+        sent = sum(len(s) for s in strips) + 3 * len(singles)
+        self.assertLess(sent, 1.5 * len(triangles))  # instead of 3 per triangle
+
+    def test_unconnected_triangles_stay_single(self):
+        strips, singles = triangle_strips([(0, 1, 2), (3, 4, 5)])
+        self.assertEqual((strips, singles), ([], [(0, 1, 2), (3, 4, 5)]))
+
+    def test_opposite_winding_not_joined(self):
+        # Sharing an edge but facing opposite ways: a strip would flip one.
+        strips, singles = triangle_strips([(0, 1, 2), (0, 1, 3)])
+        self.assertEqual(strips, [])
+        self.assertEqual(len(singles), 2)
+
+    def test_quad(self):
+        strips, singles = triangle_strips([(0, 1, 2), (0, 2, 3)])
+        self.assertEqual(singles, [])
+        self.assertEqual(len(strips), 1)
+        self.assertEqual(canonical(strip_triangles(strips[0])), [(0, 1, 2), (0, 2, 3)])
+
+
 class FileTest(unittest.TestCase):
     def test_display_list_layout(self):
         model = build_model(flatten_model(read_nif(barrel())))
         dl = display_list(model.batches[0])
         self.assertEqual(len(dl) % 32, 0)
-        self.assertEqual(dl[0], GX_TRIANGLES | GX_VTXFMT)
-        self.assertEqual(struct.unpack(">H", dl[1:3])[0], 6)  # two triangles
+        # The quad's two triangles share an edge: one strip of four vertices.
+        self.assertEqual(dl[0], GX_TRIANGLESTRIP | GX_VTXFMT)
+        self.assertEqual(struct.unpack(">H", dl[1:3])[0], 4)
         # Position, normal, and texture coordinate indices per vertex.
-        self.assertEqual(struct.unpack(">3H", dl[3:9]), (0, 0, 0))
-        self.assertEqual(dl[3 + 6 * 6 :], bytes(len(dl) - 39))  # GX_NOP padding
+        first = struct.unpack(">3H", dl[3:9])
+        self.assertEqual(first[1:], (0, 0))
+        self.assertEqual(dl[3 + 4 * 6 :], bytes(len(dl) - 27))  # GX_NOP padding
+        self.assertEqual(gmd_vertices_sent(write_gmd(model)), 4)
+
+    def test_leftover_triangles_in_one_command(self):
+        model = build_model(flatten_model(read_nif(barrel())))
+        batch = model.batches[0]
+        batch.indices = [(0, 0, 0), (1, 0, 0), (2, 0, 0), (0, 0, 0), (3, 0, 0), (2, 0, 0)]
+        dl = display_list(batch)  # the second triangle faces the other way
+        self.assertEqual(dl[0], GX_TRIANGLES | GX_VTXFMT)
+        self.assertEqual(struct.unpack(">H", dl[1:3])[0], 6)
 
     def test_round_trip(self):
         model = build_model(flatten_model(read_nif(barrel())), lambda name: "textures/x.gtx")
@@ -359,7 +433,7 @@ class FileTest(unittest.TestCase):
         self.assertEqual(back.uvs, model.uvs)
         self.assertEqual(back.textures, ["textures/x.gtx"])
         self.assertAlmostEqual(back.scale, model.scale)
-        self.assertEqual(back.batches[0].indices, model.batches[0].indices)
+        self.assertEqual(canonical(back.batches[0].indices), canonical(model.batches[0].indices))
         self.assertEqual(back.batches[0].material.alpha_flags, 0x12ED)
 
     def test_sections_are_32_byte_aligned(self):

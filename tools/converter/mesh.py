@@ -9,6 +9,8 @@ time:
 * Every shape is moved into the model's own space, so nodes disappear.
 * Shapes with the same material are merged into one batch: one GX display
   list per material.
+* Each batch's triangles are joined into strips where they share edges, so
+  the Wii transforms about one vertex per triangle instead of three.
 
 What's left out, following OpenMW's loader (components/nifosg/nifloader.cpp):
 
@@ -50,6 +52,7 @@ GMD_BATCH = struct.Struct(">IIHHBBHBBB4B3B3B3x")  # 32 bytes
 # Models use this vertex format slot; draw2d uses 0 and 1.
 GX_VTXFMT = 2
 GX_TRIANGLES = 0x90
+GX_TRIANGLESTRIP = 0x98
 GX_NOP = 0x00
 MAX_VERTICES_PER_COMMAND = 65535  # a multiple of 3
 
@@ -533,14 +536,80 @@ def _pad32(data: bytearray, fill: int = 0) -> None:
     data.extend(bytes([fill]) * (-len(data) % 32))
 
 
+def triangle_strips(triangles: list[tuple]) -> tuple[list[list], list[tuple]]:
+    """Joins triangles that share edges into strips.
+
+    triangles: (a, b, c) of any hashable vertices, counterclockwise. Returns
+    the strips (vertex lists, at least two triangles each) and the
+    triangles left over. Strips follow GX's order (as OpenGL's): triangle k
+    is s[k], s[k+1], s[k+2], with every odd one's winding flipped, so all
+    keep the original front face.
+
+    Greedy, like the classic SGI stripper: start from the triangle with the
+    fewest neighbors, try its three rotations, keep the longest strip. GX
+    transforms every vertex it's sent (it has no cache of transformed
+    vertices), so a strip of n triangles costs n + 2 vertices instead of
+    3n."""
+    # Directed edge (u, v) -> triangles with that edge, and their third vertex.
+    edges: dict[tuple, list[tuple[int, object]]] = {}
+    for t, (a, b, c) in enumerate(triangles):
+        for u, v, w in ((a, b, c), (b, c, a), (c, a, b)):
+            edges.setdefault((u, v), []).append((t, w))
+
+    used = bytearray(len(triangles))
+
+    def neighbors(t: int) -> int:
+        a, b, c = triangles[t]
+        return sum(len(edges.get(e, ())) for e in ((b, a), (c, b), (a, c)))
+
+    def grow(first: tuple, start: int) -> tuple[list, list[int]]:
+        strip, taken, seen = list(first), [start], {start}
+        while len(strip) < MAX_VERTICES_PER_COMMAND:
+            p, q = strip[-2], strip[-1]
+            # The next triangle is (p, q, w), or (q, p, w) at an odd position.
+            edge = (p, q) if len(strip) % 2 == 0 else (q, p)
+            for t, w in edges.get(edge, ()):
+                if not used[t] and t not in seen:
+                    strip.append(w)
+                    taken.append(t)
+                    seen.add(t)
+                    break
+            else:
+                break
+        return strip, taken
+
+    strips, singles = [], []
+    for start in sorted(range(len(triangles)), key=neighbors):
+        if used[start]:
+            continue
+        a, b, c = triangles[start]
+        strip, taken = max(
+            (grow(rotation, start) for rotation in ((a, b, c), (b, c, a), (c, a, b))),
+            key=lambda found: len(found[0]),
+        )
+        for t in taken:
+            used[t] = 1
+        if len(taken) > 1:
+            strips.append(strip)
+        else:
+            singles.append(triangles[start])
+    return strips, singles
+
+
 def display_list(batch: GxBatch) -> bytes:
-    """GX_TRIANGLES commands with 16-bit indices, padded with GX_NOP."""
+    """GX_TRIANGLESTRIP commands for the batch's strips, then GX_TRIANGLES
+    for the triangles left over, with 16-bit indices, padded with GX_NOP."""
     out = bytearray()
     per_vertex = struct.Struct(">" + "H" * (1 + bin(batch.attributes).count("1")))
-    for start in range(0, len(batch.indices), MAX_VERTICES_PER_COMMAND):
-        chunk = batch.indices[start : start + MAX_VERTICES_PER_COMMAND]
-        out += struct.pack(">BH", GX_TRIANGLES | GX_VTXFMT, len(chunk))
-        for ids in chunk:
+    triangles = [tuple(batch.indices[i : i + 3]) for i in range(0, len(batch.indices), 3)]
+    strips, singles = triangle_strips(triangles)
+    commands = [(GX_TRIANGLESTRIP, strip) for strip in strips]
+    corners = [v for triangle in singles for v in triangle]
+    for start in range(0, len(corners), MAX_VERTICES_PER_COMMAND):
+        commands.append((GX_TRIANGLES, corners[start : start + MAX_VERTICES_PER_COMMAND]))
+    for op, vertices in commands:
+        out += struct.pack(">BH", op | GX_VTXFMT, len(vertices))
+        for ids in vertices:
             out += per_vertex.pack(*ids)
     _pad32(out, GX_NOP)
     return bytes(out)
@@ -632,6 +701,25 @@ def gmd_summary(data: bytes, name: str = "<gmd>") -> tuple[int, int, list[str]]:
     return num_batches, triangles, textures
 
 
+def gmd_vertices_sent(data: bytes, name: str = "<gmd>") -> int:
+    """How many vertices a .gmd file's display lists send to GX."""
+    fields = GMD_HEADER.unpack_from(data)
+    total = 0
+    for b in range(fields[2]):
+        f = GMD_BATCH.unpack_from(data, GMD_HEADER_SIZE + GMD_BATCH.size * b)
+        dl_offset, dl_size, attrs = f[0], f[1], f[4]
+        vertex_size = 2 * (1 + bin(attrs).count("1"))
+        p, end = dl_offset, dl_offset + dl_size
+        while p < end:
+            if data[p] == GX_NOP:
+                p += 1
+                continue
+            (count,) = struct.unpack_from(">H", data, p + 1)
+            total += count
+            p += 3 + count * vertex_size
+    return total
+
+
 def read_gmd(data: bytes, name: str = "<gmd>") -> GxModel:
     """Reads a .gmd file back, decoding the display lists (for previews and
     tests)."""
@@ -693,12 +781,19 @@ def read_gmd(data: bytes, name: str = "<gmd>") -> GxModel:
             if op == GX_NOP:
                 p += 1
                 continue
-            if op != GX_TRIANGLES | GX_VTXFMT:
+            if op not in (GX_TRIANGLES | GX_VTXFMT, GX_TRIANGLESTRIP | GX_VTXFMT):
                 raise MeshError(f"{name}: unexpected display list command {op:#04x}")
             (count,) = struct.unpack_from(">H", data, p + 1)
             p += 3
+            vertices = []
             for _ in range(count):
-                indices.append(struct.unpack_from(f">{per_vertex}H", data, p))
+                vertices.append(struct.unpack_from(f">{per_vertex}H", data, p))
                 p += 2 * per_vertex
+            if op == GX_TRIANGLES | GX_VTXFMT:
+                indices.extend(vertices)
+                continue
+            for k in range(count - 2):
+                a, b, c = vertices[k : k + 3]
+                indices.extend((a, b, c) if k % 2 == 0 else (b, a, c))
         model.batches.append(GxBatch(material, tex, attrs, indices))
     return model

@@ -48,7 +48,14 @@ from esm import (  # noqa: E402
 )
 from install import InstallError, data_files, find_installs, parse_openmw_cfg  # noqa: E402, F401
 from loadorder import LoadOrderError, flatten, merge  # noqa: E402
-from mesh import MeshError, build_model, flatten_model, read_gmd, write_gmd  # noqa: E402
+from mesh import (  # noqa: E402
+    MeshError,
+    build_model,
+    flatten_model,
+    gmd_vertices_sent,
+    read_gmd,
+    write_gmd,
+)
 from nif import (  # noqa: E402
     GEOMETRY_DATA_TYPES,
     NifError,
@@ -657,9 +664,11 @@ def _convert_in_memory(nif) -> dict:
         model = build_model(flat)
     except MeshError as e:
         return {"convert": f"error: {e}"}
+    gmd = write_gmd(model)
     out.update(
         convert="ok",
-        gmd_bytes=len(write_gmd(model)),
+        gmd_bytes=len(gmd),
+        vertices_sent=gmd_vertices_sent(gmd),
         batches=len(model.batches),
         positions=len(model.positions),
         out_triangles=model.triangle_count,
@@ -875,10 +884,15 @@ def _report_conversion(results: list[dict]) -> None:
     if converted:
         nif_bytes = sum(r["bytes"] for r in converted)
         gmd_bytes = sum(r["gmd_bytes"] for r in converted)
+        triangles = sum(r["out_triangles"] for r in converted)
+        sent = sum(r["vertices_sent"] for r in converted)
         print(
             f"    size: {human_size(nif_bytes)} as NIF -> {human_size(gmd_bytes)} as .gmd; "
-            f"{sum(r['batches'] for r in converted)} batches, "
-            f"{sum(r['out_triangles'] for r in converted)} triangles"
+            f"{sum(r['batches'] for r in converted)} batches, {triangles} triangles"
+        )
+        print(
+            f"    vertices sent to the GPU: {sent}, {sent / max(triangles, 1):.2f} per triangle "
+            "(3.00 without strips)"
         )
         big = max(converted, key=lambda r: r["positions"])
         print(f"    most positions in one model: {big['positions']} ({big['name']})")
@@ -977,11 +991,13 @@ def cmd_mesh_convert(args: argparse.Namespace) -> int:
         rel = gtx_path(game_path)[: -len(".gtx")] + ".gmd"
         target = out_dir / rel
         target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_bytes(write_gmd(model))
+        gmd = write_gmd(model)
+        target.write_bytes(gmd)
         converted.append(rel)
         print(
             f"{game_path}: {len(model.batches)} batches, {model.triangle_count} triangles, "
-            f"{len(model.positions)} positions -> {rel} ({human_size(target.stat().st_size)})"
+            f"{len(model.positions)} positions, {gmd_vertices_sent(gmd)} vertices sent "
+            f"-> {rel} ({human_size(len(gmd))})"
         )
         for reason, n in sorted(flat.skipped.items()):
             print(f"  left out: {n} {reason} shapes")
