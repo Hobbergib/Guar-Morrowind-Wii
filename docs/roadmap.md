@@ -336,4 +336,5 @@ New ideas go here with a one-line description. They move into a phase only when 
 - **Crossbows:** aim with the pointer and fire with B. That also works with the Wii Zapper, which is only a shell around a Wii Remote and Nunchuk.
 - **Nunchuk flick** to cast the readied spell.
 - **Shield-bash gesture.**
+- **USB mouse and keyboard controls:** mouselook and WASD with a mouse in one USB port and a keyboard in the other. libogc has a USB mouse driver (`ogc/usbmouse.h`: `MOUSE_Init`, `MOUSE_GetEvent` with relative x/y, wheel, and buttons) next to the keyboard driver the console already uses. Fits the input layer's actions (soul.md), so it's another control scheme rather than new game code; needs hardware testing, as Dolphin doesn't emulate a USB mouse for games.
 - **Repository name:** "Guar" is the codename; the repo is still called Morrowind-Wii. Revisit before any public release.
