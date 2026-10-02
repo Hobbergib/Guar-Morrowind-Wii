@@ -31,6 +31,7 @@
 #include <ogc/lwp_watchdog.h>
 
 #include "core/arena.h"
+#include "core/buildinfo.h"
 #include "core/console.h"
 #include "core/frametime.h"
 #include "core/log.h"
@@ -207,7 +208,8 @@ static void draw_status(const SwingEvent *last_attack)
 
     const FrameTimes *t = frametime_get();
     const char *device = storage_device();
-    debugtext_printf(TEXT_X, PERFBAR_Y - 58.0f, 1, k_text_dim, "Storage: %s",
+    debugtext_printf(TEXT_X, PERFBAR_Y - 58.0f, 1, k_text_dim, "Build %s   Storage: %s",
+                     buildinfo_version(),
                      device ? device : "none (settings and logs aren't saved)");
     if (remote != INPUT_DEVICE_NONE)
         debugtext_printf(TEXT_X, PERFBAR_Y - 44.0f, 1, k_text_dim, "Wii Remote: %d reports/s",
@@ -276,7 +278,7 @@ int main(int argc, char **argv)
     s_start_ticks = gettime();
     SYS_STDIO_Report(true); /* stdout goes to Dolphin's log */
     log_init(seconds_since_start, true);
-    log_info("guar", "starting (built " __DATE__ " " __TIME__ ")");
+    log_info("guar", "starting build %s (" __DATE__ " " __TIME__ ")", buildinfo_version());
     storage_init();
     logfile_start();
 

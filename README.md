@@ -175,9 +175,12 @@ Your Wii needs the **Homebrew Channel**. If it doesn't have it yet, follow <http
 
 **From an SD card** (always works):
 
-1. Run `make package`.
-2. Copy `dist/apps/guar/` onto the SD card as `apps/guar/`, so the card contains `apps/guar/boot.dol` and `apps/guar/meta.xml`. Use a FAT32 card.
-3. Put the card in the Wii, open the Homebrew Channel, and start **Guar**.
+1. Put the card in your PC and open it in the file manager, so it's mounted. Use a FAT32 card.
+2. Run `make sd`. It builds, copies the app to `apps/guar/` on the card, and prints the build version it copied. If your card isn't named `WII`, give its path: `make sd SD=/run/media/$USER/NAME`. (Or run `make package` and copy `dist/apps/guar/` to `apps/guar/` on the card yourself.)
+3. Eject the card in the file manager, put it in the Wii, open the Homebrew Channel, and start **Guar**.
+4. Check the build version at the bottom of the screen matches the one `make sd` printed. If it doesn't, the copy didn't reach the card.
+
+After a run, `make sdlog` shows the log from the card (`guar/logs/guar.log`).
 
 **Over Wi-Fi** (faster for testing changes):
 

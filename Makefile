@@ -9,6 +9,8 @@
 #   make dolphin    build and launch in Dolphin (override with DOLPHIN=...)
 #   make run        build and send to the Homebrew Channel over Wi-Fi (needs WIILOAD)
 #   make package    build dist/apps/guar/ ready to copy to an SD card
+#   make sd         build and copy to the SD card (override with SD=...)
+#   make sdlog      show the log of the last run from the SD card
 #---------------------------------------------------------------------------------
 .SUFFIXES:
 
@@ -16,10 +18,14 @@
 #   make dolphin DOLPHIN="flatpak run org.DolphinEmu.dolphin-emu"
 DOLPHIN ?= dolphin-emu
 
+# Where `make sd` copies the app and `make sdlog` reads the log: the card
+# named WII, where Linux desktops mount it. Override with SD=/path/to/card.
+SD ?= /run/media/$(USER)/WII
+
 # These goals work without devkitPro. When only they are requested, the Wii
 # build setup below is skipped entirely. They are defined at the bottom of
 # the file so none of them becomes the default goal.
-NO_TOOLCHAIN_GOALS := doctor test format format-check
+NO_TOOLCHAIN_GOALS := doctor test format format-check sdlog
 ifneq ($(MAKECMDGOALS),)
 ifeq ($(filter-out $(NO_TOOLCHAIN_GOALS),$(MAKECMDGOALS)),)
 SKIP_WII_BUILD := 1
@@ -90,10 +96,17 @@ export INCLUDE  := $(foreach dir,$(INCLUDES),-iquote $(CURDIR)/$(dir)) \
 
 export LIBPATHS := -L$(LIBOGC_LIB) $(foreach dir,$(LIBDIRS),-L$(dir)/lib)
 
-.PHONY: $(BUILD) clean run dolphin package
+.PHONY: $(BUILD) clean run dolphin package sd
 
+# build/build_version.h holds the git version (like "798e942", plus
+# "-dirty" with uncommitted changes). It's rewritten only when the version
+# changes, so only buildinfo.c recompiles. The game shows it on screen.
 $(BUILD):
 	@[ -d $@ ] || mkdir -p $@
+	@v=$$(git describe --always --dirty 2>/dev/null || echo unknown); \
+	printf '#define GUAR_BUILD_VERSION "%s"\n' "$$v" > $@/build_version.h.new; \
+	cmp -s $@/build_version.h.new $@/build_version.h || mv $@/build_version.h.new $@/build_version.h; \
+	rm -f $@/build_version.h.new
 	@$(MAKE) --no-print-directory -C $(BUILD) -f $(CURDIR)/Makefile
 
 clean:
@@ -116,6 +129,19 @@ package: $(BUILD)
 	@cp hbc/meta.xml dist/apps/$(TARGET)/meta.xml
 	@if [ -f hbc/icon.png ]; then cp hbc/icon.png dist/apps/$(TARGET)/icon.png; fi
 	@echo packaged to dist/apps/$(TARGET)
+
+sd: package
+	@if [ ! -d "$(SD)" ]; then \
+		echo "No SD card at $(SD)."; \
+		echo "Insert it and open it in the file manager so it gets mounted, then try again."; \
+		echo "If it has another name: make sd SD=/run/media/$(USER)/NAME"; \
+		exit 1; \
+	fi
+	@mkdir -p "$(SD)/apps"
+	@cp -r dist/apps/$(TARGET) "$(SD)/apps/"
+	@sync
+	@echo "Copied build $$(cut -d'"' -f2 $(BUILD)/build_version.h) to $(SD)/apps/$(TARGET)."
+	@echo "Eject the card in the file manager before taking it out."
 
 #---------------------------------------------------------------------------------
 else
@@ -166,13 +192,18 @@ $(TOOLS)/.installed: tools/requirements-dev.txt
 	$(TOOLS)/bin/pip install --quiet --requirement tools/requirements-dev.txt
 	@touch $@
 
-.PHONY: doctor test format format-check
+.PHONY: doctor test format format-check sdlog
 doctor:
 	@sh tools/doctor.sh
 
 test:
 	python3 -m unittest discover -s tools/converter/tests
 	$(MAKE) --no-print-directory -C tests/host
+
+sdlog:
+	@if [ -f "$(SD)/guar/logs/guar.log" ]; then cat "$(SD)/guar/logs/guar.log"; \
+	else echo "No log at $(SD)/guar/logs/guar.log. Is the card mounted, and has this build run on the Wii?"; \
+	exit 1; fi
 
 format: $(TOOLS)/.installed
 	$(CLANG_FORMAT) -i $(C_SOURCES)

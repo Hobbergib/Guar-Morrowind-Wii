@@ -23,6 +23,7 @@ A short, current snapshot: what's done, what's been measured, where the code dif
 - **Storage** (`core/storage.c`): mounts the SD card and USB drive, uses the one with a `guar` folder (USB first), and creates the folder on the SD card if neither has it. Safe saves through a temporary file.
 - **Log** (`core/log.c`, `core/logfile.c`): levels, categories, a 16 KB buffer, `guar/logs/guar.log` with the previous run kept as `guar.prev.log`, mirrored to the console and Dolphin's log.
 - **Settings file** (`core/settingsfile.c`): `guar/settings.cfg`, changed settings only, loaded at start-up and saved after each change.
+- **Build version** (git hash) on screen and at the top of the log; `make sd` copies to the SD card only when it's mounted and prints the version; `make sdlog` prints the log from the card. Added after a test ran the previous build because the card wasn't mounted when copying.
 - **Diagnostics:** the test scene shows the Wii Remote's reports per second and marks the pointer `(held: swing)` while a swing freezes it.
 - **Frame timer:** CPU time, GPU wait, worst frame in the last second, and missed refreshes, as text and a bar (the "measure from day one" item).
 - **Debug text** from a built-in 8×8 font (one I4 texture, flushed with `DCFlushRange` per the cache-flush Day one rule).
@@ -120,6 +121,6 @@ PAL Wii, GameCube controller, Wii Remote, an off-brand Wii Remote with MotionPlu
 ## Testing requests
 
 1. Swinging while pressing buttons: the pointer should only pause briefly after each swing now.
-2. Settings and log on the Wii's SD card: `set` a value, exit with HOME, restart, and check `changed` still shows it. Then look on the SD card for `guar/settings.cfg` and `guar/logs/guar.log` and send the log.
+2. Settings and log on the Wii's SD card (retest: the last attempt ran the previous build): `set` a value, exit with HOME, restart, and check `changed` still shows it. Then `make sdlog` and send the log.
 3. A USB drive (optional): with a `guar` folder on it, the scene's bottom line should say `Storage: USB`.
 4. The Nunchuk on hardware once it arrives (to finish Phase 0).

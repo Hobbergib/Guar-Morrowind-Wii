@@ -48,13 +48,16 @@ Use this every time there's a new build to try. The first-time setup (installing
 
    Dolphin only reads input while its game window has focus, so click it first.
 
-7. **Optional: test on your Wii.** Run `make package` and copy `dist/apps/guar/` to `apps/guar/` on the SD card. Or open the Homebrew Channel and use `make run` with `WIILOAD` set (see the README).
+7. **Optional: test on your Wii.** Mount the SD card (open it in the file manager), then run `make sd`. It prints the build version; check the same version is at the bottom of the screen on the Wii, so you know you're testing the new build. Eject the card before taking it out. Or open the Homebrew Channel and use `make run` with `WIILOAD` set (see the README).
+
+   After testing, put the card back in your PC and run `make sdlog` to see the log.
 
 8. **Report back**, in the chat or as a comment on the pull request:
    - what worked, what didn't, and what you tested on (Dolphin, or your Wii with which controllers)
    - screenshots help: press **F9** in Dolphin, and they're saved in `~/.local/share/dolphin-emu/ScreenShots/`
    - if a command failed, paste its **whole** output
-   - for problems on the Wii, `guar/logs/guar.log` from the SD card (or USB drive) helps
+   - the build version from the bottom of the screen
+   - for problems on the Wii, the output of `make sdlog` (the log from the SD card)
 
 ## When a build fails
 
