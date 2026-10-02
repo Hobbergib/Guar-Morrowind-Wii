@@ -132,7 +132,7 @@ Everything here speeds up every later phase.
 - [x] ESM/ESP reader with **load-order merging** from the start. Checked byte for byte against the real Morrowind.esm, Tribunal.esm, and Bloodmoon.esm.
 - [x] **Profiles** as described in "Content policy": vanilla by default, with extra files only when named explicitly. Profile files use OpenMW-style `data=` and `content=` lines, so they're familiar to OpenMW users. Patches are just more `content=` entries. Importing from an existing `openmw.cfg` comes in Phase 11. *(`guarconv profile new/show/list`, `--profile`; the pack will record the profile.)*
 - [x] **Auto-detect the Morrowind install** in common Steam and GOG locations on each OS, with a manual path as the fallback. *(`guarconv data find`; Steam libraries, Flatpak and Snap, the Windows registry, GOG through Heroic, Lutris, and Wine, and openmw.cfg's data folders; `--data` overrides.)*
-- [ ] **Morrowind.ini fallback import**, matching what OpenMW does.
+- [x] **Morrowind.ini fallback import**, matching what OpenMW does. *(`ini.py`, `guarconv ini`: the 573 keys OpenMW's importer copies, typed as OpenMW types them, over OpenMW's defaults. Stored in the pack once it exists.)*
 - [ ] Resolve all record references to indices offline.
 - [ ] **NIF reader** → flattened, quantized display lists (16-bit fixed-point positions, 8-bit normals, one display list per material).
   - [x] Reader for every record type Morrowind uses (`nif.py`, ported from OpenMW), with `mesh check` and `mesh info`.

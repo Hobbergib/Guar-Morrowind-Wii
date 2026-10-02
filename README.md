@@ -335,6 +335,10 @@ python3 tools/converter/guarconv.py esm check "$MW"/*.esm
 python3 tools/converter/guarconv.py plugins merge
 python3 tools/converter/guarconv.py plugins merge --profile my-mods --out converted/merged.esp
 
+# The Morrowind.ini values a build uses (weather, lighting, water, ...)
+python3 tools/converter/guarconv.py ini
+python3 tools/converter/guarconv.py ini Weather_Clear
+
 # Which file or archive provides an asset
 python3 tools/converter/guarconv.py data which "textures\\tx_rock_01.dds"
 

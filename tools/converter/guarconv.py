@@ -34,6 +34,7 @@ from pathlib import Path, PureWindowsPath
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+import ini  # noqa: E402
 from bsa import BsaArchive, BsaError, normalize_name  # noqa: E402
 from esm import (  # noqa: E402
     ContentFile,
@@ -363,6 +364,29 @@ def cmd_data_uses(args: argparse.Namespace) -> int:
         print(f"  {count:>3}  {label:<48} {command}")
     if len(places) > args.limit:
         print(f"  ...and {len(places) - args.limit} more cells")
+    return 0
+
+
+def cmd_ini_show(args: argparse.Namespace) -> int:
+    """The Morrowind.ini values a build will use, as OpenMW imports them."""
+    base, how = data_files(args.data)
+    values, path, from_ini = ini.load(base)
+    if path is None:
+        print(f"no Morrowind.ini next to {base}: using OpenMW's defaults only")
+    else:
+        print(f"{path}: {from_ini} values, plus OpenMW's defaults for the rest")
+    kinds = {int: 0, float: 0, str: 0}
+    for value in values.values():
+        kinds[type(value)] += 1
+    print(
+        f"{len(values)} values: {kinds[int]} whole numbers, {kinds[float]} decimals, "
+        f"{kinds[str]} text"
+    )
+    shown = [k for k in sorted(values) if not args.match or args.match.lower() in k.lower()]
+    for key in shown if (args.all or args.match) else shown[:12]:
+        print(f"  {key} = {values[key]}")
+    if not (args.all or args.match) and len(shown) > 12:
+        print(f"  ...and {len(shown) - 12} more (--all, or a part of a name like Weather_Clear)")
     return 0
 
 
@@ -1117,6 +1141,12 @@ def build_parser() -> argparse.ArgumentParser:
 
     p = data_sub.add_parser("find", help="show where Morrowind is installed")
     p.set_defaults(func=cmd_data_find)
+
+    p = sub.add_parser("ini", help="the Morrowind.ini values a build uses (weather, light, ...)")
+    p.add_argument("match", nargs="?", help="only show values whose name contains this")
+    p.add_argument("--all", action="store_true", help="show every value")
+    p.add_argument("--data", metavar="DIR", help="Morrowind's Data Files folder")
+    p.set_defaults(func=cmd_ini_show)
 
     prof = sub.add_parser("profile", help="choose which game files and mods a build uses")
     prof_sub = prof.add_subparsers(dest="profile_command", required=True)
