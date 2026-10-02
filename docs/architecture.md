@@ -71,6 +71,7 @@ The Wii has 24 MB of fast MEM1 and 64 MB of MEM2, and a single 729 MHz CPU core.
 |---|---|---|
 | Frame arena | MEM1 | Per-frame scratch, reset every frame |
 | Viewer arena | Heap (MEM1), 8 MB, taken once at start-up | The model viewer's current model and textures, reset when it shows another. Development only; the cell slots and asset cache replace it |
+| Pack index | Heap, once when the pack opens | 16 bytes per file (about 180 KB for every model and texture), kept until exit (`core/pack.c`) |
 | Cell slots | MEM1 / MEM2 | One arena per loaded cell: display lists, collision, references |
 | Shared asset cache | MEM2 | Textures and meshes reused across cells, LRU-evicted |
 | UI arena | MEM1 | The currently open menu's widgets and text |
@@ -81,7 +82,7 @@ Hot data (display lists, collision, the actors being processed) goes in MEM1. Bu
 
 ## Engine modules
 
-- `core/`: arenas, the frame timer, the settings registry and file, the debug console, the log, and storage (SD and USB)
+- `core/`: arenas, the frame timer, the settings registry and file, the debug console, the log, storage (SD and USB), and game data (the pack)
 - `gfx/`: video and GX setup, 2D drawing, later the 3D renderer (TEV material setups, fog, EFB-copy effects)
 - `input/`: device polling, action mapping, pointer, last-used-device tracking
 - `scene/`: converted models (`model.c`: loading `.gmd` files and drawing their display lists) and the model viewer page (`modelviewer.c`); later skinning
@@ -188,6 +189,8 @@ Adding a tunable: give the variable a home in its module, then register it with 
 **Settings file** (`core/settingsfile.c`): `guar/settings.cfg`, loaded after every module has registered its settings. Only settings that differ from their defaults are written, so improved defaults reach players who never changed them. It's saved after every change from the console, through a temporary file that's then swapped in.
 
 ## Storage and logging
+
+**Game data** (`core/gamedata.c`): converted files come from the pack, `guar/data/guar.pak` (`core/pack.c`, format in [formats.md](formats.md)), or from loose files in `guar/data` when there's no pack. The pack's index is read once; each file is then one seek and one read.
 
 **Storage** (`core/storage.c`): all file access goes through here. At start-up the SD card and USB drive are both mounted (libfat, which keeps a 128 KB sector cache per device on the general heap, allocated once). The device with a `guar` folder holds the data; USB wins if both do. Reads and writes block for now; streamed game data will use a loader thread (Phase 3).
 

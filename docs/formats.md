@@ -99,3 +99,34 @@ A position's model-space value is `center + scale × p`, so the engine puts `tra
 Each batch's list is a series of `GX_TRIANGLES` commands for vertex format 2 (byte `0x92`, then a u16 vertex count, at most 65,535), padded with `GX_NOP` (0x00) to a multiple of 32 bytes. Every vertex is a run of u16 indices (`GX_INDEX16`) in GX's attribute order: position, then normal, color, and texture coordinate if the batch has them. Front faces are counterclockwise, as in the NIF files.
 
 Before `GX_CallDispList`, set the vertex descriptor to match the batch (`GX_SetVtxDesc(GX_VA_POS, GX_INDEX16)` and so on; `GX_NONE` for attributes the batch lacks), the arrays with `GX_SetArray`, and `GX_VTXFMT2`'s attribute formats.
+
+## `.pak`: pack
+
+Written by `guarconv pack build` (`tools/converter/pack.py`); read by `core/pack.c`. Every converted file in one file, so the Wii doesn't search FAT folders or make many small reads. The engine reads the header and index once, then finds any file with a binary search and reads it with one seek.
+
+| Offset | Size | Field |
+|---|---|---|
+| 0 | 4 | Magic `GPAK` |
+| 4 | 2 | Version: 1 |
+| 6 | 2 | Reserved, zero |
+| 8 | 4 | Number of files |
+| 12 | 4 | Index offset (32: right after the header) |
+| 16 | 4 | Names offset |
+| 20 | 4 | Names size |
+| 24 | 4 | Offset of the first file's data |
+| 28 | 4 | Reserved, zero |
+
+**Index:** one 16-byte entry per file, sorted by hash: the 64-bit hash of the name (u64), the file's offset (u32), and its size (u32).
+
+**Names:** the files' names in index order, each followed by a NUL. The engine doesn't need them; they're for listing (`guarconv pack list`) and debugging.
+
+**Data:** each file starts on a 32-byte boundary, so textures and display lists can be used where they're loaded. A pack is at most 2 GB, since the Wii's `fseek` takes a 32-bit signed offset.
+
+**Names and the hash:** files are named like paths in the data folder: `meshes/o/contain_barrel_01.gmd`, `textures/tx_wood_brown_posts_02.gtx`. Before hashing, `\` becomes `/`, ASCII letters are lowercased, and leading slashes are dropped. The hash is 64-bit FNV-1a over the name's bytes (offset basis `0xcbf29ce484222325`, prime `0x100000001b3`). The converter refuses to write two names with the same hash.
+
+**Special files:**
+
+- `pack/info.txt`: what built the pack: date, converter version, profile, content files, archives, and counts. The console command `pack` shows it.
+- `pack/models.txt`: every model in the pack, one per line, for the model viewer.
+
+The converter writes `<name>.tmp` and renames it only when the pack is complete, so a failed build leaves no half-written pack.

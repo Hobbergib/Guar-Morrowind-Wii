@@ -264,15 +264,26 @@ Dolphin can emulate a USB keyboard (Config > Wii > Connect USB Keyboard), but on
 
 ### Model viewer
 
-The second page of the test scene draws Morrowind models converted on your PC. Your game's files never go into the repository: you convert them yourself, into `converted/` (which git ignores), and copy them to the SD card.
+The second page of the test scene draws Morrowind models converted on your PC. Your game's files never go into the repository: you convert them yourself, into `converted/` (which git ignores), and copy them to the SD card or USB drive.
+
+**Every model in the game**, as one pack file (about 215 MB; a minute or two to build):
 
 ```sh
 cd ~/Morrowind-Wii
+python3 tools/converter/guarconv.py pack build
+make sddata
+```
+
+`pack build` writes `converted/data/guar.pak` with every static model and the textures they use; `make sddata` copies `converted/data` to `guar/data` on the mounted SD card (add `SD=/run/media/$USER/WIIUSB` for a USB drive). When the pack is there, the viewer uses it and ignores loose files.
+
+**A few models**, as loose files (handy for quick tests):
+
+```sh
 python3 tools/converter/guarconv.py mesh convert --out converted/data "o\\contain_barrel_01.nif"
 make sddata
 ```
 
-`mesh convert` takes several models at once, and each run adds to the list in `converted/data/models.txt`, which the viewer pages through. `make sddata` copies `converted/data` to `guar/data` on the mounted SD card. To check a model on your PC first:
+`mesh convert` takes several models at once, and each run adds to the list in `converted/data/models.txt`. To check a model on your PC first:
 
 ```sh
 python3 tools/converter/guarconv.py mesh preview converted/data/meshes/o/contain_barrel_01.gmd converted/barrel.png
@@ -286,7 +297,7 @@ When `guar/data/models.txt` exists, the game opens on the viewer. **Start** (Gam
 | Closer / farther | D-pad up / down | D-pad up / down | D-pad up / down |
 | Previous / next model | D-pad left / right | D-pad left / right | D-pad left / right |
 
-With a USB keyboard, the console command `view` lists the models and `view 3` shows the third.
+Hold left or right to keep going. With a USB keyboard, `view` lists the models around the current one, `view 300` shows the 300th, and `view barrel` jumps to the next model whose name contains "barrel". `pack` shows what built the pack.
 
 For now the viewer shows static models only: skinned meshes (bodies, creatures), particles, and animation aren't converted yet, and the light is a fixed sun.
 
@@ -359,6 +370,11 @@ python3 tools/converter/guarconv.py mesh check
 
 # One model's scene graph and what the converter makes of each shape
 python3 tools/converter/guarconv.py mesh info "o\\contain_barrel_01.nif"
+
+# The pack the Wii reads: every model and its textures (see "Model viewer")
+python3 tools/converter/guarconv.py pack build
+python3 tools/converter/guarconv.py pack info converted/data/guar.pak
+python3 tools/converter/guarconv.py pack list converted/data/guar.pak barrel
 
 # Convert models for the Wii (see "Model viewer"), and preview one as a PNG
 python3 tools/converter/guarconv.py mesh convert --out converted/data "o\\contain_barrel_01.nif"

@@ -37,6 +37,7 @@
 #include "core/buildinfo.h"
 #include "core/console.h"
 #include "core/frametime.h"
+#include "core/gamedata.h"
 #include "core/log.h"
 #include "core/logfile.h"
 #include "core/settingsfile.h"
@@ -280,6 +281,7 @@ int main(int argc, char **argv)
     log_info("guar", "starting build %s (" __DATE__ " " __TIME__ ")", buildinfo_version());
     storage_init();
     logfile_start();
+    gamedata_init();
 
     input_init();
     keyboard_init();
@@ -381,6 +383,7 @@ int main(int argc, char **argv)
     log_info("guar", "exiting");
     log_flush();
     keyboard_shutdown();
+    gamedata_shutdown();
     storage_shutdown();
 
     /* Returning from main goes back to the loader (e.g. the Homebrew Channel). */

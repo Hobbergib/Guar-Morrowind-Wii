@@ -56,6 +56,7 @@ from nif import (  # noqa: E402
     texture_names,
     triangle_count,
 )
+from pack import INFO_NAME, MODELS_NAME, PackError, PackReader, PackWriter  # noqa: E402
 from profiles import (  # noqa: E402
     ProfileError,
     Resolved,
@@ -1045,6 +1046,174 @@ def cmd_mesh_preview(args: argparse.Namespace) -> int:
     return 0
 
 
+# ---- pack ------------------------------------------------------------------------
+
+
+def _pack_model_worker(name: str) -> dict:
+    """Converts one model for the pack: its .gmd bytes and the textures it
+    names (output path -> game file), or what went wrong."""
+    assert _worker_vfs is not None
+    missing: list[str] = []
+    sources: dict[str, str] = {}
+    try:
+        flat = flatten_model(read_nif(_worker_vfs.read(name), name))
+        if not flat.shapes:
+            return {"name": name, "empty": True}
+        model = build_model(
+            flat,
+            functools.partial(
+                _output_texture_path, vfs=_worker_vfs, missing=missing, sources=sources
+            ),
+        )
+    except (NifError, MeshError) as e:
+        return {"name": name, "error": str(e)}
+    return {
+        "name": name,
+        "gmd": write_gmd(model),
+        "textures": model.textures,
+        "sources": sources,
+        "missing": missing,
+    }
+
+
+def _pack_texture_worker(job: tuple[str, str, int]) -> dict:
+    """Converts one texture for the pack."""
+    out_name, source, max_size = job
+    assert _worker_vfs is not None
+    try:
+        image = read_dds(_worker_vfs.read(source), source)
+        tex, _warnings = convert(image, max_size=max_size)
+    except TextureError as e:
+        return {"name": out_name, "error": str(e)}
+    return {"name": out_name, "gtx": write_gtx(tex)}
+
+
+def _converter_version() -> str:
+    try:
+        import subprocess
+
+        out = subprocess.run(
+            ["git", "describe", "--always", "--dirty"],
+            cwd=Path(__file__).resolve().parent,
+            capture_output=True,
+            text=True,
+            timeout=10,
+        )
+        return out.stdout.strip() or "unknown"
+    except (OSError, subprocess.SubprocessError):
+        return "unknown"
+
+
+def cmd_pack_build(args: argparse.Namespace) -> int:
+    """Converts the game's models and their textures into one pack file."""
+    resolved = resolve_game(args)
+    if not confirm_profile(resolved, args):
+        return 1
+    vfs = vfs_for(resolved)
+    if args.models:
+        names = [model_game_path(m, vfs) for m in args.models]
+    else:
+        names = [n for n in vfs.names() if n.startswith("meshes\\") and n.endswith(".nif")]
+    start = time.time()
+    writer = PackWriter()
+    model_list: list[str] = []
+    textures: dict[str, str] = {}  # output .gtx path -> game file
+    missing: dict[str, str] = {}  # texture name -> a model that names it
+    not_dds: dict[str, str] = {}
+    errors: list[dict] = []
+    empty = 0
+
+    with concurrent.futures.ProcessPoolExecutor(
+        initializer=_worker_init, initargs=(resolved,)
+    ) as pool:
+        for i, r in enumerate(pool.map(_pack_model_worker, names, chunksize=16), 1):
+            if i % 1000 == 0 or i == len(names):
+                print(f"  {i}/{len(names)} models...", file=sys.stderr)
+            if "error" in r:
+                errors.append(r)
+                continue
+            if r.get("empty"):
+                empty += 1
+                continue
+            rel = gtx_path(r["name"])[: -len(".gtx")] + ".gmd"
+            writer.add(rel, r["gmd"])
+            model_list.append(rel)
+            for tex in r["missing"]:
+                missing.setdefault(tex, r["name"])
+            for out_name, source in r["sources"].items():
+                if not source.endswith(".dds"):
+                    not_dds.setdefault(out_name, source)
+                else:
+                    textures.setdefault(out_name, source)
+
+        jobs = [(out, src, args.max_size) for out, src in sorted(textures.items())]
+        for i, r in enumerate(pool.map(_pack_texture_worker, jobs, chunksize=16), 1):
+            if i % 1000 == 0 or i == len(jobs):
+                print(f"  {i}/{len(jobs)} textures...", file=sys.stderr)
+            if "error" in r:
+                errors.append(r)
+            else:
+                writer.add(r["name"], r["gtx"])
+
+    if errors:
+        # Content policy rule 6: never half-build.
+        for r in errors[:20]:
+            print(f"FAIL {r['name']}: {r['error']}")
+        print(f"error: {len(errors)} files failed; no pack written", file=sys.stderr)
+        return 1
+
+    model_list.sort()
+    info = [
+        "Guar pack",
+        f"built: {time.strftime('%Y-%m-%d %H:%M UTC', time.gmtime())}",
+        f"converter: {_converter_version()}",
+        f"profile: {resolved.profile.name}",
+        *(f"content: {p.name}" for p in resolved.content),
+        *(f"archive: {p.name}" for p in resolved.archives),
+        *(f"data: {d}" for d in resolved.data_dirs[1:]),
+        f"models: {len(model_list)}",
+        f"textures: {len(textures)}",
+        "",
+    ]
+    writer.add(INFO_NAME, "\n".join(info).encode("utf-8"))
+    writer.add(MODELS_NAME, "".join(m + "\n" for m in model_list).encode("utf-8"))
+    out = Path(args.out)
+    writer.write(out)
+
+    elapsed = time.time() - start
+    print(
+        f"wrote {out}: {len(model_list)} models, {len(textures)} textures, "
+        f"{human_size(out.stat().st_size)} in {elapsed:.0f} s"
+    )
+    print(f"  models with nothing to draw yet (skinned, particles): {empty}")
+    if missing:
+        print(f"  textures named by models but missing from the game: {len(missing)}")
+    for source in sorted(not_dds.values())[:10]:
+        print(f"  not converted (only DDS textures convert so far): {source}")
+    return 0
+
+
+def cmd_pack_info(args: argparse.Namespace) -> int:
+    reader = PackReader(args.file)
+    info = reader.find(INFO_NAME)
+    if info is not None:
+        print(reader.read(INFO_NAME).decode("utf-8").rstrip())
+    sizes: dict[str, list[int]] = defaultdict(list)
+    for e in reader.entries:
+        sizes[e.name.rsplit(".", 1)[-1] if "." in e.name else "other"].append(e.size)
+    print(f"{len(reader.entries)} files, {human_size(reader.path.stat().st_size)}:")
+    for kind, values in sorted(sizes.items(), key=lambda kv: -sum(kv[1])):
+        print(f"  .{kind:<5} {len(values):>6} files  {human_size(sum(values)):>10}")
+    return 0
+
+
+def cmd_pack_list(args: argparse.Namespace) -> int:
+    for e in sorted(PackReader(args.file).entries, key=lambda e: e.name):
+        if not args.match or args.match.lower() in e.name:
+            print(f"{e.size:>10}  {e.name}")
+    return 0
+
+
 def _add_game_args(p: argparse.ArgumentParser, writes: bool = False) -> None:
     p.add_argument(
         "--data",
@@ -1147,6 +1316,29 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--all", action="store_true", help="show every value")
     p.add_argument("--data", metavar="DIR", help="Morrowind's Data Files folder")
     p.set_defaults(func=cmd_ini_show)
+
+    pk = sub.add_parser("pack", help="build the pack file the Wii reads (guar.pak)")
+    pk_sub = pk.add_subparsers(dest="pack_command", required=True)
+
+    p = pk_sub.add_parser("build", help="convert the game's models and their textures into a pack")
+    p.add_argument(
+        "--out",
+        default="converted/data/guar.pak",
+        help="the pack to write (default converted/data/guar.pak; make sddata copies it)",
+    )
+    p.add_argument("--models", nargs="+", metavar="MODEL", help="only these models (for tests)")
+    p.add_argument("--max-size", type=int, default=512, metavar="N", help="as for texture convert")
+    _add_game_args(p, writes=True)
+    p.set_defaults(func=cmd_pack_build)
+
+    p = pk_sub.add_parser("info", help="what built a pack, and its contents by kind")
+    p.add_argument("file")
+    p.set_defaults(func=cmd_pack_info)
+
+    p = pk_sub.add_parser("list", help="list the files in a pack")
+    p.add_argument("file")
+    p.add_argument("match", nargs="?", help="only names containing this")
+    p.set_defaults(func=cmd_pack_list)
 
     prof = sub.add_parser("profile", help="choose which game files and mods a build uses")
     prof_sub = prof.add_subparsers(dest="profile_command", required=True)
@@ -1256,6 +1448,7 @@ def main(argv: list[str] | None = None) -> int:
         LoadOrderError,
         MeshError,
         NifError,
+        PackError,
         ProfileError,
         TextureError,
         OSError,

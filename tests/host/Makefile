@@ -5,7 +5,7 @@ CFLAGS  := -std=gnu11 -O1 -g -Wall -Wextra -Werror -iquote ../../include
 ROOT    := ../..
 OUT     := build
 
-TESTS   := test_swing test_pointer test_console test_log
+TESTS   := test_swing test_pointer test_console test_log test_pack
 
 .PHONY: all clean
 all: $(addprefix $(OUT)/,$(TESTS))
@@ -29,6 +29,10 @@ $(OUT)/test_log: test_log.c $(ROOT)/source/core/log.c $(ROOT)/source/core/consol
 	@mkdir -p $(OUT)
 	$(CC) $(CFLAGS) -o $@ test_log.c $(ROOT)/source/core/log.c $(ROOT)/source/core/console.c \
 		$(ROOT)/source/core/settings.c -lm
+
+$(OUT)/test_pack: test_pack.c $(ROOT)/source/core/pack.c $(ROOT)/include/core/pack.h
+	@mkdir -p $(OUT)
+	$(CC) $(CFLAGS) -o $@ test_pack.c $(ROOT)/source/core/pack.c
 
 clean:
 	rm -rf $(OUT)

@@ -2,7 +2,7 @@
 #include <string.h>
 
 #include "core/log.h"
-#include "core/storage.h"
+#include "core/gamedata.h"
 #include "gfx/texture.h"
 #include "scene/model.h"
 
@@ -84,9 +84,7 @@ static bool in_file(const Model *m, u32 offset, u32 size)
 bool model_load(Model *m, const char *relative, Arena *arena)
 {
     memset(m, 0, sizeof *m);
-    char path[256];
-    snprintf(path, sizeof path, "data/%s", relative);
-    m->file = storage_load(path, arena, &m->file_size);
+    m->file = gamedata_load(relative, arena, &m->file_size);
     if (!m->file)
         return fail(relative, "can't read it (missing, or too big for the arena)");
 
@@ -133,10 +131,8 @@ bool model_load(Model *m, const char *relative, Arena *arena)
         name[len] = '\0';
         pos += 1 + len;
 
-        char tex_path[300];
-        snprintf(tex_path, sizeof tex_path, "data/%s", name);
         size_t size = 0;
-        void *data = storage_load(tex_path, arena, &size);
+        void *data = gamedata_load(name, arena, &size);
         bool repeats = false;
         m->texture_loaded[i] = data && texture_init_gtx(&m->textures[i], data, size, &repeats);
         m->texture_repeats[i] = repeats;

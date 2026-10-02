@@ -42,7 +42,8 @@ typedef struct Model {
     int missing_textures;
 } Model;
 
-/* Loads data/<relative> and the textures it names. Returns false, logging
+/* Loads a model ("meshes/o/barrel.gmd") and the textures it names, from
+ * the pack or loose files (core/gamedata.h). Returns false, logging
  * why, if the model can't be used; missing textures are drawn untextured. */
 bool model_load(Model *model, const char *relative, Arena *arena);
 

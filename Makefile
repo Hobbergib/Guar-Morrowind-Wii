@@ -215,14 +215,16 @@ sddata:
 		echo "No SD card at $(SD). Insert it and open it in the file manager, then try again."; \
 		exit 1; \
 	fi
-	@if [ ! -f "$(DATA)/models.txt" ]; then \
+	@if [ ! -f "$(DATA)/guar.pak" ] && [ ! -f "$(DATA)/models.txt" ]; then \
 		echo "Nothing converted in $(DATA) yet. See \"Model viewer\" in README.md."; \
 		exit 1; \
 	fi
 	@mkdir -p "$(SD)/guar/data"
+	@echo "Copying $(DATA) to $(SD)/guar/data ($$(du -sh "$(DATA)" | cut -f1))..."
 	@cp -r "$(DATA)/." "$(SD)/guar/data/"
 	@sync
-	@echo "Copied $$(wc -l < "$(DATA)/models.txt") models (and their textures) to $(SD)/guar/data."
+	@if [ -f "$(DATA)/guar.pak" ]; then echo "Copied the pack (guar.pak); the Wii uses it instead of loose files."; \
+	else echo "Copied $$(wc -l < "$(DATA)/models.txt") models (and their textures)."; fi
 	@echo "Eject the card in the file manager before taking it out."
 
 sdlog:

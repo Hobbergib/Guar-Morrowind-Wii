@@ -7,7 +7,7 @@
 
 #include "core/console.h"
 #include "core/log.h"
-#include "core/storage.h"
+#include "core/gamedata.h"
 #include "gfx/debugtext.h"
 #include "gfx/video.h"
 #include "input/input.h"
@@ -15,8 +15,11 @@
 #include "scene/modelviewer.h"
 
 #define VIEWER_ARENA_SIZE (8 * 1024 * 1024)
-#define LIST_SIZE         (16 * 1024)
-#define MAX_MODELS        512
+
+/* Holding left or right steps through models: the first step at once, then
+ * after REPEAT_DELAY frames one every REPEAT_EVERY frames. */
+#define REPEAT_DELAY 20
+#define REPEAT_EVERY 3
 
 #define TURN_SPEED 0.04f /* radians per frame at full stick */
 #define ZOOM_SPEED 1.02f /* distance factor per frame */
@@ -28,9 +31,10 @@ static const GXColor k_text_dim = { 0xb0, 0xa0, 0x88, 0xff };
 static const GXColor k_warn = { 0xff, 0x90, 0x70, 0xff };
 
 static Arena s_arena;
-static char s_list[LIST_SIZE];
-static const char *s_models[MAX_MODELS];
+static char *s_list;          /* the list file, from the heap once at start-up */
+static const char **s_models; /* pointers into s_list */
 static int s_model_count;
+static int s_held_frames;  /* how long left or right has been held */
 static int s_current = -1; /* index of the model shown */
 static int s_wanted;       /* index to show next; loaded in modelviewer_update() */
 static Model s_model;
@@ -56,15 +60,26 @@ void modelviewer_init(void)
     if (!memory)
         log_error("viewer", "no memory for the %u MB viewer arena", VIEWER_ARENA_SIZE >> 20);
     arena_init(&s_arena, "viewer", memory, VIEWER_ARENA_SIZE);
-    console_add_command("view", "view [n]          list converted models, or show model n",
+    console_add_command("view", "view [n|name]     list models, or show model n or the next match",
                         cmd_view);
 
-    if (!storage_read_text("data/models.txt", s_list, sizeof s_list)) {
-        log_info("viewer", "no data/models.txt: convert models with guarconv mesh convert");
+    /* The pack lists its models; loose files come with models.txt. */
+    const char *list_name = gamedata_from_pack() ? "pack/models.txt" : "models.txt";
+    s_list = gamedata_load_text(list_name, NULL);
+    if (!s_list) {
+        log_info("viewer", "no %s: convert models with guarconv pack build", list_name);
+        return;
+    }
+    int lines = 1;
+    for (const char *c = s_list; *c; c++)
+        lines += (*c == '\n');
+    s_models = malloc(sizeof *s_models * (size_t)lines);
+    if (!s_models) {
+        log_error("viewer", "no memory for the model list");
         return;
     }
     /* One path per line; blank lines and spaces around names are ignored. */
-    for (char *line = strtok(s_list, "\r\n"); line && s_model_count < MAX_MODELS;
+    for (char *line = strtok(s_list, "\r\n"); line && s_model_count < lines;
          line = strtok(NULL, "\r\n")) {
         while (*line == ' ' || *line == '\t')
             line++;
@@ -74,7 +89,7 @@ void modelviewer_init(void)
         if (*line)
             s_models[s_model_count++] = line;
     }
-    log_info("viewer", "%d models in data/models.txt", s_model_count);
+    log_info("viewer", "%d models in %s", s_model_count, list_name);
     s_wanted = 0;
     reset_camera();
 }
@@ -110,10 +125,12 @@ void modelviewer_update(void)
 {
     if (s_model_count == 0)
         return;
-    if (input_pressed(ACTION_UI_RIGHT))
-        s_wanted = (s_current + 1) % s_model_count;
-    if (input_pressed(ACTION_UI_LEFT))
-        s_wanted = (s_current + s_model_count - 1) % s_model_count;
+    int step = input_held(ACTION_UI_RIGHT) - input_held(ACTION_UI_LEFT);
+    s_held_frames = step ? s_held_frames + 1 : 0;
+    bool move = s_held_frames == 1 || (s_held_frames > REPEAT_DELAY &&
+                                       (s_held_frames - REPEAT_DELAY) % REPEAT_EVERY == 0);
+    if (step && move)
+        s_wanted = (s_current + step + s_model_count) % s_model_count;
     if (s_wanted != s_current)
         reset_camera();
     load_wanted();
@@ -188,26 +205,42 @@ void modelviewer_draw_2d(f32 x, f32 y)
     }
     if (s_model_count > 1)
         debugtext_draw(x, y + 62.0f, 1, k_text_dim,
-                       "Stick: turn   D-pad up/down: zoom   left/right: next model");
+                       "Stick: turn   D-pad up/down: zoom   left/right (hold): next model");
     else
-        debugtext_draw(x, y + 62.0f, 1, k_text_dim,
-                       "Stick: turn   D-pad up/down: zoom   (convert more models to page through)");
+        debugtext_draw(
+            x, y + 62.0f, 1, k_text_dim,
+            "Stick: turn   D-pad up/down: zoom   (build a pack to page through every model)");
 }
 
 static void cmd_view(int argc, char **argv)
 {
     if (argc < 2) {
         if (s_model_count == 0)
-            console_print("no models: convert some with guarconv mesh convert");
-        for (int i = 0; i < s_model_count; i++)
-            console_printf("%c%3d %s", i == s_current ? '>' : ' ', i + 1, s_models[i]);
+            console_print("no models: convert some with guarconv pack build");
+        /* Long lists: the ones around the current model. */
+        int first = s_model_count > 20 ? s_current - 5 : 0;
+        if (first < 0)
+            first = 0;
+        for (int i = first; i < s_model_count && i < first + 20; i++)
+            console_printf("%c%5d %s", i == s_current ? '>' : ' ', i + 1, s_models[i]);
+        if (s_model_count > 20)
+            console_printf("%d models; view <n> or view <part of a name>", s_model_count);
         return;
     }
     int n = atoi(argv[1]);
     if (n < 1 || n > s_model_count) {
-        console_printf("pick a model from 1 to %d", s_model_count);
-        return;
+        /* Not a number: the next model whose name contains the text. */
+        for (int i = 1; i <= s_model_count && n < 1; i++) {
+            int candidate = (s_current + i) % s_model_count;
+            if (strstr(s_models[candidate], argv[1]))
+                n = candidate + 1;
+        }
+        if (n < 1) {
+            console_printf("no model matches %s (or pick 1 to %d)", argv[1], s_model_count);
+            return;
+        }
     }
     s_wanted = n - 1;
+    console_printf("showing %d: %s", n, s_models[n - 1]);
     reset_camera();
 }

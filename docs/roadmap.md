@@ -141,6 +141,8 @@ Everything here speeds up every later phase.
   - [ ] Skinned meshes (in batches of up to 10 bones), particles, billboards, and animated nodes.
 - [x] **DDS → Wii textures** with mipmaps and a size cap: CMPR for opaque textures and cut-outs, RGB5A3 for smooth alpha. All 6,245 of the game's textures convert.
 - [ ] **Pack file writer** with an index. The pack records the load order it was built from. Today's per-texture `.gtx` files become entries in it.
+  - [x] Writer and engine reader (`pack.py`, `core/pack.c`): hashed, sorted index; 32-byte-aligned files; records the profile and files; never half-written. `guarconv pack build` packs every static model and its textures; the viewer reads it.
+  - [ ] Cells, the merged world records, and the Morrowind.ini values go in as the engine needs them.
 - [ ] **Budget report:** per-cell memory sizes, flagging anything over budget.
 - [ ] **Debug pack option:** also emit line-list versions of meshes for wireframe mode (see Phase 3).
 
