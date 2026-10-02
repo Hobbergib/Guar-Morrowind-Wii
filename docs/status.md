@@ -2,7 +2,7 @@
 
 A short, current snapshot: what's done, what's been measured, where the code differs from the plans, and what needs deciding. Update it after every work session that changes something (see "Reporting back" in [optimizations.md](optimizations.md)). The phases are in [roadmap.md](roadmap.md).
 
-**Current phase:** Phase 1 (developer tooling) is done apart from two deferred pieces: the loader thread and the SD/USB preference setting (both wait for game data), plus a crash-handler log flush. Phase 2, the converter core, has started: the NIF reader is written and waits for a run over the game's models. Its goal is the first Morrowind model on screen. Phase 0 is done apart from testing the Nunchuk on hardware (it works in Dolphin). Parts of Phase 2 (ESM merge, textures) were built early. Motion controls are parked at "good enough" until MotionPlus support.
+**Current phase:** Phase 1 (developer tooling) is done apart from two deferred pieces: the loader thread and the SD/USB preference setting (both wait for game data), plus a crash-handler log flush. Phase 2, the converter core, has started: the NIF reader reads every model in the game. Its goal is the first Morrowind model on screen. Phase 0 is done apart from testing the Nunchuk on hardware (it works in Dolphin). Parts of Phase 2 (ESM merge, textures) were built early. Motion controls are parked at "good enough" until MotionPlus support.
 
 ---
 
@@ -20,7 +20,7 @@ A short, current snapshot: what's done, what's been measured, where the code dif
 - **Nunchuk and Classic Controller work in Dolphin** (stick, buttons, pointer). They weren't recognized before: libogc turned on the accelerometer and IR camera at the same moment it set up the attachment, and the attachment's setup stopped after its first step. The remote now starts with buttons only and turns the rest on a second after it connects (`update_wiimote_setup` in `input.c`). Found by logging Dolphin's Wii Remote traffic.
 - **Settings registry** (`core/settings.c`): swing, pointer, look, and stick tuning are registered settings with ranges and help text. Fixed table in static memory.
 - **Debug console** (`core/console.c`, `gfx/consoleview.c`) with **USB keyboard** input (`input/keyboard.c`): ` or F1 opens it; `help`, `get`, `set`, `reset`, `changed`, `keyboard off`, `clear`; a movable cursor (arrows, Home, End, Delete); held keys repeat; history and scrolling; output wraps at spaces. Changed settings are marked with `*`. About 10 KB of static memory. Tested on a PC (`tests/host/test_console.c`) and drawn in Dolphin; typing needs a real Wii, because Dolphin only reads the emulated keyboard on Windows.
-- **Storage** (`core/storage.c`): mounts the SD card and USB drive, uses the one with a `guar` folder (USB first), and creates the folder on the SD card if neither has it. Safe saves through a temporary file.
+- **Storage** (`core/storage.c`): mounts the SD card and USB drive, uses the one with a `guar` folder (USB first), and creates the folder on the SD card if neither has it. Safe saves through a temporary file. Only a drive's first partition is used, and it must be FAT (libogc's libfat has no exFAT or NTFS driver); a drive whose first partition isn't FAT, like a Ventoy stick, is logged and skipped. Checked in Dolphin with a card image laid out like Ventoy's.
 - **Log** (`core/log.c`, `core/logfile.c`): levels, categories, a 16 KB buffer, `guar/logs/guar.log` with the previous run kept as `guar.prev.log`, mirrored to the console and Dolphin's log.
 - **Settings file** (`core/settingsfile.c`): `guar/settings.cfg`, changed settings only, loaded at start-up and saved after each change.
 - **Build version** (git hash) on screen and at the top of the log; `make sd` copies to the SD card only when it's mounted and prints the version; `make sdlog` prints the log from the card. Added after a test ran the previous build because the card wasn't mounted when copying.
@@ -45,7 +45,7 @@ A short, current snapshot: what's done, what's been measured, where the code dif
   - Smooth alpha becomes RGB5A3.
   - Mipmaps are kept, and the size is capped.
   - The CMPR layout was checked against Dolphin's decoder.
-- **NIF reader** (`nif.py`): every record type OpenMW reads for Morrowind's NIF version (4.0.0.2): nodes, shapes, materials, textures, skinning, animation, particles, lights. A file only counts as read if it parses to the last byte and every link points at a real record. Ported from OpenMW's `components/nif`. Tested with files built in the tests, plus the one Morrowind-version file in PyFFI's test suite. Not yet run on the game's own models.
+- **NIF reader** (`nif.py`): every record type OpenMW reads for Morrowind's NIF version (4.0.0.2): nodes, shapes, materials, textures, skinning, animation, particles, lights. A file only counts as read if it parses to the last byte and every link points at a real record. Ported from OpenMW's `components/nif`. Tested with files built in the tests, plus the one Morrowind-version file in PyFFI's test suite. Reads all 7,481 of the game's models and animations.
 - Tools for testing on real data without sharing files: `esm check`, `plugins merge`, `texture check`, `texture preview`, `mesh check`, `mesh info`.
 
 **Project:**
@@ -85,6 +85,12 @@ A short, current snapshot: what's done, what's been measured, where the code dif
 | Start-up with storage | Mount USB (none) 0.12 s, SD 0.10 s; settings loaded by 0.23 s after start | PAL Wii, SD card |
 | Settings saved across a restart | `set swing.start_g 1.6` was still set after exiting and restarting | PAL Wii, SD card |
 | Draw calls in the test scene | 764 per frame with a call per text character; 64 after batching each string. CPU 0.24 → 0.21 ms | Dolphin (headless build) |
+| All models and animations | 7,481 files (.nif and .kf, all three BSAs) read to the last byte, 0 failures, 2 s | Maintainer's PC |
+| Model geometry | 41,854 shapes, all NiTriShape (no strips): 4.55 million vertices, 4.59 million triangles. 152 shapes share their data with another. Largest shape 10,552 vertices (`x\bm_ex_iceberg.nif`); the median model's largest shape has 152; 289 models have a shape over 1,000 | Whole game |
+| Skinned and animated models | 3,069 skinned shapes in 556 files; keyframe controllers in 557 files, morphs in 273, particles in 271 | Whole game |
+| Collision meshes | A RootCollisionNode in 3,399 models (drawn only for collision, never shown) | Whole game |
+| Textures models name | 4,408 different; 45 not found in the game data (missing in the original game too, e.g. `test skull.psd`); 2 textures embedded in models | Whole game |
+| Barrel (`o\contain_barrel_01.nif`) | 2 shapes, 356 vertices, 336 triangles, 2 textures, plus a 19-vertex collision shape | |
 | Debug overlay | Toggle works and is remembered across restarts. 64 draw calls; CPU 0.19–0.20 ms, 0.25–0.26 ms with the console's text showing (back to 0.19–0.20 after `clear`) | PAL Wii |
 | Keyboard driver start-up | `KEYBOARD_Init` takes under 1 ms and succeeds without a keyboard plugged in | Dolphin (headless build) |
 | GameCube controller, ports 1–4 | All work | PAL Wii |
@@ -127,6 +133,5 @@ PAL Wii, GameCube controller, Wii Remote, an off-brand Wii Remote with MotionPlu
 
 ## Testing requests
 
-1. `mesh check` over the game's models (the NIF reader's first run on real data).
-2. A USB drive (when one is free): with a `guar` folder on it, the overlay should say `Storage USB`.
-3. The Nunchuk on hardware once it arrives (to finish Phase 0).
+1. A USB drive with a FAT32 first partition and a `guar` folder: the overlay should say `Storage USB`.
+2. The Nunchuk on hardware once it arrives (to finish Phase 0).

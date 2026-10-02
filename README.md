@@ -251,7 +251,7 @@ Editing works like a normal text box: Left, Right, Home, and End move the cursor
 
 ### Settings and logs
 
-Guar keeps its files in a `guar` folder on the SD card or a USB drive (USB if both have one). It makes the folder on the SD card the first time.
+Guar keeps its files in a `guar` folder on the SD card or a USB drive (USB if both have one). It makes the folder on the SD card the first time. A USB drive needs FAT32 on its first partition: exFAT and NTFS can't be read, and drives set up with tools like Ventoy (exFAT) are skipped.
 
 - `guar/settings.cfg`: settings you've changed in the console, saved straight away. It's plain text, so you can also edit it on your PC: one `key = value` per line. Delete it to go back to the defaults.
 - `guar/logs/guar.log`: what happened during the last run. The run before is kept as `guar.prev.log`. Include it when reporting a problem.

@@ -1,3 +1,4 @@
+#include <dirent.h>
 #include <errno.h>
 #include <stdio.h>
 #include <string.h>
@@ -47,13 +48,43 @@ static bool has_data_folder(const Device *d)
     return folder_exists(path);
 }
 
+/* Probing mounts every FAT partition: the first as "<mount>:", later ones
+ * as "<mount>2:" to "<mount>4:". Only the first is used. */
+static bool first_partition_mounted(const Device *d)
+{
+    char path[16];
+    snprintf(path, sizeof path, "%s:/", d->mount);
+    DIR *dir = opendir(path); /* stat() fails on a volume root (FatFs f_stat) */
+    if (!dir)
+        return false;
+    closedir(dir);
+    return true;
+}
+
+static void unmount_all(const Device *d)
+{
+    char name[16];
+    fatUnmount(d->mount);
+    for (int i = 2; i <= 4; i++) {
+        snprintf(name, sizeof name, "%s%d", d->mount, i);
+        fatUnmount(name); /* does nothing if it isn't mounted */
+    }
+}
+
 bool storage_init(void)
 {
     for (int i = 0; i < DEVICE_COUNT; i++) {
         Device *d = &s_devices[i];
-        /* Probing finds the first FAT partition and mounts it as "<mount>:". */
-        d->mounted = dvmProbeMountDiscIface(d->mount, d->iface, 4, 64) != 0;
-        log_info("storage", "%s: %s", d->name, d->mounted ? "mounted" : "not found");
+        bool found = dvmProbeMountDiscIface(d->mount, d->iface, 4, 64) != 0;
+        d->mounted = found && first_partition_mounted(d);
+        if (found && !d->mounted) {
+            /* For example a Ventoy drive: exFAT first, then a small FAT one. */
+            unmount_all(d);
+            log_warn("storage", "%s: first partition isn't FAT (exFAT and NTFS can't be read)",
+                     d->name);
+        } else {
+            log_info("storage", "%s: %s", d->name, d->mounted ? "mounted" : "not found");
+        }
     }
 
     s_data = NULL;
@@ -91,7 +122,7 @@ void storage_shutdown(void)
 {
     for (int i = 0; i < DEVICE_COUNT; i++) {
         if (s_devices[i].mounted)
-            fatUnmount(s_devices[i].mount);
+            unmount_all(&s_devices[i]);
         s_devices[i].mounted = false;
     }
     s_data = NULL;
