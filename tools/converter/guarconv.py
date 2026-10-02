@@ -38,6 +38,7 @@ from bsa import BsaArchive, BsaError, normalize_name  # noqa: E402
 from esm import (  # noqa: E402
     ContentFile,
     EsmError,
+    cell_key,
     iter_records,
     record_key,
     write_content_file,
@@ -299,6 +300,60 @@ def cmd_data_which(args: argparse.Namespace) -> int:
         else:
             print(f"{name}: {src.kind} {src.path}")
     return status
+
+
+def _model_key(path: str) -> str:
+    """A model path as records name it, comparable: x\\a.nif."""
+    return normalize_name(path).lstrip("\\").removeprefix("meshes\\")
+
+
+def _cell_label(cell) -> tuple[str, str]:
+    """A cell's name for people, and the OpenMW console command to go there."""
+    key = cell_key(cell.header)
+    name = cell.header.string("NAME") or ""
+    if key is not None and key[1] == "int":
+        return f"{name} (interior)", f'coc "{name}"'
+    x, y = (key[2], key[3]) if key is not None else (0, 0)
+    region = cell.header.string("RGNN") or ""
+    label = f"{name or region or 'wilderness'} (exterior {x}, {y})"
+    return label, f"coe {x} {y}"
+
+
+def cmd_data_uses(args: argparse.Namespace) -> int:
+    """Where a model is used: the objects that use it, and the cells that
+    place those objects, so it can be found in the game."""
+    resolved = resolve_game(args)
+    world = merge([ContentFile.load(p) for p in resolved.content])
+    target = _model_key(args.model)
+    ids = {}
+    for (rtype, rid), (rec, _source) in world.records.items():
+        model = rec.string("MODL")
+        if model and _model_key(model) == target:
+            ids[str(rid).lower()] = rtype
+    if not ids:
+        print(f"no object uses {args.model}")
+        return 1
+    print(f"{args.model} is used by: " + ", ".join(f"{t} {i}" for i, t in sorted(ids.items())))
+
+    places = []
+    for cell in world.cells.values():
+        count = 0
+        for ref in cell.refs.values():
+            name = next((s.zstring() for s in ref.subrecords if s.tag == "NAME"), "")
+            if name.lower() in ids:
+                count += 1
+        if count:
+            places.append((count, *_cell_label(cell)))
+    if not places:
+        print("It isn't placed in any cell (it may be used by scripts or leveled lists).")
+        return 0
+    total = sum(p[0] for p in places)
+    print(f"Placed {total} times in {len(places)} cells (OpenMW console command to go there):")
+    for count, label, command in sorted(places, key=lambda p: (-p[0], p[1]))[: args.limit]:
+        print(f"  {count:>3}  {label:<48} {command}")
+    if len(places) > args.limit:
+        print(f"  ...and {len(places) - args.limit} more cells")
+    return 0
 
 
 def cmd_data_find(args: argparse.Namespace) -> int:
@@ -1043,6 +1098,12 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("names", nargs="+", help="paths like textures\\tx_rock_01.dds")
     _add_game_args(p)
     p.set_defaults(func=cmd_data_which)
+
+    p = data_sub.add_parser("uses", help="list the objects and cells that use a model")
+    p.add_argument("model", help="a model like x\\ex_common_trellis_withvine.nif")
+    p.add_argument("--limit", type=int, default=20, metavar="N", help="cells to list (default 20)")
+    _add_game_args(p)
+    p.set_defaults(func=cmd_data_uses)
 
     p = data_sub.add_parser("find", help="show where Morrowind is installed")
     p.set_defaults(func=cmd_data_find)

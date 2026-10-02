@@ -51,6 +51,7 @@ A short, current snapshot: what's done, what's been measured, where the code dif
 - `mesh preview`: a small software renderer that draws a `.gmd` file, with its textures, to a PNG from the same data the Wii reads.
 - **Content policy** (`profiles.py`, `install.py`): builds use only the official content (Morrowind.esm, Tribunal.esm, Bloodmoon.esm and their BSAs, whichever are installed) unless a profile names extra plugins, archives, or data folders one by one; other files in Data Files are left out. Profiles are OpenMW-style text files in `~/.config/guar/profiles/`; `profile new/show/list`. Commands that write output show a non-vanilla profile's files and ask first (`--yes` skips). `--openmw-cfg` is gone: adopting another tool's load order is what the policy rules out.
 - **Install detection** (`data find`): Steam (default folders, Flatpak, Snap, and every library in libraryfolders.vdf), the Windows registry key the Steam and GOG installers write, GOG through Heroic, Lutris, and Wine, and openmw.cfg's data folders (only to find Morrowind.esm). No more `--data` in everyday commands.
+- `data uses MODEL`: the objects that use a model and the cells that place them, with OpenMW's `coc`/`coe` command for each, to compare a converted model with the game.
 - Tools for testing on real data without sharing files: `esm check`, `plugins merge`, `texture check`, `texture preview`, `mesh check` (also converts every model in memory), `mesh info`, `mesh preview`.
 
 **Project:**
@@ -103,6 +104,7 @@ A short, current snapshot: what's done, what's been measured, where the code dif
 | All models converted in memory | 6,859 models converted, 460 with nothing to draw yet (skinned or particles only), 0 errors, 12 s. 256.8 MB as NIF → 99.3 MB as `.gmd`; 20,343 batches, 3.40 million triangles. Most positions in one model 17,622 (`i\in_prison_ship.nif`, under the 65,536 limit of 16-bit indices); largest `.gmd` 920 KB (same model) | Maintainer's PC, all three BSAs |
 | Left out of converted models | 8,342 hidden or collision shapes, 2,837 skinned shapes, 678 particle systems, 9 editor markers; 27 models use extra texture slots | Whole game |
 | Five more models on the Wii, from USB | House (10 batches, 1,288 triangles, 103 ms to load), lighthouse (5 batches, 1,980 triangles, 109 ms; CPU 0.15 ms, GPU 0.60 ms, worst 0.75 ms), tree stump, vine trellis, ghost fence: all draw with the right shapes and textures. The trellis's hanging vines show pink, yellow, and orange bands and its leaves purple patches: the model's own vertex colors (see open questions). Viewer arena peak 345 KB (the ghost fence's two 256×256 RGB5A3 textures) | PAL Wii, USB stick (FAT32) |
+| Install detection | `data find` found the Steam install without `--data`; the vanilla profile lists exactly Morrowind/Tribunal/Bloodmoon .esm and .bsa | Maintainer's PC (CachyOS, Steam) |
 | USB storage | A FAT32 stick (formerly Ventoy) mounts in 0.07 s and holds the data folder (`Storage USB`); the SD card still mounts alongside | PAL Wii |
 | Debug overlay | Toggle works and is remembered across restarts. 64 draw calls; CPU 0.19–0.20 ms, 0.25–0.26 ms with the console's text showing (back to 0.19–0.20 after `clear`) | PAL Wii |
 | Keyboard driver start-up | `KEYBOARD_Init` takes under 1 ms and succeeds without a keyboard plugged in | Dolphin (headless build) |
@@ -151,5 +153,5 @@ PAL Wii, GameCube controller, Wii Remote, an off-brand Wii Remote with MotionPlu
 
 ## Testing requests
 
-1. `data find` and `profile show` on the maintainer's PC: the Steam install should be found without `--data`.
+1. `data uses` on the vine trellis, and a look at it in OpenMW to compare its colors.
 2. The Nunchuk on hardware once it arrives (to finish Phase 0).

@@ -460,5 +460,36 @@ class OpenMwCfgTests(TempFiles):
         self.assertTrue(out.exists())
 
 
+class DataUsesTests(TempFiles):
+    def test_lists_objects_and_cells(self):
+        data = self.dir / "Data Files"
+        data.mkdir()
+        records = [
+            named("STAT", "ex_trellis_vine", sub("MODL", zstring("x\\EX_Trellis_Vine.nif"))),
+            named("STAT", "ex_other", sub("MODL", zstring("x\\other.nif"))),
+            interior("Pelagiad, Shop", ref(1, "ex_trellis_vine"), ref(2, "ex_other")),
+            exterior(2, -7, ref(3, "EX_TRELLIS_VINE"), ref(4, "ex_trellis_vine")),
+        ]
+        write_content_file(data / "Morrowind.esm", Header(), records)
+        report = io.StringIO()
+        with contextlib.redirect_stdout(report):
+            status = guarconv.main(
+                ["data", "uses", "--data", str(data), "meshes/x/ex_trellis_vine.nif"]
+            )
+        text = report.getvalue()
+        self.assertEqual(status, 0)
+        self.assertIn("used by: STAT ex_trellis_vine", text)
+        self.assertIn("Placed 3 times in 2 cells", text)
+        self.assertIn("coe 2 -7", text)
+        self.assertIn('coc "Pelagiad, Shop"', text)
+        # The exterior has two, so it's listed first.
+        self.assertLess(text.index("coe 2 -7"), text.index("coc"))
+
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(
+                guarconv.main(["data", "uses", "--data", str(data), "x\\nothing.nif"]), 1
+            )
+
+
 if __name__ == "__main__":
     unittest.main()
