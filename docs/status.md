@@ -2,7 +2,7 @@
 
 A short, current snapshot: what's done, what's been measured, where the code differs from the plans, and what needs deciding. Update it after every work session that changes something (see "Reporting back" in [optimizations.md](optimizations.md)). The phases are in [roadmap.md](roadmap.md).
 
-**Current phase:** Phase 1 (developer tooling) is done apart from two deferred pieces: the loader thread and the SD/USB preference setting (both wait for game data), plus a crash-handler log flush. Next is Phase 2, the converter core, leading to the first Morrowind model on screen. Phase 0 is done apart from testing the Nunchuk on hardware (it works in Dolphin). Parts of Phase 2 (ESM merge, textures) were built early. Motion controls are parked at "good enough" until MotionPlus support.
+**Current phase:** Phase 1 (developer tooling) is done apart from two deferred pieces: the loader thread and the SD/USB preference setting (both wait for game data), plus a crash-handler log flush. Phase 2, the converter core, has started: the NIF reader is written and waits for a run over the game's models. Its goal is the first Morrowind model on screen. Phase 0 is done apart from testing the Nunchuk on hardware (it works in Dolphin). Parts of Phase 2 (ESM merge, textures) were built early. Motion controls are parked at "good enough" until MotionPlus support.
 
 ---
 
@@ -45,7 +45,8 @@ A short, current snapshot: what's done, what's been measured, where the code dif
   - Smooth alpha becomes RGB5A3.
   - Mipmaps are kept, and the size is capped.
   - The CMPR layout was checked against Dolphin's decoder.
-- Tools for testing on real data without sharing files: `esm check`, `plugins merge`, `texture check`, `texture preview`.
+- **NIF reader** (`nif.py`): every record type OpenMW reads for Morrowind's NIF version (4.0.0.2): nodes, shapes, materials, textures, skinning, animation, particles, lights. A file only counts as read if it parses to the last byte and every link points at a real record. Ported from OpenMW's `components/nif`. Tested with files built in the tests, plus the one Morrowind-version file in PyFFI's test suite. Not yet run on the game's own models.
+- Tools for testing on real data without sharing files: `esm check`, `plugins merge`, `texture check`, `texture preview`, `mesh check`, `mesh info`.
 
 **Project:**
 - GPL-3.0-only license.
@@ -84,6 +85,7 @@ A short, current snapshot: what's done, what's been measured, where the code dif
 | Start-up with storage | Mount USB (none) 0.12 s, SD 0.10 s; settings loaded by 0.23 s after start | PAL Wii, SD card |
 | Settings saved across a restart | `set swing.start_g 1.6` was still set after exiting and restarting | PAL Wii, SD card |
 | Draw calls in the test scene | 764 per frame with a call per text character; 64 after batching each string. CPU 0.24 → 0.21 ms | Dolphin (headless build) |
+| Debug overlay | Toggle works and is remembered across restarts. 64 draw calls; CPU 0.19–0.20 ms, 0.25–0.26 ms with the console's text showing (back to 0.19–0.20 after `clear`) | PAL Wii |
 | Keyboard driver start-up | `KEYBOARD_Init` takes under 1 ms and succeeds without a keyboard plugged in | Dolphin (headless build) |
 | GameCube controller, ports 1–4 | All work | PAL Wii |
 | Nunchuk and Classic Controller | Not recognized in Dolphin before the fix; recognized after it, with stick, buttons, and pointer working. The maintainer confirmed all inputs in Dolphin | Dolphin (headless build, emulated attachments; maintainer's Dolphin) |
@@ -93,7 +95,6 @@ A short, current snapshot: what's done, what's been measured, where the code dif
 ## Deviations from the plans
 
 - **Content policy isn't implemented yet.** `plugins merge --openmw-cfg` uses the file's load order directly, and data lookups use every `.bsa` and `data=` folder. That's fine for development tools; Phase 2 profiles replace it.
-- **CI tests the converter on Linux only.** The roadmap wants Windows and macOS too (Phase 1).
 - **Swing attacks were built during Phase 0.** soul.md calls them an optional flourish. They have a button fallback, and hardware tuning takes several rounds of testing, so starting early was worth it.
 - **Cut-out textures are chosen by a rule for now:** at most 25% partly transparent texels. The mesh converter will decide per material from each model's alpha settings (Phase 2).
 - **Converted textures are separate `.gtx` files, not a pack yet.** They become pack entries when the pack writer exists (Phase 2).
@@ -126,6 +127,6 @@ PAL Wii, GameCube controller, Wii Remote, an off-brand Wii Remote with MotionPlu
 
 ## Testing requests
 
-1. The debug overlay on the Wii: hide and show it with 1 + 2 (and Z + D-pad Down on the GameCube controller); after a restart it should stay the way you left it. Note the CPU number and draw calls.
+1. `mesh check` over the game's models (the NIF reader's first run on real data).
 2. A USB drive (when one is free): with a `guar` folder on it, the overlay should say `Storage USB`.
 3. The Nunchuk on hardware once it arrives (to finish Phase 0).

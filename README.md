@@ -311,6 +311,12 @@ python tools/converter/guarconv.py bsa list "$MW/Morrowind.bsa" --ext .dds | hea
 python tools/converter/guarconv.py texture convert --data "$MW" "textures\\NAME.dds" converted/test.gtx
 python tools/converter/guarconv.py texture preview converted/test.gtx converted/test.png
 xdg-open "$PWD/converted/test.png"
+
+# Models: check that every model and animation reads, with totals
+python tools/converter/guarconv.py mesh check --data "$MW"
+
+# One model's scene graph: shapes, vertex and triangle counts, textures
+python tools/converter/guarconv.py mesh info --data "$MW" "o\\contain_barrel_01.nif"
 ```
 
 `texture convert` reads straight from the game's archives (base game archives first, and loose files win, as in the game). The Wii's compact CMPR format (4 bits per texel) is used for:
@@ -322,6 +328,8 @@ xdg-open "$PWD/converted/test.png"
 Only textures with smooth transparency use the larger RGB5A3.
 
 Anything larger than 512×512 is reduced using its own smaller mipmaps (`--max-size` changes the limit). The preview PNG shows exactly what the Wii will display. `converted/` is gitignored. The file format is described in [docs/formats.md](docs/formats.md).
+
+`mesh check` and `mesh info` only read models so far (`tools/converter/nif.py`, ported from OpenMW's NIF code). Converting them for the Wii comes next.
 
 `plugins merge` reports what each file adds, changes, and deletes, and lists records that several plugins change (where load order matters). `--out` writes the merged result as one `.esp` for checking in OpenMW-CS.
 

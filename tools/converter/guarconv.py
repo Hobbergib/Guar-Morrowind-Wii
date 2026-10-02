@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """guarconv - offline converter from Morrowind data to Guar's Wii formats.
 
-Right now it inspects BSA archives and content files, and merges a load
-order of masters and plugins. Conversion stages (textures to CMPR, meshes to
-display lists, audio to DSP ADPCM, cell packing) get added here as
-subcommands as the engine grows.
+Right now it inspects BSA archives and content files, merges a load order
+of masters and plugins, converts textures, and reads models. Other stages
+(meshes to display lists, audio to DSP ADPCM, cell packing) get added here
+as subcommands as the engine grows.
 
 Examples:
     python tools/converter/guarconv.py bsa list  gamedata/Morrowind.bsa --ext .nif
@@ -17,6 +17,8 @@ Examples:
     python tools/converter/guarconv.py plugins merge --openmw-cfg ~/.config/openmw/openmw.cfg
     python tools/converter/guarconv.py data which --openmw-cfg openmw.cfg \\
         "textures\\tx_rock_01.dds"
+    python tools/converter/guarconv.py mesh check --data gamedata
+    python tools/converter/guarconv.py mesh info --data gamedata "o\\contain_barrel_01.nif"
 """
 
 from __future__ import annotations
@@ -25,6 +27,7 @@ import argparse
 import concurrent.futures
 import io
 import os
+import re
 import sys
 import time
 from collections import defaultdict
@@ -42,6 +45,14 @@ from esm import (  # noqa: E402
     write_record,
 )
 from loadorder import LoadOrderError, flatten, merge  # noqa: E402
+from nif import (  # noqa: E402
+    GEOMETRY_DATA_TYPES,
+    NifError,
+    describe_tree,
+    read_nif,
+    texture_names,
+    triangle_count,
+)
 from texture import (  # noqa: E402
     CUTOUT_MAX_SOFT,
     TextureError,
@@ -335,16 +346,19 @@ def cmd_data_which(args: argparse.Namespace) -> int:
 # ---- textures ------------------------------------------------------------------
 
 
-def read_game_file(name: str, args: argparse.Namespace) -> tuple[str, bytes]:
+def read_game_file(
+    name: str, args: argparse.Namespace, folder: str = "textures"
+) -> tuple[str, bytes]:
     """Reads a file from disk, or from the game data (loose files and BSAs)
-    when --data or --openmw-cfg is given. Returns (display name, bytes)."""
+    when --data or --openmw-cfg is given, also trying it inside folder.
+    Returns (display name, bytes)."""
     path = Path(name)
     if path.is_file():
         return path.name, path.read_bytes()
     if not (args.data or args.openmw_cfg):
         raise OSError(f"{name}: no such file (use --data to read from the game's data)")
     vfs = build_vfs(args)
-    for candidate in (name, "textures\\" + name):
+    for candidate in (name, folder + "\\" + name):
         if candidate in vfs:
             return candidate, vfs.read(candidate)
     raise OSError(f"{name}: not found in the game data")
@@ -372,7 +386,7 @@ def cmd_texture_convert(args: argparse.Namespace) -> int:
 _worker_vfs: Vfs | None = None
 
 
-def _texture_worker_init(args: argparse.Namespace) -> None:
+def _worker_init(args: argparse.Namespace) -> None:
     global _worker_vfs
     _worker_vfs = build_vfs(args)
 
@@ -432,9 +446,7 @@ def cmd_texture_check(args: argparse.Namespace) -> int:
     start = time.time()
     results = []
     jobs = [(name, args.max_size) for name in names]
-    with concurrent.futures.ProcessPoolExecutor(
-        initializer=_texture_worker_init, initargs=(args,)
-    ) as pool:
+    with concurrent.futures.ProcessPoolExecutor(initializer=_worker_init, initargs=(args,)) as pool:
         for i, result in enumerate(pool.map(_texture_worker, jobs, chunksize=16), 1):
             results.append(result)
             if i % 500 == 0 or i == len(jobs):
@@ -495,6 +507,152 @@ def cmd_texture_preview(args: argparse.Namespace) -> int:
     width, height, rgba = decode_gx_level(tex, args.level)
     Path(args.output).write_bytes(write_png(width, height, rgba))
     print(f"wrote {args.output} ({width}x{height}, as the Wii will show it)")
+    return 0
+
+
+# ---- meshes --------------------------------------------------------------------
+
+
+def _mesh_worker(name: str) -> dict:
+    """Reads one model in memory and reports what's in it."""
+    assert _worker_vfs is not None
+    data = _worker_vfs.read(name)
+    try:
+        nif = read_nif(data)
+    except NifError as e:
+        return {"name": name, "error": str(e)}
+    types: dict[str, int] = defaultdict(int)
+    shapes = vertices = triangles = skinned = 0
+    largest = (0, 0)
+    for rec in nif.records:
+        types[rec.type] += 1
+        if rec.type in ("NiTriShape", "NiTriStrips"):
+            shapes += 1
+            skinned += rec.skin >= 0
+            geom = nif.get(rec.data)
+            if geom is not None and geom.type in GEOMETRY_DATA_TYPES:
+                counts = (geom.num_vertices, triangle_count(geom))
+                vertices += counts[0]
+                triangles += counts[1]
+                largest = max(largest, counts)
+    return {
+        "name": name,
+        "bytes": len(data),
+        "types": dict(types),
+        "shapes": shapes,
+        "vertices": vertices,
+        "triangles": triangles,
+        "skinned": skinned,
+        "largest": largest,
+        "textures": texture_names(nif),
+    }
+
+
+def _error_kind(message: str) -> str:
+    """Groups errors that differ only in numbers (offsets, indices)."""
+    return re.sub(r"\d+", "N", message)
+
+
+def texture_candidates(name: str) -> list[str]:
+    """Where the game looks for a texture a model names: inside textures\\
+    (added if missing), and with the extension swapped for .dds, since
+    Morrowind's DDS files replaced the original TGA and BMP ones."""
+    path = name.replace("/", "\\").lower().lstrip("\\")
+    if not path.startswith("textures\\"):
+        path = "textures\\" + path
+    stem, dot, _ext = path.rpartition(".")
+    return [path, stem + ".dds"] if dot else [path, path + ".dds"]
+
+
+def cmd_mesh_check(args: argparse.Namespace) -> int:
+    """Reads every model and animation in the game data in memory and reports
+    totals, so the NIF reader is tested against real files."""
+    vfs = build_vfs(args)
+    names = [n for n in vfs.names() if n.endswith((".nif", ".kf"))]
+    if not names:
+        print("error: no .nif or .kf files found (check --data)", file=sys.stderr)
+        return 1
+
+    start = time.time()
+    results = []
+    with concurrent.futures.ProcessPoolExecutor(initializer=_worker_init, initargs=(args,)) as pool:
+        for i, result in enumerate(pool.map(_mesh_worker, names, chunksize=16), 1):
+            results.append(result)
+            if i % 500 == 0 or i == len(names):
+                print(f"  {i}/{len(names)} files...", file=sys.stderr)
+
+    failed = [r for r in results if "error" in r]
+    ok = [r for r in results if "error" not in r]
+    elapsed = time.time() - start
+    print(f"{len(results)} files in {elapsed:.0f} s: {len(ok)} read, {len(failed)} failed")
+
+    shapes = sum(r["shapes"] for r in ok)
+    print(
+        f"  {shapes} shapes: {sum(r['vertices'] for r in ok)} vertices, "
+        f"{sum(r['triangles'] for r in ok)} triangles"
+    )
+    if ok:
+        big = max(ok, key=lambda r: r["largest"])
+        print(
+            f"  largest shape: {big['largest'][0]} vertices, {big['largest'][1]} triangles "
+            f"({big['name']})"
+        )
+        sizes = sorted(r["largest"][0] for r in ok if r["shapes"])
+        if sizes:
+            print(
+                f"  largest shape per model, median: {sizes[len(sizes) // 2]} vertices; "
+                f"over 1000 vertices: {sum(1 for v in sizes if v > 1000)} models"
+            )
+    skinned = [r for r in ok if r["skinned"]]
+    print(f"  skinned shapes: {sum(r['skinned'] for r in ok)} in {len(skinned)} files")
+
+    named: dict[str, str] = {}
+    for r in ok:
+        for tex in r["textures"]:
+            named.setdefault(tex.lower(), r["name"])
+    missing = [
+        (tex, model)
+        for tex, model in sorted(named.items())
+        if not any(c in vfs for c in texture_candidates(tex))
+    ]
+    print(f"  textures named: {len(named)} different, {len(missing)} not found")
+    for tex, model in missing[:10]:
+        print(f"    not found: {tex} (in {model})")
+    if len(missing) > 10:
+        print(f"    ...and {len(missing) - 10} more")
+
+    files_using: dict[str, int] = defaultdict(int)
+    total: dict[str, int] = defaultdict(int)
+    for r in ok:
+        for t, n in r["types"].items():
+            files_using[t] += 1
+            total[t] += n
+    print("  record types (files, records):")
+    for t in sorted(total, key=lambda t: -files_using[t]):
+        print(f"    {t:<28} {files_using[t]:>6} {total[t]:>8}")
+
+    groups: dict[str, list[dict]] = defaultdict(list)
+    for r in failed:
+        groups[_error_kind(r["error"])].append(r)
+    for kind, rs in sorted(groups.items(), key=lambda kv: -len(kv[1])):
+        print(f"FAIL {len(rs)} files: {kind}")
+        print(f"     e.g. {rs[0]['name']}: {rs[0]['error']}")
+    return 1 if failed else 0
+
+
+def cmd_mesh_info(args: argparse.Namespace) -> int:
+    name, data = read_game_file(args.input, args, folder="meshes")
+    nif = read_nif(data, name)
+    print(f"{name}: {len(nif.records)} records, {len(nif.roots)} root{'s' * (len(nif.roots) != 1)}")
+    for line in describe_tree(nif):
+        print("  " + line)
+    counts: dict[str, int] = defaultdict(int)
+    for rec in nif.records:
+        counts[rec.type] += 1
+    print("records: " + ", ".join(f"{t} {n}" for t, n in sorted(counts.items())))
+    textures = texture_names(nif)
+    if textures:
+        print("textures: " + ", ".join(dict.fromkeys(textures)))
     return 0
 
 
@@ -622,6 +780,23 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--level", type=int, default=0, help="mipmap level (default 0, the largest)")
     p.set_defaults(func=cmd_texture_preview)
 
+    mesh = sub.add_parser("mesh", help="read models and animations (.nif, .kf)")
+    mesh_sub = mesh.add_subparsers(dest="mesh_command", required=True)
+
+    p = mesh_sub.add_parser(
+        "check", help="read every model in the game data in memory and report totals"
+    )
+    _add_load_order_args(p)
+    p.set_defaults(func=cmd_mesh_check)
+
+    p = mesh_sub.add_parser("info", help="show a model's scene graph, shapes, and textures")
+    p.add_argument(
+        "input",
+        help="a .nif file, or with --data a path in the game data like o\\contain_barrel_01.nif",
+    )
+    _add_load_order_args(p)
+    p.set_defaults(func=cmd_mesh_info)
+
     return parser
 
 
@@ -634,7 +809,7 @@ def main(argv: list[str] | None = None) -> int:
         # at nothing so Python doesn't complain while exiting.
         os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stdout.fileno())
         return 0
-    except (BsaError, EsmError, LoadOrderError, TextureError, OSError) as e:
+    except (BsaError, EsmError, LoadOrderError, NifError, TextureError, OSError) as e:
         print(f"error: {e}", file=sys.stderr)
         return 1
 

@@ -32,7 +32,7 @@ These decisions affect data formats. Account for them from the phase listed, eve
 |---|---|---|
 | **Plugins and patches are merged offline by the converter**, using a load order: Morrowind.esm, then Tribunal and Bloodmoon, then `.esp` files and patches (such as an expansion delay patch). Changing plugins or patches means re-running the converter. *(Done: `loadorder.py` merges any load order.)* | Phase 2 | Phase 11 |
 | **Vanilla by default; mods only on purpose.** See "Content policy" below. The converter never picks up extra content on its own. | Phase 2 | Phase 11 |
-| **The converter is cross-platform from the first line.** It must run on Linux, Windows, and macOS: `pathlib` for all paths, no shell-specific commands, and case-insensitive file lookups. Morrowind's data assumes Windows-style case-insensitivity, but Linux and macOS filesystems may be case-sensitive. *(The code follows this; CI only tests Linux so far.)* | Phase 1 (CI) | Phase 5b |
+| **The converter is cross-platform from the first line.** It must run on Linux, Windows, and macOS: `pathlib` for all paths, no shell-specific commands, and case-insensitive file lookups. Morrowind's data assumes Windows-style case-insensitivity, but Linux and macOS filesystems may be case-sensitive. *(CI tests it on all three.)* | Phase 1 (CI) | Phase 5b |
 | **Saves store stable IDs, not pack indices.** Pack indices change whenever the load order or converter changes. Saves reference records by their original string ID (or a stable hash of it) and resolve it on load. Placed objects are identified by (content file, reference number), as the load-order merge already does. Saves also record the load order and warn if it no longer matches. | Phase 4 (world-state pool) | Phase 10 |
 | **One settings registry.** Every tunable (graphics, quality of life, debug, controls) is registered in one place with its key, type, range, default, category, and whether it needs a restart. The menu and the settings file are both generated from it. | Phase 1 | Phase 6 |
 | **Behavior follows OpenMW, not vanilla.** See "Behavior baseline" below. When vanilla and OpenMW differ, OpenMW's behavior is the default and the reference implementation. | Phase 2 onward | Every phase |
@@ -135,6 +135,9 @@ Everything here speeds up every later phase.
 - [ ] **Morrowind.ini fallback import**, matching what OpenMW does.
 - [ ] Resolve all record references to indices offline.
 - [ ] **NIF reader** → flattened, quantized display lists (16-bit fixed-point positions, 8-bit normals, one display list per material).
+  - [x] Reader for every record type Morrowind uses (`nif.py`, ported from OpenMW), with `mesh check` and `mesh info`.
+  - [ ] All of the game's models read to the last byte (`mesh check` on real data).
+  - [ ] Flatten the scene graph and write display lists.
 - [x] **DDS → Wii textures** with mipmaps and a size cap: CMPR for opaque textures and cut-outs, RGB5A3 for smooth alpha. All 6,245 of the game's textures convert.
 - [ ] **Pack file writer** with an index. The pack records the load order it was built from. Today's per-texture `.gtx` files become entries in it.
 - [ ] **Budget report:** per-cell memory sizes, flagging anything over budget.
