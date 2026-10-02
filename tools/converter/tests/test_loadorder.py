@@ -406,6 +406,7 @@ class OpenMwCfgTests(TempFiles):
     def test_data_which_command(self):
         data = self.dir / "Data Files"
         (data / "textures").mkdir(parents=True)
+        (data / "Morrowind.esm").write_bytes(b"")  # marks the install
         (data / "textures" / "loose.dds").write_bytes(b"x")
         write_bsa(data / "Morrowind.bsa", {"textures\\packed.dds": b"y"})
         report = io.StringIO()
@@ -434,6 +435,7 @@ class OpenMwCfgTests(TempFiles):
     def test_merge_command_end_to_end(self):
         data = self.dir / "Data Files"
         data.mkdir()
+        (data / "Morrowind.esm").write_bytes(b"")  # marks the install
         write_content_file(data / "Morrowind.esm", Header(), [weapon("iron sword", 5)])
         write_content_file(
             data / "MyMod.esp", Header(masters=[("Morrowind.esm", 0)]), [weapon("iron sword", 9)]

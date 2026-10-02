@@ -268,8 +268,7 @@ The second page of the test scene draws Morrowind models converted on your PC. Y
 
 ```sh
 cd ~/Morrowind-Wii
-MW="$HOME/.local/share/Steam/steamapps/common/Morrowind/Data Files"
-python3 tools/converter/guarconv.py mesh convert --data "$MW" --out converted/data "o\\contain_barrel_01.nif"
+python3 tools/converter/guarconv.py mesh convert --out converted/data "o\\contain_barrel_01.nif"
 make sddata
 ```
 
@@ -311,47 +310,60 @@ For now the viewer shows static models only: skinned meshes (bodies, creatures),
 
 Requires Python 3.9 or newer, with no extra packages yet. Run these commands from the project folder (`cd ~/Morrowind-Wii` first).
 
-**Where your game data is:** with Steam on Linux it's usually `~/.local/share/Steam/steamapps/common/Morrowind/Data Files`. The game has to be installed in Steam, but it doesn't need to have been run. If yours is elsewhere, `find ~ -name Morrowind.esm 2>/dev/null` finds it. Save the path so the commands below are shorter:
+**Where your game data is:** the converter finds Morrowind itself: Steam (including other library drives and the Flatpak version), GOG through Heroic, Lutris, or Wine, and the folder an OpenMW setup points to. The game has to be installed, but it doesn't need to have been run. Check what it found with `data find`; if it finds nothing, or the wrong copy, add `--data "/path/to/Morrowind/Data Files"` to any command.
+
+**What goes into a build:** by default only the official content: Morrowind.esm, Tribunal.esm, and Bloodmoon.esm (whichever you have) and their BSAs. Mods are added on purpose, through a **profile** that names each extra file (see "Content policy" in [docs/roadmap.md](docs/roadmap.md)). Building from a profile with mods asks for confirmation first.
 
 ```sh
+# Where Morrowind is, and which files a build uses
+python3 tools/converter/guarconv.py data find
+python3 tools/converter/guarconv.py profile show
+
+# A profile with mods: make one, edit it, use it with --profile
+python3 tools/converter/guarconv.py profile new my-mods
+python3 tools/converter/guarconv.py profile show my-mods
+python3 tools/converter/guarconv.py profile list
+
+# Archives and content files (these take file paths)
 MW="$HOME/.local/share/Steam/steamapps/common/Morrowind/Data Files"
-```
+python3 tools/converter/guarconv.py bsa stats "$MW/Morrowind.bsa"
+python3 tools/converter/guarconv.py bsa list  "$MW/Morrowind.bsa" --ext .nif
+python3 tools/converter/guarconv.py esm info  "$MW/Morrowind.esm"
+python3 tools/converter/guarconv.py esm check "$MW"/*.esm
 
-```sh
-# Archives
-python tools/converter/guarconv.py bsa stats   /path/to/Morrowind/Data\ Files/Morrowind.bsa
-python tools/converter/guarconv.py bsa list    /path/to/Morrowind.bsa --ext .nif
-python tools/converter/guarconv.py bsa extract /path/to/Morrowind.bsa "meshes\\x\\example.nif" out.nif
+# The merged load order: what each file adds, changes, and deletes
+python3 tools/converter/guarconv.py plugins merge
+python3 tools/converter/guarconv.py plugins merge --profile my-mods --out converted/merged.esp
 
-# Content files and load order
-python tools/converter/guarconv.py esm info "$MW/Morrowind.esm"
-python tools/converter/guarconv.py esm check "$MW"/*.esm   # add "$MW"/*.esp if you have plugins
-python tools/converter/guarconv.py plugins merge --data /path/to/Data\ Files \
-    Morrowind.esm Tribunal.esm Bloodmoon.esm SomeMod.esp
-python tools/converter/guarconv.py plugins merge --openmw-cfg ~/.config/openmw/openmw.cfg
-python tools/converter/guarconv.py plugins merge --openmw-cfg openmw.cfg --out merged.esp
-
-# Which mod provides an asset
-python tools/converter/guarconv.py data which --data "$MW" "textures\\tx_rock_01.dds"
+# Which file or archive provides an asset
+python3 tools/converter/guarconv.py data which "textures\\tx_rock_01.dds"
 
 # Textures: check that every texture converts, with totals
-python tools/converter/guarconv.py texture check --data "$MW"
+python3 tools/converter/guarconv.py texture check
 
 # Convert one texture and preview the result as a PNG (pick a name from the list)
-python tools/converter/guarconv.py bsa list "$MW/Morrowind.bsa" --ext .dds | head -20
-python tools/converter/guarconv.py texture convert --data "$MW" "textures\\NAME.dds" converted/test.gtx
-python tools/converter/guarconv.py texture preview converted/test.gtx converted/test.png
+python3 tools/converter/guarconv.py bsa list "$MW/Morrowind.bsa" --ext .dds | head -20
+python3 tools/converter/guarconv.py texture convert "textures\\NAME.dds" converted/test.gtx
+python3 tools/converter/guarconv.py texture preview converted/test.gtx converted/test.png
 xdg-open "$PWD/converted/test.png"
 
-# Models: check that every model and animation reads, with totals
-python tools/converter/guarconv.py mesh check --data "$MW"
+# Models: check that every model and animation reads and converts, with totals
+python3 tools/converter/guarconv.py mesh check
 
-# One model's scene graph: shapes, vertex and triangle counts, textures
-python tools/converter/guarconv.py mesh info --data "$MW" "o\\contain_barrel_01.nif"
+# One model's scene graph and what the converter makes of each shape
+python3 tools/converter/guarconv.py mesh info "o\\contain_barrel_01.nif"
 
 # Convert models for the Wii (see "Model viewer"), and preview one as a PNG
-python tools/converter/guarconv.py mesh convert --data "$MW" --out converted/data "o\\contain_barrel_01.nif"
-python tools/converter/guarconv.py mesh preview converted/data/meshes/o/contain_barrel_01.gmd converted/barrel.png
+python3 tools/converter/guarconv.py mesh convert --out converted/data "o\\contain_barrel_01.nif"
+python3 tools/converter/guarconv.py mesh preview converted/data/meshes/o/contain_barrel_01.gmd converted/barrel.png
+```
+
+Profiles are plain text files in `~/.config/guar/profiles/` (`%APPDATA%\guar\profiles` on Windows), one line per extra file, in the style of OpenMW's `openmw.cfg`:
+
+```
+data="/home/me/mods/Some Mod"
+fallback-archive=SomeMod.bsa
+content=SomeMod.esp
 ```
 
 `texture convert` reads straight from the game's archives (base game archives first, and loose files win, as in the game). The Wii's compact CMPR format (4 bits per texel) is used for:
@@ -366,7 +378,7 @@ Anything larger than 512×512 is reduced using its own smaller mipmaps (`--max-s
 
 `mesh check` reads every model (`tools/converter/nif.py`, ported from OpenMW's NIF code) and also converts each one in memory, reporting sizes and what was left out. `mesh convert` flattens a model's node tree, merges shapes that share a material, and writes one display list per material (`tools/converter/mesh.py`); the textures it uses are converted alongside. The `.gmd` format is in [docs/formats.md](docs/formats.md).
 
-`plugins merge` reports what each file adds, changes, and deletes, and lists records that several plugins change (where load order matters). `--out` writes the merged result as one `.esp` for checking in OpenMW-CS.
+`plugins merge` reports what each file adds, changes, and deletes, and lists records that several plugins change (where load order matters). `--out` writes the merged result as one `.esp` for checking in OpenMW-CS. Listing files after `merge` uses exactly those, in that order, for testing.
 
 ## Tests and formatting
 

@@ -402,6 +402,7 @@ class CommandTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             data = Path(tmp) / "Data Files"
             (data / "meshes" / "x").mkdir(parents=True)
+            (data / "Morrowind.esm").write_bytes(b"")  # marks the install
             (data / "textures").mkdir()
             (data / "meshes" / "x" / "barrel.nif").write_bytes(barrel())
             (data / "meshes" / "broken.nif").write_bytes(barrel()[:-6])

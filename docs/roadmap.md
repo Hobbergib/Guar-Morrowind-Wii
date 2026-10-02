@@ -76,7 +76,7 @@ Many OpenMW users have lots of mods installed, and many of those (landmass expan
 
 The user's selections are saved as a new profile.
 
-*Today's converter predates this policy and doesn't follow it yet. `plugins merge --openmw-cfg` uses the file's load order directly, and data lookups use every `.bsa` in the data folders. Both are fine for development tools, and get replaced by profiles in Phase 2 (see [status.md](status.md), Deviations).*
+*Rules 1–5 are implemented (`tools/converter/profiles.py`, `install.py`): the vanilla profile, saved profiles that name each extra file, and confirmation before using one. Rule 6 comes with the pack writer, and importing from OpenMW in Phase 11.*
 
 ---
 
@@ -130,8 +130,8 @@ Everything here speeds up every later phase.
 ## Phase 2: Converter core (L)
 
 - [x] ESM/ESP reader with **load-order merging** from the start. Checked byte for byte against the real Morrowind.esm, Tribunal.esm, and Bloodmoon.esm.
-- [ ] **Profiles** as described in "Content policy": vanilla by default, with extra files only when named explicitly. Profile files use OpenMW-style `data=` and `content=` lines, so they're familiar to OpenMW users. Patches are just more `content=` entries. Importing from an existing `openmw.cfg` comes in Phase 11.
-- [ ] **Auto-detect the Morrowind install** in common Steam and GOG locations on each OS, with a manual path as the fallback.
+- [x] **Profiles** as described in "Content policy": vanilla by default, with extra files only when named explicitly. Profile files use OpenMW-style `data=` and `content=` lines, so they're familiar to OpenMW users. Patches are just more `content=` entries. Importing from an existing `openmw.cfg` comes in Phase 11. *(`guarconv profile new/show/list`, `--profile`; the pack will record the profile.)*
+- [x] **Auto-detect the Morrowind install** in common Steam and GOG locations on each OS, with a manual path as the fallback. *(`guarconv data find`; Steam libraries, Flatpak and Snap, the Windows registry, GOG through Heroic, Lutris, and Wine, and openmw.cfg's data folders; `--data` overrides.)*
 - [ ] **Morrowind.ini fallback import**, matching what OpenMW does.
 - [ ] Resolve all record references to indices offline.
 - [ ] **NIF reader** → flattened, quantized display lists (16-bit fixed-point positions, 8-bit normals, one display list per material).

@@ -1,24 +1,21 @@
 #!/usr/bin/env python3
 """guarconv - offline converter from Morrowind data to Guar's Wii formats.
 
-Right now it inspects BSA archives and content files, merges a load order
-of masters and plugins, converts textures, and reads models. Other stages
-(meshes to display lists, audio to DSP ADPCM, cell packing) get added here
-as subcommands as the engine grows.
+It finds the Morrowind install by itself (or takes --data), and uses only
+the official content unless a profile names extra files (see profiles.py).
+Right now it inspects BSA archives and content files, merges a load order,
+converts textures, and converts static models. Other stages (audio, cell
+packing) get added here as subcommands as the engine grows.
 
 Examples:
-    python tools/converter/guarconv.py bsa list  gamedata/Morrowind.bsa --ext .nif
-    python tools/converter/guarconv.py bsa stats gamedata/Morrowind.bsa
-    python tools/converter/guarconv.py bsa extract gamedata/Morrowind.bsa \\
-        "meshes\\o\\contain_barrel_01.nif" out.nif
-    python tools/converter/guarconv.py esm info gamedata/MyMod.esp
-    python tools/converter/guarconv.py plugins merge --data gamedata \\
-        Morrowind.esm Tribunal.esm Bloodmoon.esm MyMod.esp
-    python tools/converter/guarconv.py plugins merge --openmw-cfg ~/.config/openmw/openmw.cfg
-    python tools/converter/guarconv.py data which --openmw-cfg openmw.cfg \\
-        "textures\\tx_rock_01.dds"
-    python tools/converter/guarconv.py mesh check --data gamedata
-    python tools/converter/guarconv.py mesh info --data gamedata "o\\contain_barrel_01.nif"
+    python tools/converter/guarconv.py data find
+    python tools/converter/guarconv.py profile show
+    python tools/converter/guarconv.py bsa list "Data Files/Morrowind.bsa" --ext .nif
+    python tools/converter/guarconv.py esm info "Data Files/Morrowind.esm"
+    python tools/converter/guarconv.py plugins merge --profile my-mods
+    python tools/converter/guarconv.py data which "textures\\tx_rock_01.dds"
+    python tools/converter/guarconv.py mesh check
+    python tools/converter/guarconv.py mesh convert --out converted/data "o\\contain_barrel_01.nif"
 """
 
 from __future__ import annotations
@@ -46,6 +43,7 @@ from esm import (  # noqa: E402
     write_content_file,
     write_record,
 )
+from install import InstallError, data_files, find_installs, parse_openmw_cfg  # noqa: E402, F401
 from loadorder import LoadOrderError, flatten, merge  # noqa: E402
 from mesh import MeshError, build_model, flatten_model, read_gmd, write_gmd  # noqa: E402
 from nif import (  # noqa: E402
@@ -55,6 +53,16 @@ from nif import (  # noqa: E402
     read_nif,
     texture_names,
     triangle_count,
+)
+from profiles import (  # noqa: E402
+    ProfileError,
+    Resolved,
+    create_profile,
+    find_file,
+    load_profile,
+    profiles_dir,
+    resolve,
+    saved_profiles,
 )
 from render import render  # noqa: E402
 from texture import (  # noqa: E402
@@ -183,84 +191,64 @@ def cmd_esm_check(args: argparse.Namespace) -> int:
     return 1 if failed else 0
 
 
-def _unquote_cfg(value: str) -> str:
-    """openmw.cfg paths may be quoted, with & as the escape character."""
-    value = value.strip()
-    if len(value) >= 2 and value[0] == '"':
-        out, i = [], 1
-        while i < len(value) and value[i] != '"':
-            if value[i] == "&" and i + 1 < len(value):
-                i += 1
-            out.append(value[i])
-            i += 1
-        return "".join(out)
-    return value
+# ---- game data and profiles ------------------------------------------------------
 
 
-def parse_openmw_cfg(path: Path) -> tuple[list[Path], list[str], list[str]]:
-    """Returns (data directories, content files, archives), each in order."""
-    data_dirs: list[Path] = []
-    content: list[str] = []
-    archives: list[str] = []
-    local: Path | None = None
-    for raw in path.read_text(encoding="utf-8", errors="replace").splitlines():
-        line = raw.strip()
-        if not line or line.startswith("#") or "=" not in line:
-            continue
-        key, value = (part.strip() for part in line.split("=", 1))
-        if key == "data":
-            data_dirs.append(Path(_unquote_cfg(value)).expanduser())
-        elif key == "data-local":
-            local = Path(_unquote_cfg(value)).expanduser()
-        elif key == "content":
-            content.append(value)
-        elif key == "fallback-archive":
-            archives.append(value)
-    if local is not None:
-        data_dirs.append(local)  # data-local always comes last
-    return data_dirs, content, archives
+def resolve_game(args: argparse.Namespace) -> Resolved:
+    """The files a command reads: the profile (vanilla unless --profile)
+    resolved against the Morrowind install (--data, or found)."""
+    base, how = data_files(args.data)
+    if how != "--data":
+        print(f"Morrowind data: {base} (found: {how})", file=sys.stderr)
+    return resolve(load_profile(args.profile), base)
 
 
-def find_in_dirs(name: str, dirs: list[Path]) -> Path | None:
-    """Finds a file by case-insensitive name; later directories win."""
-    candidate = Path(name)
-    if candidate.is_file():
-        return candidate
-    lowered = name.lower()
-    for d in reversed(dirs):
-        if not d.is_dir():
-            continue
-        for entry in d.iterdir():
-            if entry.name.lower() == lowered and entry.is_file():
-                return entry
-    return None
+def vfs_for(resolved: Resolved) -> Vfs:
+    """The game's files as the engine would see them: loose files over archives."""
+    vfs = Vfs()
+    for archive in resolved.archives:
+        vfs.add_archive(archive)
+    for folder in resolved.data_dirs:
+        vfs.add_dir(folder)
+    return vfs
 
 
-def _load_order_inputs(args: argparse.Namespace) -> tuple[list[Path], list[str], list[str]]:
-    data_dirs = [Path(d) for d in (args.data or [])]
-    content = list(getattr(args, "files", None) or [])
-    archives = list(getattr(args, "archive", None) or [])
-    if args.openmw_cfg:
-        cfg_dirs, cfg_content, cfg_archives = parse_openmw_cfg(Path(args.openmw_cfg).expanduser())
-        data_dirs = cfg_dirs + data_dirs
-        content = content or cfg_content
-        archives = cfg_archives + archives
-    return data_dirs, content, archives
+def build_vfs(args: argparse.Namespace) -> Vfs:
+    return vfs_for(resolve_game(args))
+
+
+def confirm_profile(resolved: Resolved, args: argparse.Namespace) -> bool:
+    """Before writing anything from a non-vanilla profile, show what's in it
+    and ask (Content policy rule 5). --yes skips the question."""
+    if resolved.profile.is_vanilla:
+        return True
+    for line in resolved.summary():
+        print(line)
+    if args.yes:
+        return True
+    if not sys.stdin.isatty():
+        print("error: not vanilla; add --yes to build with these files", file=sys.stderr)
+        return False
+    answer = input("Build with these files? [y/N] ").strip().lower()
+    return answer in ("y", "yes")
 
 
 def cmd_plugins_merge(args: argparse.Namespace) -> int:
-    data_dirs, content, _archives = _load_order_inputs(args)
-    if not content:
-        print("error: no content files given (list them, or use --openmw-cfg)", file=sys.stderr)
-        return 1
-
-    files = []
-    for name in content:
-        path = find_in_dirs(name, data_dirs)
-        if path is None:
-            print(f"error: can't find {name}", file=sys.stderr)
+    resolved = resolve_game(args)
+    if args.files:
+        # An explicit load order, for testing: each file named on the command line.
+        paths = []
+        for name in args.files:
+            path = Path(name) if Path(name).is_file() else find_file(name, resolved.data_dirs)
+            if path is None:
+                print(f"error: can't find {name}", file=sys.stderr)
+                return 1
+            paths.append(path)
+    else:
+        paths = resolved.content
+        if args.out and not confirm_profile(resolved, args):
             return 1
-        files.append(ContentFile.load(path))
+    files = [ContentFile.load(path) for path in paths]
 
     world = merge(files, allow_missing_masters=args.allow_missing_masters)
 
@@ -300,40 +288,6 @@ def cmd_plugins_merge(args: argparse.Namespace) -> int:
     return 0
 
 
-# The base game's archives load first, in this order; other archives follow.
-BASE_ARCHIVES = ["morrowind.bsa", "tribunal.bsa", "bloodmoon.bsa"]
-
-
-def default_archives(data_dirs: list[Path]) -> list[str]:
-    """Every .bsa in the data directories, base game archives first."""
-    found = {}
-    for d in data_dirs:
-        if d.is_dir():
-            for entry in d.iterdir():
-                if entry.suffix.lower() == ".bsa":
-                    found.setdefault(entry.name.lower(), entry.name)
-    base = [found[n] for n in BASE_ARCHIVES if n in found]
-    others = sorted(name for key, name in found.items() if key not in BASE_ARCHIVES)
-    return base + others
-
-
-def build_vfs(args: argparse.Namespace) -> Vfs:
-    """The game's files as the engine would see them: loose files over archives."""
-    data_dirs, _content, archives = _load_order_inputs(args)
-    if not archives:
-        archives = default_archives(data_dirs)
-    vfs = Vfs()
-    for name in archives:
-        path = find_in_dirs(name, data_dirs)
-        if path is None:
-            raise OSError(f"can't find archive {name}")
-        vfs.add_archive(path)
-    for d in data_dirs:
-        if d.is_dir():
-            vfs.add_dir(d)
-    return vfs
-
-
 def cmd_data_which(args: argparse.Namespace) -> int:
     vfs = build_vfs(args)
     status = 0
@@ -347,20 +301,63 @@ def cmd_data_which(args: argparse.Namespace) -> int:
     return status
 
 
+def cmd_data_find(args: argparse.Namespace) -> int:
+    found = find_installs()
+    if not found:
+        print("Morrowind not found. Give its Data Files folder with --data.")
+        return 1
+    for i, (how, folder) in enumerate(found):
+        print(f"{'*' if i == 0 else ' '} {folder}  ({how})")
+    if len(found) > 1:
+        print("* is used unless you give --data")
+    return 0
+
+
+def cmd_profile_list(args: argparse.Namespace) -> int:
+    print("vanilla  (built in: official content only)")
+    for name in saved_profiles():
+        print(name)
+    print(f"saved profiles are in {profiles_dir()}")
+    return 0
+
+
+def cmd_profile_show(args: argparse.Namespace) -> int:
+    args.profile = args.name
+    resolved = resolve_game(args)
+    for line in resolved.summary():
+        print(line)
+    print(f"Data Files: {resolved.base}")
+    print("Load order:")
+    for i, path in enumerate(resolved.content):
+        print(f"  [{i:>2}] {path.name}  ({path.parent})")
+    print("Archives:")
+    for path in resolved.archives:
+        print(f"       {path.name}  ({path.parent})")
+    if len(resolved.data_dirs) > 1:
+        print("Loose files (later folders win):")
+        for folder in resolved.data_dirs:
+            print(f"       {folder}")
+    return 0
+
+
+def cmd_profile_new(args: argparse.Namespace) -> int:
+    path = create_profile(args.name)
+    print(f"wrote {path}")
+    print("Edit it to add files, then use it with --profile " + args.name)
+    return 0
+
+
 # ---- textures ------------------------------------------------------------------
 
 
 def read_game_file(
     name: str, args: argparse.Namespace, folder: str = "textures"
 ) -> tuple[str, bytes]:
-    """Reads a file from disk, or from the game data (loose files and BSAs)
-    when --data or --openmw-cfg is given, also trying it inside folder.
-    Returns (display name, bytes)."""
+    """Reads a file from disk, or else from the game data (loose files and
+    BSAs), also trying it inside folder. Returns (display name, bytes)."""
     path = Path(name)
     if path.is_file():
         return path.name, path.read_bytes()
-    if not (args.data or args.openmw_cfg):
-        raise OSError(f"{name}: no such file (use --data to read from the game's data)")
     vfs = build_vfs(args)
     for candidate in (name, folder + "\\" + name):
         if candidate in vfs:
@@ -390,9 +387,9 @@ def cmd_texture_convert(args: argparse.Namespace) -> int:
 _worker_vfs: Vfs | None = None
 
 
-def _worker_init(args: argparse.Namespace) -> None:
+def _worker_init(resolved: Resolved) -> None:
     global _worker_vfs
-    _worker_vfs = build_vfs(args)
+    _worker_vfs = vfs_for(resolved)
 
 
 def _texture_worker(job: tuple[str, int]) -> dict:
@@ -440,7 +437,8 @@ def _texture_note_kind(warning: str) -> str:
 def cmd_texture_check(args: argparse.Namespace) -> int:
     """Converts every texture in the game data in memory and reports totals,
     so the converter is tested against real files without writing anything."""
-    vfs = build_vfs(args)
+    resolved = resolve_game(args)
+    vfs = vfs_for(resolved)
     names = [n for n in vfs.names() if n.endswith(".dds")]
     other = [n for n in vfs.names() if n.startswith("textures\\") and not n.endswith(".dds")]
     if not names:
@@ -450,7 +448,9 @@ def cmd_texture_check(args: argparse.Namespace) -> int:
     start = time.time()
     results = []
     jobs = [(name, args.max_size) for name in names]
-    with concurrent.futures.ProcessPoolExecutor(initializer=_worker_init, initargs=(args,)) as pool:
+    with concurrent.futures.ProcessPoolExecutor(
+        initializer=_worker_init, initargs=(resolved,)
+    ) as pool:
         for i, result in enumerate(pool.map(_texture_worker, jobs, chunksize=16), 1):
             results.append(result)
             if i % 500 == 0 or i == len(jobs):
@@ -618,7 +618,8 @@ def texture_candidates(name: str) -> list[str]:
 def cmd_mesh_check(args: argparse.Namespace) -> int:
     """Reads every model and animation in the game data in memory and reports
     totals, so the NIF reader is tested against real files."""
-    vfs = build_vfs(args)
+    resolved = resolve_game(args)
+    vfs = vfs_for(resolved)
     names = [n for n in vfs.names() if n.endswith((".nif", ".kf"))]
     if not names:
         print("error: no .nif or .kf files found (check --data)", file=sys.stderr)
@@ -626,7 +627,9 @@ def cmd_mesh_check(args: argparse.Namespace) -> int:
 
     start = time.time()
     results = []
-    with concurrent.futures.ProcessPoolExecutor(initializer=_worker_init, initargs=(args,)) as pool:
+    with concurrent.futures.ProcessPoolExecutor(
+        initializer=_worker_init, initargs=(resolved,)
+    ) as pool:
         for i, result in enumerate(pool.map(_mesh_worker, names, chunksize=16), 1):
             results.append(result)
             if i % 500 == 0 or i == len(names):
@@ -855,7 +858,10 @@ def model_game_path(name: str, vfs: Vfs) -> str:
 def cmd_mesh_convert(args: argparse.Namespace) -> int:
     """Converts models and the textures they use into a folder laid out
     like the Wii's data folder, and lists the models in models.txt."""
-    vfs = build_vfs(args)
+    resolved = resolve_game(args)
+    if not confirm_profile(resolved, args):
+        return 1
+    vfs = vfs_for(resolved)
     out_dir = Path(args.out)
     done_textures: set[str] = set()
     texture_sources: dict[str, str] = {}  # output .gtx path -> the game file it comes from
@@ -950,18 +956,21 @@ def cmd_mesh_preview(args: argparse.Namespace) -> int:
     return 0
 
 
-def _add_load_order_args(p: argparse.ArgumentParser) -> None:
+def _add_game_args(p: argparse.ArgumentParser, writes: bool = False) -> None:
     p.add_argument(
         "--data",
-        action="append",
         metavar="DIR",
-        help="data directory to search (repeatable; later wins)",
+        help="Morrowind's Data Files folder (default: found automatically, see data find)",
     )
     p.add_argument(
-        "--openmw-cfg",
-        metavar="FILE",
-        help="take data directories, content files, and archives from an openmw.cfg",
+        "--profile",
+        metavar="NAME",
+        help="which files to use: vanilla (the default), a saved profile, or a profile file",
     )
+    if writes:
+        p.add_argument(
+            "--yes", action="store_true", help="don't ask before building a non-vanilla profile"
+        )
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -1004,7 +1013,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     p = plugins_sub.add_parser("merge", help="apply a load order and report what each file changes")
     p.add_argument("files", nargs="*", help="content files in load order (masters first)")
-    _add_load_order_args(p)
+    _add_game_args(p)
     p.add_argument(
         "--allow-missing-masters",
         action="store_true",
@@ -1023,20 +1032,35 @@ def build_parser() -> argparse.ArgumentParser:
         help="also write the merged result as one .esp (for checking in other tools)",
     )
     p.set_defaults(func=cmd_plugins_merge)
+    p.add_argument(
+        "--yes", action="store_true", help="don't ask before writing a non-vanilla merge"
+    )
 
     data = sub.add_parser("data", help="look up game data across data directories and archives")
     data_sub = data.add_subparsers(dest="data_command", required=True)
 
     p = data_sub.add_parser("which", help="show which directory or archive provides a file")
     p.add_argument("names", nargs="+", help="paths like textures\\tx_rock_01.dds")
-    _add_load_order_args(p)
-    p.add_argument(
-        "--archive",
-        action="append",
-        metavar="BSA",
-        help="BSA to include (repeatable; later wins; loose files still win)",
-    )
+    _add_game_args(p)
     p.set_defaults(func=cmd_data_which)
+
+    p = data_sub.add_parser("find", help="show where Morrowind is installed")
+    p.set_defaults(func=cmd_data_find)
+
+    prof = sub.add_parser("profile", help="choose which game files and mods a build uses")
+    prof_sub = prof.add_subparsers(dest="profile_command", required=True)
+
+    p = prof_sub.add_parser("list", help="list profiles")
+    p.set_defaults(func=cmd_profile_list)
+
+    p = prof_sub.add_parser("show", help="show the files a profile uses, found on this computer")
+    p.add_argument("name", nargs="?", default="vanilla")
+    p.add_argument("--data", metavar="DIR", help="Morrowind's Data Files folder")
+    p.set_defaults(func=cmd_profile_show)
+
+    p = prof_sub.add_parser("new", help="make a profile file to edit")
+    p.add_argument("name")
+    p.set_defaults(func=cmd_profile_new)
 
     tex = sub.add_parser("texture", help="convert textures to the Wii's formats")
     tex_sub = tex.add_subparsers(dest="texture_command", required=True)
@@ -1047,7 +1071,7 @@ def build_parser() -> argparse.ArgumentParser:
         help="a .dds file, or with --data a path in the game data like textures\\tx_rock_01.dds",
     )
     p.add_argument("output", help="the .gtx file to write")
-    _add_load_order_args(p)
+    _add_game_args(p)
     p.add_argument(
         "--max-size",
         type=int,
@@ -1060,7 +1084,7 @@ def build_parser() -> argparse.ArgumentParser:
     p = tex_sub.add_parser(
         "check", help="convert every texture in the game data in memory and report totals"
     )
-    _add_load_order_args(p)
+    _add_game_args(p)
     p.add_argument("--max-size", type=int, default=512, metavar="N", help="as for convert")
     p.set_defaults(func=cmd_texture_check)
 
@@ -1080,7 +1104,7 @@ def build_parser() -> argparse.ArgumentParser:
     p = mesh_sub.add_parser(
         "check", help="read every model in the game data in memory and report totals"
     )
-    _add_load_order_args(p)
+    _add_game_args(p)
     p.set_defaults(func=cmd_mesh_check)
 
     p = mesh_sub.add_parser(
@@ -1092,7 +1116,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument(
         "--out", required=True, help="output folder (copy it to guar/data on the SD card)"
     )
-    _add_load_order_args(p)
+    _add_game_args(p, writes=True)
     p.add_argument("--max-size", type=int, default=512, metavar="N", help="as for texture convert")
     p.set_defaults(func=cmd_mesh_convert)
 
@@ -1109,7 +1133,7 @@ def build_parser() -> argparse.ArgumentParser:
         "input",
         help="a .nif file, or with --data a path in the game data like o\\contain_barrel_01.nif",
     )
-    _add_load_order_args(p)
+    _add_game_args(p)
     p.set_defaults(func=cmd_mesh_info)
 
     return parser
@@ -1124,7 +1148,17 @@ def main(argv: list[str] | None = None) -> int:
         # at nothing so Python doesn't complain while exiting.
         os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stdout.fileno())
         return 0
-    except (BsaError, EsmError, LoadOrderError, MeshError, NifError, TextureError, OSError) as e:
+    except (
+        BsaError,
+        EsmError,
+        InstallError,
+        LoadOrderError,
+        MeshError,
+        NifError,
+        ProfileError,
+        TextureError,
+        OSError,
+    ) as e:
         print(f"error: {e}", file=sys.stderr)
         return 1
 

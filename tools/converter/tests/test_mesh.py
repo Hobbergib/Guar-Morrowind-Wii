@@ -395,6 +395,7 @@ class CommandTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             data = Path(tmp) / "Data Files"
             (data / "meshes" / "o").mkdir(parents=True)
+            (data / "Morrowind.esm").write_bytes(b"")  # marks the install
             (data / "textures").mkdir()
             (data / "meshes" / "o" / "barrel.nif").write_bytes(barrel())
             pixels = bytes([0, 0, 255, 255]) * 64
@@ -449,6 +450,7 @@ class CommandTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             data = Path(tmp) / "Data Files"
             (data / "meshes").mkdir(parents=True)
+            (data / "Morrowind.esm").write_bytes(b"")  # marks the install
             (data / "textures").mkdir()
             (data / "meshes" / "barrel.nif").write_bytes(barrel())
             (data / "textures" / "tx_barrel_01.tga").write_bytes(b"not converted")
@@ -483,6 +485,7 @@ class CommandTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             data = Path(tmp) / "Data Files"
             (data / "meshes").mkdir(parents=True)
+            (data / "Morrowind.esm").write_bytes(b"")  # marks the install
             (data / "meshes" / "barrel.nif").write_bytes(barrel())
             (data / "meshes" / "empty.nif").write_bytes(nif([("NiNode", node("Root"))]))
             report = io.StringIO()

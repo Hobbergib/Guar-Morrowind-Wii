@@ -276,6 +276,7 @@ class CommandTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             data = Path(tmp) / "Data Files"
             data.mkdir()
+            (data / "Morrowind.esm").write_bytes(b"")  # marks the install
             level = random_dxt1_level(random.Random(9), 8, 8)
             write_bsa(
                 data / "Morrowind.bsa", {"textures\\tx_test.dds": dds(8, 8, b"DXT1", [level])}
@@ -299,6 +300,7 @@ class CheckCommandTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             data = Path(tmp) / "Data Files"
             data.mkdir()
+            (data / "Morrowind.esm").write_bytes(b"")  # marks the install
             good = dds(8, 8, b"DXT1", [random_dxt1_level(random.Random(1), 8, 8)])
             write_bsa(
                 data / "Morrowind.bsa",

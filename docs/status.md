@@ -2,7 +2,7 @@
 
 A short, current snapshot: what's done, what's been measured, where the code differs from the plans, and what needs deciding. Update it after every work session that changes something (see "Reporting back" in [optimizations.md](optimizations.md)). The phases are in [roadmap.md](roadmap.md).
 
-**Current phase:** Phase 1 (developer tooling) is done: its goal, a readable log on both SD and USB with live overlay stats, is met on the Wii. Left over: two deferred pieces: the loader thread and the SD/USB preference setting (both wait for game data), plus a crash-handler log flush. Phase 2, the converter core, is under way: the NIF reader reads every model in the game, and static models convert to display lists. A model viewer page, the first step of Phase 3, draws them: **the first Morrowind model, the barrel, is on screen on a real Wii**, textured and lit. Phase 0 is done apart from testing the Nunchuk on hardware (it works in Dolphin). Parts of Phase 2 (ESM merge, textures) were built early. Motion controls are parked at "good enough" until MotionPlus support.
+**Current phase:** Phase 1 (developer tooling) is done: its goal, a readable log on both SD and USB with live overlay stats, is met on the Wii. Left over: two deferred pieces: the loader thread and the SD/USB preference setting (both wait for game data), plus a crash-handler log flush. Phase 2, the converter core, is under way: the NIF reader reads every model in the game, static models convert to display lists, and builds follow the content policy (vanilla unless a profile names extra files; the install is found automatically). Next: Morrowind.ini import, the pack file, and the budget report. A model viewer page, the first step of Phase 3, draws them: **the first Morrowind model, the barrel, is on screen on a real Wii**, textured and lit. Phase 0 is done apart from testing the Nunchuk on hardware (it works in Dolphin). Parts of Phase 2 (ESM merge, textures) were built early. Motion controls are parked at "good enough" until MotionPlus support.
 
 ---
 
@@ -49,6 +49,8 @@ A short, current snapshot: what's done, what's been measured, where the code dif
 - **NIF reader** (`nif.py`): every record type OpenMW reads for Morrowind's NIF version (4.0.0.2): nodes, shapes, materials, textures, skinning, animation, particles, lights. A file only counts as read if it parses to the last byte and every link points at a real record. Ported from OpenMW's `components/nif`. Tested with files built in the tests, plus the one Morrowind-version file in PyFFI's test suite. Reads all 7,481 of the game's models and animations.
 - **Model conversion** (`mesh.py`, `.gmd` files, see formats.md): flattens a model's node tree, drops what OpenMW hides (collision, hidden nodes, shadows, editor markers), works out each shape's material as OpenMW does (texture, wrap, alpha, material colors, vertex color mode, depth and two-sided flags), merges shapes per material, and writes quantized vertex arrays (16-bit positions, 8-bit normals, 16-bit texture coordinates, RGBA8 colors), each deduplicated separately, with one GX display list per material. Skinned shapes, particles, and lines are left out for now.
 - `mesh preview`: a small software renderer that draws a `.gmd` file, with its textures, to a PNG from the same data the Wii reads.
+- **Content policy** (`profiles.py`, `install.py`): builds use only the official content (Morrowind.esm, Tribunal.esm, Bloodmoon.esm and their BSAs, whichever are installed) unless a profile names extra plugins, archives, or data folders one by one; other files in Data Files are left out. Profiles are OpenMW-style text files in `~/.config/guar/profiles/`; `profile new/show/list`. Commands that write output show a non-vanilla profile's files and ask first (`--yes` skips). `--openmw-cfg` is gone: adopting another tool's load order is what the policy rules out.
+- **Install detection** (`data find`): Steam (default folders, Flatpak, Snap, and every library in libraryfolders.vdf), the Windows registry key the Steam and GOG installers write, GOG through Heroic, Lutris, and Wine, and openmw.cfg's data folders (only to find Morrowind.esm). No more `--data` in everyday commands.
 - Tools for testing on real data without sharing files: `esm check`, `plugins merge`, `texture check`, `texture preview`, `mesh check` (also converts every model in memory), `mesh info`, `mesh preview`.
 
 **Project:**
@@ -111,7 +113,6 @@ A short, current snapshot: what's done, what's been measured, where the code dif
 
 ## Deviations from the plans
 
-- **Content policy isn't implemented yet.** `plugins merge --openmw-cfg` uses the file's load order directly, and data lookups use every `.bsa` and `data=` folder. That's fine for development tools; Phase 2 profiles replace it.
 - **Swing attacks were built during Phase 0.** soul.md calls them an optional flourish. They have a button fallback, and hardware tuning takes several rounds of testing, so starting early was worth it.
 - **Cut-out textures are chosen by a rule for now:** at most 25% partly transparent texels. The mesh converter will decide per material from each model's alpha settings (Phase 2).
 - **Converted textures are separate `.gtx` files, not a pack yet.** They become pack entries when the pack writer exists (Phase 2).
@@ -150,4 +151,5 @@ PAL Wii, GameCube controller, Wii Remote, an off-brand Wii Remote with MotionPlu
 
 ## Testing requests
 
-1. The Nunchuk on hardware once it arrives (to finish Phase 0).
+1. `data find` and `profile show` on the maintainer's PC: the Steam install should be found without `--data`.
+2. The Nunchuk on hardware once it arrives (to finish Phase 0).

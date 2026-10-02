@@ -118,7 +118,7 @@ Any mix of master files and plugins is supported: `Morrowind.esm`, `Tribunal.esm
 
 Plugin support happens in the converter, not on the Wii:
 
-1. The player picks a load order: masters then plugins, given on the command line or read from an OpenMW `openmw.cfg`. The converter checks that each file's masters are loaded before it.
+1. The player picks a load order with a **profile** (`profiles.py`): the official content, then each extra plugin, archive, and data folder named in the profile, in order. With no profile, a build is vanilla. The Morrowind install is found automatically (`install.py`) or given with `--data`. The converter checks that each file's masters are loaded before it.
 2. `loadorder.py` merges it the way the original engine and OpenMW do:
    - Most records: the last file to define a record ID wins; a deleted record is removed.
    - Cells: the cell's own fields come from the last file, but references (placed objects) merge one at a time. A reference's identity is *the file that created it plus its number in that file*, so plugins can each move, delete, or add single objects without clobbering each other.
