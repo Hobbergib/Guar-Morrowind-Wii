@@ -326,10 +326,13 @@ def cmd_data_uses(args: argparse.Namespace) -> int:
     world = merge([ContentFile.load(p) for p in resolved.content])
     target = _model_key(args.model)
     ids = {}
-    for (rtype, rid), (rec, _source) in world.records.items():
+    for key, (rec, _source) in world.records.items():
+        # Objects are keyed (type, id); others, like LAND (type, x, y), have no model.
+        if len(key) != 2 or not isinstance(key[1], str):
+            continue
         model = rec.string("MODL")
         if model and _model_key(model) == target:
-            ids[str(rid).lower()] = rtype
+            ids[key[1]] = key[0]
     if not ids:
         print(f"no object uses {args.model}")
         return 1

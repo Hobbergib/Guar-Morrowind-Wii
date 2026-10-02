@@ -469,6 +469,8 @@ class DataUsesTests(TempFiles):
             named("STAT", "ex_other", sub("MODL", zstring("x\\other.nif"))),
             interior("Pelagiad, Shop", ref(1, "ex_trellis_vine"), ref(2, "ex_other")),
             exterior(2, -7, ref(3, "EX_TRELLIS_VINE"), ref(4, "ex_trellis_vine")),
+            # Keyed by grid position (three parts), with no model.
+            Record("LAND", 0, [sub("INTV", struct.pack("<ii", 2, -7))]),
         ]
         write_content_file(data / "Morrowind.esm", Header(), records)
         report = io.StringIO()
