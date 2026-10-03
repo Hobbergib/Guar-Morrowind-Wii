@@ -158,7 +158,7 @@ Everything here speeds up every later phase.
 A good first step inside this phase: draw **one static model** (for example a barrel) with its texture and a fly camera, before a whole cell. *Started early, in Phase 2, as a model viewer page (`scene/modelviewer.c`), to check the `.gmd` format on GX. The barrel draws on a real Wii, with an orbit camera rather than a fly camera.*
 
 - [x] Load and draw one interior cell (the Census and Excise Office in Seyda Neen) with a free-fly camera. *`scene/cell.c`, `scene/cellview.c`, with `coc`/`coe`; flies on a real Wii at about 1 ms CPU and 2.6 ms GPU.*
-- [ ] Basic TEV material setups, vertex lighting, fog. *The cell's ambient and sunlight are in; point lights and fog aren't.*
+- [ ] Basic TEV material setups, vertex lighting, fog. *The cell's ambient and sunlight, and point lights (up to seven per object, in hardware) are in; fog and flickering aren't.*
 - [x] View-frustum culling per object, using each model's bounding sphere (in the `.gmd` header; the converter puts each placed object's sphere in the `.gcl`). The grid test showed the GPU's cost follows the vertices drawn, and a 3x3 exterior holds about 262,000 triangles (median), of which a camera sees roughly a third.
 - [ ] GPU-safe arena resets and cache flushing (Day one items).
 - [ ] **First debug render toggles:**

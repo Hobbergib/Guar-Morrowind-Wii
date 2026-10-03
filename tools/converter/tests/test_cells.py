@@ -93,6 +93,94 @@ class BrightnessTest(unittest.TestCase):
         self.assertEqual(cells._brighten((80, 80, 80, 255)), (80, 80, 80, 255))
 
 
+def light(name, radius, color, flags=0, model=None):
+    extra = [sub("LHDT", struct.pack("<fiii4Bi", 1.0, 10, 100, radius, *color, flags))]
+    if model:
+        extra.append(sub("MODL", zstring(model)))
+    return named("LIGH", name, *extra)
+
+
+class LightTest(unittest.TestCase):
+    def test_attenuation_from_ini_defaults(self):
+        from ini_keys import DEFAULTS
+
+        # Morrowind.ini's defaults: linear only, 3 / radius.
+        self.assertEqual(cells.light_attenuation(DEFAULTS, 100.0, False), (0.0, 0.03, 0.0))
+        # The smallest radius is 16.
+        self.assertEqual(cells.light_attenuation(DEFAULTS, 4.0, False), (0.0, 3.0 / 16, 0.0))
+
+    def test_quadratic_outside_only(self):
+        values = {
+            "LightAttenuation_UseQuadratic": 1,
+            "LightAttenuation_QuadraticMethod": 2,
+            "LightAttenuation_QuadraticValue": 16.0,
+            "LightAttenuation_QuadraticRadiusMult": 1.0,
+            "LightAttenuation_OutQuadInLin": 1,
+        }
+        self.assertEqual(cells.light_attenuation(values, 100.0, True), (0.0, 0.0, 16.0 / 10000))
+        self.assertEqual(cells.light_attenuation(values, 100.0, False), (1.0, 0.0, 0.0))
+
+    def build(self, records):
+        from esm import ContentFile
+        from loadorder import merge
+
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "Morrowind.esm"
+            write_content_file(path, Header(), records)
+            world = merge([ContentFile.load(path)])
+        bounds = {"meshes/o/barrel.gmd": ((0.0, 0.0, 0.0), 10.0)}
+        attach = {"meshes/l/lamp.gmd": (0.0, 0.0, 50.0)}
+        return {c.label: c for c in cells.build_cells(world, bounds, attach)}
+
+    def test_lights_placed_and_assigned(self):
+        records = [
+            named("STAT", "barrel", sub("MODL", zstring("o\\barrel.nif"))),
+            light("candle", 100, (255, 200, 100, 0)),
+            light("lamp", 300, (100, 100, 255, 0), model="l\\lamp.nif"),
+            light("dark", 300, (255, 255, 255, 0), flags=cells.LIGHT_NEGATIVE),
+            light("unlit", 300, (255, 255, 255, 0), flags=cells.LIGHT_OFF_BY_DEFAULT),
+            interior_with_light(
+                "Room",
+                0,
+                0,
+                placed(1, "barrel", (0.0, 0.0, 0.0)),
+                placed(2, "candle", (50.0, 0.0, 0.0)),
+                placed(3, "lamp", (0.0, 100.0, 0.0), rot=(0.0, 0.0, 1.0)),
+                placed(4, "dark", (0.0, 0.0, 0.0)),
+                placed(5, "unlit", (0.0, 0.0, 0.0)),
+                placed(6, "barrel", (5000.0, 0.0, 0.0)),  # out of reach
+            ),
+        ]
+        room = self.build(records)["Room"]
+        self.assertEqual(len(room.lights), 2)  # negative and off-by-default left out
+        candle, lamp = room.lights
+        self.assertEqual(candle.position, (50.0, 0.0, 0.0))
+        self.assertEqual(lamp.position, (0.0, 100.0, 50.0))  # at its AttachLight node
+        self.assertAlmostEqual(candle.reach, 100 * cells.LIGHT_RADIUS_MULT)
+        self.assertNotEqual(candle.slot, lamp.slot)  # they share the near barrel
+        near, far = room.models["meshes/o/barrel.gmd"]
+        self.assertEqual(sorted(i for i in near.slots if i != cells.NO_LIGHT), [0, 1])
+        self.assertEqual(near.slots[candle.slot], 0)
+        self.assertEqual(near.slots[7], cells.NO_LIGHT)  # slot 7 is the sun's
+        self.assertEqual(far.slots, (cells.NO_LIGHT,) * 8)
+
+        gcl = cells.read_gcl(room.data)
+        self.assertEqual(len(gcl["lights"]), 2)
+        self.assertEqual(gcl["lights"][1][:3], (0.0, 100.0, 50.0))
+
+    def test_too_many_lights_keep_the_strongest(self):
+        records = [named("STAT", "barrel", sub("MODL", zstring("o\\barrel.nif")))]
+        refs = [placed(1, "barrel", (0.0, 0.0, 0.0))]
+        for i in range(10):
+            records.append(light(f"l{i}", 200, (25 * (i + 1), 0, 0, 0)))
+            refs.append(placed(10 + i, f"l{i}", (float(i), 0.0, 0.0)))
+        records.append(interior_with_light("Room", 0, 0, *refs))
+        room = self.build(records)["Room"]
+        (barrel,) = room.models["meshes/o/barrel.gmd"]
+        kept = sorted(i for i in barrel.slots if i != cells.NO_LIGHT)
+        self.assertEqual(kept, [3, 4, 5, 6, 7, 8, 9])  # the 7 brightest
+
+
 class PackCellsTest(unittest.TestCase):
     def setUp(self):
         self._tmp = tempfile.TemporaryDirectory()
@@ -139,7 +227,7 @@ class PackCellsTest(unittest.TestCase):
 
     def test_interior(self):
         gcl = cells.read_gcl(self.reader.read("cells/int/seyda neen, shop.gcl"))
-        self.assertEqual(gcl["version"], 1)
+        self.assertEqual(gcl["version"], 2)
         self.assertEqual(
             gcl["flags"],
             cells.GCL_FLAG_INTERIOR | cells.GCL_FLAG_HAS_ENTRANCE | cells.GCL_FLAG_HAS_LIGHTING,
@@ -170,7 +258,7 @@ class PackCellsTest(unittest.TestCase):
         )
         self.assertRegex(
             self.out.getvalue(),
-            r"cells: 1 interiors and 1 exteriors, 3 placed objects, in \d+ s; 1 more",
+            r"cells: 1 interiors and 1 exteriors, 3 placed objects and 0 lights, in \d+ s; 1 more",
         )
 
     def test_refs_32_byte_aligned(self):

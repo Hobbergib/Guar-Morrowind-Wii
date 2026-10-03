@@ -13,8 +13,19 @@ Objects are grouped by model, so the engine draws each model's copies in a
 row. Interiors also get their lighting (AMBI) and the place the player
 arrives at through a door, which is where a console "coc" puts the camera.
 
-Not converted yet: terrain, actors with skinned models, lights as light
-sources, and moved references (MVRF), which stay in their original cell.
+Lights (LIGH objects) become point lights, as OpenMW sets them up
+(components/sceneutil/lightutil.cpp): placed at the model's "AttachLight"
+node, with the attenuation Morrowind.ini's [LightAttenuation] gives. GX has
+eight hardware lights; the cell's sun takes the last, so each object gets
+up to seven point lights, chosen here: the ones that reach its bounding
+sphere, strongest first. Each light also gets one of the seven slots, so
+lights that share an object never share a slot; objects then only load the
+lights their slots don't already hold. Negative lights (which darken) and
+lights that start off aren't converted; flicker and pulse are recorded for
+later.
+
+Not converted yet: terrain, actors with skinned models, and moved
+references (MVRF), which stay in their original cell.
 """
 
 from __future__ import annotations
@@ -29,10 +40,14 @@ from mesh import GMD_HEADER
 from pack import normalize
 
 GCL_MAGIC = b"GCEL"
-GCL_VERSION = 1
-GCL_HEADER = struct.Struct(">4sHHIIII4B4B4Bf3f3f3ff16x")  # 96 bytes
+GCL_VERSION = 2
+GCL_HEADER = struct.Struct(">4sHHIIII4B4B4Bf3f3f3ffII8x")  # 96 bytes
 GCL_MODEL = struct.Struct(">IIII")  # name offset, first ref, ref count, reserved
-GCL_REF = struct.Struct(">12f3ff")  # 3x4 matrix, sphere center and radius: 64 bytes
+# 3x4 matrix, sphere center and radius, then the light in each of the 8 slots: 80 bytes
+GCL_REF = struct.Struct(">12f3ff8H")
+# Position, reach, attenuation k0 k1 k2, color, flags, slot: 48 bytes
+GCL_LIGHT = struct.Struct(">3ff3f4BHBx12x")
+NO_LIGHT = 0xFFFF
 
 CELL_FLAG_INTERIOR = 0x01
 CELL_FLAG_WATER = 0x02
@@ -42,6 +57,14 @@ GCL_FLAG_HAS_ENTRANCE = 0x0002  # the start position is a door's destination
 GCL_FLAG_HAS_LIGHTING = 0x0004  # the cell has its own ambient and sunlight (AMBI)
 
 ACTOR_TYPES = {"CREA", "NPC_"}
+
+# LHDT flags (components/esm3/loadligh.hpp).
+LIGHT_NEGATIVE = 0x0004
+LIGHT_OFF_BY_DEFAULT = 0x0020
+# OpenMW's light radius multiplier ([Shaders], 1.75 by default): how far a
+# light reaches, as a multiple of its radius.
+LIGHT_RADIUS_MULT = 1.75
+POINT_LIGHT_SLOTS = 7  # GX_LIGHT0-6; GX_LIGHT7 is the cell's sun
 
 # OpenMW brightens dark interiors' ambient light to this relative
 # luminance ([Shaders] minimum interior brightness, on by default).
@@ -55,6 +78,18 @@ class Placed:
     matrix: list[list[float]]  # 3 rows of 4: rotation x scale, then translation
     center: tuple[float, float, float]
     radius: float
+    lights: list[int] = field(default_factory=list)  # indices into the cell's lights
+    slots: tuple[int, ...] = (NO_LIGHT,) * 8  # the light in each GX slot
+
+
+@dataclass
+class Light:
+    position: tuple[float, float, float]
+    reach: float  # beyond this, the light is left out
+    attenuation: tuple[float, float, float]  # constant, linear, quadratic
+    color: tuple[int, int, int, int]
+    flags: int
+    slot: int = 0
 
 
 @dataclass
@@ -63,6 +98,7 @@ class CellFile:
     label: str  # the cell's name, or "x,y" for exteriors
     interior: bool
     models: dict[str, list[Placed]] = field(default_factory=dict)
+    lights: list[Light] = field(default_factory=list)
     skipped: int = 0  # placed objects whose models aren't in the pack
     data: bytes = b""
 
@@ -152,10 +188,120 @@ def model_bounds(gmd: bytes) -> tuple[tuple[float, float, float], float]:
     return tuple(fields[6:9]), fields[9]
 
 
-def build_cells(world, bounds: dict[str, tuple]) -> list[CellFile]:
+def light_attenuation(fallback: dict, radius: float, exterior: bool) -> tuple[float, float, float]:
+    """OpenMW's SceneUtil::configureLight: constant, linear, and quadratic
+    attenuation from Morrowind.ini's [LightAttenuation] values."""
+    radius = max(radius, 16.0)  # "The minimum scene light radius is 16 in Morrowind"
+
+    def get(key):
+        return fallback.get(f"LightAttenuation_{key}", 0)
+
+    constant = linear = quadratic = 0.0
+    if get("UseConstant"):
+        constant = max(float(get("ConstantValue")), 0.0)
+    if get("UseLinear"):
+        method = int(get("LinearMethod"))
+        value = max(float(get("LinearValue")), 0.0)
+        linear = value if method == 0 else 0.01
+        r = radius * max(float(get("LinearRadiusMult")), 0.0)
+        if r > 0 and method in (1, 2):
+            linear = value / r**method
+    if get("UseQuadratic") and (not get("OutQuadInLin") or exterior):
+        method = int(get("QuadraticMethod"))
+        value = max(float(get("QuadraticValue")), 0.0)
+        quadratic = value if method == 0 else 0.01
+        r = radius * max(float(get("QuadraticRadiusMult")), 0.0)
+        if r > 0 and method in (1, 2):
+            quadratic = value / r**method
+    if constant == linear == quadratic == 0:
+        constant = 1.0
+    return (constant, linear, quadratic)
+
+
+def light_objects(world) -> dict[str, tuple]:
+    """LIGH ID (lowercase) -> (radius, color RGBA, flags, model pack name or None)."""
+    out = {}
+    for key, (rec, _source) in world.records.items():
+        if key[0] != "LIGH" or len(key) != 2:
+            continue
+        data = rec.first("LHDT")
+        if data is None or len(data.data) < 24:
+            continue
+        _weight, _value, _time, radius, r, g, b, a, flags = struct.unpack_from(
+            "<fiii4Bi", data.data
+        )
+        model = rec.string("MODL")
+        out[key[1]] = (radius, (r, g, b, a), flags, model_pack_name(model) if model else None)
+    return out
+
+
+def _strength(light: Light, distance: float) -> float:
+    """Roughly how much a light adds at a distance, to pick the strongest."""
+    k0, k1, k2 = light.attenuation
+    falloff = k0 + k1 * distance + k2 * distance * distance
+    attenuation = 1.0 if falloff <= 1.0 else 1.0 / falloff
+    r, g, b = light.color[:3]
+    return attenuation * (0.2126 * r + 0.7152 * g + 0.0722 * b)
+
+
+def assign_lights(cf: CellFile) -> None:
+    """Picks each object's lights, strongest first, and gives every light a
+    slot so that no object needs two lights in the same slot."""
+    refs = [p for placed in cf.models.values() for p in placed]
+    for p in refs:
+        found = []
+        for i, light in enumerate(cf.lights):
+            d = math.dist(light.position, p.center)
+            if d < light.reach + p.radius:
+                found.append((_strength(light, max(d - p.radius, 0.0)), i))
+        found.sort(reverse=True)
+        p.lights = [i for _, i in found[:POINT_LIGHT_SLOTS]]
+
+    # Lights that share an object conflict; colour the graph greedily,
+    # busiest lights first.
+    neighbors: list[set[int]] = [set() for _ in cf.lights]
+    for p in refs:
+        for i in p.lights:
+            neighbors[i].update(j for j in p.lights if j != i)
+    for light in cf.lights:
+        light.slot = -1
+    for i in sorted(range(len(cf.lights)), key=lambda i: -len(neighbors[i])):
+        sharing = [0] * POINT_LIGHT_SLOTS  # neighbors already in each slot
+        for j in neighbors[i]:
+            if cf.lights[j].slot >= 0:
+                sharing[cf.lights[j].slot] += 1
+        # A free slot if there is one, else the least shared.
+        cf.lights[i].slot = sharing.index(min(sharing))
+
+    # Each object's lights by slot; if two want one slot, the stronger
+    # (listed first) keeps it.
+    for p in refs:
+        slots = [NO_LIGHT] * 8
+        for i in p.lights:
+            if slots[cf.lights[i].slot] == NO_LIGHT:
+                slots[cf.lights[i].slot] = i
+        p.slots = tuple(slots)
+    # Objects with the same lights next to each other: fewer reloads.
+    for placed in cf.models.values():
+        placed.sort(key=lambda p: p.slots)
+
+
+def build_cells(
+    world,
+    bounds: dict[str, tuple],
+    attach_points: dict[str, tuple] | None = None,
+    fallback: dict | None = None,
+) -> list[CellFile]:
     """bounds: model pack name -> its bounding sphere, for every model in
-    the pack."""
+    the pack. attach_points: model pack name -> its AttachLight node, for
+    models that have one (lights hang there). fallback: Morrowind.ini's
+    values (ini.load), for light attenuation."""
+    from ini_keys import DEFAULTS
+
+    attach_points = attach_points or {}
+    fallback = fallback if fallback is not None else DEFAULTS
     objects = object_models(world)
+    light_ids = light_objects(world)
     doors = entrances(world)
     out = []
     for cell in world.cells.values():
@@ -172,21 +318,39 @@ def build_cells(world, bounds: dict[str, tuple]) -> list[CellFile]:
             if any(s.tag == "DELE" for s in subs):
                 continue
             obj = next((s.zstring() for s in subs if s.tag == "NAME"), "").lower()
-            if obj not in objects:
+            if obj not in objects and obj not in light_ids:
                 continue  # no model: leveled lists, markers, sounds
-            model, actor = objects[obj]
-            if model not in bounds:
-                cf.skipped += 1
-                continue
             data = next((s.data for s in subs if s.tag == "DATA" and len(s.data) >= 24), None)
             if data is None:
                 continue
             pos_rot = struct.unpack_from("<6f", data)
             scale_sub = next((s.data for s in subs if s.tag == "XSCL" and len(s.data) >= 4), None)
             scale = struct.unpack_from("<f", scale_sub)[0] if scale_sub else 1.0
+            if obj in light_ids:
+                light_radius, color, flags, light_model = light_ids[obj]
+                if not flags & (LIGHT_NEGATIVE | LIGHT_OFF_BY_DEFAULT):
+                    # The light hangs at the model's AttachLight node, or its origin.
+                    at = attach_points.get(light_model, (0.0, 0.0, 0.0))
+                    m = place(pos_rot[:3], pos_rot[3:], scale, False, at, 0.0).center
+                    cf.lights.append(
+                        Light(
+                            m,
+                            max(light_radius, 16) * LIGHT_RADIUS_MULT,
+                            light_attenuation(fallback, light_radius, not interior),
+                            color,
+                            flags,
+                        )
+                    )
+            if obj not in objects:
+                continue  # a light without a model
+            model, actor = objects[obj]
+            if model not in bounds:
+                cf.skipped += 1
+                continue
             center, radius = bounds[model]
             placed = place(pos_rot[:3], pos_rot[3:], scale, actor, center, radius)
             cf.models.setdefault(model, []).append(placed)
+        assign_lights(cf)
         cf.data = write_gcl(cell.header, cf, doors.get(name.lower()) if interior else None)
         out.append(cf)
     return out
@@ -230,7 +394,12 @@ def write_gcl(header, cf: CellFile, entrance) -> bytes:
     refs_offset += -refs_offset % 32
     body += bytes(refs_offset - GCL_HEADER.size - len(body))
     for p in refs:
-        body += GCL_REF.pack(*(v for row in p.matrix for v in row), *p.center, p.radius)
+        body += GCL_REF.pack(*(v for row in p.matrix for v in row), *p.center, p.radius, *p.slots)
+    lights_offset = GCL_HEADER.size + len(body)
+    for light in cf.lights:
+        body += GCL_LIGHT.pack(
+            *light.position, light.reach, *light.attenuation, *light.color, light.flags, light.slot
+        )
 
     head = GCL_HEADER.pack(
         GCL_MAGIC,
@@ -248,6 +417,8 @@ def write_gcl(header, cf: CellFile, entrance) -> bytes:
         *hi,
         *start,
         yaw,
+        len(cf.lights),
+        lights_offset,
     )
     return head + bytes(body)
 
@@ -264,6 +435,10 @@ def read_gcl(data: bytes) -> dict:
         name = data[name_at : data.index(b"\0", name_at)].decode("latin-1")
         models.append((name, first, count))
     refs = [GCL_REF.unpack_from(data, refs_offset + GCL_REF.size * i) for i in range(ref_count)]
+    light_count, lights_offset = f[30], f[31]
+    lights = [
+        GCL_LIGHT.unpack_from(data, lights_offset + GCL_LIGHT.size * i) for i in range(light_count)
+    ]
     return {
         "version": f[1],
         "flags": f[2],
@@ -276,6 +451,7 @@ def read_gcl(data: bytes) -> dict:
         "bounds": (f[20:23], f[23:26]),
         "start": f[26:29],
         "yaw": f[29],
+        "lights": lights,
     }
 
 

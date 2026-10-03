@@ -535,6 +535,37 @@ def build_model(
     )
 
 
+def node_position(nif: NifFile, name: str) -> tuple[float, float, float] | None:
+    """Where the node with this name (any case) sits in model space, with
+    the same root rule as flatten_model; None if there isn't one. Lights
+    hang at a model's "AttachLight" node (OpenMW's SceneUtil::addLight)."""
+    wanted = name.lower()
+    visited: set[int] = set()
+
+    def walk(link: int, parent: Transform):
+        rec = nif.get(link)
+        if rec is None or rec.index in visited or not hasattr(rec, "translation"):
+            return None
+        visited.add(rec.index)
+        if rec.index == 0 and hasattr(rec, "children") and rec.name.lower() != "bip01":
+            world = parent
+        else:
+            world = parent.then(node_transform(rec))
+        if rec.name.lower() == wanted:
+            return world.translation
+        for child in getattr(rec, "children", ()):
+            found = walk(child, world)
+            if found is not None:
+                return found
+        return None
+
+    for root in nif.roots:
+        found = walk(root, Transform())
+        if found is not None:
+            return found
+    return None
+
+
 # --------------------------------------------------------------------------
 # Writing and reading .gmd files (docs/formats.md)
 # --------------------------------------------------------------------------

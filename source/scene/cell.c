@@ -29,7 +29,9 @@ struct GclHeader {
     f32 bounds_max[3];
     f32 start[3];
     f32 start_yaw;
-    u8 reserved[16];
+    u32 light_count;
+    u32 lights_offset;
+    u8 reserved[8];
 };
 
 struct GclModel {
@@ -43,11 +45,26 @@ struct GclRef {
     f32 matrix[3][4]; /* rotation x scale, then translation: a GX Mtx */
     f32 center[3];    /* bounding sphere, in world space */
     f32 radius;
+    u16 lights[8]; /* the cell light in each GX light slot, or NO_LIGHT */
 };
+
+struct GclLight {
+    f32 position[3];
+    f32 reach;
+    f32 attenuation[3]; /* constant, linear, quadratic */
+    u8 color[4];
+    u16 flags;
+    u8 slot; /* 0-6: GX_LIGHT0-6 */
+    u8 reserved[13];
+};
+
+#define NO_LIGHT    0xFFFF
+#define POINT_SLOTS 7 /* GX_LIGHT7 is the sun's (scene/model.c) */
 
 _Static_assert(sizeof(struct GclHeader) == 96, "the .gcl header is 96 bytes");
 _Static_assert(sizeof(struct GclModel) == 16, "a .gcl model entry is 16 bytes");
-_Static_assert(sizeof(struct GclRef) == 64, "a .gcl reference is 64 bytes");
+_Static_assert(sizeof(struct GclRef) == 80, "a .gcl reference is 80 bytes");
+_Static_assert(sizeof(struct GclLight) == 48, "a .gcl light is 48 bytes");
 
 static bool fail(const char *name, const char *why)
 {
@@ -69,16 +86,27 @@ bool cell_load(Cell *c, const char *pack_name, Arena *arena)
     const GclHeader *h = (const GclHeader *)c->file;
     if (c->file_size < sizeof *h || memcmp(h->magic, "GCEL", 4) != 0)
         return fail(pack_name, "not a .gcl file");
-    if (h->version != 1)
+    if (h->version != 2)
         return fail(pack_name, "unsupported .gcl version (build the pack again)");
     if (!in_file(c, h->models_offset, h->model_count * (u32)sizeof(GclModel)) ||
-        !in_file(c, h->refs_offset, h->ref_count * (u32)sizeof(GclRef)) || (h->refs_offset & 3))
+        !in_file(c, h->refs_offset, h->ref_count * (u32)sizeof(GclRef)) ||
+        !in_file(c, h->lights_offset, h->light_count * (u32)sizeof(GclLight)) ||
+        ((h->refs_offset | h->lights_offset) & 3))
         return fail(pack_name, "damaged (a table is outside the file)");
     c->header = h;
     c->model_table = (const GclModel *)(c->file + h->models_offset);
     c->refs = (const GclRef *)(c->file + h->refs_offset);
     c->ref_count = h->ref_count;
     c->model_count = (int)h->model_count;
+    c->lights = (const GclLight *)(c->file + h->lights_offset);
+    c->light_count = h->light_count;
+    c->light_objs = arena_alloc(arena, sizeof(GXLightObj) * (c->light_count + 1), 32);
+    if (!c->light_objs)
+        return fail(pack_name, "no room in the arena for its lights");
+    for (u32 i = 0; i < c->light_count; i++) {
+        if (c->lights[i].slot >= POINT_SLOTS)
+            return fail(pack_name, "damaged (a light has no valid slot)");
+    }
 
     c->models = arena_alloc(arena, sizeof(Model) * (size_t)(c->model_count + 1), 32);
     c->model_loaded = arena_alloc(arena, (size_t)c->model_count + 1, 1);
@@ -134,11 +162,35 @@ bool cell_lighting(const Cell *c, GXColor *ambient, GXColor *light, guVector *to
     return true;
 }
 
+/* Each frame: the cell's lights in view space, ready to load into a slot.
+ * Attenuation is 1 / (k0 + k1 d + k2 d^2), as OpenMW's fixed-function
+ * lights; the angle term is 1, so a spot light acts as a point light. */
+static void prepare_lights(const Cell *c, Mtx view)
+{
+    for (u32 i = 0; i < c->light_count; i++) {
+        const GclLight *l = &c->lights[i];
+        guVector world = { l->position[0], l->position[1], l->position[2] }, eye;
+        guVecMultiply(view, &world, &eye);
+        GXLightObj *obj = &c->light_objs[i];
+        GX_InitLightPos(obj, eye.x, eye.y, eye.z);
+        GX_InitLightDir(obj, 0.0f, 0.0f, -1.0f);
+        GX_InitLightColor(obj, (GXColor){ l->color[0], l->color[1], l->color[2], 255 });
+        GX_InitLightAttn(obj, 1.0f, 0.0f, 0.0f, l->attenuation[0], l->attenuation[1],
+                         l->attenuation[2]);
+    }
+}
+
 void cell_draw(const Cell *c, Mtx view, const Frustum *f, CellDrawStats *stats)
 {
     memset(stats, 0, sizeof *stats);
     if (!c->header)
         return;
+    prepare_lights(c, view);
+    /* Which light each GX slot holds; a slot is only reloaded when an
+     * object needs a different light there. */
+    u16 loaded[POINT_SLOTS];
+    for (int s = 0; s < POINT_SLOTS; s++)
+        loaded[s] = NO_LIGHT;
     /* A sphere is outside a side plane (through the eye) when its center is
      * more than its radius past it: |x| > depth x tan + radius x sqrt(1 + tan^2). */
     f32 kx = sqrtf(1.0f + f->tan_half_x * f->tan_half_x);
@@ -169,6 +221,19 @@ void cell_draw(const Cell *c, Mtx view, const Frustum *f, CellDrawStats *stats)
                     stats->culled += first_pass;
                     continue;
                 }
+                u8 mask = 0;
+                for (int s = 0; s < POINT_SLOTS; s++) {
+                    u16 light = ref->lights[s];
+                    if (light >= c->light_count)
+                        continue;
+                    if (loaded[s] != light) {
+                        GX_LoadLightObj(&c->light_objs[light], (u8)(GX_LIGHT0 << s));
+                        loaded[s] = light;
+                        stats->light_loads++;
+                    }
+                    mask |= (u8)(GX_LIGHT0 << s);
+                }
+                model_set_point_lights(mask);
                 model_draw_pass(model, view, (f32(*)[4])ref->matrix, (ModelPass)pass);
                 if (first_pass) {
                     stats->drawn++;

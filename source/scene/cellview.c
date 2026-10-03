@@ -321,9 +321,10 @@ void cellview_draw_2d(f32 x, f32 y)
     debugtext_printf(x, y + 20.0f, 1, k_text, "%u objects, %d models, %u KB, loaded in %.0f ms",
                      (unsigned)s_cell.ref_count, s_cell.model_count,
                      (unsigned)(s_arena.used / 1024), s_load_ms);
-    debugtext_printf(x, y + 32.0f, 1, k_text, "Drawn %u, culled %u, %u triangles",
-                     (unsigned)s_stats.drawn, (unsigned)s_stats.culled,
-                     (unsigned)s_stats.triangles);
+    debugtext_printf(x, y + 32.0f, 1, k_text,
+                     "Drawn %u, culled %u, %u triangles; %u lights, %u light loads",
+                     (unsigned)s_stats.drawn, (unsigned)s_stats.culled, (unsigned)s_stats.triangles,
+                     (unsigned)s_cell.light_count, (unsigned)s_stats.light_loads);
     if (s_cell.models_failed || s_cell.missing_textures)
         debugtext_printf(x, y + 44.0f, 1, k_warn, "%d models failed to load, %d textures missing",
                          s_cell.models_failed, s_cell.missing_textures);

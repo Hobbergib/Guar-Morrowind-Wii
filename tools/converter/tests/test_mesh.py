@@ -31,6 +31,7 @@ from mesh import (  # noqa: E402
     display_list,
     flatten_model,
     gmd_vertices_sent,
+    node_position,
     read_gmd,
     shape_triangles,
     triangle_strips,
@@ -43,6 +44,7 @@ from test_nif import (  # noqa: E402
     IDENTITY,
     QUAD,
     alpha_property,
+    av_object,
     barrel,
     boolean,
     f32,
@@ -373,6 +375,17 @@ def quad_grid(n: int) -> list[tuple]:
             c, d = a + n + 1, b + n + 1
             triangles += [(a, b, d), (a, d, c)]
     return triangles
+
+
+class NodePositionTest(unittest.TestCase):
+    def test_attach_light(self):
+        holder = av_object("Holder", translation=(0, 0, 10)) + links(2) + links()
+        attach = av_object("AttachLight", translation=(5, 0, 0)) + links() + links()
+        root = av_object("Root", translation=(100, 100, 100)) + links(1) + links()
+        data = read_nif(nif([("NiNode", root), ("NiNode", holder), ("NiNode", attach)]))
+        # The root's own transform is ignored, as when flattening.
+        self.assertEqual(node_position(data, "attachlight"), (5.0, 0.0, 10.0))
+        self.assertIsNone(node_position(data, "nothing"))
 
 
 class StripTest(unittest.TestCase):

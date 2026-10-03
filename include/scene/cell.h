@@ -5,7 +5,10 @@
  * world matrix and bounding sphere. Loading reads the cell file and every
  * model it uses, sharing textures between them; drawing skips objects
  * outside the camera's view (frustum culling) and draws each model's
- * copies in a row.
+ * copies in a row. Point lights: the converter picks up to seven for each
+ * object and gives every light one of GX's slots 0-6 (slot 7 is the sun),
+ * so drawing only loads a light when an object needs a different one in
+ * its slot, and GX does the lighting per vertex.
  *
  * Memory: everything lives in the arena passed to cell_load(): the cell
  * file, the models, their textures (each loaded once), and the tables.
@@ -23,6 +26,7 @@
 typedef struct GclHeader GclHeader;
 typedef struct GclModel GclModel;
 typedef struct GclRef GclRef;
+typedef struct GclLight GclLight;
 
 typedef struct Cell {
     u8 *file;
@@ -36,6 +40,9 @@ typedef struct Cell {
     int models_failed;
     int missing_textures;
     u32 ref_count;
+    const GclLight *lights;
+    u32 light_count;
+    GXLightObj *light_objs; /* rebuilt each frame in view space */
 } Cell;
 
 /* What the camera can see: a perspective view, in view space. */
@@ -47,6 +54,7 @@ typedef struct Frustum {
 typedef struct CellDrawStats {
     u32 drawn, culled; /* placed objects */
     u32 triangles;
+    u32 light_loads; /* lights loaded into GX slots this frame */
 } CellDrawStats;
 
 /* Loads a cell ("cells/int/seyda neen, census and excise office.gcl") and

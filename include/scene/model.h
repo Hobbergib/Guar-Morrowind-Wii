@@ -74,6 +74,9 @@ void model_bounds(const Model *model, guVector *center, f32 *radius);
  * of the given color shining from the direction toward_light (world space). */
 void model_set_lighting(GXColor ambient, GXColor light, guVector toward_light);
 void model_reset_lighting(void);
+/* The point lights (GX_LIGHT0-6, loaded by the caller) that light the next
+ * models drawn, as a mask. model_begin() clears it; the sun is GX_LIGHT7. */
+void model_set_point_lights(u8 mask);
 
 void model_begin(Mtx44 projection, Mtx view);
 /* Draws the model placed by world (rotation, uniform scale, translation;

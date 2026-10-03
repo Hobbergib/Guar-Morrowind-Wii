@@ -54,6 +54,7 @@ from mesh import (  # noqa: E402
     build_model,
     flatten_model,
     gmd_vertices_sent,
+    node_position,
     read_gmd,
     write_gmd,
 )
@@ -1081,9 +1082,11 @@ def _pack_model_worker(name: str) -> dict:
     missing: list[str] = []
     sources: dict[str, str] = {}
     try:
-        flat = flatten_model(read_nif(_worker_vfs.read(name), name))
+        nif = read_nif(_worker_vfs.read(name), name)
+        attach = node_position(nif, "AttachLight")  # where a light hangs, if it's a lamp
+        flat = flatten_model(nif)
         if not flat.shapes:
-            return {"name": name, "empty": True}
+            return {"name": name, "empty": True, "attach": attach}
         model = build_model(
             flat,
             functools.partial(
@@ -1098,6 +1101,7 @@ def _pack_model_worker(name: str) -> dict:
         "textures": model.textures,
         "sources": sources,
         "missing": missing,
+        "attach": attach,
     }
 
 
@@ -1143,6 +1147,7 @@ def cmd_pack_build(args: argparse.Namespace) -> int:
     writer = PackWriter()
     model_list: list[str] = []
     bounds: dict[str, tuple] = {}  # model pack name -> bounding sphere, for the cells
+    attach_points: dict[str, tuple] = {}  # model pack name -> its AttachLight node
     textures: dict[str, str] = {}  # output .gtx path -> game file
     missing: dict[str, str] = {}  # texture name -> a model that names it
     not_dds: dict[str, str] = {}
@@ -1158,10 +1163,12 @@ def cmd_pack_build(args: argparse.Namespace) -> int:
             if "error" in r:
                 errors.append(r)
                 continue
+            rel = gtx_path(r["name"])[: -len(".gtx")] + ".gmd"
+            if r.get("attach") is not None:
+                attach_points[normalize(rel)] = r["attach"]
             if r.get("empty"):
                 empty += 1
                 continue
-            rel = gtx_path(r["name"])[: -len(".gtx")] + ".gmd"
             writer.add(rel, r["gmd"])
             model_list.append(rel)
             bounds[normalize(rel)] = cells.model_bounds(r["gmd"])
@@ -1192,11 +1199,13 @@ def cmd_pack_build(args: argparse.Namespace) -> int:
     # Cells: the placed objects whose models are in the pack.
     cells_start = time.time()
     world = merge([ContentFile.load(p) for p in resolved.content])
-    cell_files = [c for c in cells.build_cells(world, bounds) if c.models]
+    fallback, _ini_path, _from_ini = ini.load(resolved.base)
+    cell_files = [c for c in cells.build_cells(world, bounds, attach_points, fallback) if c.models]
     for c in cell_files:
         writer.add(c.pack_name, c.data)
     writer.add(cells.CELLS_LIST_NAME, cells.cells_list(cell_files))
     placed = sum(len(p) for c in cell_files for p in c.models.values())
+    lights = sum(len(c.lights) for c in cell_files)
     cells_seconds = time.time() - cells_start
 
     model_list.sort()
@@ -1227,8 +1236,9 @@ def cmd_pack_build(args: argparse.Namespace) -> int:
     interiors = sum(c.interior for c in cell_files)
     print(
         f"  cells: {interiors} interiors and {len(cell_files) - interiors} exteriors, "
-        f"{placed} placed objects, in {cells_seconds:.0f} s; {sum(c.skipped for c in cell_files)} "
-        "more wait for their models to convert (creatures, NPCs, effects)"
+        f"{placed} placed objects and {lights} lights, in {cells_seconds:.0f} s; "
+        f"{sum(c.skipped for c in cell_files)} more objects wait for their models to convert "
+        "(creatures, NPCs, effects)"
     )
     if missing:
         print(f"  textures named by models but missing from the game: {len(missing)}")

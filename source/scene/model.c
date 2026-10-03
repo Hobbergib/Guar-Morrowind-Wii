@@ -34,6 +34,7 @@ static const GXColor k_default_ambient = { 96, 96, 96, 255 };
 static const guVector k_default_toward_light = { 0.4f, -0.6f, 0.7f };
 
 static GXColor s_light = k_default_light;
+static u8 s_point_lights; /* GX_LIGHT0-6 mask; GX_LIGHT7 is the sun */
 static GXColor s_ambient = k_default_ambient;
 static guVector s_toward_light = k_default_toward_light;
 
@@ -238,6 +239,11 @@ void model_reset_lighting(void)
     model_set_lighting(k_default_ambient, k_default_light, k_default_toward_light);
 }
 
+void model_set_point_lights(u8 mask)
+{
+    s_point_lights = mask & (u8)~GX_LIGHT7;
+}
+
 void model_begin(Mtx44 projection, Mtx view)
 {
     GX_LoadProjectionMtx(projection, GX_PERSPECTIVE);
@@ -254,8 +260,13 @@ void model_begin(Mtx44 projection, Mtx view)
     guVecMultiplySR(view, &dir, &view_dir);
     GXLightObj light;
     GX_InitLightPos(&light, view_dir.x * 100000.0f, view_dir.y * 100000.0f, view_dir.z * 100000.0f);
+    GX_InitLightDir(&light, 0.0f, 0.0f, -1.0f);
     GX_InitLightColor(&light, s_light);
-    GX_LoadLightObj(&light, GX_LIGHT0);
+    /* The channel uses spot attenuation for the point lights; all ones and
+     * zeros here mean the sun doesn't fade. */
+    GX_InitLightAttn(&light, 1.0f, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f);
+    GX_LoadLightObj(&light, GX_LIGHT7);
+    s_point_lights = 0;
 
     GX_SetNumChans(1);
     GX_SetNumTevStages(1);
@@ -324,7 +335,7 @@ static void setup_batch(const Model *m, const GmdBatch *b)
                         add_clamped(s_ambient.b, b->emissive[2]), 255 };
     GXColor material = { b->diffuse[0], b->diffuse[1], b->diffuse[2], b->diffuse[3] };
     GX_SetChanCtrl(GX_COLOR0, (lit && !emissive_vertex) ? GX_ENABLE : GX_DISABLE, GX_SRC_REG,
-                   mat_src, GX_LIGHT0, GX_DF_CLAMP, GX_AF_NONE);
+                   mat_src, GX_LIGHT7 | s_point_lights, GX_DF_CLAMP, GX_AF_SPOT);
     GX_SetChanCtrl(GX_ALPHA0, GX_DISABLE, GX_SRC_REG, mat_src, GX_LIGHTNULL, GX_DF_NONE,
                    GX_AF_NONE);
     GX_SetChanAmbColor(GX_COLOR0A0, ambient);

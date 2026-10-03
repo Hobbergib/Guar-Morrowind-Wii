@@ -109,7 +109,7 @@ Written by `guarconv pack build` (`tools/converter/cells.py`); read by `scene/ce
 | Offset | Size | Field |
 |---|---|---|
 | 0 | 4 | Magic `GCEL` |
-| 4 | 2 | Version: 1 |
+| 4 | 2 | Version: 2 (1 had no lights; the engine needs a rebuilt pack) |
 | 6 | 2 | Flags: 1 interior, 2 the start is a door's destination, 4 has its own lighting |
 | 8 | 4 | Number of models |
 | 12 | 4 | Number of placed objects |
@@ -123,21 +123,38 @@ Written by `guarconv pack build` (`tools/converter/cells.py`); read by `scene/ce
 | 52 | 12 | Maximum x, y, z |
 | 64 | 12 | Start position (f32): where a door into this interior puts the player (their feet), else the middle of the bounds |
 | 76 | 4 | Start direction: rotation about Z in radians (0 faces +Y, clockwise) |
-| 80 | 16 | Reserved, zero |
+| 80 | 4 | Number of lights |
+| 84 | 4 | Lights' offset |
+| 88 | 8 | Reserved, zero |
 
 ### Model table (16 bytes per model)
 
 The offset of the model's pack name (NUL-terminated, after the table, like `meshes/o/contain_barrel_01.gmd`), the index of its first placed object, how many it has, and a reserved u32. A model's objects are consecutive, so the engine draws each model's copies in a row.
 
-### Placed objects (64 bytes each)
+### Placed objects (80 bytes each)
 
 | Offset | Size | Field |
 |---|---|---|
 | 0 | 48 | World matrix: 3 rows of 4 f32, a GX `Mtx` (rotation × scale in the first three columns, translation in the fourth) |
 | 48 | 12 | Bounding sphere center, world space (f32) |
 | 60 | 4 | Bounding sphere radius (f32) |
+| 64 | 16 | Its point lights: 8 u16, the cell light (an index into the lights) for each GX light slot, or `0xFFFF`; slot 7 is always empty (it's the sun's) |
 
 The rotation is OpenMW's (`Misc::Convert::makeOsgQuat`): about Z, then Y, then X, each by the negated angle from the reference's `DATA`; creatures and NPCs only turn about Z. The scale is the reference's `XSCL`. The engine puts this matrix between the view and the model's own center-and-scale matrix, and divides the scale out for the normal matrix.
+
+### Lights (48 bytes each)
+
+| Offset | Size | Field |
+|---|---|---|
+| 0 | 12 | Position, world space (f32): the placed light's `AttachLight` node, or its origin |
+| 12 | 4 | Reach (f32): the light's radius × 1.75 (OpenMW's light radius multiplier); objects farther away don't get it |
+| 16 | 12 | Attenuation: constant, linear, quadratic (f32), as OpenMW's `configureLight` works them out from Morrowind.ini's `[LightAttenuation]` |
+| 28 | 4 | Color, RGBA8 |
+| 32 | 2 | LHDT flags (flicker, pulse, fire, ...) |
+| 34 | 1 | GX light slot, 0-6 |
+| 35 | 13 | Reserved, zero |
+
+The converter picks each object's lights (those that reach its sphere, strongest first, at most seven) and colours the lights so that two lights an object needs never share a slot. Negative lights and lights that start off aren't written.
 
 **`pack/cells.txt`** lists the cells: one per line, `int` or `ext`, a tab, the pack name, a tab, and the cell's name (interiors, as the console's `coc` takes it) or `x,y`. Names keep the game's bytes (Windows-1252).
 
