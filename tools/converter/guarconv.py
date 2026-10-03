@@ -1371,7 +1371,7 @@ def cmd_budget(args: argparse.Namespace) -> int:
         f"{sum(c.not_converted for c in cells)} not converted yet (creatures, NPCs, effects), "
         f"{sum(c.no_model for c in cells)} without a model (leveled lists, markers)"
     )
-    print("Not counted yet: terrain, and the objects that aren't converted.")
+    print("Not counted yet: the objects that aren't converted; terrain only in the slot line.")
 
     def stats(title, values, fmt=str):
         print(
@@ -1382,6 +1382,7 @@ def cmd_budget(args: argparse.Namespace) -> int:
     print("Per cell:")
     stats("interior memory", [c.memory for c in interiors], human_size)
     stats("exterior memory, 3x3 around it", [c.memory_3x3 for c in exteriors], human_size)
+    stats("exterior cell's slot on the Wii", [c.memory_slot for c in exteriors], human_size)
     stats("draw calls", [c.draw_calls for c in cells])
     stats("exterior draw calls, 3x3", [c.draw_calls_3x3 for c in exteriors])
     stats("triangles", [c.triangles for c in cells])
@@ -1405,6 +1406,16 @@ def cmd_budget(args: argparse.Namespace) -> int:
         sorted(exteriors, key=lambda c: -c.memory_3x3),
         lambda c: human_size(c.memory_3x3),
     )
+    table(
+        "Heaviest exteriors (one cell, its slot on the Wii):",
+        sorted(exteriors, key=lambda c: -c.memory_slot),
+        lambda c: human_size(c.memory_slot),
+    )
+    over_slot = [c for c in exteriors if c.memory_slot > budget.SLOT_SIZE]
+    slot_mb = budget.SLOT_SIZE // (1024 * 1024)
+    print(f"Exterior cells over the Wii's {slot_mb} MB slot: {len(over_slot)}")
+    for c in sorted(over_slot, key=lambda c: -c.memory_slot)[: args.top]:
+        print(f"  {human_size(c.memory_slot):>9}  {c.label:<44} {c.command}")
     table(
         "Most draw calls in one cell:",
         sorted(cells, key=lambda c: -c.draw_calls),

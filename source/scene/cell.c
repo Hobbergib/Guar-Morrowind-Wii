@@ -246,6 +246,18 @@ static void prepare_lights(const Cell *c, Mtx view)
     }
 }
 
+/* Which light each GX slot holds this frame: lights are in view space, so
+ * each frame loads them again, but only once across cells and passes. */
+static struct {
+    const Cell *cell;
+    u16 light;
+} s_slot_holds[POINT_SLOTS];
+
+void cell_begin_frame(void)
+{
+    memset(s_slot_holds, 0, sizeof s_slot_holds);
+}
+
 bool frustum_sees(const Frustum *f, Mtx view, const f32 p[3], f32 radius)
 {
     /* Outside a side plane when the center is more than the radius past
@@ -260,78 +272,69 @@ bool frustum_sees(const Frustum *f, Mtx view, const f32 p[3], f32 radius)
              fabsf(y) > depth * f->tan_half_y + radius * ky);
 }
 
-void cell_draw(const Cell *c, Mtx view, const Frustum *f, CellDrawStats *stats)
+void cell_draw(const Cell *c, Mtx view, const Frustum *f, ModelPass pass, CellDrawStats *stats)
 {
-    if (!c->header)
+    bool wireframe = model_wireframe_wanted();
+    if (!c->header || (wireframe && pass != MODEL_PASS_SOLID))
         return;
-    prepare_lights(c, view);
-    /* Which light each GX slot holds; a slot is only reloaded when an
-     * object needs a different light there. */
-    u16 loaded[POINT_SLOTS];
-    for (int s = 0; s < POINT_SLOTS; s++)
-        loaded[s] = NO_LIGHT;
+    if (pass == MODEL_PASS_SOLID)
+        prepare_lights(c, view);
     /* A sphere is outside a side plane (through the eye) when its center is
      * more than its radius past it: |x| > depth x tan + radius x sqrt(1 + tan^2). */
     f32 kx = sqrtf(1.0f + f->tan_half_x * f->tan_half_x);
     f32 ky = sqrtf(1.0f + f->tan_half_y * f->tan_half_y);
 
-    /* Two passes over the same objects: solid batches, then blended ones.
-     * Wireframe (a debug setting) draws every object's edges in one. */
-    bool wireframe = model_wireframe_wanted();
-    int last_pass = wireframe ? MODEL_PASS_SOLID : MODEL_PASS_BLENDED;
-    for (int pass = MODEL_PASS_SOLID; pass <= last_pass; pass++) {
-        bool first_pass = pass == MODEL_PASS_SOLID;
-        for (int i = 0; i < c->model_count; i++) {
-            if (!c->model_loaded[i])
+    bool first_pass = pass == MODEL_PASS_SOLID;
+    for (int i = 0; i < c->model_count; i++) {
+        if (!c->model_loaded[i])
+            continue;
+        Model *model = &c->models[i];
+        if (wireframe && !c->wireframe_tried[i]) {
+            c->wireframe_tried[i] = true;
+            if (!model_build_wireframe(model, c->arena))
+                log_warn("cell", "no room in the arena for a model's wireframe");
+        }
+        if (!first_pass && !model_has_pass(model, MODEL_PASS_BLENDED))
+            continue;
+        u32 triangles = model_triangle_count(model);
+        const GclModel *m = &c->model_table[i];
+        for (u32 r = m->first_ref; r < m->first_ref + m->ref_count; r++) {
+            const GclRef *ref = &c->refs[r];
+            const f32 *p = ref->center;
+            f32 x = view[0][0] * p[0] + view[0][1] * p[1] + view[0][2] * p[2] + view[0][3];
+            f32 y = view[1][0] * p[0] + view[1][1] * p[1] + view[1][2] * p[2] + view[1][3];
+            f32 depth = -(view[2][0] * p[0] + view[2][1] * p[1] + view[2][2] * p[2] + view[2][3]);
+            f32 radius = ref->radius;
+            if (depth + radius < f->near || depth - radius > f->far ||
+                fabsf(x) > depth * f->tan_half_x + radius * kx ||
+                fabsf(y) > depth * f->tan_half_y + radius * ky) {
+                stats->culled += first_pass;
                 continue;
-            Model *model = &c->models[i];
-            if (wireframe && !c->wireframe_tried[i]) {
-                c->wireframe_tried[i] = true;
-                if (!model_build_wireframe(model, c->arena))
-                    log_warn("cell", "no room in the arena for a model's wireframe");
             }
-            if (!first_pass && !model_has_pass(model, MODEL_PASS_BLENDED))
+            if (wireframe) {
+                model_draw_wireframe(model, view, (f32(*)[4])ref->matrix);
+                stats->drawn++;
+                stats->triangles += triangles;
                 continue;
-            u32 triangles = model_triangle_count(model);
-            const GclModel *m = &c->model_table[i];
-            for (u32 r = m->first_ref; r < m->first_ref + m->ref_count; r++) {
-                const GclRef *ref = &c->refs[r];
-                const f32 *p = ref->center;
-                f32 x = view[0][0] * p[0] + view[0][1] * p[1] + view[0][2] * p[2] + view[0][3];
-                f32 y = view[1][0] * p[0] + view[1][1] * p[1] + view[1][2] * p[2] + view[1][3];
-                f32 depth =
-                    -(view[2][0] * p[0] + view[2][1] * p[1] + view[2][2] * p[2] + view[2][3]);
-                f32 radius = ref->radius;
-                if (depth + radius < f->near || depth - radius > f->far ||
-                    fabsf(x) > depth * f->tan_half_x + radius * kx ||
-                    fabsf(y) > depth * f->tan_half_y + radius * ky) {
-                    stats->culled += first_pass;
+            }
+            u8 mask = 0;
+            for (int s = 0; s < POINT_SLOTS; s++) {
+                u16 light = ref->lights[s];
+                if (light >= c->light_count)
                     continue;
+                if (s_slot_holds[s].cell != c || s_slot_holds[s].light != light) {
+                    GX_LoadLightObj(&c->light_objs[light], (u8)(GX_LIGHT0 << s));
+                    s_slot_holds[s].cell = c;
+                    s_slot_holds[s].light = light;
+                    stats->light_loads++;
                 }
-                if (wireframe) {
-                    model_draw_wireframe(model, view, (f32(*)[4])ref->matrix);
-                    stats->drawn++;
-                    stats->triangles += triangles;
-                    continue;
-                }
-                u8 mask = 0;
-                for (int s = 0; s < POINT_SLOTS; s++) {
-                    u16 light = ref->lights[s];
-                    if (light >= c->light_count)
-                        continue;
-                    if (loaded[s] != light) {
-                        GX_LoadLightObj(&c->light_objs[light], (u8)(GX_LIGHT0 << s));
-                        loaded[s] = light;
-                        stats->light_loads++;
-                    }
-                    mask |= (u8)(GX_LIGHT0 << s);
-                }
-                model_set_point_lights(mask);
-                model_draw_pass(model, view, (f32(*)[4])ref->matrix, (ModelPass)pass);
-                if (first_pass) {
-                    stats->drawn++;
-                    stats->triangles += triangles;
-                }
+                mask |= (u8)(GX_LIGHT0 << s);
+            }
+            model_set_point_lights(mask);
+            model_draw_pass(model, view, (f32(*)[4])ref->matrix, pass);
+            if (first_pass) {
+                stats->drawn++;
+                stats->triangles += triangles;
             }
         }
     }

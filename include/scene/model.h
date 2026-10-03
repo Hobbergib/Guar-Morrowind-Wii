@@ -86,15 +86,22 @@ bool model_load_texture(TextureCache *cache, const u8 *name, Arena *arena, GXTex
 /* Loads a model ("meshes/o/barrel.gmd") and the textures it names, from
  * the pack or loose files (core/gamedata.h). Returns false, logging
  * why, if the model can't be used; missing textures are drawn untextured.
- * cache (or NULL) shares textures with models loaded before it. */
+ * cache (or NULL) shares textures with models loaded before it. Main loop
+ * only: it sends GX commands. */
 bool model_load(Model *model, const char *relative, Arena *arena, TextureCache *cache);
 
 /* model_load() in steps, for loading many models (see the top): the file
  * alone (false, logged, if it can't be used), the textures it wants, and
- * then, once the cache has loaded them, its texture objects. */
+ * then, once the cache has loaded them, its texture objects. These don't
+ * touch GX, so another thread may call them (the cell loader); the main
+ * loop calls model_forget_gpu_caches() before drawing what they loaded. */
 bool model_load_file(Model *model, const char *relative, Arena *arena);
 void model_want_textures(const Model *model, TextureCache *cache);
 void model_take_textures(Model *model, TextureCache *cache, Arena *arena, const char *user);
+
+/* New data may sit where old data was: drops the GPU's vertex and texture
+ * caches. Main loop only (it sends GX commands); model_load() calls it. */
+void model_forget_gpu_caches(void);
 
 /* False when the loaded file has changed in memory since it loaded, which
  * nothing should do (the memcheck console command). */

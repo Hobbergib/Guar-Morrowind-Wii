@@ -33,7 +33,8 @@ void *gamedata_load(const char *name, Arena *arena, size_t *size_out);
  * loose files or a file the pack doesn't have. */
 u32 gamedata_position(const char *name);
 
-/* What gamedata_load() has read since the last call: for load times. */
+/* What gamedata_load() has read on the calling thread since its last
+ * call: for load times. */
 typedef struct GamedataStats {
     u32 reads;
     u32 bytes;

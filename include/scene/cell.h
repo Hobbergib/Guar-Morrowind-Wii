@@ -92,8 +92,17 @@ bool cell_lighting(const Cell *cell, GXColor *ambient, GXColor *light, guVector 
  * exteriors, whose fog comes from the weather. */
 bool cell_fog(const Cell *cell, GXColor *color, f32 *density);
 
-/* Draws the visible objects, adding to stats (which the caller clears).
- * Call between model_begin() and model_end(). */
-void cell_draw(const Cell *cell, Mtx view, const Frustum *frustum, CellDrawStats *stats);
+/* Call once a frame before drawing cells: forgets which lights GX holds
+ * (cell_draw() loads a light into a slot only when the slot holds another). */
+void cell_begin_frame(void);
+
+/* Draws one pass of the visible objects, adding to stats (which the caller
+ * clears; objects are counted in the solid pass). Draw MODEL_PASS_SOLID for
+ * every cell in view, then MODEL_PASS_BLENDED, so that glass and other
+ * blended objects go over every cell's solid ones. Wireframe (a debug
+ * setting) draws everything in the solid pass. Call between model_begin()
+ * and model_end(). */
+void cell_draw(const Cell *cell, Mtx view, const Frustum *frustum, ModelPass pass,
+               CellDrawStats *stats);
 
 #endif

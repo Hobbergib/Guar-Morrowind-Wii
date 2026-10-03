@@ -108,11 +108,66 @@ static void test_before_writer_and_overflow(void)
     CHECK(strstr(s_file, "line 1999 ") != NULL, "last line written");
 }
 
+static bool s_main_thread = true;
+static int s_locks;
+
+static bool fake_on_main_thread(void)
+{
+    return s_main_thread;
+}
+
+static void fake_lock(void)
+{
+    s_locks++;
+}
+
+static void fake_unlock(void)
+{
+    s_locks--;
+}
+
+static void test_other_threads(void)
+{
+    setup();
+    log_set_writer(fake_writer);
+    LogThreads threads = { fake_on_main_thread, fake_lock, fake_unlock };
+    log_set_threads(&threads);
+
+    s_main_thread = false;
+    log_warn("loader", "cell %d failed", 7);
+    CHECK(s_file_len == 0 && s_writes == 0, "another thread's warning waits for log_drain");
+    CHECK(s_locks == 0, "lock and unlock pair up");
+    s_main_thread = true;
+    log_drain();
+    CHECK(strstr(s_file, "12.500 warn  loader: cell 7 failed\n") != NULL,
+          "drained with its own time and level, got: %s", s_file);
+
+    s_main_thread = false;
+    for (int i = 0; i < 20; i++)
+        log_info("loader", "line %d", i);
+    s_main_thread = true;
+    log_drain();
+    log_flush();
+    CHECK(strstr(s_file, "loader: line 0\n") && strstr(s_file, "loader: line 15\n"),
+          "the first 16 lines arrive in order");
+    CHECK(!strstr(s_file, "loader: line 16\n"), "the rest don't fit");
+    CHECK(strstr(s_file, "4 lines from other threads were lost") != NULL,
+          "the lost lines are reported, got: %s", s_file);
+
+    log_set_threads(NULL);
+    s_main_thread = false; /* ignored without threads */
+    log_info("loader", "direct");
+    log_flush();
+    CHECK(strstr(s_file, "loader: direct\n") != NULL, "without threads every call writes");
+    s_main_thread = true;
+}
+
 int main(void)
 {
     test_buffering_and_flush();
     test_levels();
     test_before_writer_and_overflow();
+    test_other_threads();
 
     if (s_failures) {
         printf("%d check(s) failed\n", s_failures);

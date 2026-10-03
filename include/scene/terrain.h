@@ -45,7 +45,10 @@ typedef struct Terrain {
 /* Loads exterior cell (x, y)'s land from the pack and builds its mesh,
  * and lists its textures in cache. False when there's none, or (logged)
  * when it can't be used. Then, after texture_cache_load(),
- * terrain_take_textures() gives it its textures. */
+ * terrain_take_textures() gives it its textures. Neither touches GX, so the
+ * cell loader's thread calls them; only one thread may load land at a time
+ * (a static buffer), and the main loop calls model_forget_gpu_caches()
+ * before drawing it. */
 bool terrain_load(Terrain *terrain, int x, int y, Arena *arena, TextureCache *cache);
 void terrain_take_textures(Terrain *terrain, TextureCache *cache, Arena *arena);
 

@@ -5,6 +5,7 @@
 
 #include <gccore.h>
 #include <ogc/lwp_watchdog.h>
+#include <ogc/mutex.h>
 
 #include "core/console.h"
 #include "core/gamedata.h"
@@ -12,12 +13,28 @@
 #include "core/pack.h"
 #include "core/storage.h"
 
-#define PACK_NAME "data/guar.pak"
+#define PACK_NAME     "data/guar.pak"
+#define STATS_THREADS 4
+
+/* The pack has one file handle, so a seek and its read must not be split
+ * by another thread's (the cell loader and the main loop both read). */
+static mutex_t s_pack_lock = LWP_MUTEX_NULL;
+
+/* Read counts per thread, so a load's numbers are its own. */
+typedef struct ThreadStats {
+    lwp_t thread;
+    bool used;
+    GamedataStats stats;
+} ThreadStats;
+
+static ThreadStats s_stats[STATS_THREADS];
 
 static void cmd_pack(int argc, char **argv);
 
 void gamedata_init(void)
 {
+    if (LWP_MutexInit(&s_pack_lock, false) != 0)
+        s_pack_lock = LWP_MUTEX_NULL;
     console_add_command("pack", "pack              show what built the pack", cmd_pack);
     char path[256];
     if (!storage_path(path, sizeof path, PACK_NAME))
@@ -41,7 +58,47 @@ bool gamedata_from_pack(void)
     return pack_is_open();
 }
 
-static GamedataStats s_stats;
+static void lock_pack(void)
+{
+    if (s_pack_lock != LWP_MUTEX_NULL)
+        LWP_MutexLock(s_pack_lock);
+}
+
+static void unlock_pack(void)
+{
+    if (s_pack_lock != LWP_MUTEX_NULL)
+        LWP_MutexUnlock(s_pack_lock);
+}
+
+static bool read_entry(const PackEntry *entry, void *dst)
+{
+    lock_pack();
+    bool ok = pack_read(entry, dst);
+    unlock_pack();
+    return ok;
+}
+
+/* The calling thread's counts (the last entry if more threads read). */
+static GamedataStats *thread_stats(void)
+{
+    lwp_t self = LWP_GetSelf();
+    lock_pack();
+    ThreadStats *found = &s_stats[STATS_THREADS - 1];
+    for (int i = 0; i < STATS_THREADS; i++) {
+        if (s_stats[i].used && s_stats[i].thread == self) {
+            found = &s_stats[i];
+            break;
+        }
+        if (!s_stats[i].used) {
+            s_stats[i].used = true;
+            s_stats[i].thread = self;
+            found = &s_stats[i];
+            break;
+        }
+    }
+    unlock_pack();
+    return &found->stats;
+}
 
 u32 gamedata_position(const char *name)
 {
@@ -51,8 +108,9 @@ u32 gamedata_position(const char *name)
 
 GamedataStats gamedata_take_stats(void)
 {
-    GamedataStats stats = s_stats;
-    memset(&s_stats, 0, sizeof s_stats);
+    GamedataStats *mine = thread_stats();
+    GamedataStats stats = *mine;
+    memset(mine, 0, sizeof *mine);
     return stats;
 }
 
@@ -63,9 +121,10 @@ void *gamedata_load(const char *name, Arena *arena, size_t *size_out)
     size_t size = 0;
     u64 start = gettime();
     void *data = load(name, arena, &size);
-    s_stats.microseconds += (u32)ticks_to_microsecs(gettime() - start);
-    s_stats.reads++;
-    s_stats.bytes += (u32)size;
+    GamedataStats *stats = thread_stats();
+    stats->microseconds += (u32)ticks_to_microsecs(gettime() - start);
+    stats->reads++;
+    stats->bytes += (u32)size;
     if (size_out)
         *size_out = size;
     return data;
@@ -88,7 +147,7 @@ static void *load(const char *name, Arena *arena, size_t *size_out)
                  arena->name);
         return NULL;
     }
-    if (!pack_read(entry, data)) {
+    if (!read_entry(entry, data)) {
         arena_rewind(arena, mark);
         log_warn("data", "%s: read failed", name);
         return NULL;
@@ -107,7 +166,7 @@ char *gamedata_load_text(const char *name, size_t *size_out)
         const PackEntry *entry = pack_find(name);
         if (!entry || !(text = malloc(entry->size + 1)))
             return NULL;
-        if (!pack_read(entry, text)) {
+        if (!read_entry(entry, text)) {
             free(text);
             return NULL;
         }

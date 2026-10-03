@@ -273,7 +273,7 @@ With a pack built (see "Model viewer" below for the commands), the game opens on
 | Up / down | R / L | 2 / 1 | ZR / ZL |
 | Faster | Hold A | Hold A | Hold A |
 
-With a USB keyboard, the console goes elsewhere: `coc "Balmora, Guild of Mages"` (any interior; part of the name works too: `coc guild of mages`), `coe -2 -9` (an exterior cell, with its land, one cell at a time for now), and `cells guild` lists interiors with "guild" in their names. **Start** or **+** goes on to the model viewer and the input test page.
+With a USB keyboard, the console goes elsewhere: `coc "Balmora, Guild of Mages"` (any interior; part of the name works too: `coc guild of mages`), `coe -2 -9` (an exterior cell: outside, the 3×3 of cells around you loads in the background as you fly, so new cells appear a second or two after you cross into them), and `cells guild` lists interiors with "guild" in their names. **Start** or **+** goes on to the model viewer and the input test page.
 
 Lamps, candles, and other lights light what's around them (up to seven per object), and interiors have their own fog. Not drawn yet: the cells around an exterior, creatures and people, particles and other effects, sky and water; lights don't flicker yet.
 

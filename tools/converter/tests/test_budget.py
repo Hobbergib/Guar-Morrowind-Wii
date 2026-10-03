@@ -67,6 +67,8 @@ class BudgetTest(unittest.TestCase):
         self.assertEqual(here.no_model, 1)
         self.assertEqual(here.memory_3x3, model + texture)  # its neighbor uses the same barrel
         self.assertEqual(here.draw_calls_3x3, 2)  # its barrel and its neighbor's
+        cell_file = reader.find("cells/ext/0,0.gcl").size
+        self.assertEqual(here.memory_slot, model + texture + cell_file + budget.SLOT_TABLES)
         far = cells[("CELL", "ext", 5, 5)]
         self.assertEqual((far.memory, far.memory_3x3), (0, 0))
 
@@ -81,6 +83,7 @@ class BudgetTest(unittest.TestCase):
         self.assertIn("4 cells (1 interiors, 3 exteriors), 6 placed objects: 4 drawn", text)
         self.assertIn('coc "Seyda Neen, Shop"', text)
         self.assertIn("Over 1.0 MB: 0 cells", text)
+        self.assertIn("Exterior cells over the Wii's 4 MB slot: 0", text)
 
     def test_model_names(self):
         self.assertEqual(budget.model_pack_name("x\\Ex_A.NIF"), "meshes/x/ex_a.gmd")

@@ -222,6 +222,7 @@ bool model_load(Model *m, const char *relative, Arena *arena, TextureCache *cach
     if (!model_load_file(m, relative, arena))
         return false;
     model_take_textures(m, cache, arena, relative);
+    model_forget_gpu_caches();
     return true;
 }
 
@@ -275,8 +276,6 @@ bool model_load_file(Model *m, const char *relative, Arena *arena)
     memset(m->texture_loaded, 0, count ? count : 1);
 
     m->checksum = checksum_add(CHECKSUM_START, m->file, m->file_size);
-    /* New data may sit where an old model's was: drop stale GPU caches. */
-    GX_InvVtxCache();
     return true;
 }
 
@@ -301,6 +300,11 @@ void model_take_textures(Model *m, TextureCache *cache, Arena *arena, const char
         m->missing_textures += !m->texture_loaded[i];
         pos += 1 + m->file[pos];
     }
+}
+
+void model_forget_gpu_caches(void)
+{
+    GX_InvVtxCache();
     GX_InvalidateTexAll();
 }
 

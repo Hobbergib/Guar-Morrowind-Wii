@@ -330,6 +330,7 @@ int main(int argc, char **argv)
     s_start_ticks = gettime();
     SYS_STDIO_Report(true); /* stdout goes to Dolphin's log */
     log_init(seconds_since_start, true);
+    logfile_init_threads(); /* before any other thread starts */
     log_info("guar", "starting build %s (" __DATE__ " " __TIME__ ")", buildinfo_version());
     storage_init();
     diskbench_init();
@@ -373,6 +374,7 @@ int main(int argc, char **argv)
         input_update();
         keyboard_update();
         music_update();
+        log_drain(); /* what other threads logged */
         debugoverlay_update();
 
         if (input_pressed(ACTION_SYSTEM_EXIT))
@@ -458,6 +460,7 @@ int main(int argc, char **argv)
     log_flush();
     keyboard_shutdown();
     music_shutdown();
+    cellview_shutdown(); /* the cell loader reads the pack */
     gamedata_shutdown();
     storage_shutdown();
 

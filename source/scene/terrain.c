@@ -54,7 +54,8 @@ struct TerrainBatch {
 };
 
 /* Each quad's four (or fewer) textures, packed into a u32, while building.
- * Loading happens one cell at a time, so one static buffer will do. */
+ * Cells load one at a time, on the cell loader's thread
+ * (world/cellslots.c), so one static buffer will do. */
 static u32 s_quad_keys[QUADS * QUADS];
 
 static bool fail(const char *name, const char *why)
@@ -332,8 +333,6 @@ bool terrain_load(Terrain *t, int x, int y, Arena *arena, TextureCache *cache)
         }
     }
     t->checksum = terrain_checksum(t);
-    GX_InvVtxCache();
-    GX_InvalidateTexAll();
     return true;
 }
 
@@ -352,7 +351,6 @@ void terrain_take_textures(Terrain *t, TextureCache *cache, Arena *arena)
         t->missing_textures += !t->texture_loaded[i];
         pos += 1 + t->file[pos];
     }
-    GX_InvalidateTexAll();
 }
 
 bool terrain_intact(const Terrain *t)

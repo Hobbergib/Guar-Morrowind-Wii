@@ -20,10 +20,29 @@ static int s_level = LOG_LEVEL_INFO; /* the most detailed level kept */
 
 static const char *const k_level_names[] = { "error", "warn", "info", "debug" };
 
+/* Lines from other threads, waiting for log_drain(). */
+#define QUEUE_LINES  16
+#define CATEGORY_MAX 24
+
+typedef struct QueuedLine {
+    LogLevel level;
+    double seconds;
+    char category[CATEGORY_MAX];
+    char message[MESSAGE_MAX];
+} QueuedLine;
+
+static LogThreads s_threads;
+static QueuedLine s_queue[QUEUE_LINES];
+static int s_queued;
+static unsigned s_queue_lost;
+
 void log_init(double (*seconds)(void), bool echo_stdout)
 {
     s_used = s_dropped = 0;
     s_writer = NULL;
+    memset(&s_threads, 0, sizeof s_threads);
+    s_queued = 0;
+    s_queue_lost = 0;
     s_seconds = seconds;
     s_echo_stdout = echo_stdout;
     s_level = LOG_LEVEL_INFO;
@@ -56,19 +75,9 @@ static void append(const char *text, size_t len)
     s_used += len;
 }
 
-void log_message(LogLevel level, const char *category, const char *format, ...)
+static void emit(LogLevel level, const char *category, const char *message, double t)
 {
-    if ((int)level > s_level)
-        return;
-
-    char message[MESSAGE_MAX];
-    va_list args;
-    va_start(args, format);
-    vsnprintf(message, sizeof message, format, args);
-    va_end(args);
-
     char line[MESSAGE_MAX + 48];
-    double t = s_seconds ? s_seconds() : 0.0;
     int len = snprintf(line, sizeof line, "%9.3f %-5s %s: %s\n", t, k_level_names[level], category,
                        message);
     if (len < 0)
@@ -86,6 +95,76 @@ void log_message(LogLevel level, const char *category, const char *format, ...)
 
     if (level <= LOG_LEVEL_WARN || s_used >= FLUSH_AT)
         log_flush();
+}
+
+static void queue(LogLevel level, const char *category, const char *message, double t)
+{
+    s_threads.lock();
+    if (s_queued < QUEUE_LINES) {
+        QueuedLine *q = &s_queue[s_queued++];
+        q->level = level;
+        q->seconds = t;
+        snprintf(q->category, sizeof q->category, "%s", category);
+        snprintf(q->message, sizeof q->message, "%s", message);
+    } else {
+        s_queue_lost++;
+    }
+    s_threads.unlock();
+}
+
+void log_message(LogLevel level, const char *category, const char *format, ...)
+{
+    if ((int)level > s_level)
+        return;
+
+    char message[MESSAGE_MAX];
+    va_list args;
+    va_start(args, format);
+    vsnprintf(message, sizeof message, format, args);
+    va_end(args);
+
+    double t = s_seconds ? s_seconds() : 0.0;
+    if (s_threads.on_main_thread && !s_threads.on_main_thread())
+        queue(level, category, message, t);
+    else
+        emit(level, category, message, t);
+}
+
+void log_set_threads(const LogThreads *threads)
+{
+    if (threads && threads->on_main_thread && threads->lock && threads->unlock)
+        s_threads = *threads;
+    else
+        memset(&s_threads, 0, sizeof s_threads);
+}
+
+void log_drain(void)
+{
+    if (!s_threads.on_main_thread)
+        return;
+    /* One line at a time, so the lock isn't held while writing. */
+    for (;;) {
+        QueuedLine line;
+        unsigned lost = 0;
+        s_threads.lock();
+        bool have = s_queued > 0;
+        if (have) {
+            line = s_queue[0];
+            memmove(s_queue, s_queue + 1, sizeof s_queue[0] * (size_t)(s_queued - 1));
+            s_queued--;
+        } else {
+            lost = s_queue_lost;
+            s_queue_lost = 0;
+        }
+        s_threads.unlock();
+        if (!have) {
+            if (lost)
+                log_warn("log", "%u lines from other threads were lost (more than %d at once)",
+                         lost, QUEUE_LINES);
+            return;
+        }
+        emit(line.level, line.category, line.message, line.seconds);
+    }
 }
 
 size_t log_dropped(void)

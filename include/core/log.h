@@ -16,6 +16,11 @@
  * (called after start-up and on exit). Until a writer is set, lines wait in
  * the buffer.
  *
+ * Other threads (the music reader, the cell loader) may log too: their
+ * lines wait in a small queue until the main loop calls log_drain(), so the
+ * buffer, the console, and the log file are only touched by the main loop
+ * (see log_set_threads()). The queue holds 16 lines (about 5 KB of .bss).
+ *
  * Plain C with no libogc dependency, so it can be unit-tested on a PC.
  */
 #ifndef GUAR_CORE_LOG_H
@@ -49,6 +54,21 @@ void log_message(LogLevel level, const char *category, const char *format, ...)
 #define log_debug(...) log_message(LOG_LEVEL_DEBUG, __VA_ARGS__)
 
 void log_flush(void);
+
+/* How the log tells threads apart. on_main_thread() says whether the
+ * caller is the main loop; lock() and unlock() guard the queue of other
+ * threads' lines (a mutex). Not set: everything is the main loop. */
+typedef struct LogThreads {
+    bool (*on_main_thread)(void);
+    void (*lock)(void);
+    void (*unlock)(void);
+} LogThreads;
+void log_set_threads(const LogThreads *threads);
+
+/* Writes out the lines other threads logged, with the times they logged
+ * them. The main loop calls it once a frame. The queue holds 16 lines; if
+ * more come between drains, the rest are counted and reported. */
+void log_drain(void);
 
 /* Bytes that didn't fit in the buffer and were lost (for tests). */
 size_t log_dropped(void);
