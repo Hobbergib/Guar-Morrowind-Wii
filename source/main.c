@@ -37,6 +37,7 @@
 #include "core/arena.h"
 #include "core/buildinfo.h"
 #include "core/console.h"
+#include "core/diskbench.h"
 #include "core/frametime.h"
 #include "audio/music.h"
 #include "core/gamedata.h"
@@ -331,6 +332,7 @@ int main(int argc, char **argv)
     log_init(seconds_since_start, true);
     log_info("guar", "starting build %s (" __DATE__ " " __TIME__ ")", buildinfo_version());
     storage_init();
+    diskbench_init();
     logfile_start();
     gamedata_init();
 

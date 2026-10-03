@@ -20,12 +20,18 @@
 #ifndef GUAR_AUDIO_MUSIC_H
 #define GUAR_AUDIO_MUSIC_H
 
+#include <stdbool.h>
+
 /* Starts the sound library and reads the track list. Call after
  * storage_init() and before settingsfile_load(). */
 void music_init(void);
 
 /* Keeps the buffer full and starts the next track; once a frame. */
 void music_update(void);
+
+/* Stops (and restarts) the reader's file reads, for measuring the drive
+ * (core/diskbench.c); what's buffered keeps playing. */
+void music_pause_reads(bool paused);
 
 void music_shutdown(void);
 

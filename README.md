@@ -277,7 +277,7 @@ With a USB keyboard, the console goes elsewhere: `coc "Balmora, Guild of Mages"`
 
 Lamps, candles, and other lights light what's around them (up to seven per object), and interiors have their own fog. Not drawn yet: the cells around an exterior, creatures and people, particles and other effects, sky and water; lights don't flicker yet.
 
-Settings for this page (console `set`, saved in `settings.cfg`): `view.distance` (how far you see, 6144 by default; fog ends there), and the debug toggles `render.textures`, `render.lighting`, `render.fog` (`set render.fog 0` turns fog off), and `render.wireframe` (triangle edges as lines). If drawing ever goes wrong and stays wrong, `memcheck` checks that the loaded data hasn't changed in memory and `gxreset` sets the GPU's start-up state again; both write to the log.
+Settings for this page (console `set`, saved in `settings.cfg`): `view.distance` (how far you see, 6144 by default; fog ends there), and the debug toggles `render.textures`, `render.lighting`, `render.fog` (`set render.fog 0` turns fog off), and `render.wireframe` (triangle edges as lines). If drawing ever goes wrong and stays wrong, `memcheck` checks that the loaded data hasn't changed in memory and `gxreset` sets the GPU's start-up state again; both write to the log. `bench` measures the data drive's reads (a few seconds) and writes the results to the log.
 
 ### Music
 

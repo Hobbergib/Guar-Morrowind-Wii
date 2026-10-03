@@ -19,13 +19,16 @@
 #define DATA_FOLDER  "guar"
 #define PATH_MAX_LEN 256
 
-/* libfat's sector cache, per drive: 128 pages of 8 sectors (512 KB with
- * 512-byte sectors). libogc's default, 4 pages of 64, is smaller than the
- * part of the FAT the pack's cluster chain uses (about 240 KB for a 235 MB
- * pack in 4 KB clusters), so seeking kept reading the FAT again, and every
- * small read pulled in a whole 32 KB page. */
-#define CACHE_PAGES            128
-#define CACHE_SECTORS_PER_PAGE 8
+/* libfat's sector cache, per drive: 16 pages of 64 sectors (512 KB with
+ * 512-byte sectors). Big pages matter: FatFs reads a file a cluster at a
+ * time, and a read smaller than a page goes through the cache, which reads
+ * the whole page, so on a drive with small clusters (4 KB) the page size is
+ * the real read size. 4 KB pages made cell loads a third slower on the
+ * Wii. libogc's default is 4 such pages, smaller than the part of the FAT a
+ * big pack's cluster chain uses (about 240 KB for 235 MB in 4 KB clusters).
+ * The bench console command (core/diskbench.c) measures the drive. */
+#define CACHE_PAGES            16
+#define CACHE_SECTORS_PER_PAGE 64
 
 typedef struct Device {
     const char *name;  /* shown to the player: "SD", "USB" */
@@ -43,6 +46,11 @@ static Device s_devices[] = {
 static const Device *s_data; /* the device holding the data folder */
 
 static void cmd_storage(int argc, char **argv);
+
+const DISC_INTERFACE *storage_disc(void)
+{
+    return s_data ? s_data->iface : NULL;
+}
 
 static bool folder_exists(const char *path)
 {

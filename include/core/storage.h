@@ -33,6 +33,11 @@ void storage_shutdown(void);
 /* "USB", "SD", or NULL when no device is in use. */
 const char *storage_device(void);
 
+/* The data drive's disc interface, for measuring it (core/diskbench.c);
+ * NULL if none is mounted. */
+struct DISC_INTERFACE_STRUCT;
+const struct DISC_INTERFACE_STRUCT *storage_disc(void);
+
 /* Builds "<device>:/guar/<relative>". Returns false if there's no device or
  * the path doesn't fit. */
 bool storage_path(char *out, size_t size, const char *relative);

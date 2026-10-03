@@ -72,6 +72,8 @@ static volatile u32 s_starved; /* buffers that ran out of music */
 static volatile bool s_reading; /* music is on: keep the ring full */
 static volatile bool s_skip;    /* drop the current track */
 static volatile bool s_quit;
+static volatile bool s_paused; /* music_pause_reads() */
+static volatile bool s_busy;   /* the reader is past its pause check */
 
 /* The reader's own; the main loop only reports them. Logging stays on the
  * main loop: the reader counts what happened and music_update() logs it. */
@@ -258,6 +260,12 @@ static void *reader_main(void *arg)
 {
     (void)arg;
     while (!s_quit) {
+        s_busy = true; /* before looking at s_paused: see music_pause_reads() */
+        if (s_paused) {
+            s_busy = false;
+            usleep(READER_IDLE_US);
+            continue;
+        }
         if (s_skip) {
             s_skip = false;
             flush_track();
@@ -265,12 +273,16 @@ static void *reader_main(void *arg)
         if (!s_reading) {
             if (s_file)
                 flush_track(); /* music off: start afresh when it's back */
+            s_busy = false;
             usleep(READER_IDLE_US);
             continue;
         }
-        if (!read_ahead())
+        bool did_read = read_ahead();
+        s_busy = false;
+        if (!did_read)
             usleep(READER_IDLE_US);
     }
+    s_busy = false;
     close_track();
     return NULL;
 }
@@ -392,6 +404,15 @@ void music_update(void)
         ASND_ChangeVolumeVoice(VOICE, asnd_volume(), asnd_volume());
         s_applied_volume = s_volume;
     }
+}
+
+void music_pause_reads(bool paused)
+{
+    s_paused = paused;
+    /* Wait for a read under way (at most 16 KB): the reader sets s_busy
+     * before it looks at s_paused, so once it's clear it won't read. */
+    while (paused && s_busy)
+        usleep(1000);
 }
 
 void music_shutdown(void)
