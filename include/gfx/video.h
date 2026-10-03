@@ -20,6 +20,11 @@ f32 video_refresh_hz(void);
  * 640 pixels wide; the TV stretches it (anamorphic widescreen). */
 bool video_is_widescreen(void);
 
+/* The color the next frames start from (behind everything drawn). 3D pages
+ * set their fog color; video_reset_clear_color() goes back to the default. */
+void video_set_clear_color(GXColor color);
+void video_reset_clear_color(void);
+
 /* The vertical copy filter (deflicker) softens text. Sharp mode disables it,
  * which usually looks best in 480p; interlaced output may flicker without it. */
 void video_set_sharp_copy(bool sharp);

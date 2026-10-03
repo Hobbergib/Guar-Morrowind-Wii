@@ -158,10 +158,10 @@ Everything here speeds up every later phase.
 A good first step inside this phase: draw **one static model** (for example a barrel) with its texture and a fly camera, before a whole cell. *Started early, in Phase 2, as a model viewer page (`scene/modelviewer.c`), to check the `.gmd` format on GX. The barrel draws on a real Wii, with an orbit camera rather than a fly camera.*
 
 - [x] Load and draw one interior cell (the Census and Excise Office in Seyda Neen) with a free-fly camera. *`scene/cell.c`, `scene/cellview.c`, with `coc`/`coe`; flies on a real Wii at about 1 ms CPU and 2.6 ms GPU.*
-- [ ] Basic TEV material setups, vertex lighting, fog. *The cell's ambient and sunlight, and point lights (up to seven per object, in hardware) are in; fog and flickering aren't.*
+- [x] Basic TEV material setups, vertex lighting, fog. *The cell's ambient and sunlight, point lights (up to seven per object, in hardware), and hardware fog with range adjustment (interiors as OpenMW; exteriors a plain fog until weather). Flickering and pulsing lights are left for later.*
 - [x] View-frustum culling per object, using each model's bounding sphere (in the `.gmd` header; the converter puts each placed object's sphere in the `.gcl`). The grid test showed the GPU's cost follows the vertices drawn, and a 3x3 exterior holds about 262,000 triangles (median), of which a camera sees roughly a third.
 - [ ] GPU-safe arena resets and cache flushing (Day one items).
-- [ ] **First debug render toggles:**
+- [ ] **First debug render toggles:** *Textures, lighting, and fog off are settings (`set render.textures 0`, `render.lighting`, `render.fog`); wireframe waits for the debug pack.*
   - **Textures off:** set TEV to pass vertex color only. Easy.
   - **Wireframe:** GX has line primitives but no "draw triangles as lines" mode, so wireframe needs separate line data. Use the debug pack's line lists, or generate lines from the index data into a debug arena at load time. Only available with debug packs.
   - **Lighting off, fog off.**

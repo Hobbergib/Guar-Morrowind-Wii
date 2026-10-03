@@ -190,6 +190,7 @@ void modelviewer_draw_3d(void)
     guPerspective(projection, 50.0f, aspect, near, dist + radius * 2.0f);
 
     model_reset_lighting();
+    model_clear_fog();
     model_begin(projection, view);
     f32 first = -0.5f * spacing * (f32)(s_grid - 1);
     for (int gy = 0; gy < s_grid; gy++) {

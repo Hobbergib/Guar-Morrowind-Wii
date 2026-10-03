@@ -162,6 +162,16 @@ bool cell_lighting(const Cell *c, GXColor *ambient, GXColor *light, guVector *to
     return true;
 }
 
+bool cell_fog(const Cell *c, GXColor *color, f32 *density)
+{
+    const GclHeader *h = c->header;
+    if (!h || !(h->flags & GCL_FLAG_HAS_LIGHTING))
+        return false;
+    *color = (GXColor){ h->fog[0], h->fog[1], h->fog[2], 255 };
+    *density = h->fog_density < 0.0f ? 0.0f : h->fog_density > 1.0f ? 1.0f : h->fog_density;
+    return true;
+}
+
 /* Each frame: the cell's lights in view space, ready to load into a slot.
  * Attenuation is 1 / (k0 + k1 d + k2 d^2), as OpenMW's fixed-function
  * lights; the angle term is 1, so a spot light acts as a point light. */

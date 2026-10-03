@@ -2,9 +2,11 @@
 #include <stdio.h>
 #include <string.h>
 
-#include "core/log.h"
 #include "core/gamedata.h"
+#include "core/log.h"
+#include "core/settings.h"
 #include "gfx/texture.h"
+#include "gfx/video.h"
 #include "scene/model.h"
 
 /* Models use vertex format 2; draw2d uses 0 and 1. The converter writes
@@ -35,6 +37,16 @@ static const guVector k_default_toward_light = { 0.4f, -0.6f, 0.7f };
 
 static GXColor s_light = k_default_light;
 static u8 s_point_lights; /* GX_LIGHT0-6 mask; GX_LIGHT7 is the sun */
+
+static bool s_fog_wanted;
+static f32 s_fog_start, s_fog_end, s_fog_near, s_fog_far;
+static GXColor s_fog_color;
+static GXFogAdjTbl s_fog_table;
+
+/* Debug render toggles (settings). */
+static bool s_textures = true;
+static bool s_lighting = true;
+static bool s_fog = true;
 static GXColor s_ambient = k_default_ambient;
 static guVector s_toward_light = k_default_toward_light;
 
@@ -227,6 +239,28 @@ void model_bounds(const Model *m, guVector *center, f32 *radius)
     *radius = h->radius > 0.0f ? h->radius : 1.0f;
 }
 
+void model_init(void)
+{
+    settings_add_bool("render.textures", &s_textures, "draw textures (off: colors and light only)");
+    settings_add_bool("render.lighting", &s_lighting, "light models (off: full brightness)");
+    settings_add_bool("render.fog", &s_fog, "draw fog");
+}
+
+void model_set_fog(f32 start, f32 end, f32 near, f32 far, GXColor color)
+{
+    s_fog_wanted = true;
+    s_fog_start = start;
+    s_fog_end = end > start ? end : start + 1.0f;
+    s_fog_near = near;
+    s_fog_far = far;
+    s_fog_color = color;
+}
+
+void model_clear_fog(void)
+{
+    s_fog_wanted = false;
+}
+
 void model_set_lighting(GXColor ambient, GXColor light, guVector toward_light)
 {
     s_ambient = ambient;
@@ -267,6 +301,13 @@ void model_begin(Mtx44 projection, Mtx view)
     GX_InitLightAttn(&light, 1.0f, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f);
     GX_LoadLightObj(&light, GX_LIGHT7);
     s_point_lights = 0;
+
+    if (s_fog_wanted && s_fog) {
+        u16 width = video_mode()->fbWidth;
+        GX_SetFog(GX_FOG_PERSP_LIN, s_fog_start, s_fog_end, s_fog_near, s_fog_far, s_fog_color);
+        GX_InitFogAdjTable(&s_fog_table, width, projection);
+        GX_SetFogRangeAdj(GX_ENABLE, width / 2, &s_fog_table);
+    }
 
     GX_SetNumChans(1);
     GX_SetNumTevStages(1);
@@ -310,10 +351,10 @@ static u8 add_clamped(u32 a, u32 b)
 
 static void setup_batch(const Model *m, const GmdBatch *b)
 {
-    bool textured =
-        b->texture != NO_TEXTURE && m->texture_loaded[b->texture] && (b->attributes & ATTR_UV);
+    bool textured = s_textures && b->texture != NO_TEXTURE && m->texture_loaded[b->texture] &&
+                    (b->attributes & ATTR_UV);
     bool vertex_color = (b->attributes & ATTR_COLOR) != 0;
-    bool lit = (b->attributes & ATTR_NORMAL) != 0;
+    bool lit = s_lighting && (b->attributes & ATTR_NORMAL) != 0;
     u8 mat_src = vertex_color ? GX_SRC_VTX : GX_SRC_REG;
 
     /* Vertex descriptor: indexed attributes, in the converter's order. */
@@ -472,6 +513,8 @@ void model_draw_pass(const Model *m, Mtx view, Mtx world, ModelPass pass)
 void model_end(void)
 {
     /* Back to what the 2D code assumes. */
+    GX_SetFog(GX_FOG_NONE, 0.0f, 1.0f, 0.1f, 1.0f, s_fog_color);
+    GX_SetFogRangeAdj(GX_DISABLE, 0, NULL);
     GX_SetAlphaCompare(GX_ALWAYS, 0, GX_AOP_AND, GX_ALWAYS, 0);
     GX_SetZCompLoc(GX_TRUE);
     GX_SetCullMode(GX_CULL_NONE);

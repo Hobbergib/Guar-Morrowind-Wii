@@ -51,6 +51,7 @@
 #include "input/input.h"
 #include "input/keyboard.h"
 #include "scene/cellview.h"
+#include "scene/model.h"
 #include "scene/modelviewer.h"
 
 #define FRAME_ARENA_SIZE (256 * 1024)
@@ -317,6 +318,7 @@ int main(int argc, char **argv)
     input_init();
     keyboard_init();
     debugoverlay_init();
+    model_init();
     modelviewer_init();
     cellview_init();
     settingsfile_load(); /* after every module has registered its settings */
@@ -381,6 +383,8 @@ int main(int argc, char **argv)
             py = max_y;
 
         video_begin_frame();
+        if (page != PAGE_CELL)
+            video_reset_clear_color(); /* the cell page sets its fog color */
         if (page != PAGE_INPUT) {
             if (page == PAGE_CELL)
                 cellview_draw_3d();

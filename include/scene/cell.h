@@ -72,6 +72,10 @@ void cell_start(const Cell *cell, guVector *position, f32 *yaw);
  * interiors. False when the cell has none of its own (exteriors). */
 bool cell_lighting(const Cell *cell, GXColor *ambient, GXColor *light, guVector *toward_light);
 
+/* The cell's fog color and density (0-1), for interiors (AMBI). False for
+ * exteriors, whose fog comes from the weather. */
+bool cell_fog(const Cell *cell, GXColor *color, f32 *density);
+
 /* Draws the visible objects. Call between model_begin() and model_end(). */
 void cell_draw(const Cell *cell, Mtx view, const Frustum *frustum, CellDrawStats *stats);
 

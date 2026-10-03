@@ -70,6 +70,18 @@ u32 model_triangle_count(const Model *model);
 /* The model's bounding sphere, in its own space. */
 void model_bounds(const Model *model, guVector *center, f32 *radius);
 
+/* Registers the render debug settings: render.textures, render.lighting,
+ * and render.fog (all on by default; "set render.fog 0" turns fog off).
+ * Call before settingsfile_load(). */
+void model_init(void);
+
+/* Fog for the next model_begin(): linear in eye-space distance, none
+ * before start, all color at end. near and far must match the projection.
+ * Edges of the screen get GX's range adjustment, so turning doesn't change
+ * how foggy things look. model_clear_fog() turns it off. */
+void model_set_fog(f32 start, f32 end, f32 near, f32 far, GXColor color);
+void model_clear_fog(void);
+
 /* The light for the next model_begin(): ambient, plus one directional light
  * of the given color shining from the direction toward_light (world space). */
 void model_set_lighting(GXColor ambient, GXColor light, guVector toward_light);

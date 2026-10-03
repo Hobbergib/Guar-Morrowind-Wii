@@ -11,6 +11,7 @@
 #include "core/gamedata.h"
 #include "core/log.h"
 #include "core/pack.h"
+#include "core/settings.h"
 #include "gfx/debugtext.h"
 #include "gfx/video.h"
 #include "input/input.h"
@@ -30,7 +31,13 @@
 #define EYE_HEIGHT    110.0f /* above a door's destination, which is at the feet */
 #define FIELD_OF_VIEW 60.0f  /* vertical, degrees: OpenMW's default */
 #define NEAR_PLANE    5.0f
-#define FAR_PLANE     12000.0f
+
+/* How far the camera sees: the far plane and where fog ends. A little
+ * under OpenMW's default viewing distance (7168), to be tuned with terrain
+ * in Phase 4 ("set view.distance"). Exteriors have no weather yet, so
+ * their fog is a plain grey-blue from halfway out. */
+static float s_view_distance = 6144.0f;
+static const GXColor k_exterior_fog = { 0x84, 0x94, 0xa4, 0xff };
 
 static const GXColor k_text = { 0xf0, 0xe6, 0xd2, 0xff };
 static const GXColor k_text_dim = { 0xb0, 0xa0, 0x88, 0xff };
@@ -69,6 +76,8 @@ static void *take_mem2(u32 size)
 
 void cellview_init(void)
 {
+    settings_add_float("view.distance", &s_view_distance, 1024.0f, 16384.0f,
+                       "how far the camera sees, in game units (fog ends there)");
     u32 free_mem2 = SYS_GetArena2Size();
     void *memory = take_mem2(CELL_ARENA_SIZE);
     if (!memory)
@@ -287,12 +296,29 @@ void cellview_draw_3d(void)
 
     f32 aspect = video_is_widescreen() ? 16.0f / 9.0f : 4.0f / 3.0f;
     Mtx44 projection;
-    guPerspective(projection, FIELD_OF_VIEW, aspect, NEAR_PLANE, FAR_PLANE);
+    guPerspective(projection, FIELD_OF_VIEW, aspect, NEAR_PLANE, s_view_distance);
     Frustum frustum;
     frustum.tan_half_y = tanf(FIELD_OF_VIEW * 0.5f * (f32)M_PI / 180.0f);
     frustum.tan_half_x = frustum.tan_half_y * aspect;
     frustum.near = NEAR_PLANE;
-    frustum.far = FAR_PLANE;
+    frustum.far = s_view_distance;
+
+    /* Interiors: OpenMW's fog without distant land, from view distance x
+     * (1 - the cell's fog density) to the view distance; no fog at density
+     * 0. The background is the fog color, as in OpenMW. */
+    GXColor fog;
+    f32 density;
+    if (cell_fog(&s_cell, &fog, &density)) {
+        if (density > 0.0f)
+            model_set_fog(s_view_distance * (1.0f - density), s_view_distance, NEAR_PLANE,
+                          s_view_distance, fog);
+        else
+            model_clear_fog();
+    } else {
+        fog = k_exterior_fog;
+        model_set_fog(s_view_distance * 0.5f, s_view_distance, NEAR_PLANE, s_view_distance, fog);
+    }
+    video_set_clear_color(fog);
 
     GXColor ambient, light;
     guVector toward_light;

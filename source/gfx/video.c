@@ -46,8 +46,7 @@ void video_init(void)
     memset(s_gp_fifo, 0, GP_FIFO_SIZE);
     GX_Init(s_gp_fifo, GP_FIFO_SIZE);
 
-    GXColor clear = { 0x1c, 0x16, 0x12, 0xff };
-    GX_SetCopyClear(clear, GX_MAX_Z24);
+    video_reset_clear_color();
 
     f32 yscale = GX_GetYScaleFactor(s_rmode->efbHeight, s_rmode->xfbHeight);
     u32 xfb_height = GX_SetDispCopyYScale(yscale);
@@ -73,6 +72,19 @@ void video_init(void)
     GX_SetDispCopyGamma(GX_GM_1_0);
 
     GX_CopyDisp(s_xfb[s_current_fb], GX_TRUE);
+}
+
+static const GXColor k_default_clear = { 0x1c, 0x16, 0x12, 0xff };
+
+void video_set_clear_color(GXColor color)
+{
+    color.a = 0xff;
+    GX_SetCopyClear(color, GX_MAX_Z24);
+}
+
+void video_reset_clear_color(void)
+{
+    video_set_clear_color(k_default_clear);
 }
 
 void video_begin_frame(void)
