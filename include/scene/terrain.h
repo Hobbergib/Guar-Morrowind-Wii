@@ -38,11 +38,15 @@ typedef struct Terrain {
     TerrainBatch *batches;
     int batch_count;
     u32 triangles;
+    u32 checksum; /* of the file, positions and display lists (terrain_intact) */
 } Terrain;
 
 /* Loads exterior cell (x, y)'s land from the pack and builds its mesh.
  * False, logging why, when there's none or it can't be used. */
 bool terrain_load(Terrain *terrain, int x, int y, Arena *arena, TextureCache *cache);
+
+/* Whether the land's data is as it loaded (the memcheck console command). */
+bool terrain_intact(const Terrain *terrain);
 
 /* The ground's height under a point (world units), or false off the cell. */
 bool terrain_height(const Terrain *terrain, f32 x, f32 y, f32 *height);

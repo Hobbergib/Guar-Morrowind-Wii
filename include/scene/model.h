@@ -57,6 +57,7 @@ typedef struct Model {
     int missing_textures;
     u8 *wireframe; /* GX_LINES display list, built on first use (or NULL) */
     u32 wireframe_size;
+    u32 checksum; /* of the file, when it loaded (model_intact) */
 } Model;
 
 /* Loads one texture, named by a length byte then the name (as model files
@@ -70,6 +71,10 @@ bool model_load_texture(TextureCache *cache, const u8 *name, Arena *arena, GXTex
  * why, if the model can't be used; missing textures are drawn untextured.
  * cache (or NULL) shares textures with models loaded before it. */
 bool model_load(Model *model, const char *relative, Arena *arena, TextureCache *cache);
+
+/* False when the loaded file has changed in memory since it loaded, which
+ * nothing should do (the memcheck console command). */
+bool model_intact(const Model *model);
 
 int model_batch_count(const Model *model);
 int model_texture_count(const Model *model);

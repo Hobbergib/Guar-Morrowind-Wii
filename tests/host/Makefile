@@ -5,7 +5,7 @@ CFLAGS  := -std=gnu11 -O1 -g -Wall -Wextra -Werror -iquote ../../include
 ROOT    := ../..
 OUT     := build
 
-TESTS   := test_swing test_pointer test_console test_log test_pack test_ima
+TESTS   := test_swing test_pointer test_console test_log test_pack test_ima test_checksum
 
 .PHONY: all clean
 all: $(addprefix $(OUT)/,$(TESTS))
@@ -40,3 +40,7 @@ clean:
 $(OUT)/test_ima: test_ima.c ima_vectors.h $(ROOT)/source/audio/ima.c $(ROOT)/include/audio/ima.h
 	@mkdir -p $(OUT)
 	$(CC) $(CFLAGS) -o $@ test_ima.c $(ROOT)/source/audio/ima.c
+
+$(OUT)/test_checksum: test_checksum.c $(ROOT)/source/core/checksum.c $(ROOT)/include/core/checksum.h
+	@mkdir -p $(OUT)
+	$(CC) $(CFLAGS) -o $@ test_checksum.c $(ROOT)/source/core/checksum.c

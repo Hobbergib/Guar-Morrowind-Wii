@@ -77,8 +77,7 @@ void cellview_init(void)
     arena_init(&s_arena, "cell", memory, memory ? CELL_ARENA_SIZE : 0);
 
     console_add_command("coc", "coc \"<name>\"      go to an interior cell", cmd_coc);
-    console_add_command("coe", "coe <x> <y>       go to an exterior cell (no terrain yet)",
-                        cmd_coe);
+    console_add_command("coe", "coe <x> <y>       go to an exterior cell", cmd_coe);
     console_add_command("cells", "cells <text>      list interiors whose names contain text",
                         cmd_cells);
 
@@ -233,6 +232,11 @@ static void load_wanted(void)
         if (!s_wanted_exterior || pack_find(s_wanted))
             cell_ok = cell_load(&s_cell, s_wanted, &s_arena, &s_cache);
     }
+    /* Half-loaded data isn't drawn (or checked by memcheck). */
+    if (!terrain_ok)
+        memset(&s_terrain, 0, sizeof s_terrain);
+    if (!cell_ok)
+        memset(&s_cell, 0, sizeof s_cell);
     s_load_ms = ticks_to_microsecs(gettime() - start) / 1000.0f;
     s_wanted[0] = '\0';
     s_loaded = cell_ok || terrain_ok;
@@ -384,4 +388,32 @@ void cellview_draw_2d(f32 x, f32 y)
                    "Move: stick or D-pad   Look: C-stick or point at the edges");
     debugtext_draw(x, y + 82.0f, 1, k_text_dim,
                    "Up/down: R/L or 2/1   Hold A: faster   Console: coc, coe, cells");
+}
+
+void cellview_memcheck(void)
+{
+    if (!s_loaded) {
+        console_print("cell: nothing loaded");
+        return;
+    }
+    int changed = 0;
+    const char *first = NULL;
+    bool cell_ok = cell_intact(&s_cell, &changed, &first);
+    bool land_ok = terrain_intact(&s_terrain);
+    if (cell_ok && land_ok) {
+        console_printf("cell %s: unchanged since it loaded (%d models)", s_label,
+                       s_cell.model_count);
+        log_info("memcheck", "cell %s: unchanged", s_label);
+        return;
+    }
+    if (!cell_ok && changed == 0)
+        log_warn("memcheck", "cell %s: its own file changed in memory", s_label);
+    if (changed > 0)
+        log_warn("memcheck", "cell %s: %d of %d models changed in memory (first: %s)", s_label,
+                 changed, s_cell.model_count, first ? first : "?");
+    if (!land_ok)
+        log_warn("memcheck", "cell %s: its land changed in memory", s_label);
+    console_printf("cell %s: CHANGED in memory: %s%s%s", s_label,
+                   !cell_ok && changed == 0 ? "the cell file " : "",
+                   changed > 0 ? "models (the log names one) " : "", !land_ok ? "land" : "");
 }

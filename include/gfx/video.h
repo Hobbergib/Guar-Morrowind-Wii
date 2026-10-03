@@ -8,6 +8,11 @@
 
 void video_init(void);
 
+/* Sets up the GPU state that's only set at start-up (and the GX_Init()
+ * defaults no drawing code changes) again: the gxreset console command, to
+ * test whether something left the GPU in a bad state. */
+void video_restore_state(void);
+
 void video_begin_frame(void);
 void video_end_frame(void);
 

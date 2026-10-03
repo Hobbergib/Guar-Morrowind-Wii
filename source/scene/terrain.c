@@ -2,6 +2,7 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "core/checksum.h"
 #include "core/gamedata.h"
 #include "core/log.h"
 #include "scene/terrain.h"
@@ -221,6 +222,16 @@ static void chunk_bounds(const Terrain *t, int chunk_x, int chunk_y, TerrainBatc
     b->radius = sqrtf(2.0f * half * half + half_z * half_z);
 }
 
+/* What the GPU and terrain_height() read: the file, positions, lists. */
+static u32 terrain_checksum(const Terrain *t)
+{
+    u32 sum = checksum_add(CHECKSUM_START, t->file, t->file_size);
+    sum = checksum_add(sum, t->positions, LAND_SIZE * LAND_SIZE * 3 * sizeof(s16));
+    for (int i = 0; i < t->batch_count; i++)
+        sum = checksum_add(sum, t->batches[i].list, t->batches[i].size);
+    return sum;
+}
+
 bool terrain_load(Terrain *t, int x, int y, Arena *arena, TextureCache *cache)
 {
     memset(t, 0, sizeof *t);
@@ -322,9 +333,15 @@ bool terrain_load(Terrain *t, int x, int y, Arena *arena, TextureCache *cache)
             t->triangles += triangles;
         }
     }
+    t->checksum = terrain_checksum(t);
     GX_InvVtxCache();
     GX_InvalidateTexAll();
     return true;
+}
+
+bool terrain_intact(const Terrain *t)
+{
+    return !t->header || terrain_checksum(t) == t->checksum;
 }
 
 bool terrain_height(const Terrain *t, f32 x, f32 y, f32 *height)

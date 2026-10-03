@@ -18,7 +18,7 @@ Guar is not affiliated with or endorsed by Bethesda Softworks. It contains no ga
 
 Guar is split into two halves:
 
-- **The converter** (`tools/converter/`, Python) runs on your PC. It reads the original Morrowind data files and bakes them into compact, Wii-native formats: big-endian, textures in CMPR, meshes as GX display lists, audio as DSP ADPCM, and cells packed to fit fixed memory budgets.
+- **The converter** (`tools/converter/`, Python) runs on your PC. It reads the original Morrowind data files and bakes them into compact, Wii-native formats: big-endian, textures in CMPR, meshes as GX display lists, music as IMA ADPCM, and cells packed to fit fixed memory budgets.
 - **The engine** (`source/`, C with devkitPPC and libogc) runs on the Wii. It only loads pre-baked data, so it stays small and predictable.
 
 Plugins are handled by the converter: it applies your load order (with the same override rules as Morrowind and OpenMW) and bakes the merged result. Change your load order, re-run the converter.
@@ -277,7 +277,7 @@ With a USB keyboard, the console goes elsewhere: `coc "Balmora, Guild of Mages"`
 
 Lamps, candles, and other lights light what's around them (up to seven per object), and interiors have their own fog. Not drawn yet: the cells around an exterior, creatures and people, particles and other effects, sky and water; lights don't flicker yet.
 
-Settings for this page (console `set`, saved in `settings.cfg`): `view.distance` (how far you see, 6144 by default; fog ends there), and the debug toggles `render.textures`, `render.lighting`, `render.fog` (`set render.fog 0` turns fog off), and `render.wireframe` (triangle edges as lines).
+Settings for this page (console `set`, saved in `settings.cfg`): `view.distance` (how far you see, 6144 by default; fog ends there), and the debug toggles `render.textures`, `render.lighting`, `render.fog` (`set render.fog 0` turns fog off), and `render.wireframe` (triangle edges as lines). If drawing ever goes wrong and stays wrong, `memcheck` checks that the loaded data hasn't changed in memory and `gxreset` sets the GPU's start-up state again; both write to the log.
 
 ### Music
 
@@ -289,7 +289,7 @@ python3 tools/converter/guarconv.py music build
 make sddata SD=/run/media/$USER/WIIUSB
 ```
 
-`music build` writes `converted/data/music` (32 KB per second of music, so roughly 90 MB for the soundtrack; a minute or two), and `make sddata` copies it with the pack. Console: `music` shows what's playing, `music next` skips; settings `music.volume` (0-100) and `music.enabled`.
+`music build` writes `converted/data/music` (48 KB per second of music, so roughly 120 MB for the soundtrack; a minute or two), and `make sddata` copies it with the pack. Console: `music` shows what's playing, `music next` skips; settings `music.volume` (0-100) and `music.enabled`.
 
 ### Model viewer
 

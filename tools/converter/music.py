@@ -8,9 +8,11 @@ sound libraries only play PCM, so the converter stores 4-bit IMA ADPCM,
 which the Wii's CPU decodes for under 1% (source/audio/ima.c).
 
 Decoding MP3 and encoding ADPCM in Python would take far too long, so
-ffmpeg does both: 32 kHz stereo, Microsoft's IMA ADPCM WAV layout, 1024-byte
-blocks. The converter checks ffmpeg's WAV and keeps the blocks in a .gmu
-file with a small header. Music isn't in the pack: it's written as loose
+ffmpeg does both: 48 kHz stereo, Microsoft's IMA ADPCM WAV layout, 1024-byte
+blocks. 48 kHz because that's the rate the Wii mixes at: its sound library
+resamples other rates without interpolating, which roughens the music. The
+converter checks ffmpeg's WAV and keeps the blocks in a .gmu file with a
+small header. Music isn't in the pack: it's written as loose
 files under music/, with a list, music/music.txt, so `pack build` doesn't
 redo it and the Wii can stream it from the card.
 """
@@ -27,7 +29,7 @@ GMU_VERSION = 1
 # magic, version, channels, sample rate, block size, samples per block (per
 # channel), block count, samples (per channel), reserved: 32 bytes.
 GMU_HEADER = struct.Struct(">4sHHIIIII4x")
-SAMPLE_RATE = 32000
+SAMPLE_RATE = 48000
 CHANNELS = 2
 BLOCK_SIZE = 1024
 WAVE_FORMAT_IMA_ADPCM = 0x11

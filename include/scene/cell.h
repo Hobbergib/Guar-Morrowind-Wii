@@ -45,6 +45,7 @@ typedef struct Cell {
     GXLightObj *light_objs; /* rebuilt each frame in view space */
     Arena *arena;           /* for wireframes, made when first wanted */
     u8 *wireframe_tried;    /* per model */
+    u32 checksum;           /* of the file, when it loaded (cell_intact) */
 } Cell;
 
 /* What the camera can see: a perspective view, in view space. */
@@ -71,6 +72,10 @@ bool frustum_sees(const Frustum *frustum, Mtx view, const f32 center[3], f32 rad
 bool cell_load(Cell *cell, const char *pack_name, Arena *arena, TextureCache *cache);
 
 bool cell_is_interior(const Cell *cell);
+
+/* Whether the cell's file and its models are as they loaded (the memcheck
+ * console command). Counts the changed models; names the first, if any. */
+bool cell_intact(const Cell *cell, int *changed_models, const char **first_changed);
 
 /* Where to start: a door's destination for interiors, or the middle of
  * the objects. yaw: radians, 0 looks along +Y, turning clockwise. */

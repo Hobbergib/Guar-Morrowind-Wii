@@ -43,4 +43,8 @@ void modelviewer_draw_3d(void);
 /* Draws the model's name, statistics, and the controls. */
 void modelviewer_draw_2d(f32 x, f32 y);
 
+/* Checks that the model's data hasn't changed in memory since it loaded,
+ * and says so in the console and the log (memcheck command). */
+void modelviewer_memcheck(void);
+
 #endif

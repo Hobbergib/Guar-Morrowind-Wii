@@ -2,6 +2,7 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "core/checksum.h"
 #include "core/gamedata.h"
 #include "core/log.h"
 #include "core/settings.h"
@@ -211,10 +212,16 @@ bool model_load(Model *m, const char *relative, Arena *arena, TextureCache *cach
         m->missing_textures += !m->texture_loaded[i];
     }
 
+    m->checksum = checksum_add(CHECKSUM_START, m->file, m->file_size);
     /* New data may sit where an old model's was: drop stale GPU caches. */
     GX_InvVtxCache();
     GX_InvalidateTexAll();
     return true;
+}
+
+bool model_intact(const Model *m)
+{
+    return !m->header || checksum_add(CHECKSUM_START, m->file, m->file_size) == m->checksum;
 }
 
 int model_batch_count(const Model *m)

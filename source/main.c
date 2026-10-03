@@ -269,6 +269,24 @@ static void draw_look_indicator(void)
     draw2d_rect(x + (box - dot) * 0.5f + dx, y + (box - dot) * 0.5f + dy, dot, dot, k_attack);
 }
 
+/* Diagnostics for drawing that goes wrong and stays wrong. */
+static void cmd_memcheck(int argc, char **argv)
+{
+    (void)argc;
+    (void)argv;
+    cellview_memcheck();
+    modelviewer_memcheck();
+}
+
+static void cmd_gxreset(int argc, char **argv)
+{
+    (void)argc;
+    (void)argv;
+    video_restore_state();
+    log_info("guar", "gxreset: the GPU's start-up state is set again");
+    console_print("the GPU's start-up state is set again");
+}
+
 /* The pages Start or + steps through, skipping those with nothing to show. */
 typedef enum Page { PAGE_CELL, PAGE_VIEWER, PAGE_INPUT, PAGE_COUNT } Page;
 
@@ -323,6 +341,10 @@ int main(int argc, char **argv)
     modelviewer_init();
     cellview_init();
     music_init();
+    console_add_command("memcheck", "memcheck          check that loaded models haven't changed",
+                        cmd_memcheck);
+    console_add_command("gxreset", "gxreset           set the GPU's start-up state again",
+                        cmd_gxreset);
     settingsfile_load(); /* after every module has registered its settings */
     log_flush();
     frametime_init(video_refresh_hz());

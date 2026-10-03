@@ -40,4 +40,8 @@ void cellview_draw_3d(void);
 /* Draws the cell's name, statistics, and the controls. */
 void cellview_draw_2d(f32 x, f32 y);
 
+/* Checks that the loaded cell's data hasn't changed in memory since it
+ * loaded, and says so in the console and the log (memcheck command). */
+void cellview_memcheck(void);
+
 #endif

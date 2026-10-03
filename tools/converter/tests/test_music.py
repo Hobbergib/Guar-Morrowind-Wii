@@ -19,8 +19,8 @@ from esm import Header, write_content_file  # noqa: E402
 
 
 def ima_wav(blocks=2, data_size=None, fact=True):
-    """A stereo 32 kHz IMA ADPCM WAV with 1024-byte blocks, like ffmpeg's."""
-    fmt = struct.pack("<HHIIHHHH", 0x11, 2, 32000, 16000, 1024, 4, 2, 1017)
+    """A stereo 48 kHz IMA ADPCM WAV with 1024-byte blocks, like ffmpeg's."""
+    fmt = struct.pack("<HHIIHHHH", 0x11, 2, 48000, 48331, 1024, 4, 2, 1017)
     body = b"fmt " + struct.pack("<I", len(fmt)) + fmt
     if fact:
         body += b"fact" + struct.pack("<I", 4) + struct.pack("<I", blocks * 1017 - 5)
@@ -32,7 +32,7 @@ def ima_wav(blocks=2, data_size=None, fact=True):
 class WavTest(unittest.TestCase):
     def test_parse(self):
         wav = music.parse_ima_wav(ima_wav())
-        self.assertEqual((wav.channels, wav.rate, wav.block_size), (2, 32000, 1024))
+        self.assertEqual((wav.channels, wav.rate, wav.block_size), (2, 48000, 1024))
         self.assertEqual(wav.block_samples, 1017)
         self.assertEqual(wav.samples, 2 * 1017 - 5)  # from the fact chunk
         self.assertEqual(len(wav.data), 2048)
@@ -114,7 +114,7 @@ class CommandTest(unittest.TestCase):
         listing = (self.out / "music" / "music.txt").read_text()
         self.assertEqual(
             listing,
-            "battle\tmusic/battle/mx_battle_1.gmu\t0.1\nexplore\tmusic/explore/mx_explore_1.gmu\t0.1\n",
+            "battle\tmusic/battle/mx_battle_1.gmu\t0.0\nexplore\tmusic/explore/mx_explore_1.gmu\t0.0\n",
         )
 
     def test_without_ffmpeg(self):

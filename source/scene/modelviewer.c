@@ -279,3 +279,18 @@ static void cmd_view(int argc, char **argv)
     console_printf("showing %d: %s", n, s_models[n - 1]);
     reset_camera();
 }
+
+void modelviewer_memcheck(void)
+{
+    if (!s_loaded) {
+        console_print("viewer: no model loaded");
+        return;
+    }
+    bool ok = model_intact(&s_model);
+    console_printf("viewer %s: %s", s_models[s_current],
+                   ok ? "unchanged since it loaded" : "CHANGED in memory");
+    if (ok)
+        log_info("memcheck", "viewer %s: unchanged", s_models[s_current]);
+    else
+        log_warn("memcheck", "viewer %s: changed in memory", s_models[s_current]);
+}

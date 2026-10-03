@@ -48,6 +48,15 @@ void video_init(void)
 
     video_reset_clear_color();
 
+    /* Default to sharp in progressive modes, filtered when interlaced. */
+    s_sharp_copy = (s_rmode->viTVMode & VI_NON_INTERLACE) != 0;
+    video_restore_state();
+
+    GX_CopyDisp(s_xfb[s_current_fb], GX_TRUE);
+}
+
+void video_restore_state(void)
+{
     f32 yscale = GX_GetYScaleFactor(s_rmode->efbHeight, s_rmode->xfbHeight);
     u32 xfb_height = GX_SetDispCopyYScale(yscale);
 
@@ -55,9 +64,6 @@ void video_init(void)
     GX_SetScissor(0, 0, s_rmode->fbWidth, s_rmode->efbHeight);
     GX_SetDispCopySrc(0, 0, s_rmode->fbWidth, s_rmode->efbHeight);
     GX_SetDispCopyDst(s_rmode->fbWidth, xfb_height);
-
-    /* Default to sharp in progressive modes, filtered when interlaced. */
-    s_sharp_copy = (s_rmode->viTVMode & VI_NON_INTERLACE) != 0;
     apply_copy_filter();
 
     GX_SetFieldMode(s_rmode->field_rendering,
@@ -71,7 +77,21 @@ void video_init(void)
     GX_SetCullMode(GX_CULL_BACK);
     GX_SetDispCopyGamma(GX_GM_1_0);
 
-    GX_CopyDisp(s_xfb[s_current_fb], GX_TRUE);
+    /* GX_Init()'s values for state nothing else sets: a stray command could
+     * change it, and it would stay changed. */
+    GX_SetClipMode(GX_CLIP_ENABLE);
+    GX_SetCoPlanar(GX_DISABLE);
+    GX_SetScissorBoxOffset(0, 0);
+    GX_SetZTexture(GX_ZT_DISABLE, GX_TF_Z8, 0);
+    GX_SetFieldMask(GX_ENABLE, GX_ENABLE);
+    GX_SetDither(GX_ENABLE);
+    GX_SetAlphaUpdate(GX_ENABLE);
+    GX_SetDstAlpha(GX_DISABLE, 0);
+    GX_SetNumIndStages(0);
+    for (int stage = 0; stage < GX_MAX_TEVSTAGE; stage++)
+        GX_SetTevDirect((u8)stage);
+    GX_InvVtxCache();
+    GX_InvalidateTexAll();
 }
 
 static const GXColor k_default_clear = { 0x1c, 0x16, 0x12, 0xff };

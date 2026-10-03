@@ -1,6 +1,7 @@
 #include <math.h>
 #include <string.h>
 
+#include "core/checksum.h"
 #include "core/gamedata.h"
 #include "core/log.h"
 #include "scene/cell.h"
@@ -130,7 +131,24 @@ bool cell_load(Cell *c, const char *pack_name, Arena *arena, TextureCache *cache
         else
             c->models_failed++;
     }
+    c->checksum = checksum_add(CHECKSUM_START, c->file, c->file_size);
     return true;
+}
+
+bool cell_intact(const Cell *c, int *changed_models, const char **first_changed)
+{
+    *changed_models = 0;
+    *first_changed = NULL;
+    if (!c->header)
+        return true;
+    bool file_ok = checksum_add(CHECKSUM_START, c->file, c->file_size) == c->checksum;
+    for (int i = 0; i < c->model_count; i++) {
+        if (!c->model_loaded[i] || model_intact(&c->models[i]))
+            continue;
+        if (++*changed_models == 1 && file_ok)
+            *first_changed = (const char *)c->file + c->model_table[i].name_offset;
+    }
+    return file_ok && *changed_models == 0;
 }
 
 bool cell_is_interior(const Cell *c)
