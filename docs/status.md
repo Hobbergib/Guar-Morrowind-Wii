@@ -71,6 +71,7 @@ A short, current snapshot: what's done, what's been measured, where the code dif
 **Project:**
 - GPL-3.0-only license.
 - CI builds the `.dol` and runs every test and format check on each push.
+- **CI was red on macOS and Windows** from the profiles commit (a15d309) until b8296ed, and the green Linux job hid it: names found without regard to case came back spelled as asked, not as on disk (macOS and Windows find a file by any case), and the music test's stand-in for ffmpeg was a script Windows can't run. Both fixed; all four jobs pass again.
 - Pinned formatters (`make format`).
 - Contributor docs, setup guide, testing checklist.
 
