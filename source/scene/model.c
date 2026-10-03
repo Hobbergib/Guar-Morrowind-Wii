@@ -28,6 +28,7 @@
 #define RENDER_NO_DEPTH_WRITE 0x04
 
 #define NO_TEXTURE 0xFFFF
+#define GX_NOP     0x00 /* display list padding (libogc doesn't name it) */
 
 /* Default lighting: a fixed sun from above and the front right, plus grey
  * ambient. Cells set their own (model_set_lighting). */
@@ -47,6 +48,7 @@ static GXFogAdjTbl s_fog_table;
 static bool s_textures = true;
 static bool s_lighting = true;
 static bool s_fog = true;
+static bool s_wireframe = false;
 static GXColor s_ambient = k_default_ambient;
 static guVector s_toward_light = k_default_toward_light;
 
@@ -244,6 +246,7 @@ void model_init(void)
     settings_add_bool("render.textures", &s_textures, "draw textures (off: colors and light only)");
     settings_add_bool("render.lighting", &s_lighting, "light models (off: full brightness)");
     settings_add_bool("render.fog", &s_fog, "draw fog");
+    settings_add_bool("render.wireframe", &s_wireframe, "draw triangle edges as lines (cells)");
 }
 
 void model_set_fog(f32 start, f32 end, f32 near, f32 far, GXColor color)
@@ -454,12 +457,10 @@ void model_draw(const Model *m, Mtx view, Mtx world)
     model_draw_pass(m, view, world, MODEL_PASS_ALL);
 }
 
-void model_draw_pass(const Model *m, Mtx view, Mtx world, ModelPass pass)
+/* Loads the position and normal matrices that place the model. */
+static void load_matrices(const Model *m, Mtx view, Mtx world)
 {
     const GmdHeader *h = m->header;
-    if (!h || (pass != MODEL_PASS_ALL && !model_has_pass(m, pass)))
-        return;
-
     /* Positions are stored as center + scale x (16-bit value). */
     Mtx local, placed, modelview;
     guMtxScale(local, h->scale, h->scale, h->scale);
@@ -491,6 +492,14 @@ void model_draw_pass(const Model *m, Mtx view, Mtx world, ModelPass pass)
     } else {
         GX_LoadNrmMtxImm(view, GX_PNMTX0);
     }
+}
+
+void model_draw_pass(const Model *m, Mtx view, Mtx world, ModelPass pass)
+{
+    const GmdHeader *h = m->header;
+    if (!h || (pass != MODEL_PASS_ALL && !model_has_pass(m, pass)))
+        return;
+    load_matrices(m, view, world);
 
     GX_SetArray(GX_VA_POS, m->file + h->positions_offset, 6);
     if (h->normals_count)
@@ -508,6 +517,137 @@ void model_draw_pass(const Model *m, Mtx view, Mtx world, ModelPass pass)
         GX_CallDispList(m->file + b->list_offset, b->list_size);
         s_draw_calls++;
     }
+}
+
+bool model_wireframe_wanted(void)
+{
+    return s_wireframe;
+}
+
+/* The display lists' commands (formats.md): strips and triangle lists of
+ * vertices, each a position index then the batch's other indices. Calls
+ * edge(a, b) for every triangle edge, by position index. */
+static void each_edge(const Model *m, void (*edge)(u16, u16, void *), void *ctx)
+{
+    for (int i = 0; i < m->header->batch_count; i++) {
+        const GmdBatch *b = &m->batches[i];
+        u32 stride = 2 * (1 + ((b->attributes & ATTR_NORMAL) != 0) +
+                          ((b->attributes & ATTR_COLOR) != 0) + ((b->attributes & ATTR_UV) != 0));
+        const u8 *p = m->file + b->list_offset, *end = p + b->list_size;
+        while (p + 3 <= end) {
+            u8 op = p[0];
+            if (op == GX_NOP) {
+                p++;
+                continue;
+            }
+            u16 count = (u16)(p[1] << 8 | p[2]);
+            const u8 *v = p + 3;
+            p = v + count * stride;
+            if (p > end)
+                break;
+#define POS(k) ((u16)(v[(k) * stride] << 8 | v[(k) * stride + 1]))
+            if ((op & 0xF8) == GX_TRIANGLESTRIP) {
+                for (u32 k = 0; k + 2 < count; k++) {
+                    edge(POS(k), POS(k + 1), ctx);
+                    edge(POS(k), POS(k + 2), ctx);
+                }
+                if (count >= 2)
+                    edge(POS(count - 2), POS(count - 1), ctx);
+            } else if ((op & 0xF8) == GX_TRIANGLES) {
+                for (u32 k = 0; k + 2 < count; k += 3) {
+                    edge(POS(k), POS(k + 1), ctx);
+                    edge(POS(k + 1), POS(k + 2), ctx);
+                    edge(POS(k + 2), POS(k), ctx);
+                }
+            }
+#undef POS
+        }
+    }
+}
+
+typedef struct LineWriter {
+    u8 *out;        /* NULL: just count */
+    u32 size;       /* bytes written (or needed) */
+    u32 in_command; /* vertices in the open GX_LINES command */
+    u32 header;     /* where the open command's count goes */
+} LineWriter;
+
+#define MAX_LINE_VERTICES 65534 /* even, under the u16 count */
+
+static void put_edge(u16 a, u16 b, void *ctx)
+{
+    LineWriter *w = ctx;
+    if (w->in_command == 0 || w->in_command >= MAX_LINE_VERTICES) {
+        if (w->out && w->in_command) {
+            w->out[w->header + 1] = (u8)(w->in_command >> 8);
+            w->out[w->header + 2] = (u8)w->in_command;
+        }
+        w->header = w->size;
+        if (w->out)
+            w->out[w->size] = GX_LINES | MODEL_VTXFMT;
+        w->size += 3;
+        w->in_command = 0;
+    }
+    if (w->out) {
+        w->out[w->size] = (u8)(a >> 8);
+        w->out[w->size + 1] = (u8)a;
+        w->out[w->size + 2] = (u8)(b >> 8);
+        w->out[w->size + 3] = (u8)b;
+    }
+    w->size += 4;
+    w->in_command += 2;
+}
+
+bool model_build_wireframe(Model *m, Arena *arena)
+{
+    if (m->wireframe)
+        return true;
+    if (!m->header)
+        return false;
+    LineWriter count = { 0 };
+    each_edge(m, put_edge, &count);
+    if (count.size == 0)
+        return false;
+    u32 size = (count.size + 31) & ~31u;
+    u8 *out = arena_alloc(arena, size, 32);
+    if (!out)
+        return false;
+    LineWriter w = { .out = out };
+    each_edge(m, put_edge, &w);
+    out[w.header + 1] = (u8)(w.in_command >> 8);
+    out[w.header + 2] = (u8)w.in_command;
+    memset(out + w.size, GX_NOP, size - w.size);
+    DCFlushRange(out, size);
+    m->wireframe = out;
+    m->wireframe_size = size;
+    return true;
+}
+
+void model_draw_wireframe(const Model *m, Mtx view, Mtx world)
+{
+    if (!m->wireframe)
+        return;
+    load_matrices(m, view, world);
+    GX_ClearVtxDesc();
+    GX_SetVtxDesc(GX_VA_POS, GX_INDEX16);
+    GX_SetArray(GX_VA_POS, m->file + m->header->positions_offset, 6);
+    GXColor white = { 0xe8, 0xe8, 0xe8, 0xff };
+    GX_SetChanCtrl(GX_COLOR0, GX_DISABLE, GX_SRC_REG, GX_SRC_REG, GX_LIGHTNULL, GX_DF_NONE,
+                   GX_AF_NONE);
+    GX_SetChanCtrl(GX_ALPHA0, GX_DISABLE, GX_SRC_REG, GX_SRC_REG, GX_LIGHTNULL, GX_DF_NONE,
+                   GX_AF_NONE);
+    GX_SetChanMatColor(GX_COLOR0A0, white);
+    GX_SetNumTexGens(0);
+    GX_SetTevOrder(GX_TEVSTAGE0, GX_TEXCOORDNULL, GX_TEXMAP_NULL, GX_COLOR0A0);
+    GX_SetTevOp(GX_TEVSTAGE0, GX_PASSCLR);
+    GX_SetAlphaCompare(GX_ALWAYS, 0, GX_AOP_AND, GX_ALWAYS, 0);
+    GX_SetZCompLoc(GX_TRUE);
+    GX_SetBlendMode(GX_BM_NONE, GX_BL_ONE, GX_BL_ZERO, GX_LO_CLEAR);
+    GX_SetZMode(GX_TRUE, GX_LEQUAL, GX_TRUE);
+    GX_SetCullMode(GX_CULL_NONE);
+    GX_SetLineWidth(9, GX_TO_ZERO); /* 1.5 pixels: units of 1/6 */
+    GX_CallDispList(m->wireframe, m->wireframe_size);
+    s_draw_calls++;
 }
 
 void model_end(void)

@@ -277,7 +277,7 @@ With a USB keyboard, the console goes elsewhere: `coc "Balmora, Guild of Mages"`
 
 Lamps, candles, and other lights light what's around them (up to seven per object), and interiors have their own fog. Not drawn yet: terrain, creatures and people, particles and other effects, sky and water; lights don't flicker yet.
 
-Settings for this page (console `set`, saved in `settings.cfg`): `view.distance` (how far you see, 6144 by default; fog ends there), and the debug toggles `render.textures`, `render.lighting`, and `render.fog` (`set render.fog 0` turns fog off).
+Settings for this page (console `set`, saved in `settings.cfg`): `view.distance` (how far you see, 6144 by default; fog ends there), and the debug toggles `render.textures`, `render.lighting`, `render.fog` (`set render.fog 0` turns fog off), and `render.wireframe` (triangle edges as lines).
 
 ### Model viewer
 

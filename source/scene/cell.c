@@ -110,13 +110,17 @@ bool cell_load(Cell *c, const char *pack_name, Arena *arena)
 
     c->models = arena_alloc(arena, sizeof(Model) * (size_t)(c->model_count + 1), 32);
     c->model_loaded = arena_alloc(arena, (size_t)c->model_count + 1, 1);
+    c->wireframe_tried = arena_alloc(arena, (size_t)c->model_count + 1, 1);
+    c->arena = arena;
     TextureCache cache;
-    if (!c->models || !c->model_loaded || !texture_cache_init(&cache, arena, TEXTURE_CACHE_SIZE))
+    if (!c->models || !c->model_loaded || !c->wireframe_tried ||
+        !texture_cache_init(&cache, arena, TEXTURE_CACHE_SIZE))
         return fail(pack_name, "no room in the arena for its tables");
 
     for (int i = 0; i < c->model_count; i++) {
         const GclModel *m = &c->model_table[i];
         c->model_loaded[i] = false;
+        c->wireframe_tried[i] = false;
         if (m->first_ref > c->ref_count || m->ref_count > c->ref_count - m->first_ref ||
             m->name_offset >= c->file_size ||
             !memchr(c->file + m->name_offset, '\0', c->file_size - m->name_offset)) {
@@ -206,13 +210,21 @@ void cell_draw(const Cell *c, Mtx view, const Frustum *f, CellDrawStats *stats)
     f32 kx = sqrtf(1.0f + f->tan_half_x * f->tan_half_x);
     f32 ky = sqrtf(1.0f + f->tan_half_y * f->tan_half_y);
 
-    /* Two passes over the same objects: solid batches, then blended ones. */
-    for (int pass = MODEL_PASS_SOLID; pass <= MODEL_PASS_BLENDED; pass++) {
+    /* Two passes over the same objects: solid batches, then blended ones.
+     * Wireframe (a debug setting) draws every object's edges in one. */
+    bool wireframe = model_wireframe_wanted();
+    int last_pass = wireframe ? MODEL_PASS_SOLID : MODEL_PASS_BLENDED;
+    for (int pass = MODEL_PASS_SOLID; pass <= last_pass; pass++) {
         bool first_pass = pass == MODEL_PASS_SOLID;
         for (int i = 0; i < c->model_count; i++) {
             if (!c->model_loaded[i])
                 continue;
-            const Model *model = &c->models[i];
+            Model *model = &c->models[i];
+            if (wireframe && !c->wireframe_tried[i]) {
+                c->wireframe_tried[i] = true;
+                if (!model_build_wireframe(model, c->arena))
+                    log_warn("cell", "no room in the arena for a model's wireframe");
+            }
             if (!first_pass && !model_has_pass(model, MODEL_PASS_BLENDED))
                 continue;
             u32 triangles = model_triangle_count(model);
@@ -229,6 +241,12 @@ void cell_draw(const Cell *c, Mtx view, const Frustum *f, CellDrawStats *stats)
                     fabsf(x) > depth * f->tan_half_x + radius * kx ||
                     fabsf(y) > depth * f->tan_half_y + radius * ky) {
                     stats->culled += first_pass;
+                    continue;
+                }
+                if (wireframe) {
+                    model_draw_wireframe(model, view, (f32(*)[4])ref->matrix);
+                    stats->drawn++;
+                    stats->triangles += triangles;
                     continue;
                 }
                 u8 mask = 0;

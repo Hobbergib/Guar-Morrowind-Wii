@@ -55,6 +55,8 @@ typedef struct Model {
     u8 *texture_loaded;
     u8 *texture_repeats; /* power-of-two sizes, which GX can repeat */
     int missing_textures;
+    u8 *wireframe; /* GX_LINES display list, built on first use (or NULL) */
+    u32 wireframe_size;
 } Model;
 
 /* Loads a model ("meshes/o/barrel.gmd") and the textures it names, from
@@ -71,9 +73,16 @@ u32 model_triangle_count(const Model *model);
 void model_bounds(const Model *model, guVector *center, f32 *radius);
 
 /* Registers the render debug settings: render.textures, render.lighting,
- * and render.fog (all on by default; "set render.fog 0" turns fog off).
- * Call before settingsfile_load(). */
+ * and render.fog (all on by default; "set render.fog 0" turns fog off), and
+ * render.wireframe (off). Call before settingsfile_load(). */
 void model_init(void);
+
+/* Wireframe (render.wireframe): every triangle's edges as unlit lines. The
+ * lines are made from the model's display lists the first time they're
+ * needed, into the arena (about 12 bytes per triangle). */
+bool model_wireframe_wanted(void);
+bool model_build_wireframe(Model *model, Arena *arena);
+void model_draw_wireframe(const Model *model, Mtx view, Mtx world);
 
 /* Fog for the next model_begin(): linear in eye-space distance, none
  * before start, all color at end. near and far must match the projection.

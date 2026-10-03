@@ -43,6 +43,8 @@ typedef struct Cell {
     const GclLight *lights;
     u32 light_count;
     GXLightObj *light_objs; /* rebuilt each frame in view space */
+    Arena *arena;           /* for wireframes, made when first wanted */
+    u8 *wireframe_tried;    /* per model */
 } Cell;
 
 /* What the camera can see: a perspective view, in view space. */

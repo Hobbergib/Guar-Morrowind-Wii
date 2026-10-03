@@ -64,6 +64,7 @@ Ranked roughly by expected payoff.
 
 ### Draw calls and geometry
 
+- **Proven (common GX practice): skip redundant state.** Each batch now sets its whole GX state (vertex descriptor, channel, TEV, texture, blend, depth, cull) even when the previous batch used the same. Remembering the last values and only sending changes shrinks the command stream, which the GPU has to read and which fills the 256 KB FIFO in busy scenes (the Seyda Neen exterior: 771 display lists, the CPU waiting for FIFO room). Sorting a cell's objects by material would make more of them repeats.
 - **Proven (GameCube practice): triangle strips.** GX has no cache of transformed vertices, so it transforms and lights every vertex in a display list; triangle lists send three per triangle, strips about one. *Done in the converter, after the grid test on the Wii showed the GPU's frame time follows triangle count (about 0.12 µs per triangle with lists) and barely notices draw calls. Result: 1.56 vertices per triangle over the whole game, and the grid test 1.6–2 times faster on the Wii.*
 - **Adapted: merge NPC body parts.** Morrowind NPCs are assembled from separate parts (head, hair, chest, hands, armor pieces). Merge them into one skinned mesh at cell load, into the cell's arena. Big draw-call savings in crowds (Balmora, Vivec).
 - **Proven: shared animations.** All humanoid NPCs share the same base animation files. Load them once into a permanent pool, never per NPC.

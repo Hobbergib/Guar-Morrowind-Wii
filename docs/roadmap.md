@@ -147,7 +147,7 @@ Everything here speeds up every later phase.
 - [ ] **Budget report:** per-cell memory sizes, flagging anything over budget.
   - [x] Measuring (`guarconv budget`): per cell, the memory of its models and textures (and for exteriors the 3x3 around it), draw calls, and triangles, from the pack; heaviest cells, and `--budget-mb` to flag cells over a limit.
   - [ ] Budgets set from those numbers, and terrain and actors counted once they convert.
-- [ ] **Debug pack option:** also emit line-list versions of meshes for wireframe mode (see Phase 3).
+- [x] ~~**Debug pack option:** also emit line-list versions of meshes for wireframe mode (see Phase 3).~~ *Not needed: the engine builds wireframes from the display lists when asked.*
 
 **Done when:** the converter turns a real Morrowind install into a pack file and prints a budget report.
 
@@ -161,7 +161,7 @@ A good first step inside this phase: draw **one static model** (for example a ba
 - [x] Basic TEV material setups, vertex lighting, fog. *The cell's ambient and sunlight, point lights (up to seven per object, in hardware), and hardware fog with range adjustment (interiors as OpenMW; exteriors a plain fog until weather). Flickering and pulsing lights are left for later.*
 - [x] View-frustum culling per object, using each model's bounding sphere (in the `.gmd` header; the converter puts each placed object's sphere in the `.gcl`). The grid test showed the GPU's cost follows the vertices drawn, and a 3x3 exterior holds about 262,000 triangles (median), of which a camera sees roughly a third.
 - [ ] GPU-safe arena resets and cache flushing (Day one items).
-- [ ] **First debug render toggles:** *Textures, lighting, and fog off are settings (`set render.textures 0`, `render.lighting`, `render.fog`); wireframe waits for the debug pack.*
+- [x] **First debug render toggles:** *settings `render.textures`, `render.lighting`, `render.fog`, and `render.wireframe`. Wireframe needs no debug pack: the engine makes line lists from a model's display lists the first time they're wanted, into the cell arena.*
   - **Textures off:** set TEV to pass vertex color only. Easy.
   - **Wireframe:** GX has line primitives but no "draw triangles as lines" mode, so wireframe needs separate line data. Use the debug pack's line lists, or generate lines from the index data into a debug arena at load time. Only available with debug packs.
   - **Lighting off, fog off.**
