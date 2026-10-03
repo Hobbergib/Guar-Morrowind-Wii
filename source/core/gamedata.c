@@ -4,6 +4,7 @@
 #include <sys/stat.h>
 
 #include <gccore.h>
+#include <ogc/lwp_watchdog.h>
 
 #include "core/console.h"
 #include "core/gamedata.h"
@@ -40,7 +41,37 @@ bool gamedata_from_pack(void)
     return pack_is_open();
 }
 
+static GamedataStats s_stats;
+
+u32 gamedata_position(const char *name)
+{
+    const PackEntry *entry = pack_is_open() ? pack_find(name) : NULL;
+    return entry ? entry->offset : 0;
+}
+
+GamedataStats gamedata_take_stats(void)
+{
+    GamedataStats stats = s_stats;
+    memset(&s_stats, 0, sizeof s_stats);
+    return stats;
+}
+
+static void *load(const char *name, Arena *arena, size_t *size_out);
+
 void *gamedata_load(const char *name, Arena *arena, size_t *size_out)
+{
+    size_t size = 0;
+    u64 start = gettime();
+    void *data = load(name, arena, &size);
+    s_stats.microseconds += (u32)ticks_to_microsecs(gettime() - start);
+    s_stats.reads++;
+    s_stats.bytes += (u32)size;
+    if (size_out)
+        *size_out = size;
+    return data;
+}
+
+static void *load(const char *name, Arena *arena, size_t *size_out)
 {
     if (!pack_is_open()) {
         char path[256];

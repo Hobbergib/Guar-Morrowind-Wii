@@ -19,6 +19,14 @@
 #define DATA_FOLDER  "guar"
 #define PATH_MAX_LEN 256
 
+/* libfat's sector cache, per drive: 128 pages of 8 sectors (512 KB with
+ * 512-byte sectors). libogc's default, 4 pages of 64, is smaller than the
+ * part of the FAT the pack's cluster chain uses (about 240 KB for a 235 MB
+ * pack in 4 KB clusters), so seeking kept reading the FAT again, and every
+ * small read pulled in a whole 32 KB page. */
+#define CACHE_PAGES            128
+#define CACHE_SECTORS_PER_PAGE 8
+
 typedef struct Device {
     const char *name;  /* shown to the player: "SD", "USB" */
     const char *mount; /* libfat volume name: "sd", "usb" */
@@ -76,7 +84,8 @@ bool storage_init(void)
 {
     for (int i = 0; i < DEVICE_COUNT; i++) {
         Device *d = &s_devices[i];
-        bool found = dvmProbeMountDiscIface(d->mount, d->iface, 4, 64) != 0;
+        bool found =
+            dvmProbeMountDiscIface(d->mount, d->iface, CACHE_PAGES, CACHE_SECTORS_PER_PAGE) != 0;
         d->mounted = found && first_partition_mounted(d);
         if (found && !d->mounted) {
             /* For example a Ventoy drive: exFAT first, then a small FAT one. */

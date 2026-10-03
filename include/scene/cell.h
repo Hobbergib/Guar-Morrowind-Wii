@@ -66,10 +66,13 @@ typedef struct CellDrawStats {
 bool frustum_sees(const Frustum *frustum, Mtx view, const f32 center[3], f32 radius);
 
 /* Loads a cell ("cells/int/seyda neen, census and excise office.gcl") and
- * its models, sharing textures through cache (in the same arena). Returns
- * false, logging why, if the cell file can't be used; models that fail to
- * load are logged and left out. */
+ * its models' files, in pack order, and lists their textures in cache (in
+ * the same arena). Returns false, logging why, if the cell file can't be
+ * used; models that fail to load are logged and left out. Then, after
+ * texture_cache_load(), cell_take_textures() gives the models their
+ * textures. */
 bool cell_load(Cell *cell, const char *pack_name, Arena *arena, TextureCache *cache);
+void cell_take_textures(Cell *cell, TextureCache *cache);
 
 bool cell_is_interior(const Cell *cell);
 

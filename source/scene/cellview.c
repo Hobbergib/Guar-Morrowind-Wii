@@ -225,13 +225,21 @@ static void load_wanted(void)
     memset(&s_cell, 0, sizeof s_cell);
     memset(&s_terrain, 0, sizeof s_terrain);
     bool cell_ok = false, terrain_ok = false;
+    gamedata_take_stats(); /* count this load's reads */
     if (texture_cache_init(&s_cache, &s_arena, TEXTURE_CACHE_SIZE)) {
-        /* An exterior may have land without objects, or objects without land. */
+        /* An exterior may have land without objects, or objects without land.
+         * Files first, then every texture they use, each in pack order. */
         if (s_wanted_exterior)
             terrain_ok = terrain_load(&s_terrain, s_wanted_x, s_wanted_y, &s_arena, &s_cache);
         if (!s_wanted_exterior || pack_find(s_wanted))
             cell_ok = cell_load(&s_cell, s_wanted, &s_arena, &s_cache);
+        texture_cache_load(&s_cache, &s_arena);
+        if (terrain_ok)
+            terrain_take_textures(&s_terrain, &s_cache, &s_arena);
+        if (cell_ok)
+            cell_take_textures(&s_cell, &s_cache);
     }
+    GamedataStats io = gamedata_take_stats();
     /* Half-loaded data isn't drawn (or checked by memcheck). */
     if (!terrain_ok)
         memset(&s_terrain, 0, sizeof s_terrain);
@@ -257,9 +265,10 @@ static void load_wanted(void)
     s_eye.z += EYE_HEIGHT;
     log_info("cell",
              "%s: %u objects, %d models (%d failed), %u terrain triangles, %u KB, loaded "
-             "in %.0f ms",
+             "in %.0f ms (%u reads, %u KB, %u ms of it reading)",
              s_label, (unsigned)s_cell.ref_count, s_cell.model_count, s_cell.models_failed,
-             (unsigned)s_terrain.triangles, (unsigned)(s_arena.used / 1024), s_load_ms);
+             (unsigned)s_terrain.triangles, (unsigned)(s_arena.used / 1024), s_load_ms,
+             (unsigned)io.reads, (unsigned)(io.bytes / 1024), (unsigned)(io.microseconds / 1000));
 }
 
 static void forward_vector(guVector *forward, f32 yaw, f32 pitch)

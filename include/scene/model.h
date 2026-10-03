@@ -14,7 +14,13 @@
  *
  * Models that share an arena can share their textures through a
  * TextureCache in the same arena: a cell loads each texture once, however
- * many of its models use it.
+ * many of its models use it. Loading many models goes fastest in pack
+ * order (core/gamedata.h), in steps:
+ *   model_load_file(...)          each model, in pack order
+ *   model_want_textures(...)      each model: lists its textures in the cache
+ *   texture_cache_load(...)       reads every listed texture, in pack order
+ *   model_take_textures(...)      each model: its texture objects
+ * model_load() does all four for one model.
  *
  * Drawing:
  *   model_set_lighting(...);          optional: the cell's light (default:
@@ -41,10 +47,19 @@ typedef struct TextureCacheEntry TextureCacheEntry;
 typedef struct TextureCache {
     TextureCacheEntry *entries;
     int count, capacity;
+    int loaded_count; /* entries before this one are loaded (or tried) */
 } TextureCache;
 
 /* Room for capacity textures, from the arena the models load into. */
 bool texture_cache_init(TextureCache *cache, Arena *arena, int capacity);
+
+/* Lists a texture to load, named by a length byte then the name (as model
+ * files store them; the name must stay in memory while the cache is used).
+ * Does nothing if it's listed already or the cache is full. */
+void texture_cache_want(TextureCache *cache, const u8 *name);
+
+/* Reads every texture listed since the last call, in pack order. */
+void texture_cache_load(TextureCache *cache, Arena *arena);
 
 typedef struct Model {
     u8 *file;
@@ -57,12 +72,14 @@ typedef struct Model {
     int missing_textures;
     u8 *wireframe; /* GX_LINES display list, built on first use (or NULL) */
     u32 wireframe_size;
-    u32 checksum; /* of the file, when it loaded (model_intact) */
+    u32 checksum;     /* of the file, when it loaded (model_intact) */
+    u32 names_offset; /* where the texture names start in the file */
 } Model;
 
-/* Loads one texture, named by a length byte then the name (as model files
- * store them; the name must stay in memory while the cache is used), or
- * shares it from the cache. user names what wants it, for the log. */
+/* A texture, named as for texture_cache_want(): from the cache if it's
+ * there (loading it now if it's listed but not loaded yet), otherwise read
+ * now and added to it if there's room. cache may be NULL. user names what
+ * wants it, for the log; a missing texture is logged once. */
 bool model_load_texture(TextureCache *cache, const u8 *name, Arena *arena, GXTexObj *obj,
                         bool *repeats, const char *user);
 
@@ -71,6 +88,13 @@ bool model_load_texture(TextureCache *cache, const u8 *name, Arena *arena, GXTex
  * why, if the model can't be used; missing textures are drawn untextured.
  * cache (or NULL) shares textures with models loaded before it. */
 bool model_load(Model *model, const char *relative, Arena *arena, TextureCache *cache);
+
+/* model_load() in steps, for loading many models (see the top): the file
+ * alone (false, logged, if it can't be used), the textures it wants, and
+ * then, once the cache has loaded them, its texture objects. */
+bool model_load_file(Model *model, const char *relative, Arena *arena);
+void model_want_textures(const Model *model, TextureCache *cache);
+void model_take_textures(Model *model, TextureCache *cache, Arena *arena, const char *user);
 
 /* False when the loaded file has changed in memory since it loaded, which
  * nothing should do (the memcheck console command). */

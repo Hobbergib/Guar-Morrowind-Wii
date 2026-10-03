@@ -12,6 +12,8 @@
 #include <stdbool.h>
 #include <stddef.h>
 
+#include <gctypes.h>
+
 #include "core/arena.h"
 
 /* Opens the pack if there is one. Call after storage_init(). */
@@ -24,6 +26,21 @@ bool gamedata_from_pack(void);
  * cache so the GPU can read it. NULL if it's missing or doesn't fit (the
  * arena is unchanged then). */
 void *gamedata_load(const char *name, Arena *arena, size_t *size_out);
+
+/* Where a file is in the pack, to read many files in pack order: FatFs
+ * seeks forward from where it is, but backward from the start of the pack,
+ * following the chain of clusters, so reading out of order is slow. 0 for
+ * loose files or a file the pack doesn't have. */
+u32 gamedata_position(const char *name);
+
+/* What gamedata_load() has read since the last call: for load times. */
+typedef struct GamedataStats {
+    u32 reads;
+    u32 bytes;
+    u32 microseconds; /* waiting for reads */
+} GamedataStats;
+
+GamedataStats gamedata_take_stats(void);
 
 /* Reads a text file into memory from the heap, NUL-terminated. For lists
  * read once at start-up; free() it when done. NULL if it's missing. */

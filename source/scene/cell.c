@@ -1,4 +1,5 @@
 #include <math.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include "core/checksum.h"
@@ -75,6 +76,22 @@ static bool in_file(const Cell *c, u32 offset, u32 size)
     return offset <= c->file_size && size <= c->file_size - offset;
 }
 
+typedef struct LoadOrder {
+    u32 position;
+    u16 index;
+} LoadOrder;
+
+static int by_position(const void *a, const void *b)
+{
+    u32 pa = ((const LoadOrder *)a)->position, pb = ((const LoadOrder *)b)->position;
+    return (pa > pb) - (pa < pb);
+}
+
+static const char *model_name(const Cell *c, int i)
+{
+    return (const char *)c->file + c->model_table[i].name_offset;
+}
+
 bool cell_load(Cell *c, const char *pack_name, Arena *arena, TextureCache *cache)
 {
     memset(c, 0, sizeof *c);
@@ -113,6 +130,11 @@ bool cell_load(Cell *c, const char *pack_name, Arena *arena, TextureCache *cache
     if (!c->models || !c->model_loaded || !c->wireframe_tried)
         return fail(pack_name, "no room in the arena for its tables");
 
+    /* The models in pack order, so every seek is forward (core/gamedata.h). */
+    LoadOrder *order = arena_alloc(arena, sizeof(LoadOrder) * (size_t)(c->model_count + 1), 4);
+    if (!order)
+        return fail(pack_name, "no room in the arena for its tables");
+    int usable = 0;
     for (int i = 0; i < c->model_count; i++) {
         const GclModel *m = &c->model_table[i];
         c->model_loaded[i] = false;
@@ -124,15 +146,32 @@ bool cell_load(Cell *c, const char *pack_name, Arena *arena, TextureCache *cache
             log_warn("cell", "%s: model %d's entry is damaged", pack_name, i);
             continue;
         }
-        const char *name = (const char *)c->file + m->name_offset;
-        c->model_loaded[i] = model_load(&c->models[i], name, arena, cache);
+        order[usable].position = gamedata_position(model_name(c, i));
+        order[usable].index = (u16)i;
+        usable++;
+    }
+    qsort(order, (size_t)usable, sizeof *order, by_position);
+    for (int k = 0; k < usable; k++) {
+        int i = order[k].index;
+        c->model_loaded[i] = model_load_file(&c->models[i], model_name(c, i), arena);
         if (c->model_loaded[i])
-            c->missing_textures += c->models[i].missing_textures;
+            model_want_textures(&c->models[i], cache);
         else
             c->models_failed++;
     }
     c->checksum = checksum_add(CHECKSUM_START, c->file, c->file_size);
     return true;
+}
+
+void cell_take_textures(Cell *c, TextureCache *cache)
+{
+    c->missing_textures = 0;
+    for (int i = 0; i < c->model_count; i++) {
+        if (!c->model_loaded[i])
+            continue;
+        model_take_textures(&c->models[i], cache, c->arena, model_name(c, i));
+        c->missing_textures += c->models[i].missing_textures;
+    }
 }
 
 bool cell_intact(const Cell *c, int *changed_models, const char **first_changed)

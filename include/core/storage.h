@@ -8,8 +8,9 @@
  * itself lives. Paths given to these functions are relative to that folder:
  * "settings.cfg" means "sd:/guar/settings.cfg".
  *
- * Memory: libfat allocates a sector cache per mounted device (128 KB each
- * with libogc's defaults) on the general heap, once, at start-up. Opening a
+ * Memory: libfat allocates a sector cache per mounted device (512 KB each
+ * with 512-byte sectors; see CACHE_PAGES in storage.c) on the general heap,
+ * once, at start-up. Opening a
  * file allocates a small stdio buffer that's freed on close.
  *
  * Reads and writes block the calling thread. That's fine for start-up, the

@@ -235,6 +235,8 @@ static u32 terrain_checksum(const Terrain *t)
 bool terrain_load(Terrain *t, int x, int y, Arena *arena, TextureCache *cache)
 {
     memset(t, 0, sizeof *t);
+    t->cell_x = x;
+    t->cell_y = y;
     char name[64];
     snprintf(name, sizeof name, "terrain/%d,%d.gtr", x, y);
     t->file = gamedata_load(name, arena, &t->file_size);
@@ -271,18 +273,14 @@ bool terrain_load(Terrain *t, int x, int y, Arena *arena, TextureCache *cache)
         }
     DCFlushRange(t->positions, n * 3 * sizeof(s16));
 
-    /* Textures, shared with the cell's models through the cache. Ground
-     * textures repeat across the land. */
+    /* Textures, shared with the cell's models through the cache: listed
+     * now, taken in terrain_take_textures(). */
     u32 pos = h->names_offset;
     for (int i = 0; i < t->texture_count; i++) {
         if (pos >= t->file_size || pos + 1 + t->file[pos] > t->file_size)
             return fail(name, "damaged (texture names run past the end)");
-        bool repeats = false;
-        t->texture_loaded[i] =
-            model_load_texture(cache, t->file + pos, arena, &t->textures[i], &repeats, name);
-        if (t->texture_loaded[i] && repeats)
-            GX_InitTexObjWrapMode(&t->textures[i], GX_REPEAT, GX_REPEAT);
-        t->missing_textures += !t->texture_loaded[i];
+        texture_cache_want(cache, t->file + pos);
+        t->texture_loaded[i] = false;
         pos += 1 + t->file[pos];
     }
 
@@ -337,6 +335,24 @@ bool terrain_load(Terrain *t, int x, int y, Arena *arena, TextureCache *cache)
     GX_InvVtxCache();
     GX_InvalidateTexAll();
     return true;
+}
+
+void terrain_take_textures(Terrain *t, TextureCache *cache, Arena *arena)
+{
+    char name[64];
+    snprintf(name, sizeof name, "terrain/%d,%d.gtr", t->cell_x, t->cell_y);
+    u32 pos = t->header->names_offset;
+    t->missing_textures = 0;
+    for (int i = 0; i < t->texture_count; i++) {
+        bool repeats = false;
+        t->texture_loaded[i] =
+            model_load_texture(cache, t->file + pos, arena, &t->textures[i], &repeats, name);
+        if (t->texture_loaded[i] && repeats) /* ground textures repeat across the land */
+            GX_InitTexObjWrapMode(&t->textures[i], GX_REPEAT, GX_REPEAT);
+        t->missing_textures += !t->texture_loaded[i];
+        pos += 1 + t->file[pos];
+    }
+    GX_InvalidateTexAll();
 }
 
 bool terrain_intact(const Terrain *t)

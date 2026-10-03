@@ -39,11 +39,15 @@ typedef struct Terrain {
     int batch_count;
     u32 triangles;
     u32 checksum; /* of the file, positions and display lists (terrain_intact) */
+    int cell_x, cell_y;
 } Terrain;
 
-/* Loads exterior cell (x, y)'s land from the pack and builds its mesh.
- * False, logging why, when there's none or it can't be used. */
+/* Loads exterior cell (x, y)'s land from the pack and builds its mesh,
+ * and lists its textures in cache. False when there's none, or (logged)
+ * when it can't be used. Then, after texture_cache_load(),
+ * terrain_take_textures() gives it its textures. */
 bool terrain_load(Terrain *terrain, int x, int y, Arena *arena, TextureCache *cache);
+void terrain_take_textures(Terrain *terrain, TextureCache *cache, Arena *arena);
 
 /* Whether the land's data is as it loaded (the memcheck console command). */
 bool terrain_intact(const Terrain *terrain);

@@ -1,5 +1,6 @@
 #include <math.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include "core/checksum.h"
@@ -90,8 +91,12 @@ struct GmdBatch {
 struct TextureCacheEntry {
     const u8 *name; /* length byte, then the name, inside a model file */
     GXTexObj obj;
+    u32 position; /* in the pack: textures load in this order */
+    u8 done;      /* loading was tried; loaded says whether it worked */
     u8 loaded;
+    u8 invalid; /* the file is there, but isn't a usable .gtx */
     u8 repeats;
+    u8 warned; /* a missing texture is logged once */
 };
 
 _Static_assert(sizeof(struct GmdHeader) == 64, "the .gmd header is 64 bytes");
@@ -113,6 +118,7 @@ static bool in_file(const Model *m, u32 offset, u32 size)
 bool texture_cache_init(TextureCache *cache, Arena *arena, int capacity)
 {
     cache->count = 0;
+    cache->loaded_count = 0;
     cache->entries = arena_alloc(arena, sizeof(TextureCacheEntry) * (size_t)capacity, 32);
     cache->capacity = cache->entries ? capacity : 0;
     return cache->entries != NULL;
@@ -128,38 +134,98 @@ static TextureCacheEntry *cache_find(TextureCache *cache, const u8 *name)
     return NULL;
 }
 
+/* A length-prefixed name as a C string. */
+static void name_to_path(const u8 *name, char *path)
+{
+    memcpy(path, name + 1, name[0]);
+    path[name[0]] = '\0';
+}
+
+static void read_texture(TextureCacheEntry *e, Arena *arena)
+{
+    char path[256];
+    name_to_path(e->name, path);
+    size_t size = 0;
+    void *data = e->name[0] ? gamedata_load(path, arena, &size) : NULL;
+    bool repeats = false;
+    e->loaded = data && texture_init_gtx(&e->obj, data, size, &repeats);
+    e->invalid = data && !e->loaded;
+    e->repeats = repeats;
+    e->done = true;
+}
+
+void texture_cache_want(TextureCache *cache, const u8 *name)
+{
+    if (!cache || cache->count >= cache->capacity || cache_find(cache, name))
+        return;
+    char path[256];
+    name_to_path(name, path);
+    TextureCacheEntry *e = &cache->entries[cache->count++];
+    memset(e, 0, sizeof *e);
+    e->name = name;
+    e->position = gamedata_position(path);
+}
+
+static int by_position(const void *a, const void *b)
+{
+    u32 pa = ((const TextureCacheEntry *)a)->position;
+    u32 pb = ((const TextureCacheEntry *)b)->position;
+    return (pa > pb) - (pa < pb);
+}
+
+void texture_cache_load(TextureCache *cache, Arena *arena)
+{
+    if (!cache)
+        return;
+    /* Nothing points at entries yet (models find theirs by name), so the
+     * new ones can be sorted where they are. */
+    TextureCacheEntry *first = cache->entries + cache->loaded_count;
+    size_t count = (size_t)(cache->count - cache->loaded_count);
+    qsort(first, count, sizeof *first, by_position);
+    for (size_t i = 0; i < count; i++)
+        if (!first[i].done) /* model_load_texture() may have read it already */
+            read_texture(&first[i], arena);
+    cache->loaded_count = cache->count;
+}
+
 bool model_load_texture(TextureCache *cache, const u8 *name, Arena *arena, GXTexObj *obj,
                         bool *repeats, const char *user)
 {
-    /* Already loaded for another model: share its data. The texture object
-     * is copied, since drawing changes its wrap mode. */
-    TextureCacheEntry *shared = cache_find(cache, name);
-    if (shared) {
-        *obj = shared->obj;
-        *repeats = shared->repeats;
-        return shared->loaded;
+    /* Shared with another model: the texture object is copied, since
+     * drawing changes its wrap mode. */
+    TextureCacheEntry local, *e = cache_find(cache, name);
+    if (!e && cache && cache->count < cache->capacity) {
+        texture_cache_want(cache, name);
+        e = cache_find(cache, name);
     }
-    char path[256];
-    memcpy(path, name + 1, name[0]);
-    path[name[0]] = '\0';
-    size_t size = 0;
-    void *data = name[0] ? gamedata_load(path, arena, &size) : NULL;
-    *repeats = false;
-    bool loaded = data && texture_init_gtx(obj, data, size, repeats);
-    if (!loaded)
+    if (!e) {
+        memset(&local, 0, sizeof local);
+        local.name = name;
+        e = &local;
+    }
+    if (!e->done)
+        read_texture(e, arena);
+    if (!e->loaded && !e->warned) {
+        char path[256];
+        name_to_path(name, path);
         log_warn("model", "%s: texture %s %s", user, name[0] ? path : "(none)",
-                 data ? "isn't a valid .gtx file" : "is missing");
-    if (cache && cache->count < cache->capacity) {
-        TextureCacheEntry *e = &cache->entries[cache->count++];
-        e->name = name;
-        e->obj = *obj;
-        e->loaded = loaded;
-        e->repeats = *repeats;
+                 e->invalid ? "isn't a valid .gtx file" : "is missing");
+        e->warned = true;
     }
-    return loaded;
+    *obj = e->obj;
+    *repeats = e->repeats;
+    return e->loaded;
 }
 
 bool model_load(Model *m, const char *relative, Arena *arena, TextureCache *cache)
+{
+    if (!model_load_file(m, relative, arena))
+        return false;
+    model_take_textures(m, cache, arena, relative);
+    return true;
+}
+
+bool model_load_file(Model *m, const char *relative, Arena *arena)
 {
     memset(m, 0, sizeof *m);
     m->file = gamedata_load(relative, arena, &m->file_size);
@@ -200,23 +266,42 @@ bool model_load(Model *m, const char *relative, Arena *arena, TextureCache *cach
         return fail(relative, "no room in the arena for its textures");
     u32 pos = sizeof *h + h->batch_count * (u32)sizeof(GmdBatch);
     pos = (pos + 31) & ~31u;
+    m->names_offset = pos;
     for (int i = 0; i < count; i++) {
         if (pos >= m->file_size || !in_file(m, pos + 1, m->file[pos]))
             return fail(relative, "damaged (texture names run past the end)");
-        const u8 *entry_name = m->file + pos;
         pos += 1 + m->file[pos];
-        bool repeats = false;
-        m->texture_loaded[i] =
-            model_load_texture(cache, entry_name, arena, &m->textures[i], &repeats, relative);
-        m->texture_repeats[i] = repeats;
-        m->missing_textures += !m->texture_loaded[i];
     }
+    memset(m->texture_loaded, 0, count ? count : 1);
 
     m->checksum = checksum_add(CHECKSUM_START, m->file, m->file_size);
     /* New data may sit where an old model's was: drop stale GPU caches. */
     GX_InvVtxCache();
-    GX_InvalidateTexAll();
     return true;
+}
+
+void model_want_textures(const Model *m, TextureCache *cache)
+{
+    u32 pos = m->names_offset;
+    for (int i = 0; i < m->header->texture_count; i++) {
+        texture_cache_want(cache, m->file + pos);
+        pos += 1 + m->file[pos];
+    }
+}
+
+void model_take_textures(Model *m, TextureCache *cache, Arena *arena, const char *user)
+{
+    u32 pos = m->names_offset;
+    m->missing_textures = 0;
+    for (int i = 0; i < m->header->texture_count; i++) {
+        bool repeats = false;
+        m->texture_loaded[i] =
+            model_load_texture(cache, m->file + pos, arena, &m->textures[i], &repeats, user);
+        m->texture_repeats[i] = repeats;
+        m->missing_textures += !m->texture_loaded[i];
+        pos += 1 + m->file[pos];
+    }
+    GX_InvalidateTexAll();
 }
 
 bool model_intact(const Model *m)
