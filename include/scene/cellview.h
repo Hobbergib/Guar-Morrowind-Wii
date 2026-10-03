@@ -13,7 +13,8 @@
  * exterior cell, and cells <text> lists interiors. It starts in the Census
  * and Excise Office in Seyda Neen.
  *
- * Memory: cells live in the cell slots (world/cellslots.h).
+ * Memory: cells live in the cell slots (world/cellslots.h), their models
+ * and textures in the shared asset cache (scene/assets.h).
  */
 #ifndef GUAR_SCENE_CELLVIEW_H
 #define GUAR_SCENE_CELLVIEW_H

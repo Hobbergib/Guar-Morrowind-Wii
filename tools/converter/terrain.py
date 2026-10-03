@@ -304,6 +304,21 @@ def write_gtr(cx, cy, land: Land, w: _World, quad_textures: bytes, textures: lis
     return bytes(body)
 
 
+def gtr_textures(data: bytes) -> list[str]:
+    """A .gtr file's ground texture names (pack names; "" where the game
+    had no file)."""
+    f = GTR_HEADER.unpack_from(data)
+    if f[0] != GTR_MAGIC:
+        raise ValueError("not a .gtr file")
+    count, names_off = f[5], f[11]
+    names, pos = [], names_off
+    for _ in range(count):
+        n = data[pos]
+        names.append(data[pos + 1 : pos + 1 + n].decode("latin-1"))
+        pos += 1 + n
+    return names
+
+
 def read_gtr(data: bytes) -> dict:
     """Reads a .gtr file back (for tests)."""
     f = GTR_HEADER.unpack_from(data)

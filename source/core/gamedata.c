@@ -100,6 +100,20 @@ static GamedataStats *thread_stats(void)
     return &found->stats;
 }
 
+u32 gamedata_size(const char *name)
+{
+    if (pack_is_open()) {
+        const PackEntry *entry = pack_find(name);
+        return entry ? entry->size : 0;
+    }
+    char relative[256], path[256];
+    struct stat st;
+    snprintf(relative, sizeof relative, "data/%s", name);
+    if (!storage_path(path, sizeof path, relative) || stat(path, &st) != 0 || st.st_size <= 0)
+        return 0;
+    return (u32)st.st_size;
+}
+
 u32 gamedata_position(const char *name)
 {
     const PackEntry *entry = pack_is_open() ? pack_find(name) : NULL;

@@ -1,11 +1,12 @@
 #include <math.h>
-#include <stdlib.h>
 #include <string.h>
 
 #include "core/checksum.h"
 #include "core/gamedata.h"
 #include "core/log.h"
+#include "scene/assets.h"
 #include "scene/cell.h"
+#include "scene/wireframe.h"
 
 #define GCL_FLAG_INTERIOR     0x0001
 #define GCL_FLAG_HAS_ENTRANCE 0x0002
@@ -76,23 +77,12 @@ static bool in_file(const Cell *c, u32 offset, u32 size)
     return offset <= c->file_size && size <= c->file_size - offset;
 }
 
-typedef struct LoadOrder {
-    u32 position;
-    u16 index;
-} LoadOrder;
-
-static int by_position(const void *a, const void *b)
-{
-    u32 pa = ((const LoadOrder *)a)->position, pb = ((const LoadOrder *)b)->position;
-    return (pa > pb) - (pa < pb);
-}
-
 static const char *model_name(const Cell *c, int i)
 {
     return (const char *)c->file + c->model_table[i].name_offset;
 }
 
-bool cell_load(Cell *c, const char *pack_name, Arena *arena, TextureCache *cache)
+bool cell_load(Cell *c, const char *pack_name, Arena *arena)
 {
     memset(c, 0, sizeof *c);
     c->file = gamedata_load(pack_name, arena, &c->file_size);
@@ -116,78 +106,60 @@ bool cell_load(Cell *c, const char *pack_name, Arena *arena, TextureCache *cache
     c->lights = (const GclLight *)(c->file + h->lights_offset);
     c->light_count = h->light_count;
     c->light_objs = arena_alloc(arena, sizeof(GXLightObj) * (c->light_count + 1), 32);
-    if (!c->light_objs)
-        return fail(pack_name, "no room in the arena for its lights");
+    c->model_ids = arena_alloc(arena, sizeof(AssetId) * (size_t)(c->model_count + 1), 4);
+    if (!c->light_objs || !c->model_ids) {
+        c->header = NULL;
+        return fail(pack_name, "no room in the arena for its tables");
+    }
     for (u32 i = 0; i < c->light_count; i++) {
-        if (c->lights[i].slot >= POINT_SLOTS)
+        if (c->lights[i].slot >= POINT_SLOTS) {
+            c->header = NULL;
             return fail(pack_name, "damaged (a light has no valid slot)");
+        }
     }
 
-    c->models = arena_alloc(arena, sizeof(Model) * (size_t)(c->model_count + 1), 32);
-    c->model_loaded = arena_alloc(arena, (size_t)c->model_count + 1, 1);
-    c->wireframe_tried = arena_alloc(arena, (size_t)c->model_count + 1, 1);
-    c->arena = arena;
-    if (!c->models || !c->model_loaded || !c->wireframe_tried)
-        return fail(pack_name, "no room in the arena for its tables");
-
-    /* The models in pack order, so every seek is forward (core/gamedata.h). */
-    LoadOrder *order = arena_alloc(arena, sizeof(LoadOrder) * (size_t)(c->model_count + 1), 4);
-    if (!order)
-        return fail(pack_name, "no room in the arena for its tables");
-    int usable = 0;
+    /* The asset cache reads the models in pack order (scene/assets.h). */
     for (int i = 0; i < c->model_count; i++) {
         const GclModel *m = &c->model_table[i];
-        c->model_loaded[i] = false;
-        c->wireframe_tried[i] = false;
+        c->model_ids[i] = ASSET_NONE;
         if (m->first_ref > c->ref_count || m->ref_count > c->ref_count - m->first_ref ||
             m->name_offset >= c->file_size ||
             !memchr(c->file + m->name_offset, '\0', c->file_size - m->name_offset)) {
-            c->models_failed++;
             log_warn("cell", "%s: model %d's entry is damaged", pack_name, i);
             continue;
         }
-        order[usable].position = gamedata_position(model_name(c, i));
-        order[usable].index = (u16)i;
-        usable++;
-    }
-    qsort(order, (size_t)usable, sizeof *order, by_position);
-    for (int k = 0; k < usable; k++) {
-        int i = order[k].index;
-        c->model_loaded[i] = model_load_file(&c->models[i], model_name(c, i), arena);
-        if (c->model_loaded[i])
-            model_want_textures(&c->models[i], cache);
-        else
-            c->models_failed++;
+        c->model_ids[i] = assets_want_model(model_name(c, i), pack_name);
     }
     c->checksum = checksum_add(CHECKSUM_START, c->file, c->file_size);
     return true;
 }
 
-void cell_take_textures(Cell *c, TextureCache *cache)
+bool cell_assets_complete(const Cell *c)
 {
+    return !c->header || assets_all_complete(c->model_ids, c->model_count);
+}
+
+void cell_count_failures(Cell *c)
+{
+    c->models_failed = 0;
     c->missing_textures = 0;
     for (int i = 0; i < c->model_count; i++) {
-        if (!c->model_loaded[i])
-            continue;
-        model_take_textures(&c->models[i], cache, c->arena, model_name(c, i));
-        c->missing_textures += c->models[i].missing_textures;
+        if (assets_failed(c->model_ids[i]))
+            c->models_failed++;
+        else
+            c->missing_textures += assets_missing_textures(c->model_ids[i]);
     }
 }
 
-bool cell_intact(const Cell *c, int *changed_models, const char **first_changed)
+void cell_release(Cell *c)
 {
-    *changed_models = 0;
-    *first_changed = NULL;
-    if (!c->header)
-        return true;
-    bool file_ok = checksum_add(CHECKSUM_START, c->file, c->file_size) == c->checksum;
-    for (int i = 0; i < c->model_count; i++) {
-        if (!c->model_loaded[i] || model_intact(&c->models[i]))
-            continue;
-        if (++*changed_models == 1 && file_ok)
-            *first_changed = (const char *)c->file + c->model_table[i].name_offset;
-    }
-    return file_ok && *changed_models == 0;
+    if (c->header)
+        assets_release_all(c->model_ids, c->model_count);
+}
+
+bool cell_intact(const Cell *c)
+{
+    return !c->header || checksum_add(CHECKSUM_START, c->file, c->file_size) == c->checksum;
 }
 
 bool cell_is_interior(const Cell *c)
@@ -286,14 +258,11 @@ void cell_draw(const Cell *c, Mtx view, const Frustum *f, ModelPass pass, CellDr
 
     bool first_pass = pass == MODEL_PASS_SOLID;
     for (int i = 0; i < c->model_count; i++) {
-        if (!c->model_loaded[i])
+        const Model *model = assets_model(c->model_ids[i]);
+        if (!model)
             continue;
-        Model *model = &c->models[i];
-        if (wireframe && !c->wireframe_tried[i]) {
-            c->wireframe_tried[i] = true;
-            if (!model_build_wireframe(model, c->arena))
-                log_warn("cell", "no room in the arena for a model's wireframe");
-        }
+        u8 *lines = NULL; /* wireframe: made when a copy is first in view */
+        u32 lines_size = 0;
         if (!first_pass && !model_has_pass(model, MODEL_PASS_BLENDED))
             continue;
         u32 triangles = model_triangle_count(model);
@@ -312,7 +281,10 @@ void cell_draw(const Cell *c, Mtx view, const Frustum *f, ModelPass pass, CellDr
                 continue;
             }
             if (wireframe) {
-                model_draw_wireframe(model, view, (f32(*)[4])ref->matrix);
+                if (!lines &&
+                    !wireframe_lines(model, assets_key(c->model_ids[i]), &lines, &lines_size))
+                    break; /* no room this frame */
+                model_draw_wireframe(model, lines, lines_size, view, (f32(*)[4])ref->matrix);
                 stats->drawn++;
                 stats->triangles += triangles;
                 continue;

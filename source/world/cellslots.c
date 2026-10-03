@@ -11,16 +11,16 @@
 #include "core/pack.h"
 #include "world/cellslots.h"
 
-/* Different textures one cell can use; the busiest use a few hundred. */
-#define TEXTURE_CACHE_SIZE 1024
-#define INTERIOR           CELLSLOTS_SLOTS /* the last slot: the whole region */
-#define SLOT_TOTAL         (CELLSLOTS_SLOTS + 1)
+#define INTERIOR   CELLSLOTS_SLOTS /* the last slot: the whole region */
+#define SLOT_TOTAL (CELLSLOTS_SLOTS + 1)
 
-/* Below the music's reader (40) and the main loop (64): loading waits for
- * both, and runs while the main loop waits for the GPU or the next frame. */
+/* Below the asset loader (32), the music's reader (40) and the main loop
+ * (64): loading waits for all of them, and runs while the main loop waits
+ * for the GPU or the next frame. */
 #define LOADER_PRIORITY 30
 #define LOADER_STACK    (64 * 1024)
 #define LOADER_IDLE_US  10000
+#define ASSETS_WAIT_US  5000
 
 static CellSlot s_slots[SLOT_TOTAL];
 static u8 *s_region;
@@ -40,7 +40,43 @@ static void unlock(void)
     LWP_MutexUnlock(s_lock);
 }
 
-/* On the loader's thread: everything the slot shows, into its arena. */
+/* The slot's references to models and textures. */
+static void release_slot(CellSlot *s)
+{
+    if (s->cell_ok)
+        cell_release(&s->cell);
+    if (s->terrain_ok)
+        terrain_release(&s->terrain);
+}
+
+/* On the loader's thread: whether to stop because the slot was unloaded.
+ * Decided under the lock, so cellslots_keep() can't take it back later. */
+static bool give_up(CellSlot *s)
+{
+    lock();
+    if (s->cancel || s_quit)
+        s->abandoned = true;
+    bool stop = s->abandoned;
+    unlock();
+    return stop;
+}
+
+static AssetStats assets_since(AssetStats before)
+{
+    AssetStats now = assets_stats();
+    return (AssetStats){
+        .wants = now.wants - before.wants,
+        .cached = now.cached - before.cached,
+        .reads = now.reads - before.reads,
+        .bytes = now.bytes - before.bytes,
+        .microseconds = now.microseconds - before.microseconds,
+        .evictions = now.evictions - before.evictions,
+        .failures = now.failures - before.failures,
+    };
+}
+
+/* On the loader's thread: the slot's files into its arena, and its models
+ * and textures from the asset cache. */
 static void load_slot(CellSlot *s)
 {
     u64 start = gettime();
@@ -49,27 +85,30 @@ static void load_slot(CellSlot *s)
     memset(&s->terrain, 0, sizeof s->terrain);
     s->cell_ok = s->terrain_ok = false;
     gamedata_take_stats(); /* count this load's reads */
-    if (texture_cache_init(&s->cache, &s->arena, TEXTURE_CACHE_SIZE)) {
-        /* An exterior may have land without objects, or objects without land.
-         * Files first, then every texture they use, each in pack order. */
-        if (!s->interior)
-            s->terrain_ok = terrain_load(&s->terrain, s->x, s->y, &s->arena, &s->cache);
-        if (!s->cancel && (s->interior || pack_find(s->pack_name)))
-            s->cell_ok = cell_load(&s->cell, s->pack_name, &s->arena, &s->cache);
-        if (!s->cancel) {
-            texture_cache_load(&s->cache, &s->arena);
-            if (s->terrain_ok)
-                terrain_take_textures(&s->terrain, &s->cache, &s->arena);
-            if (s->cell_ok)
-                cell_take_textures(&s->cell, &s->cache);
-        }
-    }
-    s->io = gamedata_take_stats();
+    AssetStats before = assets_stats();
+    /* The cell first, so the asset cache reads its models while the land's
+     * mesh is built. An exterior may have land without objects, or objects
+     * without land. */
+    if (s->interior || pack_find(s->pack_name))
+        s->cell_ok = cell_load(&s->cell, s->pack_name, &s->arena);
+    if (!s->interior && !give_up(s))
+        s->terrain_ok = terrain_load(&s->terrain, s->x, s->y, &s->arena);
     /* Half-loaded data isn't drawn (or checked by memcheck). */
     if (!s->terrain_ok)
         memset(&s->terrain, 0, sizeof s->terrain);
     if (!s->cell_ok)
         memset(&s->cell, 0, sizeof s->cell);
+    while (!give_up(s) && !(cell_assets_complete(&s->cell) && terrain_assets_complete(&s->terrain)))
+        usleep(ASSETS_WAIT_US);
+    if (s->abandoned) {
+        release_slot(s);
+        s->cell_ok = s->terrain_ok = false;
+    } else {
+        cell_count_failures(&s->cell);
+        terrain_count_failures(&s->terrain);
+    }
+    s->io = gamedata_take_stats();
+    s->assets = assets_since(before);
     s->load_ms = ticks_to_microsecs(gettime() - start) / 1000.0f;
 }
 
@@ -93,8 +132,14 @@ static void *loader_main(void *arg)
         }
         load_slot(job);
         lock();
-        job->state = job->cancel ? SLOT_FREE : SLOT_LOADED;
-        job->cancel = false;
+        if (job->cancel || job->abandoned) {
+            release_slot(job); /* unloaded as it finished (nothing, if it gave up) */
+            job->cell_ok = job->terrain_ok = false;
+            job->state = SLOT_FREE;
+        } else {
+            job->state = SLOT_LOADED;
+        }
+        job->cancel = job->abandoned = false;
         unlock();
     }
     return NULL;
@@ -191,10 +236,14 @@ void cellslots_unload(CellSlot *s)
 {
     lock();
     bool was_shown = s->state == SLOT_SHOWN;
-    if (s->state == SLOT_LOADING)
+    if (s->state == SLOT_LOADING) {
         s->cancel = true;
-    else if (s->state != SLOT_FREE)
+    } else if (s->state != SLOT_FREE) {
+        /* Main loop, before drawing: nothing draws it any more. */
+        if (s->state == SLOT_LOADED || s->state == SLOT_SHOWN)
+            release_slot(s);
         s->state = SLOT_FREE;
+    }
     unlock();
     if (was_shown)
         log_info("cell", "unloaded %s", s->label);
@@ -203,7 +252,7 @@ void cellslots_unload(CellSlot *s)
 void cellslots_keep(CellSlot *s)
 {
     lock();
-    if (s->state == SLOT_LOADING)
+    if (s->state == SLOT_LOADING && !s->abandoned)
         s->cancel = false;
     unlock();
 }
@@ -220,13 +269,15 @@ static void log_load(const CellSlot *s)
         log_warn("cell", "%s: nothing to show (see above)", s->label);
         return;
     }
+    const AssetStats *a = &s->assets;
     log_info("cell",
              "%s: %u objects, %d models (%d failed), %u terrain triangles, %u KB, loaded in %.0f "
-             "ms (%u reads, %u KB, %u ms of it reading)",
+             "ms (%u reads, %u KB, %u ms of it reading; %u of %u models and textures cached)",
              s->label, (unsigned)s->cell.ref_count, s->cell.model_count, s->cell.models_failed,
              (unsigned)s->terrain.triangles, (unsigned)(s->arena.used / 1024), s->load_ms,
-             (unsigned)s->io.reads, (unsigned)(s->io.bytes / 1024),
-             (unsigned)(s->io.microseconds / 1000));
+             (unsigned)(s->io.reads + a->reads), (unsigned)((s->io.bytes + a->bytes) / 1024),
+             (unsigned)((s->io.microseconds + a->microseconds) / 1000), (unsigned)a->cached,
+             (unsigned)a->wants);
 }
 
 int cellslots_update(void)

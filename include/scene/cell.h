@@ -2,18 +2,18 @@
  * cell.h - one cell's placed objects (.gcl, docs/formats.md), loaded and drawn.
  *
  * The converter groups a cell's objects by model and precomputes each one's
- * world matrix and bounding sphere. Loading reads the cell file and every
- * model it uses, sharing textures between them; drawing skips objects
- * outside the camera's view (frustum culling) and draws each model's
- * copies in a row. Point lights: the converter picks up to seven for each
+ * world matrix and bounding sphere. Loading reads the cell file and asks
+ * the shared asset cache (scene/assets.h) for every model it uses; drawing
+ * skips objects outside the camera's view (frustum culling) and draws each
+ * model's copies in a row. Point lights: the converter picks up to seven for each
  * object and gives every light one of GX's slots 0-6 (slot 7 is the sun),
  * so drawing only loads a light when an object needs a different one in
  * its slot, and GX does the lighting per vertex.
  *
- * Memory: everything lives in the arena passed to cell_load(): the cell
- * file, the models, their textures (each loaded once), and the tables.
- * Reset the arena to unload the cell, only while the GPU is idle (the start
- * of a frame).
+ * Memory: the cell file and its tables live in the arena passed to
+ * cell_load(); the models and their textures in the asset cache, which the
+ * cell holds references to until cell_release(). Reset the arena after
+ * that, only while the GPU is idle (the start of a frame).
  */
 #ifndef GUAR_SCENE_CELL_H
 #define GUAR_SCENE_CELL_H
@@ -34,17 +34,14 @@ typedef struct Cell {
     const GclHeader *header;
     const GclModel *model_table;
     const GclRef *refs;
-    Model *models;    /* one per model_table entry */
-    u8 *model_loaded; /* false: its copies aren't drawn */
+    AssetId *model_ids; /* one per model_table entry (ASSET_NONE: damaged) */
     int model_count;
-    int models_failed;
+    int models_failed; /* these two: cell_count_failures() */
     int missing_textures;
     u32 ref_count;
     const GclLight *lights;
     u32 light_count;
     GXLightObj *light_objs; /* rebuilt each frame in view space */
-    Arena *arena;           /* for wireframes, made when first wanted */
-    u8 *wireframe_tried;    /* per model */
     u32 checksum;           /* of the file, when it loaded (cell_intact) */
 } Cell;
 
@@ -65,20 +62,27 @@ typedef struct CellDrawStats {
  * one of the four sides through the eye, the near plane, or the far one. */
 bool frustum_sees(const Frustum *frustum, Mtx view, const f32 center[3], f32 radius);
 
-/* Loads a cell ("cells/int/seyda neen, census and excise office.gcl") and
- * its models' files, in pack order, and lists their textures in cache (in
- * the same arena). Returns false, logging why, if the cell file can't be
- * used; models that fail to load are logged and left out. Then, after
- * texture_cache_load(), cell_take_textures() gives the models their
- * textures. */
-bool cell_load(Cell *cell, const char *pack_name, Arena *arena, TextureCache *cache);
-void cell_take_textures(Cell *cell, TextureCache *cache);
+/* Loads a cell ("cells/int/seyda neen, census and excise office.gcl") into
+ * the arena and asks the asset cache for its models, which load in the
+ * background. Returns false, logging why, if the cell file can't be used
+ * (then it holds no references). Touches no GX state, so the cell loader's
+ * thread calls it. Draw it once cell_assets_complete(); models that failed
+ * are logged and left out. */
+bool cell_load(Cell *cell, const char *pack_name, Arena *arena);
+bool cell_assets_complete(const Cell *cell);
+
+/* Counts the models that failed and the textures missing, once complete. */
+void cell_count_failures(Cell *cell);
+
+/* Lets go of the models, once nothing draws the cell (or before it's
+ * shown). */
+void cell_release(Cell *cell);
 
 bool cell_is_interior(const Cell *cell);
 
-/* Whether the cell's file and its models are as they loaded (the memcheck
- * console command). Counts the changed models; names the first, if any. */
-bool cell_intact(const Cell *cell, int *changed_models, const char **first_changed);
+/* Whether the cell's file is as it loaded (the memcheck console command;
+ * the asset cache checks the models). */
+bool cell_intact(const Cell *cell);
 
 /* Where to start: a door's destination for interiors, or the middle of
  * the objects. yaw: radians, 0 looks along +Y, turning clockwise. */

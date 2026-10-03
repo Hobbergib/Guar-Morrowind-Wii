@@ -52,9 +52,11 @@
 #include "gfx/video.h"
 #include "input/input.h"
 #include "input/keyboard.h"
+#include "scene/assets.h"
 #include "scene/cellview.h"
 #include "scene/model.h"
 #include "scene/modelviewer.h"
+#include "scene/wireframe.h"
 
 #define FRAME_ARENA_SIZE (256 * 1024)
 
@@ -276,7 +278,7 @@ static void cmd_memcheck(int argc, char **argv)
     (void)argc;
     (void)argv;
     cellview_memcheck();
-    modelviewer_memcheck();
+    assets_memcheck();
 }
 
 static void cmd_gxreset(int argc, char **argv)
@@ -341,6 +343,7 @@ int main(int argc, char **argv)
     keyboard_init();
     debugoverlay_init();
     model_init();
+    assets_init();
     modelviewer_init();
     cellview_init();
     music_init();
@@ -356,7 +359,7 @@ int main(int argc, char **argv)
     Arena frame_arena;
     arena_init(&frame_arena, "frame", memalign(32, FRAME_ARENA_SIZE), FRAME_ARENA_SIZE);
     debugoverlay_track_arena(&frame_arena);
-    debugoverlay_track_arena(modelviewer_arena());
+    debugoverlay_track_arena(assets_summary());
     debugoverlay_track_arena(cellview_arena());
     Page page = cellview_has_cells()       ? PAGE_CELL
                 : modelviewer_has_models() ? PAGE_VIEWER
@@ -374,7 +377,9 @@ int main(int argc, char **argv)
         input_update();
         keyboard_update();
         music_update();
-        log_drain(); /* what other threads logged */
+        log_drain();       /* what other threads logged */
+        assets_maintain(); /* the GPU is idle: video_end_frame() waited for it */
+        wireframe_begin_frame();
         debugoverlay_update();
 
         if (input_pressed(ACTION_SYSTEM_EXIT))
@@ -460,7 +465,8 @@ int main(int argc, char **argv)
     log_flush();
     keyboard_shutdown();
     music_shutdown();
-    cellview_shutdown(); /* the cell loader reads the pack */
+    cellview_shutdown(); /* the loaders read the pack; the cell loader waits on assets */
+    assets_shutdown();
     gamedata_shutdown();
     storage_shutdown();
 

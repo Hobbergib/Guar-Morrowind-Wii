@@ -5,6 +5,7 @@
 #include "core/checksum.h"
 #include "core/gamedata.h"
 #include "core/log.h"
+#include "scene/assets.h"
 #include "scene/terrain.h"
 
 #define LAND_SIZE   65 /* vertices per side */
@@ -233,7 +234,7 @@ static u32 terrain_checksum(const Terrain *t)
     return sum;
 }
 
-bool terrain_load(Terrain *t, int x, int y, Arena *arena, TextureCache *cache)
+bool terrain_load(Terrain *t, int x, int y, Arena *arena)
 {
     memset(t, 0, sizeof *t);
     t->cell_x = x;
@@ -260,9 +261,8 @@ bool terrain_load(Terrain *t, int x, int y, Arena *arena, TextureCache *cache)
      * scales them (128 across, 8 up). */
     t->positions = arena_alloc(arena, n * 3 * sizeof(s16), 32);
     t->texture_count = h->texture_count;
-    t->textures = arena_alloc(arena, sizeof(GXTexObj) * (size_t)(t->texture_count + 1), 32);
-    t->texture_loaded = arena_alloc(arena, (size_t)t->texture_count + 1, 1);
-    if (!t->positions || !t->textures || !t->texture_loaded)
+    t->texture_ids = arena_alloc(arena, sizeof(AssetId) * (size_t)(t->texture_count + 1), 4);
+    if (!t->positions || !t->texture_ids)
         return fail(name, "no room in the arena");
     const s16 *hs = heights(t);
     for (int vy = 0; vy < LAND_SIZE; vy++)
@@ -274,14 +274,13 @@ bool terrain_load(Terrain *t, int x, int y, Arena *arena, TextureCache *cache)
         }
     DCFlushRange(t->positions, n * 3 * sizeof(s16));
 
-    /* Textures, shared with the cell's models through the cache: listed
-     * now, taken in terrain_take_textures(). */
+    /* Texture names: checked now, wanted once the mesh is built, so land
+     * that fails holds no references. */
     u32 pos = h->names_offset;
     for (int i = 0; i < t->texture_count; i++) {
         if (pos >= t->file_size || pos + 1 + t->file[pos] > t->file_size)
             return fail(name, "damaged (texture names run past the end)");
-        texture_cache_want(cache, t->file + pos);
-        t->texture_loaded[i] = false;
+        t->texture_ids[i] = ASSET_NONE;
         pos += 1 + t->file[pos];
     }
 
@@ -333,24 +332,37 @@ bool terrain_load(Terrain *t, int x, int y, Arena *arena, TextureCache *cache)
         }
     }
     t->checksum = terrain_checksum(t);
+
+    /* The ground textures, shared with the cell's models (and the
+     * neighbors') through the asset cache. */
+    pos = h->names_offset;
+    for (int i = 0; i < t->texture_count; i++) {
+        char texture[256];
+        u8 length = t->file[pos];
+        memcpy(texture, t->file + pos + 1, length);
+        texture[length] = '\0';
+        t->texture_ids[i] = assets_want_texture(texture, name);
+        pos += 1 + length;
+    }
     return true;
 }
 
-void terrain_take_textures(Terrain *t, TextureCache *cache, Arena *arena)
+bool terrain_assets_complete(const Terrain *t)
 {
-    char name[64];
-    snprintf(name, sizeof name, "terrain/%d,%d.gtr", t->cell_x, t->cell_y);
-    u32 pos = t->header->names_offset;
+    return !t->header || assets_all_complete(t->texture_ids, t->texture_count);
+}
+
+void terrain_count_failures(Terrain *t)
+{
     t->missing_textures = 0;
-    for (int i = 0; i < t->texture_count; i++) {
-        bool repeats = false;
-        t->texture_loaded[i] =
-            model_load_texture(cache, t->file + pos, arena, &t->textures[i], &repeats, name);
-        if (t->texture_loaded[i] && repeats) /* ground textures repeat across the land */
-            GX_InitTexObjWrapMode(&t->textures[i], GX_REPEAT, GX_REPEAT);
-        t->missing_textures += !t->texture_loaded[i];
-        pos += 1 + t->file[pos];
-    }
+    for (int i = 0; i < t->texture_count; i++)
+        t->missing_textures += assets_failed(t->texture_ids[i]);
+}
+
+void terrain_release(Terrain *t)
+{
+    if (t->header)
+        assets_release_all(t->texture_ids, t->texture_count);
 }
 
 bool terrain_intact(const Terrain *t)
@@ -386,9 +398,14 @@ static void setup_layers(const Terrain *t, const TerrainBatch *b)
     for (int i = 0; i < n; i++) {
         u8 stage = (u8)(GX_TEVSTAGE0 + i);
         u8 layer = b->layers[i];
-        bool textured = textures && layer < t->texture_count && t->texture_loaded[layer];
+        /* Ground textures are powers of two, so they repeat (the cache's
+         * default for those) across the land. */
+        GXTexObj tex;
+        bool repeats;
+        bool textured = textures && layer < t->texture_count &&
+                        assets_texture(t->texture_ids[layer], &tex, &repeats);
         if (textured)
-            GX_LoadTexObj(&t->textures[layer], (u8)(GX_TEXMAP0 + i));
+            GX_LoadTexObj(&tex, (u8)(GX_TEXMAP0 + i));
         GX_SetTevOrder(stage, GX_TEXCOORD0, textured ? (u8)(GX_TEXMAP0 + i) : GX_TEXMAP_NULL,
                        GX_COLOR1A1);
         GX_SetTevSwapMode(stage, i < 3 ? (u8)(GX_TEV_SWAP1 + i) : GX_TEV_SWAP0, GX_TEV_SWAP0);

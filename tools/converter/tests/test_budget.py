@@ -17,6 +17,7 @@ from loadorder import merge  # noqa: E402
 from pack import PackReader  # noqa: E402
 from test_loadorder import exterior, interior, named, ref, sub  # noqa: E402
 from test_nif import barrel  # noqa: E402
+from test_terrain import land, ltex  # noqa: E402
 from test_texture import dds  # noqa: E402
 
 
@@ -30,7 +31,10 @@ class BudgetTest(unittest.TestCase):
         (self.data / "meshes" / "o" / "barrel.nif").write_bytes(barrel())
         pixels = bytes([0, 0, 255, 255]) * 64
         (self.data / "textures" / "tx_barrel_01.dds").write_bytes(dds(8, 8, None, [pixels]))
+        (self.data / "textures" / "tx_ground.dds").write_bytes(dds(8, 8, None, [pixels]))
         records = [
+            ltex("ground", 0, "tx_ground.dds"),
+            land(1, 0, vtex=[1] * 256),
             named("CONT", "barrel_01", sub("MODL", zstring("o\\Barrel.nif"))),
             named("CREA", "rat", sub("MODL", zstring("r\\rat.nif"))),  # skinned: not in the pack
             named("LEVC", "random_rat"),  # no model
@@ -65,10 +69,26 @@ class BudgetTest(unittest.TestCase):
 
         here = cells[("CELL", "ext", 0, 0)]
         self.assertEqual(here.no_model, 1)
-        self.assertEqual(here.memory_3x3, model + texture)  # its neighbor uses the same barrel
+        self.assertEqual(here.memory, model + texture)
         self.assertEqual(here.draw_calls_3x3, 2)  # its barrel and its neighbor's
         cell_file = reader.find("cells/ext/0,0.gcl").size
-        self.assertEqual(here.memory_slot, model + texture + cell_file + budget.SLOT_TABLES)
+        self.assertEqual(here.memory_slot, cell_file + budget.SLOT_TABLES)  # no land here
+
+        # The neighbor has land: its ground texture counts with its models,
+        # and its land file and mesh with its slot.
+        ground = reader.find("textures/tx_ground.gtx").size
+        land_file = reader.find("terrain/1,0.gtr").size
+        there = cells[("CELL", "ext", 1, 0)]
+        self.assertEqual(there.memory, model + texture + ground)
+        self.assertEqual(
+            there.memory_slot,
+            reader.find("cells/ext/1,0.gcl").size
+            + land_file
+            + budget.SLOT_LAND_MESH
+            + budget.SLOT_TABLES,
+        )
+        # The 3x3 counts the barrel shared by both cells once.
+        self.assertEqual(here.memory_3x3, model + texture + ground)
         far = cells[("CELL", "ext", 5, 5)]
         self.assertEqual((far.memory, far.memory_3x3), (0, 0))
 
@@ -83,7 +103,8 @@ class BudgetTest(unittest.TestCase):
         self.assertIn("4 cells (1 interiors, 3 exteriors), 6 placed objects: 4 drawn", text)
         self.assertIn('coc "Seyda Neen, Shop"', text)
         self.assertIn("Over 1.0 MB: 0 cells", text)
-        self.assertIn("Exterior cells over the Wii's 4 MB slot: 0", text)
+        self.assertIn("Exterior cells over the Wii's 1 MB slot: 0", text)
+        self.assertIn("Over the Wii's 18 MB asset cache (an interior, or the 3x3 around an", text)
 
     def test_model_names(self):
         self.assertEqual(budget.model_pack_name("x\\Ex_A.NIF"), "meshes/x/ex_a.gmd")

@@ -32,8 +32,12 @@
 #define NEAR_PLANE    5.0f
 
 /* Outside, the 3x3 around the camera is checked when the camera enters
- * another cell, and every this many frames (a slot may have come free). */
-#define STREAM_EVERY 15
+ * another cell, and every this many frames (a slot may have come free). The
+ * camera must be this far into another cell before the 3x3 moves, so
+ * hovering at a border doesn't unload and reload a row; under the 2048
+ * units the 3x3 has to spare at the default view distance (8192 - 6144). */
+#define STREAM_EVERY  15
+#define BORDER_MARGIN 512.0f
 
 /* How far the camera sees: the far plane and where fog ends. A little
  * under OpenMW's default viewing distance (7168), to be tuned with terrain
@@ -253,10 +257,23 @@ static CellSlot *shown_interior(void)
     return NULL;
 }
 
+/* How far a point is outside cell (cx, cy), along x or y, whichever is more. */
+static f32 outside_cell(int cx, int cy, f32 x, f32 y)
+{
+    f32 dx = fmaxf((f32)cx * CELL_SIZE - x, x - (f32)(cx + 1) * CELL_SIZE);
+    f32 dy = fmaxf((f32)cy * CELL_SIZE - y, y - (f32)(cy + 1) * CELL_SIZE);
+    return fmaxf(fmaxf(dx, dy), 0.0f);
+}
+
 /* Outside: keeps the 3x3 around the camera loaded, the middle first. */
 static void stream_exteriors(void)
 {
     int cx = (int)floorf(s_eye.x / CELL_SIZE), cy = (int)floorf(s_eye.y / CELL_SIZE);
+    if (s_center_known && (cx != s_center_x || cy != s_center_y) &&
+        outside_cell(s_center_x, s_center_y, s_eye.x, s_eye.y) < BORDER_MARGIN) {
+        cx = s_center_x; /* not far enough past the border yet */
+        cy = s_center_y;
+    }
     bool moved = !s_center_known || cx != s_center_x || cy != s_center_y;
     if (!moved && --s_stream_timer > 0)
         return;
@@ -495,25 +512,17 @@ void cellview_draw_2d(f32 x, f32 y)
 
 static void memcheck_slot(CellSlot *s)
 {
-    int changed = 0;
-    const char *first = NULL;
-    bool cell_ok = cell_intact(&s->cell, &changed, &first);
+    bool cell_ok = cell_intact(&s->cell);
     bool land_ok = terrain_intact(&s->terrain);
     if (cell_ok && land_ok) {
-        console_printf("%s: unchanged since it loaded (%d models)", s->label, s->cell.model_count);
+        console_printf("%s: unchanged since it loaded", s->label);
         log_info("memcheck", "%s: unchanged", s->label);
         return;
     }
-    if (!cell_ok && changed == 0)
-        log_warn("memcheck", "%s: its own file changed in memory", s->label);
-    if (changed > 0)
-        log_warn("memcheck", "%s: %d of %d models changed in memory (first: %s)", s->label, changed,
-                 s->cell.model_count, first ? first : "?");
-    if (!land_ok)
-        log_warn("memcheck", "%s: its land changed in memory", s->label);
-    console_printf("%s: CHANGED in memory: %s%s%s", s->label,
-                   !cell_ok && changed == 0 ? "the cell file " : "",
-                   changed > 0 ? "models (the log names one) " : "", !land_ok ? "land" : "");
+    log_warn("memcheck", "%s: %s%s changed in memory", s->label, !cell_ok ? "its cell file " : "",
+             !land_ok ? "its land" : "");
+    console_printf("%s: CHANGED in memory: %s%s", s->label, !cell_ok ? "the cell file " : "",
+                   !land_ok ? "land" : "");
 }
 
 void cellview_shutdown(void)

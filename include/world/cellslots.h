@@ -3,18 +3,23 @@
  *
  * Exterior cells stream in a 3x3 around the player (docs/soul.md): each
  * loaded cell has a slot, an arena of CELLSLOTS_SLOT_SIZE in one MEM2
- * region with its own texture cache, so a cell is freed by resetting its
- * arena and memory never fragments. An interior uses the whole region as
- * one arena, so the exteriors are unloaded first (and the other way round).
+ * region for its cell file, its land and the land's mesh, so a cell is
+ * freed by resetting its arena and memory never fragments. Models and
+ * textures, which cells share, are in the shared asset cache
+ * (scene/assets.h): a slot holds references to them while it's loaded. An
+ * interior uses the whole region as one arena, so the exteriors are
+ * unloaded first (and the other way round).
  *
  * A loader thread, at a lower priority than the main loop (it runs while
  * the main loop waits for the GPU or the next frame), loads queued cells:
- * the cell file, its models, its land, and their textures, in pack order.
- * It doesn't touch GX. The main loop calls cellslots_update() once a
- * frame, before drawing: a cell that finished loading is logged, the GPU's
- * caches are dropped (model_forget_gpu_caches()), and it's shown from then
- * on. Unloading a cell that's still loading cancels it; the slot is free
- * once the loader lets go of it.
+ * the cell file, which asks the asset cache for its models, then the land,
+ * whose mesh it builds while the cache reads models; then it waits until
+ * the cache has every model and texture. It doesn't touch GX. The main
+ * loop calls cellslots_update() once a frame, before drawing: a cell that
+ * finished loading is logged, the GPU's caches are dropped
+ * (model_forget_gpu_caches()), and it's shown from then on. Unloading a
+ * cell that's still loading cancels it; the slot is free once the loader
+ * lets go of it.
  *
  * Memory: the region (CELLSLOTS_SLOTS x CELLSLOTS_SLOT_SIZE) from MEM2 once
  * at start-up; the slot table in .bss; the loader's stack in .bss.
@@ -26,12 +31,12 @@
 
 #include "core/arena.h"
 #include "core/gamedata.h"
+#include "scene/assets.h"
 #include "scene/cell.h"
-#include "scene/model.h"
 #include "scene/terrain.h"
 
 #define CELLSLOTS_SLOTS     9 /* a 3x3 */
-#define CELLSLOTS_SLOT_SIZE (4 * 1024 * 1024)
+#define CELLSLOTS_SLOT_SIZE (1024 * 1024)
 
 typedef enum SlotState {
     SLOT_FREE,
@@ -44,18 +49,19 @@ typedef enum SlotState {
 typedef struct CellSlot {
     volatile SlotState state;
     volatile bool cancel; /* unloaded while loading */
+    bool abandoned;       /* the loader saw the cancel and let go: too late to keep */
     bool interior;
     int x, y;            /* exteriors: the cell */
     int priority;        /* lower loads first */
     char pack_name[128]; /* the cell file: "cells/ext/-2,-9.gcl" */
     char label[128];     /* "Exterior -2, -9", "Seyda Neen, Census and Excise Office" */
     Arena arena;
-    TextureCache cache;
     Cell cell;
     Terrain terrain;
     bool cell_ok, terrain_ok;
     f32 load_ms;
-    GamedataStats io;
+    GamedataStats io;  /* its own files: the cell's and the land's */
+    AssetStats assets; /* the asset cache's work while it loaded */
 } CellSlot;
 
 /* Takes the MEM2 region and starts the loader. Call after gamedata_init()
@@ -76,7 +82,8 @@ bool cellslots_queue_interior(const char *pack_name, const char *label);
 void cellslots_unload(CellSlot *slot);
 void cellslots_unload_all(void);
 
-/* Takes back an unload while the slot is still loading. */
+/* Takes back an unload while the slot is still loading, unless the loader
+ * has already given up on it (then it's free soon, to be queued again). */
 void cellslots_keep(CellSlot *slot);
 
 /* Promotes finished loads to shown (main loop, once a frame, before

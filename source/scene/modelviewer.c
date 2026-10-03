@@ -1,4 +1,3 @@
-#include <malloc.h>
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>
@@ -11,10 +10,9 @@
 #include "gfx/debugtext.h"
 #include "gfx/video.h"
 #include "input/input.h"
+#include "scene/assets.h"
 #include "scene/model.h"
 #include "scene/modelviewer.h"
-
-#define VIEWER_ARENA_SIZE (8 * 1024 * 1024)
 
 /* Holding left or right steps through models: the first step at once, then
  * after REPEAT_DELAY frames one every REPEAT_EVERY frames. */
@@ -30,15 +28,17 @@ static const GXColor k_text = { 0xf0, 0xe6, 0xd2, 0xff };
 static const GXColor k_text_dim = { 0xb0, 0xa0, 0x88, 0xff };
 static const GXColor k_warn = { 0xff, 0x90, 0x70, 0xff };
 
-static Arena s_arena;
+typedef enum ViewState { VIEW_NONE, VIEW_LOADING, VIEW_SHOWN, VIEW_FAILED } ViewState;
+
 static char *s_list;          /* the list file, from the heap once at start-up */
 static const char **s_models; /* pointers into s_list */
 static int s_model_count;
 static int s_held_frames;  /* how long left or right has been held */
 static int s_current = -1; /* index of the model shown */
-static int s_wanted;       /* index to show next; loaded in modelviewer_update() */
-static Model s_model;
-static bool s_loaded;
+static int s_wanted;       /* index to show next; asked for in modelviewer_update() */
+static AssetId s_model = ASSET_NONE;
+static ViewState s_state;
+static u64 s_load_start;
 static f32 s_load_ms;
 
 /* Camera: orbits the model's center at a multiple of its radius. */
@@ -62,10 +62,6 @@ static void reset_camera(void)
 
 void modelviewer_init(void)
 {
-    void *memory = memalign(32, VIEWER_ARENA_SIZE);
-    if (!memory)
-        log_error("viewer", "no memory for the %u MB viewer arena", VIEWER_ARENA_SIZE >> 20);
-    arena_init(&s_arena, "viewer", memory, VIEWER_ARENA_SIZE);
     console_add_command("view", "view [n|name]     list models, or show model n or the next match",
                         cmd_view);
     console_add_command("grid", "grid <n>          draw the model n x n times (draw-call test)",
@@ -107,9 +103,10 @@ bool modelviewer_has_models(void)
     return s_model_count > 0;
 }
 
-const Arena *modelviewer_arena(void)
+/* The model shown, once it's loaded. */
+static const Model *shown_model(void)
 {
-    return &s_arena;
+    return s_state == VIEW_SHOWN ? assets_model(s_model) : NULL;
 }
 
 static void load_wanted(void)
@@ -117,16 +114,25 @@ static void load_wanted(void)
     if (s_wanted == s_current || s_model_count == 0)
         return;
     s_current = s_wanted;
-    /* Safe: video_end_frame() waited for the GPU to finish the last frame. */
-    arena_reset(&s_arena);
-    u64 start = gettime();
-    s_loaded = model_load(&s_model, s_models[s_current], &s_arena, NULL);
-    s_load_ms = ticks_to_microsecs(gettime() - start) / 1000.0f;
-    if (s_loaded)
+    /* Main loop, before drawing: the GPU is done with the last one. */
+    assets_release(s_model);
+    s_model = assets_want_model(s_models[s_current], "viewer");
+    s_load_start = gettime();
+    s_state = VIEW_LOADING;
+}
+
+/* The asset cache loads it in the background. */
+static void check_loaded(void)
+{
+    if (s_state != VIEW_LOADING || !assets_complete(s_model))
+        return;
+    s_load_ms = ticks_to_microsecs(gettime() - s_load_start) / 1000.0f;
+    const Model *m = assets_model(s_model);
+    s_state = m ? VIEW_SHOWN : VIEW_FAILED; /* failures are logged by the cache */
+    if (m)
         log_info("viewer", "%s: %d batches, %u triangles, %u KB, loaded in %.0f ms",
-                 s_models[s_current], model_batch_count(&s_model),
-                 (unsigned)model_triangle_count(&s_model), (unsigned)(s_arena.used / 1024),
-                 s_load_ms);
+                 s_models[s_current], model_batch_count(m), (unsigned)model_triangle_count(m),
+                 (unsigned)(assets_bytes(s_model) / 1024), s_load_ms);
 }
 
 void modelviewer_update(void)
@@ -142,6 +148,7 @@ void modelviewer_update(void)
     if (s_wanted != s_current)
         reset_camera();
     load_wanted();
+    check_loaded();
 
     s_yaw += (input_move_x() + input_look_x()) * TURN_SPEED;
     s_pitch += (input_move_y() + input_look_y()) * TURN_SPEED;
@@ -161,11 +168,12 @@ void modelviewer_update(void)
 
 void modelviewer_draw_3d(void)
 {
-    if (!s_loaded)
+    const Model *m = shown_model();
+    if (!m)
         return;
     guVector center;
     f32 radius;
-    model_bounds(&s_model, &center, &radius);
+    model_bounds(m, &center, &radius);
     /* Copies sit 2.2 radii apart around the model's place; frame them all. */
     f32 spacing = radius * 2.2f;
     if (s_grid > 1)
@@ -197,7 +205,7 @@ void modelviewer_draw_3d(void)
         for (int gx = 0; gx < s_grid; gx++) {
             Mtx at;
             guMtxTrans(at, first + spacing * (f32)gx, first + spacing * (f32)gy, 0.0f);
-            model_draw(&s_model, view, at);
+            model_draw(m, view, at);
         }
     }
     model_end();
@@ -213,20 +221,25 @@ void modelviewer_draw_2d(f32 x, f32 y)
     }
     debugtext_printf(x, y, 2, k_text, "Model %d/%d", s_current + 1, s_model_count);
     debugtext_draw(x, y + 20.0f, 1, k_text, s_models[s_current]);
-    if (!s_loaded) {
+    const Model *m = shown_model();
+    if (s_state == VIEW_LOADING) {
+        debugtext_draw(x, y + 34.0f, 1, k_text_dim, "Loading...");
+    } else if (!m) {
         debugtext_draw(x, y + 34.0f, 1, k_warn, "Couldn't load it; the log says why");
     } else {
         debugtext_printf(x, y + 34.0f, 1, k_text_dim,
                          "%d batches, %u triangles, %d textures, %u KB, %.0f ms to load",
-                         model_batch_count(&s_model), (unsigned)model_triangle_count(&s_model),
-                         model_texture_count(&s_model), (unsigned)(s_arena.used / 1024), s_load_ms);
-        if (s_model.missing_textures)
+                         model_batch_count(m), (unsigned)model_triangle_count(m),
+                         model_texture_count(m), (unsigned)(assets_bytes(s_model) / 1024),
+                         s_load_ms);
+        int missing = assets_missing_textures(s_model);
+        if (missing)
             debugtext_printf(x, y + 46.0f, 1, k_warn, "%d textures missing (drawn untextured)",
-                             s_model.missing_textures);
+                             missing);
     }
-    if (s_grid > 1)
+    if (s_grid > 1 && m)
         debugtext_printf(x, y + 74.0f, 1, k_warn, "Grid test: %d copies, %d draw calls",
-                         s_grid * s_grid, s_grid * s_grid * model_batch_count(&s_model));
+                         s_grid * s_grid, s_grid * s_grid * model_batch_count(m));
     if (s_model_count > 1)
         debugtext_draw(x, y + 62.0f, 1, k_text_dim,
                        "Stick: turn   D-pad up/down: zoom   left/right (hold): next model");
@@ -244,7 +257,9 @@ static void cmd_grid(int argc, char **argv)
         return;
     }
     s_grid = n;
-    console_printf("drawing %d copies: %d draw calls", n * n, n * n * model_batch_count(&s_model));
+    const Model *m = shown_model();
+    console_printf("drawing %d copies: %d draw calls", n * n,
+                   n * n * (m ? model_batch_count(m) : 0));
 }
 
 static void cmd_view(int argc, char **argv)
@@ -278,19 +293,4 @@ static void cmd_view(int argc, char **argv)
     s_wanted = n - 1;
     console_printf("showing %d: %s", n, s_models[n - 1]);
     reset_camera();
-}
-
-void modelviewer_memcheck(void)
-{
-    if (!s_loaded) {
-        console_print("viewer: no model loaded");
-        return;
-    }
-    bool ok = model_intact(&s_model);
-    console_printf("viewer %s: %s", s_models[s_current],
-                   ok ? "unchanged since it loaded" : "CHANGED in memory");
-    if (ok)
-        log_info("memcheck", "viewer %s: unchanged", s_models[s_current]);
-    else
-        log_warn("memcheck", "viewer %s: changed in memory", s_models[s_current]);
 }

@@ -3,23 +3,22 @@
 For every cell in the merged world, from the objects placed in it:
 
 * memory: the converted models and textures it needs, each counted once
-  (the pack's sizes), which is what a cell's arena and the shared asset
-  cache would hold;
+  (the pack's sizes), and its land's ground textures: what the Wii's shared
+  asset cache (scene/assets.h) holds for it;
 * draw calls: one per batch (material) per placed object, with no
   merging yet, as the Wii would draw it today;
 * triangles: the same, per placed object.
 
 Exterior cells are loaded 3x3 around the player (see "Streaming" in
 docs/soul.md), so each exterior cell also gets its 3x3 neighborhood's
-memory (assets shared between cells counted once), draw calls, and
-triangles (all nine drawn, before any culling). On the Wii each exterior
-cell loads into a slot of its own (world/cellslots.c), so each also gets
-what its slot holds: its models and textures, its cell and land files, and
-an allowance for the land's mesh and the cell's tables.
+memory (files shared between cells counted once, as the asset cache holds
+them), draw calls, and triangles (all nine drawn, before any culling). On
+the Wii each exterior cell's own data loads into a slot (world/cellslots.c),
+so each also gets what its slot holds: its cell and land files, and
+allowances for the land's mesh and the cell's tables.
 
 Not counted yet: objects whose models don't convert yet (skinned creatures
-and NPCs, particles), the world records themselves, and terrain (LAND)
-except in the slot figure.
+and NPCs, particles), and the world records themselves.
 The report lists those references separately so the gap is visible.
 """
 
@@ -30,15 +29,20 @@ from dataclasses import dataclass, field
 from esm import cell_key
 from mesh import gmd_summary
 from pack import PackReader
+from terrain import gtr_textures
 
-# The Wii's exterior cell slots (CELLSLOTS_SLOT_SIZE in world/cellslots.h),
-# and what a slot holds besides the files: the land's mesh, built when it
-# loads (positions and display lists, measured at about 110 KB for a test
-# cell; more texture blends make more lists), and the cell's tables (the
-# texture cache's 48 KB, the models, the lights).
-SLOT_SIZE = 4 * 1024 * 1024
+# The Wii's memory for cells. Nine slots (CELLSLOTS_SLOT_SIZE in
+# world/cellslots.h), one per exterior cell of the 3x3, each holding the
+# cell's file and its land's, the land's mesh, built when it loads
+# (positions and display lists, measured at about 120 KB for a test cell;
+# more texture blends make more lists), and the cell's tables (the models'
+# and textures' ids, the lights, the land's batches). And the asset cache
+# (ASSETS_REGION_SIZE in scene/assets.h), holding the models and textures
+# of the whole 3x3, or of an interior, each once.
+SLOT_SIZE = 1024 * 1024
 SLOT_LAND_MESH = 192 * 1024
-SLOT_TABLES = 64 * 1024
+SLOT_TABLES = 16 * 1024
+CACHE_SIZE = 18 * 1024 * 1024
 
 
 @dataclass
@@ -62,8 +66,8 @@ class CellCost:
     textures: set[str] = field(default_factory=set)
     draw_calls: int = 0
     triangles: int = 0
-    memory: int = 0  # models + textures, each once
-    memory_3x3: int = 0  # exterior cells: the 3x3 neighborhood
+    memory: int = 0  # models + textures (ground textures too), each once
+    memory_3x3: int = 0  # exterior cells: the 3x3 neighborhood's
     memory_slot: int = 0  # exterior cells: what its slot on the Wii holds
     draw_calls_3x3: int = 0  # exterior cells: drawing all nine (no culling)
     triangles_3x3: int = 0
@@ -130,6 +134,10 @@ def cell_costs(world, reader: PackReader, label_of) -> list[CellCost]:
             cost.triangles += model.triangles
             cost.models.add(model_name)
             cost.textures.update(model.textures)
+        if key[1] == "ext":
+            land = reader.find(f"terrain/{key[2]},{key[3]}.gtr")
+            if land is not None:
+                cost.textures.update(t for t in gtr_textures(reader.read(land.name)) if t)
         cost.memory = _memory(cost.models, cost.textures, sizes)
         cells.append(cost)
 
@@ -147,8 +155,7 @@ def cell_costs(world, reader: PackReader, label_of) -> list[CellCost]:
         cell.memory_3x3 = _memory(models_3x3, textures_3x3, sizes)
         land = sizes.get(f"terrain/{x},{y}.gtr", 0)
         cell.memory_slot = (
-            cell.memory
-            + sizes.get(f"cells/ext/{x},{y}.gcl", 0)
+            sizes.get(f"cells/ext/{x},{y}.gcl", 0)
             + land
             + (SLOT_LAND_MESH if land else 0)
             + SLOT_TABLES

@@ -27,6 +27,9 @@ bool gamedata_from_pack(void);
  * arena is unchanged then). */
 void *gamedata_load(const char *name, Arena *arena, size_t *size_out);
 
+/* A file's size in bytes; 0 if it's missing. */
+u32 gamedata_size(const char *name);
+
 /* Where a file is in the pack, to read many files in pack order: FatFs
  * seeks forward from where it is, but backward from the start of the pack,
  * following the chain of clusters, so reading out of order is slow. 0 for

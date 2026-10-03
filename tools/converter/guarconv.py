@@ -1371,7 +1371,7 @@ def cmd_budget(args: argparse.Namespace) -> int:
         f"{sum(c.not_converted for c in cells)} not converted yet (creatures, NPCs, effects), "
         f"{sum(c.no_model for c in cells)} without a model (leveled lists, markers)"
     )
-    print("Not counted yet: the objects that aren't converted; terrain only in the slot line.")
+    print("Not counted yet: the objects that aren't converted.")
 
     def stats(title, values, fmt=str):
         print(
@@ -1380,8 +1380,8 @@ def cmd_budget(args: argparse.Namespace) -> int:
         )
 
     print("Per cell:")
-    stats("interior memory", [c.memory for c in interiors], human_size)
-    stats("exterior memory, 3x3 around it", [c.memory_3x3 for c in exteriors], human_size)
+    stats("interior models and textures", [c.memory for c in interiors], human_size)
+    stats("exterior 3x3 models and textures", [c.memory_3x3 for c in exteriors], human_size)
     stats("exterior cell's slot on the Wii", [c.memory_slot for c in exteriors], human_size)
     stats("draw calls", [c.draw_calls for c in cells])
     stats("exterior draw calls, 3x3", [c.draw_calls_3x3 for c in exteriors])
@@ -1397,17 +1397,17 @@ def cmd_budget(args: argparse.Namespace) -> int:
             )
 
     table(
-        "Heaviest interiors (memory):",
+        "Heaviest interiors (models and textures):",
         sorted(interiors, key=lambda c: -c.memory),
         lambda c: human_size(c.memory),
     )
     table(
-        "Heaviest exteriors (memory of the 3x3 around them):",
+        "Heaviest exteriors (models and textures of the 3x3 around them):",
         sorted(exteriors, key=lambda c: -c.memory_3x3),
         lambda c: human_size(c.memory_3x3),
     )
     table(
-        "Heaviest exteriors (one cell, its slot on the Wii):",
+        "Heaviest exteriors (one cell's slot on the Wii: its cell and land):",
         sorted(exteriors, key=lambda c: -c.memory_slot),
         lambda c: human_size(c.memory_slot),
     )
@@ -1416,6 +1416,14 @@ def cmd_budget(args: argparse.Namespace) -> int:
     print(f"Exterior cells over the Wii's {slot_mb} MB slot: {len(over_slot)}")
     for c in sorted(over_slot, key=lambda c: -c.memory_slot)[: args.top]:
         print(f"  {human_size(c.memory_slot):>9}  {c.label:<44} {c.command}")
+    over_cache = [c for c in cells if (c.memory_3x3 or c.memory) > budget.CACHE_SIZE]
+    cache_mb = budget.CACHE_SIZE // (1024 * 1024)
+    print(
+        f"Over the Wii's {cache_mb} MB asset cache (an interior, or the 3x3 around an "
+        f"exterior): {len(over_cache)}"
+    )
+    for c in sorted(over_cache, key=lambda c: -(c.memory_3x3 or c.memory))[: args.top]:
+        print(f"  {human_size(c.memory_3x3 or c.memory):>9}  {c.label:<44} {c.command}")
     table(
         "Most draw calls in one cell:",
         sorted(cells, key=lambda c: -c.draw_calls),
