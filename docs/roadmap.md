@@ -142,7 +142,8 @@ Everything here speeds up every later phase.
 - [x] **DDS → Wii textures** with mipmaps and a size cap: CMPR for opaque textures and cut-outs, RGB5A3 for smooth alpha. All 6,245 of the game's textures convert.
 - [ ] **Pack file writer** with an index. The pack records the load order it was built from. Today's per-texture `.gtx` files become entries in it.
   - [x] Writer and engine reader (`pack.py`, `core/pack.c`): hashed, sorted index; 32-byte-aligned files; records the profile and files; never half-written. `guarconv pack build` packs every static model and its textures; the viewer reads it.
-  - [ ] Cells, the merged world records, and the Morrowind.ini values go in as the engine needs them.
+  - [x] Cells (`cells.py`, `.gcl`): every cell's placed objects with precomputed matrices and bounding spheres, interior lighting, and door entrances, plus `pack/cells.txt`.
+  - [ ] The merged world records and the Morrowind.ini values go in as the engine needs them.
 - [ ] **Budget report:** per-cell memory sizes, flagging anything over budget.
   - [x] Measuring (`guarconv budget`): per cell, the memory of its models and textures (and for exteriors the 3x3 around it), draw calls, and triangles, from the pack; heaviest cells, and `--budget-mb` to flag cells over a limit.
   - [ ] Budgets set from those numbers, and terrain and actors counted once they convert.
@@ -156,9 +157,9 @@ Everything here speeds up every later phase.
 
 A good first step inside this phase: draw **one static model** (for example a barrel) with its texture and a fly camera, before a whole cell. *Started early, in Phase 2, as a model viewer page (`scene/modelviewer.c`), to check the `.gmd` format on GX. The barrel draws on a real Wii, with an orbit camera rather than a fly camera.*
 
-- [ ] Load and draw one interior cell (the Census and Excise Office in Seyda Neen) with a free-fly camera.
-- [ ] Basic TEV material setups, vertex lighting, fog.
-- [ ] View-frustum culling per object, using each model's bounding sphere (in the `.gmd` header). The grid test showed the GPU's cost follows the vertices drawn, and a 3x3 exterior holds about 262,000 triangles (median), of which a camera sees roughly a third.
+- [ ] Load and draw one interior cell (the Census and Excise Office in Seyda Neen) with a free-fly camera. *Built (`scene/cell.c`, `scene/cellview.c`, with `coc`/`coe`); works in Dolphin with a test cell; waiting for the real cell on hardware.*
+- [ ] Basic TEV material setups, vertex lighting, fog. *The cell's ambient and sunlight are in; point lights and fog aren't.*
+- [x] View-frustum culling per object, using each model's bounding sphere (in the `.gmd` header; the converter puts each placed object's sphere in the `.gcl`). The grid test showed the GPU's cost follows the vertices drawn, and a 3x3 exterior holds about 262,000 triangles (median), of which a camera sees roughly a third.
 - [ ] GPU-safe arena resets and cache flushing (Day one items).
 - [ ] **First debug render toggles:**
   - **Textures off:** set TEV to pass vertex color only. Easy.

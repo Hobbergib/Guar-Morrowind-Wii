@@ -12,9 +12,15 @@
  * model: video_end_frame() waits for the GPU, so the start of a frame is
  * safe.
  *
+ * Models that share an arena can share their textures through a
+ * TextureCache in the same arena: a cell loads each texture once, however
+ * many of its models use it.
+ *
  * Drawing:
- *   model_begin(projection, view);   once per frame, before any 2D drawing
- *   model_draw(&model, view, &pos); for each model (pos NULL: the origin)
+ *   model_set_lighting(...);          optional: the cell's light (default:
+ *                                     a fixed sun and grey ambient)
+ *   model_begin(projection, view);    once per frame, before any 2D drawing
+ *   model_draw(&model, view, world);  for each copy (world NULL: identity)
  *   model_end();                      restores state the 2D code expects
  *
  * Morrowind is Z-up, and so is world space here.
@@ -30,6 +36,15 @@
 
 typedef struct GmdHeader GmdHeader;
 typedef struct GmdBatch GmdBatch;
+typedef struct TextureCacheEntry TextureCacheEntry;
+
+typedef struct TextureCache {
+    TextureCacheEntry *entries;
+    int count, capacity;
+} TextureCache;
+
+/* Room for capacity textures, from the arena the models load into. */
+bool texture_cache_init(TextureCache *cache, Arena *arena, int capacity);
 
 typedef struct Model {
     u8 *file;
@@ -44,8 +59,9 @@ typedef struct Model {
 
 /* Loads a model ("meshes/o/barrel.gmd") and the textures it names, from
  * the pack or loose files (core/gamedata.h). Returns false, logging
- * why, if the model can't be used; missing textures are drawn untextured. */
-bool model_load(Model *model, const char *relative, Arena *arena);
+ * why, if the model can't be used; missing textures are drawn untextured.
+ * cache (or NULL) shares textures with models loaded before it. */
+bool model_load(Model *model, const char *relative, Arena *arena, TextureCache *cache);
 
 int model_batch_count(const Model *model);
 int model_texture_count(const Model *model);
@@ -54,9 +70,23 @@ u32 model_triangle_count(const Model *model);
 /* The model's bounding sphere, in its own space. */
 void model_bounds(const Model *model, guVector *center, f32 *radius);
 
+/* The light for the next model_begin(): ambient, plus one directional light
+ * of the given color shining from the direction toward_light (world space). */
+void model_set_lighting(GXColor ambient, GXColor light, guVector toward_light);
+void model_reset_lighting(void);
+
 void model_begin(Mtx44 projection, Mtx view);
-/* Draws the model with its origin at position (NULL: the world origin). */
-void model_draw(const Model *model, Mtx view, const guVector *position);
+/* Draws the model placed by world (rotation, uniform scale, translation;
+ * NULL: as it is). */
+void model_draw(const Model *model, Mtx view, Mtx world);
+
+/* Scenes draw in two passes: everything that writes depth (opaque and
+ * alpha-tested batches) first, then the purely blended batches, so glass
+ * and effects blend over every solid object, not just their own model's. */
+typedef enum ModelPass { MODEL_PASS_ALL, MODEL_PASS_SOLID, MODEL_PASS_BLENDED } ModelPass;
+void model_draw_pass(const Model *model, Mtx view, Mtx world, ModelPass pass);
+/* True when the model has batches in that pass. */
+bool model_has_pass(const Model *model, ModelPass pass);
 void model_end(void);
 
 /* Display lists called since the last call, which resets the count. The

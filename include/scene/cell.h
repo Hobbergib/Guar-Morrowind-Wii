@@ -1,0 +1,70 @@
+/*
+ * cell.h - one cell's placed objects (.gcl, docs/formats.md), loaded and drawn.
+ *
+ * The converter groups a cell's objects by model and precomputes each one's
+ * world matrix and bounding sphere. Loading reads the cell file and every
+ * model it uses, sharing textures between them; drawing skips objects
+ * outside the camera's view (frustum culling) and draws each model's
+ * copies in a row.
+ *
+ * Memory: everything lives in the arena passed to cell_load(): the cell
+ * file, the models, their textures (each loaded once), and the tables.
+ * Reset the arena to unload the cell, only while the GPU is idle (the start
+ * of a frame).
+ */
+#ifndef GUAR_SCENE_CELL_H
+#define GUAR_SCENE_CELL_H
+
+#include <gccore.h>
+
+#include "core/arena.h"
+#include "scene/model.h"
+
+typedef struct GclHeader GclHeader;
+typedef struct GclModel GclModel;
+typedef struct GclRef GclRef;
+
+typedef struct Cell {
+    u8 *file;
+    size_t file_size;
+    const GclHeader *header;
+    const GclModel *model_table;
+    const GclRef *refs;
+    Model *models;    /* one per model_table entry */
+    u8 *model_loaded; /* false: its copies aren't drawn */
+    int model_count;
+    int models_failed;
+    int missing_textures;
+    u32 ref_count;
+} Cell;
+
+/* What the camera can see: a perspective view, in view space. */
+typedef struct Frustum {
+    f32 tan_half_x, tan_half_y; /* half the field of view, as tangents */
+    f32 near, far;
+} Frustum;
+
+typedef struct CellDrawStats {
+    u32 drawn, culled; /* placed objects */
+    u32 triangles;
+} CellDrawStats;
+
+/* Loads a cell ("cells/int/seyda neen, census and excise office.gcl") and
+ * its models. Returns false, logging why, if the cell file can't be used;
+ * models that fail to load are logged and left out. */
+bool cell_load(Cell *cell, const char *pack_name, Arena *arena);
+
+bool cell_is_interior(const Cell *cell);
+
+/* Where to start: a door's destination for interiors, or the middle of
+ * the objects. yaw: radians, 0 looks along +Y, turning clockwise. */
+void cell_start(const Cell *cell, guVector *position, f32 *yaw);
+
+/* The cell's ambient and directional light, as OpenMW sets them for
+ * interiors. False when the cell has none of its own (exteriors). */
+bool cell_lighting(const Cell *cell, GXColor *ambient, GXColor *light, guVector *toward_light);
+
+/* Draws the visible objects. Call between model_begin() and model_end(). */
+void cell_draw(const Cell *cell, Mtx view, const Frustum *frustum, CellDrawStats *stats);
+
+#endif

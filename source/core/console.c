@@ -269,7 +269,9 @@ void console_reset(void)
     console_add_command("clear", "clear             clear the output", cmd_clear);
 }
 
-/* Splits a line into words in place. Returns the word count. */
+/* Splits a line into words in place. A word in double quotes may contain
+ * spaces (coc "Seyda Neen, Census and Excise Office"). Returns the word
+ * count. */
 static int split(char *line, char **argv)
 {
     int argc = 0;
@@ -279,9 +281,15 @@ static int split(char *line, char **argv)
             p++;
         if (*p == '\0')
             break;
-        argv[argc++] = p;
-        while (*p && *p != ' ' && *p != '\t')
-            p++;
+        if (*p == '"') {
+            argv[argc++] = ++p;
+            while (*p && *p != '"')
+                p++;
+        } else {
+            argv[argc++] = p;
+            while (*p && *p != ' ' && *p != '\t')
+                p++;
+        }
         if (*p)
             *p++ = '\0';
     }

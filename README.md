@@ -262,11 +262,26 @@ The bottom of the test scene shows which device is in use. In Dolphin the SD car
 
 Dolphin can emulate a USB keyboard (Config > Wii > Connect USB Keyboard), but only its Windows version reads the keys. On Linux, use a real Wii.
 
+### Cells
+
+With a pack built (see "Model viewer" below for the commands), the game opens on a **cell**: the Census and Excise Office in Seyda Neen, where the game starts, with every placed object the converter handles so far. Fly around it:
+
+| Input | GameCube | Wii Remote (+ Nunchuk) | Classic |
+|---|---|---|---|
+| Move | Control stick or D-pad | D-pad, or the Nunchuk stick | Left stick or D-pad |
+| Look | C-stick | Point toward the screen edges | Right stick |
+| Up / down | R / L | 2 / 1 | ZR / ZL |
+| Faster | Hold A | Hold A | Hold A |
+
+With a USB keyboard, the console goes elsewhere: `coc "Balmora, Guild of Mages"` (any interior; part of the name works too: `coc guild of mages`), `coe -2 -9` (an exterior cell's objects, floating: there's no terrain yet), and `cells guild` lists interiors with "guild" in their names. **Start** or **+** goes on to the model viewer and the input test page.
+
+Not drawn yet: terrain, creatures and people, particles and other effects, sky and water. The lighting is the cell's ambient and sunlight; lamps don't light anything yet.
+
 ### Model viewer
 
 The second page of the test scene draws Morrowind models converted on your PC. Your game's files never go into the repository: you convert them yourself, into `converted/` (which git ignores), and copy them to the SD card or USB drive.
 
-**Every model in the game**, as one pack file (about 215 MB; a minute or two to build):
+**Every model and cell in the game**, as one pack file (under 200 MB; a minute or two to build):
 
 ```sh
 cd ~/Morrowind-Wii
@@ -274,7 +289,7 @@ python3 tools/converter/guarconv.py pack build
 make sddata
 ```
 
-`pack build` writes `converted/data/guar.pak` with every static model and the textures they use; `make sddata` copies `converted/data` to `guar/data` on the mounted SD card (add `SD=/run/media/$USER/WIIUSB` for a USB drive). When the pack is there, the viewer uses it and ignores loose files.
+`pack build` writes `converted/data/guar.pak` with every static model, the textures they use, and every cell's placed objects; `make sddata` copies `converted/data` to `guar/data` on the mounted SD card (add `SD=/run/media/$USER/WIIUSB` for a USB drive). When the pack is there, the viewer uses it and ignores loose files.
 
 **A few models**, as loose files (handy for quick tests):
 
@@ -289,7 +304,7 @@ make sddata
 python3 tools/converter/guarconv.py mesh preview converted/data/meshes/o/contain_barrel_01.gmd converted/barrel.png
 ```
 
-When `guar/data/models.txt` exists, the game opens on the viewer. **Start** (GameCube) or **+** switches between it and the input test page.
+When there's a pack with cells, the game opens on a cell; otherwise, when there are models, on the viewer. **Start** (GameCube) or **+** steps through the pages.
 
 | Input | GameCube | Wii Remote (+ Nunchuk) | Classic |
 |---|---|---|---|

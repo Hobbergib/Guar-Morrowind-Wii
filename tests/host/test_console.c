@@ -304,8 +304,34 @@ static void test_input_limit_and_wrapping(void)
     CHECK(console_output_end() == console_output_count(), "page down returns");
 }
 
+static char s_args[4][64];
+static int s_argc;
+
+static void record_args(int argc, char **argv)
+{
+    s_argc = argc;
+    for (int i = 0; i < argc && i < 4; i++)
+        snprintf(s_args[i], sizeof s_args[i], "%s", argv[i]);
+}
+
+static void test_quoted_arguments(void)
+{
+    setup();
+    console_add_command("coc", "coc <cell>", record_args);
+    console_run("coc \"Seyda Neen, Census and Excise Office\"");
+    CHECK(s_argc == 2, "a quoted argument is one word (%d words)", s_argc);
+    CHECK(strcmp(s_args[1], "Seyda Neen, Census and Excise Office") == 0, "got \"%s\"", s_args[1]);
+    console_run("coc \"Vivec\" next");
+    CHECK(s_argc == 3 && strcmp(s_args[1], "Vivec") == 0 && strcmp(s_args[2], "next") == 0,
+          "words after a quoted one (%d: %s, %s)", s_argc, s_args[1], s_args[2]);
+    console_run("coc \"unterminated quote");
+    CHECK(s_argc == 2 && strcmp(s_args[1], "unterminated quote") == 0,
+          "an open quote runs to the end: %s", s_args[1]);
+}
+
 int main(void)
 {
+    test_quoted_arguments();
     test_registry();
     test_registry_full();
     test_set_and_get();

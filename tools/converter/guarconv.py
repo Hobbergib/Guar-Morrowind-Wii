@@ -35,6 +35,7 @@ from pathlib import Path, PureWindowsPath
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import budget  # noqa: E402
+import cells  # noqa: E402
 import ini  # noqa: E402
 from bsa import BsaArchive, BsaError, normalize_name  # noqa: E402
 from esm import (  # noqa: E402
@@ -64,7 +65,14 @@ from nif import (  # noqa: E402
     texture_names,
     triangle_count,
 )
-from pack import INFO_NAME, MODELS_NAME, PackError, PackReader, PackWriter  # noqa: E402
+from pack import (  # noqa: E402
+    INFO_NAME,
+    MODELS_NAME,
+    PackError,
+    PackReader,
+    PackWriter,
+    normalize,
+)
 from profiles import (  # noqa: E402
     ProfileError,
     Resolved,
@@ -1134,6 +1142,7 @@ def cmd_pack_build(args: argparse.Namespace) -> int:
     start = time.time()
     writer = PackWriter()
     model_list: list[str] = []
+    bounds: dict[str, tuple] = {}  # model pack name -> bounding sphere, for the cells
     textures: dict[str, str] = {}  # output .gtx path -> game file
     missing: dict[str, str] = {}  # texture name -> a model that names it
     not_dds: dict[str, str] = {}
@@ -1155,6 +1164,7 @@ def cmd_pack_build(args: argparse.Namespace) -> int:
             rel = gtx_path(r["name"])[: -len(".gtx")] + ".gmd"
             writer.add(rel, r["gmd"])
             model_list.append(rel)
+            bounds[normalize(rel)] = cells.model_bounds(r["gmd"])
             for tex in r["missing"]:
                 missing.setdefault(tex, r["name"])
             for out_name, source in r["sources"].items():
@@ -1179,6 +1189,14 @@ def cmd_pack_build(args: argparse.Namespace) -> int:
         print(f"error: {len(errors)} files failed; no pack written", file=sys.stderr)
         return 1
 
+    # Cells: the placed objects whose models are in the pack.
+    world = merge([ContentFile.load(p) for p in resolved.content])
+    cell_files = [c for c in cells.build_cells(world, bounds) if c.models]
+    for c in cell_files:
+        writer.add(c.pack_name, c.data)
+    writer.add(cells.CELLS_LIST_NAME, cells.cells_list(cell_files))
+    placed = sum(len(p) for c in cell_files for p in c.models.values())
+
     model_list.sort()
     info = [
         "Guar pack",
@@ -1190,6 +1208,7 @@ def cmd_pack_build(args: argparse.Namespace) -> int:
         *(f"data: {d}" for d in resolved.data_dirs[1:]),
         f"models: {len(model_list)}",
         f"textures: {len(textures)}",
+        f"cells: {len(cell_files)}",
         "",
     ]
     writer.add(INFO_NAME, "\n".join(info).encode("utf-8"))
@@ -1203,6 +1222,12 @@ def cmd_pack_build(args: argparse.Namespace) -> int:
         f"{human_size(out.stat().st_size)} in {elapsed:.0f} s"
     )
     print(f"  models with nothing to draw yet (skinned, particles): {empty}")
+    interiors = sum(c.interior for c in cell_files)
+    print(
+        f"  cells: {interiors} interiors and {len(cell_files) - interiors} exteriors, "
+        f"{placed} placed objects; {sum(c.skipped for c in cell_files)} more wait for "
+        "their models to convert (creatures, NPCs, effects)"
+    )
     if missing:
         print(f"  textures named by models but missing from the game: {len(missing)}")
     for source in sorted(not_dds.values())[:10]:

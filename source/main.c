@@ -21,8 +21,9 @@
  *     build, storage, arenas, draw calls, frame times, and the frame-time bar
  *   - the debug console (core/console.h) over the top of the screen when
  *     opened with ` or F1 on a USB keyboard
- * A second page shows converted models (scene/modelviewer.h); it opens first
- * when data/models.txt lists any. Start (GameCube) or + switches pages.
+ * Two more pages: a cell to fly through (scene/cellview.h), which opens
+ * first when the pack has cells, and the model viewer (scene/modelviewer.h).
+ * Start (GameCube) or + steps through the pages that have something to show.
  * Exit: HOME on a Wii Remote/Classic, or Start+Z on a GameCube controller.
  */
 #include <malloc.h>
@@ -49,6 +50,7 @@
 #include "gfx/video.h"
 #include "input/input.h"
 #include "input/keyboard.h"
+#include "scene/cellview.h"
 #include "scene/modelviewer.h"
 
 #define FRAME_ARENA_SIZE (256 * 1024)
@@ -265,6 +267,35 @@ static void draw_look_indicator(void)
     draw2d_rect(x + (box - dot) * 0.5f + dx, y + (box - dot) * 0.5f + dy, dot, dot, k_attack);
 }
 
+/* The pages Start or + steps through, skipping those with nothing to show. */
+typedef enum Page { PAGE_CELL, PAGE_VIEWER, PAGE_INPUT, PAGE_COUNT } Page;
+
+static bool page_available(Page page)
+{
+    switch (page) {
+    case PAGE_CELL: return cellview_has_cells();
+    case PAGE_VIEWER: return modelviewer_has_models();
+    default: return true;
+    }
+}
+
+static Page next_page(Page page)
+{
+    do
+        page = (Page)((page + 1) % PAGE_COUNT);
+    while (!page_available(page));
+    return page;
+}
+
+static const char *page_name(Page page)
+{
+    switch (page) {
+    case PAGE_CELL: return "cell";
+    case PAGE_VIEWER: return "model viewer";
+    default: return "input test page";
+    }
+}
+
 int main(int argc, char **argv)
 {
     (void)argc;
@@ -287,6 +318,7 @@ int main(int argc, char **argv)
     keyboard_init();
     debugoverlay_init();
     modelviewer_init();
+    cellview_init();
     settingsfile_load(); /* after every module has registered its settings */
     log_flush();
     frametime_init(video_refresh_hz());
@@ -296,7 +328,10 @@ int main(int argc, char **argv)
     arena_init(&frame_arena, "frame", memalign(32, FRAME_ARENA_SIZE), FRAME_ARENA_SIZE);
     debugoverlay_track_arena(&frame_arena);
     debugoverlay_track_arena(modelviewer_arena());
-    bool viewer_page = modelviewer_has_models();
+    debugoverlay_track_arena(cellview_arena());
+    Page page = cellview_has_cells()       ? PAGE_CELL
+                : modelviewer_has_models() ? PAGE_VIEWER
+                                           : PAGE_INPUT;
 
     f32 px = UI_WIDTH * 0.5f, py = UI_HEIGHT * 0.5f;
     const f32 player_size = 40.0f, speed = 5.0f;
@@ -314,9 +349,11 @@ int main(int argc, char **argv)
         if (input_pressed(ACTION_SYSTEM_EXIT))
             break;
         if (input_pressed(ACTION_MENU))
-            viewer_page = !viewer_page;
-        if (viewer_page)
+            page = next_page(page);
+        if (page == PAGE_VIEWER)
             modelviewer_update();
+        if (page == PAGE_CELL)
+            cellview_update();
 
         update_motion_peak();
 
@@ -344,13 +381,19 @@ int main(int argc, char **argv)
             py = max_y;
 
         video_begin_frame();
-        if (viewer_page) {
-            modelviewer_draw_3d();
+        if (page != PAGE_INPUT) {
+            if (page == PAGE_CELL)
+                cellview_draw_3d();
+            else
+                modelviewer_draw_3d();
             draw2d_begin();
-            modelviewer_draw_2d(TEXT_X, UI_SAFE_Y + 16.0f);
+            if (page == PAGE_CELL)
+                cellview_draw_2d(TEXT_X, UI_SAFE_Y + 16.0f);
+            else
+                modelviewer_draw_2d(TEXT_X, UI_SAFE_Y + 16.0f);
             f32 top = debugoverlay_draw(TEXT_X, PERFBAR_Y + 14.0f);
-            debugtext_draw(TEXT_X, top - 14.0f, 1, k_text_dim,
-                           "Start or +: input test page   Exit: HOME or Start+Z");
+            debugtext_printf(TEXT_X, top - 14.0f, 1, k_text_dim,
+                             "Start or +: %s   Exit: HOME or Start+Z", page_name(next_page(page)));
             draw_pointer();
             consoleview_draw();
             video_end_frame();
@@ -367,8 +410,8 @@ int main(int argc, char **argv)
         draw_status(&last_attack);
         draw_look_indicator();
         f32 overlay_top = debugoverlay_draw(TEXT_X, PERFBAR_Y + 14.0f);
-        debugtext_draw(TEXT_X, overlay_top - 14.0f, 1, k_text_dim,
-                       "Start or +: model viewer   Exit: HOME or Start+Z");
+        debugtext_printf(TEXT_X, overlay_top - 14.0f, 1, k_text_dim,
+                         "Start or +: %s   Exit: HOME or Start+Z", page_name(next_page(page)));
         draw_attack_flash(&last_attack, attack_flash);
 
         draw2d_rect(px, py, player_size, player_size,

@@ -100,6 +100,47 @@ Each batch's list is a series of `GX_TRIANGLESTRIP` commands (byte `0x9A`: strip
 
 Before `GX_CallDispList`, set the vertex descriptor to match the batch (`GX_SetVtxDesc(GX_VA_POS, GX_INDEX16)` and so on; `GX_NONE` for attributes the batch lacks), the arrays with `GX_SetArray`, and `GX_VTXFMT2`'s attribute formats.
 
+## `.gcl`: cell
+
+Written by `guarconv pack build` (`tools/converter/cells.py`); read by `scene/cell.c`. One cell's placed objects, ready to draw: every object whose model is in the pack, with its world matrix and bounding sphere worked out by the converter, grouped by model. Big-endian; offsets count from the start of the file. In the pack as `cells/int/<name>.gcl` (the name as in the game, lowercased) and `cells/ext/<x>,<y>.gcl`; cells with nothing to draw aren't written.
+
+### Header (96 bytes)
+
+| Offset | Size | Field |
+|---|---|---|
+| 0 | 4 | Magic `GCEL` |
+| 4 | 2 | Version: 1 |
+| 6 | 2 | Flags: 1 interior, 2 the start is a door's destination, 4 has its own lighting |
+| 8 | 4 | Number of models |
+| 12 | 4 | Number of placed objects |
+| 16 | 4 | Model table offset (96: right after the header) |
+| 20 | 4 | Placed objects' offset (a multiple of 32) |
+| 24 | 4 | Ambient light, RGBA8 (from AMBI; dark interiors brightened to OpenMW's minimum interior brightness, 0.08) |
+| 28 | 4 | Sunlight (directional light), RGBA8 |
+| 32 | 4 | Fog color, RGBA8 |
+| 36 | 4 | Fog density, f32 |
+| 40 | 12 | Bounds of all the objects' spheres: minimum x, y, z (f32) |
+| 52 | 12 | Maximum x, y, z |
+| 64 | 12 | Start position (f32): where a door into this interior puts the player (their feet), else the middle of the bounds |
+| 76 | 4 | Start direction: rotation about Z in radians (0 faces +Y, clockwise) |
+| 80 | 16 | Reserved, zero |
+
+### Model table (16 bytes per model)
+
+The offset of the model's pack name (NUL-terminated, after the table, like `meshes/o/contain_barrel_01.gmd`), the index of its first placed object, how many it has, and a reserved u32. A model's objects are consecutive, so the engine draws each model's copies in a row.
+
+### Placed objects (64 bytes each)
+
+| Offset | Size | Field |
+|---|---|---|
+| 0 | 48 | World matrix: 3 rows of 4 f32, a GX `Mtx` (rotation × scale in the first three columns, translation in the fourth) |
+| 48 | 12 | Bounding sphere center, world space (f32) |
+| 60 | 4 | Bounding sphere radius (f32) |
+
+The rotation is OpenMW's (`Misc::Convert::makeOsgQuat`): about Z, then Y, then X, each by the negated angle from the reference's `DATA`; creatures and NPCs only turn about Z. The scale is the reference's `XSCL`. The engine puts this matrix between the view and the model's own center-and-scale matrix, and divides the scale out for the normal matrix.
+
+**`pack/cells.txt`** lists the cells: one per line, `int` or `ext`, a tab, the pack name, a tab, and the cell's name (interiors, as the console's `coc` takes it) or `x,y`. Names keep the game's bytes (Windows-1252).
+
 ## `.pak`: pack
 
 Written by `guarconv pack build` (`tools/converter/pack.py`); read by `core/pack.c`. Every converted file in one file, so the Wii doesn't search FAT folders or make many small reads. The engine reads the header and index once, then finds any file with a binary search and reads it with one seek.
@@ -128,5 +169,6 @@ Written by `guarconv pack build` (`tools/converter/pack.py`); read by `core/pack
 
 - `pack/info.txt`: what built the pack: date, converter version, profile, content files, archives, and counts. The console command `pack` shows it.
 - `pack/models.txt`: every model in the pack, one per line, for the model viewer.
+- `pack/cells.txt`: every cell in the pack (see `.gcl` above).
 
 The converter writes `<name>.tmp` and renames it only when the pack is complete, so a failed build leaves no half-written pack.

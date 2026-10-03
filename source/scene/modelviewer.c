@@ -120,7 +120,7 @@ static void load_wanted(void)
     /* Safe: video_end_frame() waited for the GPU to finish the last frame. */
     arena_reset(&s_arena);
     u64 start = gettime();
-    s_loaded = model_load(&s_model, s_models[s_current], &s_arena);
+    s_loaded = model_load(&s_model, s_models[s_current], &s_arena, NULL);
     s_load_ms = ticks_to_microsecs(gettime() - start) / 1000.0f;
     if (s_loaded)
         log_info("viewer", "%s: %d batches, %u triangles, %u KB, loaded in %.0f ms",
@@ -189,12 +189,14 @@ void modelviewer_draw_3d(void)
     Mtx44 projection;
     guPerspective(projection, 50.0f, aspect, near, dist + radius * 2.0f);
 
+    model_reset_lighting();
     model_begin(projection, view);
     f32 first = -0.5f * spacing * (f32)(s_grid - 1);
     for (int gy = 0; gy < s_grid; gy++) {
         for (int gx = 0; gx < s_grid; gx++) {
-            guVector at = { first + spacing * (f32)gx, first + spacing * (f32)gy, 0.0f };
-            model_draw(&s_model, view, &at);
+            Mtx at;
+            guMtxTrans(at, first + spacing * (f32)gx, first + spacing * (f32)gy, 0.0f);
+            model_draw(&s_model, view, at);
         }
     }
     model_end();

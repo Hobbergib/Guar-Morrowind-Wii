@@ -1,3 +1,4 @@
+#include <math.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -26,10 +27,15 @@
 
 #define NO_TEXTURE 0xFFFF
 
-/* Lighting for now: a fixed sun from above and the front right, plus
- * ambient. Real lighting comes with cells (Phase 3). */
-static const GXColor k_light = { 190, 190, 190, 255 };
-#define AMBIENT 96
+/* Default lighting: a fixed sun from above and the front right, plus grey
+ * ambient. Cells set their own (model_set_lighting). */
+static const GXColor k_default_light = { 190, 190, 190, 255 };
+static const GXColor k_default_ambient = { 96, 96, 96, 255 };
+static const guVector k_default_toward_light = { 0.4f, -0.6f, 0.7f };
+
+static GXColor s_light = k_default_light;
+static GXColor s_ambient = k_default_ambient;
+static guVector s_toward_light = k_default_toward_light;
 
 /* The file layout, big-endian like the Wii, so these overlay the file. */
 struct GmdHeader {
@@ -65,6 +71,13 @@ struct GmdBatch {
     u8 reserved[3];
 };
 
+struct TextureCacheEntry {
+    const u8 *name; /* length byte, then the name, inside a model file */
+    GXTexObj obj;
+    u8 loaded;
+    u8 repeats;
+};
+
 _Static_assert(sizeof(struct GmdHeader) == 64, "the .gmd header is 64 bytes");
 _Static_assert(sizeof(struct GmdBatch) == 32, "a .gmd batch entry is 32 bytes");
 
@@ -81,7 +94,25 @@ static bool in_file(const Model *m, u32 offset, u32 size)
     return offset <= m->file_size && size <= m->file_size - offset;
 }
 
-bool model_load(Model *m, const char *relative, Arena *arena)
+bool texture_cache_init(TextureCache *cache, Arena *arena, int capacity)
+{
+    cache->count = 0;
+    cache->entries = arena_alloc(arena, sizeof(TextureCacheEntry) * (size_t)capacity, 32);
+    cache->capacity = cache->entries ? capacity : 0;
+    return cache->entries != NULL;
+}
+
+static TextureCacheEntry *cache_find(TextureCache *cache, const u8 *name)
+{
+    for (int i = 0; cache && i < cache->count; i++) {
+        const u8 *other = cache->entries[i].name;
+        if (other[0] == name[0] && memcmp(other + 1, name + 1, name[0]) == 0)
+            return &cache->entries[i];
+    }
+    return NULL;
+}
+
+bool model_load(Model *m, const char *relative, Arena *arena, TextureCache *cache)
 {
     memset(m, 0, sizeof *m);
     m->file = gamedata_load(relative, arena, &m->file_size);
@@ -125,11 +156,23 @@ bool model_load(Model *m, const char *relative, Arena *arena)
     for (int i = 0; i < count; i++) {
         if (pos >= m->file_size || !in_file(m, pos + 1, m->file[pos]))
             return fail(relative, "damaged (texture names run past the end)");
+        const u8 *entry_name = m->file + pos;
         char name[256];
         u8 len = m->file[pos];
         memcpy(name, m->file + pos + 1, len);
         name[len] = '\0';
         pos += 1 + len;
+
+        /* Already loaded for another model: share its data. The texture
+         * object is copied, since drawing changes its wrap mode. */
+        TextureCacheEntry *shared = cache_find(cache, entry_name);
+        if (shared) {
+            m->textures[i] = shared->obj;
+            m->texture_loaded[i] = shared->loaded;
+            m->texture_repeats[i] = shared->repeats;
+            m->missing_textures += !shared->loaded;
+            continue;
+        }
 
         size_t size = 0;
         void *data = gamedata_load(name, arena, &size);
@@ -140,6 +183,13 @@ bool model_load(Model *m, const char *relative, Arena *arena)
             m->missing_textures++;
             log_warn("model", "%s: texture %s %s", relative, name,
                      data ? "isn't a valid .gtx file" : "is missing");
+        }
+        if (cache && cache->count < cache->capacity) {
+            TextureCacheEntry *e = &cache->entries[cache->count++];
+            e->name = entry_name;
+            e->obj = m->textures[i];
+            e->loaded = m->texture_loaded[i];
+            e->repeats = m->texture_repeats[i];
         }
     }
 
@@ -176,6 +226,18 @@ void model_bounds(const Model *m, guVector *center, f32 *radius)
     *radius = h->radius > 0.0f ? h->radius : 1.0f;
 }
 
+void model_set_lighting(GXColor ambient, GXColor light, guVector toward_light)
+{
+    s_ambient = ambient;
+    s_light = light;
+    s_toward_light = toward_light;
+}
+
+void model_reset_lighting(void)
+{
+    model_set_lighting(k_default_ambient, k_default_light, k_default_toward_light);
+}
+
 void model_begin(Mtx44 projection, Mtx view)
 {
     GX_LoadProjectionMtx(projection, GX_PERSPECTIVE);
@@ -187,12 +249,12 @@ void model_begin(Mtx44 projection, Mtx view)
 
     /* The light is far away along a fixed direction, so it acts like the
      * sun. GX wants its position in view space. */
-    guVector dir = { 0.4f, -0.6f, 0.7f }, view_dir;
+    guVector dir = s_toward_light, view_dir;
     guVecNormalize(&dir);
     guVecMultiplySR(view, &dir, &view_dir);
     GXLightObj light;
     GX_InitLightPos(&light, view_dir.x * 100000.0f, view_dir.y * 100000.0f, view_dir.z * 100000.0f);
-    GX_InitLightColor(&light, k_light);
+    GX_InitLightColor(&light, s_light);
     GX_LoadLightObj(&light, GX_LIGHT0);
 
     GX_SetNumChans(1);
@@ -257,8 +319,9 @@ static void setup_batch(const Model *m, const GmdBatch *b)
      * don't depend on lights, so they join the ambient. Emissive vertex
      * colors are shown unlit. */
     bool emissive_vertex = vertex_color && b->vertex_colors == VERTEX_COLOR_EMISSIVE;
-    GXColor ambient = { add_clamped(AMBIENT, b->emissive[0]), add_clamped(AMBIENT, b->emissive[1]),
-                        add_clamped(AMBIENT, b->emissive[2]), 255 };
+    GXColor ambient = { add_clamped(s_ambient.r, b->emissive[0]),
+                        add_clamped(s_ambient.g, b->emissive[1]),
+                        add_clamped(s_ambient.b, b->emissive[2]), 255 };
     GXColor material = { b->diffuse[0], b->diffuse[1], b->diffuse[2], b->diffuse[3] };
     GX_SetChanCtrl(GX_COLOR0, (lit && !emissive_vertex) ? GX_ENABLE : GX_DISABLE, GX_SRC_REG,
                    mat_src, GX_LIGHT0, GX_DF_CLAMP, GX_AF_NONE);
@@ -318,22 +381,64 @@ static void setup_batch(const Model *m, const GmdBatch *b)
     GX_SetCullMode((b->render_flags & RENDER_TWO_SIDED) ? GX_CULL_NONE : GX_CULL_FRONT);
 }
 
-void model_draw(const Model *m, Mtx view, const guVector *position)
+static bool in_pass(const GmdBatch *b, ModelPass pass)
+{
+    if (pass == MODEL_PASS_ALL)
+        return true;
+    bool late = (b->alpha_flags & ALPHA_BLEND) && !(b->alpha_flags & ALPHA_TEST);
+    return late == (pass == MODEL_PASS_BLENDED);
+}
+
+bool model_has_pass(const Model *m, ModelPass pass)
+{
+    for (int i = 0; i < model_batch_count(m); i++)
+        if (in_pass(&m->batches[i], pass))
+            return true;
+    return false;
+}
+
+void model_draw(const Model *m, Mtx view, Mtx world)
+{
+    model_draw_pass(m, view, world, MODEL_PASS_ALL);
+}
+
+void model_draw_pass(const Model *m, Mtx view, Mtx world, ModelPass pass)
 {
     const GmdHeader *h = m->header;
-    if (!h)
+    if (!h || (pass != MODEL_PASS_ALL && !model_has_pass(m, pass)))
         return;
 
     /* Positions are stored as center + scale x (16-bit value). */
-    Mtx model, modelview;
-    guMtxScale(model, h->scale, h->scale, h->scale);
-    model[0][3] = h->center[0] + (position ? position->x : 0.0f);
-    model[1][3] = h->center[1] + (position ? position->y : 0.0f);
-    model[2][3] = h->center[2] + (position ? position->z : 0.0f);
-    guMtxConcat(view, model, modelview);
+    Mtx local, placed, modelview;
+    guMtxScale(local, h->scale, h->scale, h->scale);
+    local[0][3] = h->center[0];
+    local[1][3] = h->center[1];
+    local[2][3] = h->center[2];
+    if (world)
+        guMtxConcat(world, local, placed);
+    else
+        guMtxCopy(local, placed);
+    guMtxConcat(view, placed, modelview);
     GX_LoadPosMtxImm(modelview, GX_PNMTX0);
-    /* Normals are stored unscaled, in model space: only the view turns them. */
-    GX_LoadNrmMtxImm(view, GX_PNMTX0);
+
+    /* Normals are stored unscaled, in model space, so they only turn: by
+     * the world's rotation (its scale divided out, as GX doesn't
+     * renormalize) and the view's. */
+    if (world) {
+        f32 scale = sqrtf(world[0][0] * world[0][0] + world[1][0] * world[1][0] +
+                          world[2][0] * world[2][0]);
+        f32 inv = scale > 1e-6f ? 1.0f / scale : 1.0f;
+        Mtx rotation, normal;
+        for (int r = 0; r < 3; r++) {
+            for (int c = 0; c < 3; c++)
+                rotation[r][c] = world[r][c] * inv;
+            rotation[r][3] = 0.0f;
+        }
+        guMtxConcat(view, rotation, normal);
+        GX_LoadNrmMtxImm(normal, GX_PNMTX0);
+    } else {
+        GX_LoadNrmMtxImm(view, GX_PNMTX0);
+    }
 
     GX_SetArray(GX_VA_POS, m->file + h->positions_offset, 6);
     if (h->normals_count)
@@ -345,6 +450,8 @@ void model_draw(const Model *m, Mtx view, const guVector *position)
 
     for (int i = 0; i < h->batch_count; i++) {
         const GmdBatch *b = &m->batches[i];
+        if (!in_pass(b, pass))
+            continue;
         setup_batch(m, b);
         GX_CallDispList(m->file + b->list_offset, b->list_size);
         s_draw_calls++;

@@ -14,6 +14,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import guarconv  # noqa: E402
 import pack  # noqa: E402
+from esm import Header, write_content_file  # noqa: E402
 from pack import (  # noqa: E402
     HEADER_SIZE,
     INDEX_ENTRY,
@@ -103,7 +104,7 @@ class BuildTest(unittest.TestCase):
             data = Path(tmp) / "Data Files"
             (data / "meshes" / "o").mkdir(parents=True)
             (data / "textures").mkdir()
-            (data / "Morrowind.esm").write_bytes(b"")
+            write_content_file(data / "Morrowind.esm", Header(), [])
             (data / "meshes" / "o" / "barrel.nif").write_bytes(barrel())
             pixels = bytes([0, 0, 255, 255]) * 64
             (data / "textures" / "tx_barrel_01.dds").write_bytes(dds(8, 8, None, [pixels]))
@@ -124,7 +125,7 @@ class BuildTest(unittest.TestCase):
             with contextlib.redirect_stdout(report):
                 guarconv.main(["pack", "info", str(out)])
                 guarconv.main(["pack", "list", str(out), "barrel"])
-            self.assertIn("4 files", report.getvalue())
+            self.assertIn("5 files", report.getvalue())  # with pack/cells.txt (empty)
             self.assertIn("meshes/o/barrel.gmd", report.getvalue())
 
 
