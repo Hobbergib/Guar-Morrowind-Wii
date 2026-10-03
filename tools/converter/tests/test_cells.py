@@ -168,8 +168,9 @@ class PackCellsTest(unittest.TestCase):
             "ext\tcells/ext/-2,-9.gcl\t-2,-9\n"
             "int\tcells/int/seyda neen, shop.gcl\tSeyda Neen, Shop\n",
         )
-        self.assertIn(
-            "cells: 1 interiors and 1 exteriors, 3 placed objects; 1 more", self.out.getvalue()
+        self.assertRegex(
+            self.out.getvalue(),
+            r"cells: 1 interiors and 1 exteriors, 3 placed objects, in \d+ s; 1 more",
         )
 
     def test_refs_32_byte_aligned(self):

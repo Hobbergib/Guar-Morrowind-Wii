@@ -80,32 +80,23 @@ def rotation_matrix(rot: tuple[float, float, float], actor: bool) -> list[list[f
     -Z, then -Y, then -X, as a matrix for column vectors. Actors only turn
     about Z (makeActorOsgQuat)."""
     rx, ry, rz = (0.0, 0.0, rot[2]) if actor else rot
-
-    def about_x(a):
-        c, s = math.cos(a), math.sin(a)
-        return [[1, 0, 0], [0, c, -s], [0, s, c]]
-
-    def about_y(a):
-        c, s = math.cos(a), math.sin(a)
-        return [[c, 0, s], [0, 1, 0], [-s, 0, c]]
-
-    def about_z(a):
-        c, s = math.cos(a), math.sin(a)
-        return [[c, -s, 0], [s, c, 0], [0, 0, 1]]
-
-    def mul(a, b):
-        return [[sum(a[i][k] * b[k][j] for k in range(3)) for j in range(3)] for i in range(3)]
-
-    # Z is applied first, so it's rightmost.
-    return mul(about_x(-rx), mul(about_y(-ry), about_z(-rz)))
+    # Rx(-rx) Ry(-ry) Rz(-rz), multiplied out (this runs for every placed
+    # object in the game).
+    ca, sa = math.cos(-rx), math.sin(-rx)
+    cb, sb = math.cos(-ry), math.sin(-ry)
+    cc, sc = math.cos(-rz), math.sin(-rz)
+    return [
+        [cb * cc, -cb * sc, sb],
+        [ca * sc + sa * sb * cc, ca * cc - sa * sb * sc, -sa * cb],
+        [sa * sc - ca * sb * cc, sa * cc + ca * sb * sc, ca * cb],
+    ]
 
 
 def place(pos, rot, scale: float, actor: bool, center, radius: float) -> Placed:
     r = rotation_matrix(rot, actor)
     matrix = [[r[i][0] * scale, r[i][1] * scale, r[i][2] * scale, pos[i]] for i in range(3)]
-    world_center = tuple(
-        sum(matrix[i][k] * center[k] for k in range(3)) + matrix[i][3] for i in range(3)
-    )
+    cx, cy, cz = center
+    world_center = tuple(m[0] * cx + m[1] * cy + m[2] * cz + m[3] for m in matrix)
     return Placed(matrix, world_center, radius * scale)
 
 

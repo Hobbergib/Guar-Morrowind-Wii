@@ -1190,12 +1190,14 @@ def cmd_pack_build(args: argparse.Namespace) -> int:
         return 1
 
     # Cells: the placed objects whose models are in the pack.
+    cells_start = time.time()
     world = merge([ContentFile.load(p) for p in resolved.content])
     cell_files = [c for c in cells.build_cells(world, bounds) if c.models]
     for c in cell_files:
         writer.add(c.pack_name, c.data)
     writer.add(cells.CELLS_LIST_NAME, cells.cells_list(cell_files))
     placed = sum(len(p) for c in cell_files for p in c.models.values())
+    cells_seconds = time.time() - cells_start
 
     model_list.sort()
     info = [
@@ -1225,8 +1227,8 @@ def cmd_pack_build(args: argparse.Namespace) -> int:
     interiors = sum(c.interior for c in cell_files)
     print(
         f"  cells: {interiors} interiors and {len(cell_files) - interiors} exteriors, "
-        f"{placed} placed objects; {sum(c.skipped for c in cell_files)} more wait for "
-        "their models to convert (creatures, NPCs, effects)"
+        f"{placed} placed objects, in {cells_seconds:.0f} s; {sum(c.skipped for c in cell_files)} "
+        "more wait for their models to convert (creatures, NPCs, effects)"
     )
     if missing:
         print(f"  textures named by models but missing from the game: {len(missing)}")
