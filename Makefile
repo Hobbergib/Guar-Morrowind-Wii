@@ -53,7 +53,7 @@ include $(DEVKITPPC)/wii_rules
 #---------------------------------------------------------------------------------
 TARGET    := guar
 BUILD     := build
-SOURCES   := source source/core source/gfx source/input source/scene
+SOURCES   := source source/audio source/core source/gfx source/input source/scene
 DATA      := data
 INCLUDES  := include
 
@@ -64,7 +64,7 @@ CFLAGS    = -g -O2 -Wall -Wextra -std=gnu11 $(MACHDEP) $(INCLUDE)
 CXXFLAGS  = $(CFLAGS)
 LDFLAGS   = -g $(MACHDEP) -Wl,-Map,$(notdir $@).map
 
-LIBS      := -lwiikeyboard -lfat -lwiiuse -lbte -logc -lm
+LIBS      := -lwiikeyboard -lfat -lasnd -lwiiuse -lbte -logc -lm
 LIBDIRS   :=
 
 #---------------------------------------------------------------------------------

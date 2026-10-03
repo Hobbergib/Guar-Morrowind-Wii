@@ -5,11 +5,11 @@
 #include <strings.h>
 
 #include <ogc/lwp_watchdog.h>
-#include <ogc/system.h>
 
 #include "core/console.h"
 #include "core/gamedata.h"
 #include "core/log.h"
+#include "core/mem2.h"
 #include "core/pack.h"
 #include "core/settings.h"
 #include "gfx/debugtext.h"
@@ -69,30 +69,11 @@ static void cmd_coc(int argc, char **argv);
 static void cmd_coe(int argc, char **argv);
 static void cmd_cells(int argc, char **argv);
 
-/* The cell arena comes straight from MEM2, below where malloc would grow
- * into it, so it's one fixed block that never fragments. Called once, at
- * start-up. */
-static void *take_mem2(u32 size)
-{
-    u8 *lo = (u8 *)(((u32)SYS_GetArena2Lo() + 31) & ~31u);
-    if (lo + size > (u8 *)SYS_GetArena2Hi())
-        return NULL;
-    SYS_SetArena2Lo(lo + size);
-    return lo;
-}
-
 void cellview_init(void)
 {
     settings_add_float("view.distance", &s_view_distance, 1024.0f, 16384.0f,
                        "how far the camera sees, in game units (fog ends there)");
-    u32 free_mem2 = SYS_GetArena2Size();
-    void *memory = take_mem2(CELL_ARENA_SIZE);
-    if (!memory)
-        log_error("cell", "no room in MEM2 for the %u MB cell arena (%u KB free)",
-                  CELL_ARENA_SIZE >> 20, (unsigned)(free_mem2 / 1024));
-    else
-        log_info("cell", "cell arena: %u MB of MEM2 (%u KB was free)", CELL_ARENA_SIZE >> 20,
-                 (unsigned)(free_mem2 / 1024));
+    void *memory = mem2_take(CELL_ARENA_SIZE, "cell arena");
     arena_init(&s_arena, "cell", memory, memory ? CELL_ARENA_SIZE : 0);
 
     console_add_command("coc", "coc \"<name>\"      go to an interior cell", cmd_coc);

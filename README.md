@@ -279,6 +279,18 @@ Lamps, candles, and other lights light what's around them (up to seven per objec
 
 Settings for this page (console `set`, saved in `settings.cfg`): `view.distance` (how far you see, 6144 by default; fog ends there), and the debug toggles `render.textures`, `render.lighting`, `render.fog` (`set render.fog 0` turns fog off), and `render.wireframe` (triangle edges as lines).
 
+### Music
+
+The game's exploration music plays shuffled while Guar runs. It's converted separately from the pack (once is enough), and needs ffmpeg (`make doctor` says if it's there; if not, `sudo pacman -S ffmpeg`):
+
+```sh
+cd ~/Morrowind-Wii
+python3 tools/converter/guarconv.py music build
+make sddata SD=/run/media/$USER/WIIUSB
+```
+
+`music build` writes `converted/data/music` (32 KB per second of music, so roughly 90 MB for the soundtrack; a minute or two), and `make sddata` copies it with the pack. Console: `music` shows what's playing, `music next` skips; settings `music.volume` (0-100) and `music.enabled`.
+
 ### Model viewer
 
 The second page of the test scene draws Morrowind models converted on your PC. Your game's files never go into the repository: you convert them yourself, into `converted/` (which git ignores), and copy them to the SD card or USB drive.

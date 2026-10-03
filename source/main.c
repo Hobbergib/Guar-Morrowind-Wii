@@ -38,6 +38,7 @@
 #include "core/buildinfo.h"
 #include "core/console.h"
 #include "core/frametime.h"
+#include "audio/music.h"
 #include "core/gamedata.h"
 #include "core/log.h"
 #include "core/logfile.h"
@@ -321,6 +322,7 @@ int main(int argc, char **argv)
     model_init();
     modelviewer_init();
     cellview_init();
+    music_init();
     settingsfile_load(); /* after every module has registered its settings */
     log_flush();
     frametime_init(video_refresh_hz());
@@ -346,6 +348,7 @@ int main(int argc, char **argv)
         arena_reset(&frame_arena);
         input_update();
         keyboard_update();
+        music_update();
         debugoverlay_update();
 
         if (input_pressed(ACTION_SYSTEM_EXIT))
@@ -430,6 +433,7 @@ int main(int argc, char **argv)
     log_info("guar", "exiting");
     log_flush();
     keyboard_shutdown();
+    music_shutdown();
     gamedata_shutdown();
     storage_shutdown();
 

@@ -182,6 +182,12 @@ Written by `guarconv pack build` (`tools/converter/terrain.py`); read by `scene/
 
 The Wii weighs each vertex's textures by the four quads around it, so textures blend over two quads where they meet (like OpenMW's blend map), and a quad's blend uses at most four textures. Each of the 4 × 4 chunks draws its quads grouped by their four textures in one pass; ground textures repeat once per four quads.
 
+## `.gmu`: music
+
+Written by `guarconv music build` (`tools/converter/music.py`, with ffmpeg); read by `audio/music.c`. One track as IMA ADPCM, 4 bits a sample: ffmpeg decodes the game's MP3 and encodes it (`-c:a adpcm_ima_wav -block_size 1024`, 32 kHz stereo), and the converter keeps its blocks. Loose files, not in the pack: `guar/data/music/<kind>/<name>.gmu`, listed in `music/music.txt` (kind, path, and seconds per line, tab-separated; kind is the game's folder: explore, battle, special).
+
+Header (32 bytes, big-endian): magic `GMUS`, version u16 (1), channels u16 (2), sample rate u32 (32000), block size u32 (1024), frames per block u32 (1017), block count u32, frames u32 (the track's length), 4 reserved bytes. Then the blocks, as in Microsoft's IMA ADPCM WAV: per channel a 4-byte header (the first sample, s16 little-endian, then the step index), then 4-byte groups of 8 samples (low nibble first), the channels taking turns. The engine decodes with ffmpeg's exact step formula, `((2 × delta + 1) × step) >> 3`, and matches ffmpeg's decoding sample for sample (`tests/host/test_ima.c`).
+
 ## `.pak`: pack
 
 Written by `guarconv pack build` (`tools/converter/pack.py`); read by `core/pack.c`. Every converted file in one file, so the Wii doesn't search FAT folders or make many small reads. The engine reads the header and index once, then finds any file with a binary search and reads it with one seek.

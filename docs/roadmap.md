@@ -173,7 +173,7 @@ A good first step inside this phase: draw **one static model** (for example a ba
 ## Phase 4: Exterior and streaming (L)
 
 - [x] Terrain rendering. *`terrain.py` writes each cell's land compactly (`.gtr`); `scene/terrain.c` builds the mesh at load and blends up to four ground textures per quad in one TEV pass, as OpenMW places them. One cell at a time for now (`coe`); no distant land.*
-- [ ] **Music** (pulled forward from Phase 12 at the maintainer's request, after terrain): the game's explore and battle tracks converted to DSP ADPCM, shuffled; combat switching later.
+- [x] **Music** (pulled forward from Phase 12 at the maintainer's request, after terrain): `guarconv music build` converts the tracks with ffmpeg to IMA ADPCM (the homebrew sound libraries play only PCM, so the CPU decodes it, under 1%); the explore tracks play shuffled. Battle music and switching come with combat.
 - [ ] 3×3 exterior cell streaming with per-cell arenas and the loader thread.
 - [ ] Startup storage benchmark; scale how aggressively cells preload to it.
 - [ ] World-state pool (the save hook: stable IDs, capped size).

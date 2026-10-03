@@ -5,7 +5,7 @@ CFLAGS  := -std=gnu11 -O1 -g -Wall -Wextra -Werror -iquote ../../include
 ROOT    := ../..
 OUT     := build
 
-TESTS   := test_swing test_pointer test_console test_log test_pack
+TESTS   := test_swing test_pointer test_console test_log test_pack test_ima
 
 .PHONY: all clean
 all: $(addprefix $(OUT)/,$(TESTS))
@@ -36,3 +36,7 @@ $(OUT)/test_pack: test_pack.c $(ROOT)/source/core/pack.c $(ROOT)/include/core/pa
 
 clean:
 	rm -rf $(OUT)
+
+$(OUT)/test_ima: test_ima.c ima_vectors.h $(ROOT)/source/audio/ima.c $(ROOT)/include/audio/ima.h
+	@mkdir -p $(OUT)
+	$(CC) $(CFLAGS) -o $@ test_ima.c $(ROOT)/source/audio/ima.c

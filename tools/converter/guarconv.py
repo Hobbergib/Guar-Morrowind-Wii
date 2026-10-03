@@ -37,6 +37,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import budget  # noqa: E402
 import cells  # noqa: E402
 import ini  # noqa: E402
+import music  # noqa: E402
 import terrain  # noqa: E402
 from bsa import BsaArchive, BsaError, normalize_name  # noqa: E402
 from esm import (  # noqa: E402
@@ -1268,6 +1269,63 @@ def cmd_pack_build(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_music_build(args: argparse.Namespace) -> int:
+    """Converts the game's music (MP3) for the Wii, with ffmpeg."""
+    resolved = resolve_game(args)
+    if not confirm_profile(resolved, args):
+        return 1
+    try:
+        ffmpeg = music.find_ffmpeg(args.ffmpeg)
+    except music.MusicError as e:
+        print(f"error: {e}", file=sys.stderr)
+        return 1
+    vfs = vfs_for(resolved)
+    found = music.tracks(vfs.names())
+    if not found:
+        print("error: no music in the game data (Data Files/Music/*/*.mp3)", file=sys.stderr)
+        return 1
+    out_dir = Path(args.out)
+    start = time.time()
+
+    def convert(item):
+        kind, name = item
+        try:
+            return kind, name, music.encode(vfs.read(name), ffmpeg), None
+        except music.MusicError as e:
+            return kind, name, None, str(e)
+
+    written, failed, size = [], 0, 0
+    workers = os.cpu_count() or 2
+    with concurrent.futures.ThreadPoolExecutor(max_workers=workers) as pool:
+        for i, (kind, name, wav, error) in enumerate(pool.map(convert, found), 1):
+            if error:
+                print(f"FAIL {name}: {error}")
+                failed += 1
+                continue
+            rel = music.output_name(name)
+            target = out_dir / rel
+            target.parent.mkdir(parents=True, exist_ok=True)
+            data = music.write_gmu(wav)
+            target.write_bytes(data)
+            size += len(data)
+            seconds = wav.samples / wav.rate
+            written.append((kind, rel, seconds))
+            print(f"  {i}/{len(found)} {name}: {seconds:.0f} s, {human_size(len(data))}")
+    if failed:
+        print(f"error: {failed} tracks failed; the list isn't written", file=sys.stderr)
+        return 1
+    (out_dir / music.LIST_NAME).write_text(music.music_list(written), encoding="utf-8")
+    kinds = defaultdict(int)
+    for kind, _rel, _seconds in written:
+        kinds[kind] += 1
+    summary = ", ".join(f"{n} {kind}" for kind, n in sorted(kinds.items()))
+    print(
+        f"wrote {len(written)} tracks ({summary}) to {out_dir / 'music'}: "
+        f"{human_size(size)} in {time.time() - start:.0f} s"
+    )
+    return 0
+
+
 def cmd_pack_info(args: argparse.Namespace) -> int:
     reader = PackReader(args.file)
     info = reader.find(INFO_NAME)
@@ -1488,6 +1546,18 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--max-size", type=int, default=512, metavar="N", help="as for texture convert")
     _add_game_args(p, writes=True)
     p.set_defaults(func=cmd_pack_build)
+
+    mu = sub.add_parser("music", help="convert the game's music for the Wii (needs ffmpeg)")
+    mu_sub = mu.add_subparsers(dest="music_command", required=True)
+    p = mu_sub.add_parser("build", help="convert every track to IMA ADPCM, in converted/data/music")
+    p.add_argument(
+        "--out",
+        default="converted/data",
+        help="the data folder to write music/ into (default converted/data; make sddata copies it)",
+    )
+    p.add_argument("--ffmpeg", metavar="PATH", help="the ffmpeg program (default: found on PATH)")
+    _add_game_args(p, writes=True)
+    p.set_defaults(func=cmd_music_build)
 
     p = pk_sub.add_parser("info", help="what built a pack, and its contents by kind")
     p.add_argument("file")

@@ -59,6 +59,13 @@ else
     note "WIILOAD not set" "for a real Wii over Wi-Fi: export WIILOAD=tcp:<your Wii's IP>"
 fi
 
+echo "Optional"
+if command -v ffmpeg >/dev/null 2>&1; then
+    ok "ffmpeg (guarconv music build converts the music with it)"
+else
+    note "ffmpeg not found" "for the game's music: sudo pacman -S ffmpeg"
+fi
+
 echo
 if [ "$problems" -eq 0 ]; then
     echo "All set. Next: make dolphin   (or make run / make package for a real Wii)"
