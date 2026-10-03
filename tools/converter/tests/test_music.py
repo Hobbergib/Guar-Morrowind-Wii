@@ -86,12 +86,21 @@ class CommandTest(unittest.TestCase):
         write_content_file(self.data / "Morrowind.esm", Header(), [])
         self.wav = tmp / "canned.wav"
         self.wav.write_bytes(ima_wav())
-        self.ffmpeg = tmp / "ffmpeg"
-        self.ffmpeg.write_text(
-            f"#!{sys.executable}\nimport sys\nsys.stdin.buffer.read()\n"
+        # A stand-in for ffmpeg that answers with the canned WAV. Windows
+        # doesn't run scripts by their #! line, so there a batch file runs it.
+        fake = (
+            "import sys\nsys.stdin.buffer.read()\n"
             f"sys.stdout.buffer.write(open({str(self.wav)!r}, 'rb').read())\n"
         )
-        os.chmod(self.ffmpeg, 0o755)
+        if os.name == "nt":
+            script = tmp / "fake_ffmpeg.py"
+            script.write_text(fake)
+            self.ffmpeg = tmp / "ffmpeg.cmd"
+            self.ffmpeg.write_text(f'@"{sys.executable}" "{script}" %*\n')
+        else:
+            self.ffmpeg = tmp / "ffmpeg"
+            self.ffmpeg.write_text(f"#!{sys.executable}\n{fake}")
+            os.chmod(self.ffmpeg, 0o755)
         self.out = tmp / "out"
 
     def tearDown(self):

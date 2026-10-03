@@ -30,17 +30,20 @@ class InstallError(Exception):
 
 
 def child_ci(folder: Path, name: str) -> Path | None:
-    """folder/name, matching the name without regard to case (Linux and
-    macOS file systems may be case-sensitive; Morrowind's names aren't)."""
-    exact = folder / name
-    if exact.exists():
-        return exact
+    """folder/name, matching the name without regard to case (Linux file
+    systems are case-sensitive; Morrowind's names aren't), spelled as it is
+    on disk. macOS and Windows find a file by any case but keep the one it
+    was made with, so the folder's listing is what tells."""
     try:
-        for entry in folder.iterdir():
-            if entry.name.lower() == name.lower():
-                return entry
+        entries = [entry.name for entry in folder.iterdir()]
     except OSError:
-        pass
+        return None
+    if name in entries:
+        return folder / name
+    lowered = name.lower()
+    for entry in entries:
+        if entry.lower() == lowered:
+            return folder / entry
     return None
 
 
