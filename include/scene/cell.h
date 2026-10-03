@@ -56,13 +56,19 @@ typedef struct Frustum {
 typedef struct CellDrawStats {
     u32 drawn, culled; /* placed objects */
     u32 triangles;
-    u32 light_loads; /* lights loaded into GX slots this frame */
+    u32 light_loads;     /* lights loaded into GX slots this frame */
+    u32 terrain_batches; /* terrain chunks' texture batches drawn */
 } CellDrawStats;
 
+/* True if a sphere (world space) may be in view: it isn't wholly behind
+ * one of the four sides through the eye, the near plane, or the far one. */
+bool frustum_sees(const Frustum *frustum, Mtx view, const f32 center[3], f32 radius);
+
 /* Loads a cell ("cells/int/seyda neen, census and excise office.gcl") and
- * its models. Returns false, logging why, if the cell file can't be used;
- * models that fail to load are logged and left out. */
-bool cell_load(Cell *cell, const char *pack_name, Arena *arena);
+ * its models, sharing textures through cache (in the same arena). Returns
+ * false, logging why, if the cell file can't be used; models that fail to
+ * load are logged and left out. */
+bool cell_load(Cell *cell, const char *pack_name, Arena *arena, TextureCache *cache);
 
 bool cell_is_interior(const Cell *cell);
 
@@ -78,7 +84,8 @@ bool cell_lighting(const Cell *cell, GXColor *ambient, GXColor *light, guVector 
  * exteriors, whose fog comes from the weather. */
 bool cell_fog(const Cell *cell, GXColor *color, f32 *density);
 
-/* Draws the visible objects. Call between model_begin() and model_end(). */
+/* Draws the visible objects, adding to stats (which the caller clears).
+ * Call between model_begin() and model_end(). */
 void cell_draw(const Cell *cell, Mtx view, const Frustum *frustum, CellDrawStats *stats);
 
 #endif

@@ -127,6 +127,37 @@ static TextureCacheEntry *cache_find(TextureCache *cache, const u8 *name)
     return NULL;
 }
 
+bool model_load_texture(TextureCache *cache, const u8 *name, Arena *arena, GXTexObj *obj,
+                        bool *repeats, const char *user)
+{
+    /* Already loaded for another model: share its data. The texture object
+     * is copied, since drawing changes its wrap mode. */
+    TextureCacheEntry *shared = cache_find(cache, name);
+    if (shared) {
+        *obj = shared->obj;
+        *repeats = shared->repeats;
+        return shared->loaded;
+    }
+    char path[256];
+    memcpy(path, name + 1, name[0]);
+    path[name[0]] = '\0';
+    size_t size = 0;
+    void *data = name[0] ? gamedata_load(path, arena, &size) : NULL;
+    *repeats = false;
+    bool loaded = data && texture_init_gtx(obj, data, size, repeats);
+    if (!loaded)
+        log_warn("model", "%s: texture %s %s", user, name[0] ? path : "(none)",
+                 data ? "isn't a valid .gtx file" : "is missing");
+    if (cache && cache->count < cache->capacity) {
+        TextureCacheEntry *e = &cache->entries[cache->count++];
+        e->name = name;
+        e->obj = *obj;
+        e->loaded = loaded;
+        e->repeats = *repeats;
+    }
+    return loaded;
+}
+
 bool model_load(Model *m, const char *relative, Arena *arena, TextureCache *cache)
 {
     memset(m, 0, sizeof *m);
@@ -172,40 +203,12 @@ bool model_load(Model *m, const char *relative, Arena *arena, TextureCache *cach
         if (pos >= m->file_size || !in_file(m, pos + 1, m->file[pos]))
             return fail(relative, "damaged (texture names run past the end)");
         const u8 *entry_name = m->file + pos;
-        char name[256];
-        u8 len = m->file[pos];
-        memcpy(name, m->file + pos + 1, len);
-        name[len] = '\0';
-        pos += 1 + len;
-
-        /* Already loaded for another model: share its data. The texture
-         * object is copied, since drawing changes its wrap mode. */
-        TextureCacheEntry *shared = cache_find(cache, entry_name);
-        if (shared) {
-            m->textures[i] = shared->obj;
-            m->texture_loaded[i] = shared->loaded;
-            m->texture_repeats[i] = shared->repeats;
-            m->missing_textures += !shared->loaded;
-            continue;
-        }
-
-        size_t size = 0;
-        void *data = gamedata_load(name, arena, &size);
+        pos += 1 + m->file[pos];
         bool repeats = false;
-        m->texture_loaded[i] = data && texture_init_gtx(&m->textures[i], data, size, &repeats);
+        m->texture_loaded[i] =
+            model_load_texture(cache, entry_name, arena, &m->textures[i], &repeats, relative);
         m->texture_repeats[i] = repeats;
-        if (!m->texture_loaded[i]) {
-            m->missing_textures++;
-            log_warn("model", "%s: texture %s %s", relative, name,
-                     data ? "isn't a valid .gtx file" : "is missing");
-        }
-        if (cache && cache->count < cache->capacity) {
-            TextureCacheEntry *e = &cache->entries[cache->count++];
-            e->name = entry_name;
-            e->obj = m->textures[i];
-            e->loaded = m->texture_loaded[i];
-            e->repeats = m->texture_repeats[i];
-        }
+        m->missing_textures += !m->texture_loaded[i];
     }
 
     /* New data may sit where an old model's was: drop stale GPU caches. */
@@ -274,6 +277,11 @@ void model_set_lighting(GXColor ambient, GXColor light, guVector toward_light)
 void model_reset_lighting(void)
 {
     model_set_lighting(k_default_ambient, k_default_light, k_default_toward_light);
+}
+
+GXColor model_ambient(void)
+{
+    return s_ambient;
 }
 
 void model_set_point_lights(u8 mask)
@@ -522,6 +530,16 @@ void model_draw_pass(const Model *m, Mtx view, Mtx world, ModelPass pass)
 bool model_wireframe_wanted(void)
 {
     return s_wireframe;
+}
+
+bool model_textures_wanted(void)
+{
+    return s_textures;
+}
+
+bool model_lighting_wanted(void)
+{
+    return s_lighting;
 }
 
 /* The display lists' commands (formats.md): strips and triangle lists of

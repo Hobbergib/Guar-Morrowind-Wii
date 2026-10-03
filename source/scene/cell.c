@@ -9,9 +9,6 @@
 #define GCL_FLAG_HAS_ENTRANCE 0x0002
 #define GCL_FLAG_HAS_LIGHTING 0x0004
 
-/* Different textures one cell can use; the busiest cells use a few hundred. */
-#define TEXTURE_CACHE_SIZE 1024
-
 /* The file layout, big-endian like the Wii, so these overlay the file. */
 struct GclHeader {
     char magic[4];
@@ -77,7 +74,7 @@ static bool in_file(const Cell *c, u32 offset, u32 size)
     return offset <= c->file_size && size <= c->file_size - offset;
 }
 
-bool cell_load(Cell *c, const char *pack_name, Arena *arena)
+bool cell_load(Cell *c, const char *pack_name, Arena *arena, TextureCache *cache)
 {
     memset(c, 0, sizeof *c);
     c->file = gamedata_load(pack_name, arena, &c->file_size);
@@ -112,9 +109,7 @@ bool cell_load(Cell *c, const char *pack_name, Arena *arena)
     c->model_loaded = arena_alloc(arena, (size_t)c->model_count + 1, 1);
     c->wireframe_tried = arena_alloc(arena, (size_t)c->model_count + 1, 1);
     c->arena = arena;
-    TextureCache cache;
-    if (!c->models || !c->model_loaded || !c->wireframe_tried ||
-        !texture_cache_init(&cache, arena, TEXTURE_CACHE_SIZE))
+    if (!c->models || !c->model_loaded || !c->wireframe_tried)
         return fail(pack_name, "no room in the arena for its tables");
 
     for (int i = 0; i < c->model_count; i++) {
@@ -129,7 +124,7 @@ bool cell_load(Cell *c, const char *pack_name, Arena *arena)
             continue;
         }
         const char *name = (const char *)c->file + m->name_offset;
-        c->model_loaded[i] = model_load(&c->models[i], name, arena, &cache);
+        c->model_loaded[i] = model_load(&c->models[i], name, arena, cache);
         if (c->model_loaded[i])
             c->missing_textures += c->models[i].missing_textures;
         else
@@ -194,9 +189,22 @@ static void prepare_lights(const Cell *c, Mtx view)
     }
 }
 
+bool frustum_sees(const Frustum *f, Mtx view, const f32 p[3], f32 radius)
+{
+    /* Outside a side plane when the center is more than the radius past
+     * it: |x| > depth x tan + radius x sqrt(1 + tan^2). */
+    f32 x = view[0][0] * p[0] + view[0][1] * p[1] + view[0][2] * p[2] + view[0][3];
+    f32 y = view[1][0] * p[0] + view[1][1] * p[1] + view[1][2] * p[2] + view[1][3];
+    f32 depth = -(view[2][0] * p[0] + view[2][1] * p[1] + view[2][2] * p[2] + view[2][3]);
+    f32 kx = sqrtf(1.0f + f->tan_half_x * f->tan_half_x);
+    f32 ky = sqrtf(1.0f + f->tan_half_y * f->tan_half_y);
+    return !(depth + radius < f->near || depth - radius > f->far ||
+             fabsf(x) > depth * f->tan_half_x + radius * kx ||
+             fabsf(y) > depth * f->tan_half_y + radius * ky);
+}
+
 void cell_draw(const Cell *c, Mtx view, const Frustum *f, CellDrawStats *stats)
 {
-    memset(stats, 0, sizeof *stats);
     if (!c->header)
         return;
     prepare_lights(c, view);

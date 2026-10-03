@@ -59,6 +59,12 @@ typedef struct Model {
     u32 wireframe_size;
 } Model;
 
+/* Loads one texture, named by a length byte then the name (as model files
+ * store them; the name must stay in memory while the cache is used), or
+ * shares it from the cache. user names what wants it, for the log. */
+bool model_load_texture(TextureCache *cache, const u8 *name, Arena *arena, GXTexObj *obj,
+                        bool *repeats, const char *user);
+
 /* Loads a model ("meshes/o/barrel.gmd") and the textures it names, from
  * the pack or loose files (core/gamedata.h). Returns false, logging
  * why, if the model can't be used; missing textures are drawn untextured.
@@ -81,6 +87,8 @@ void model_init(void);
  * lines are made from the model's display lists the first time they're
  * needed, into the arena (about 12 bytes per triangle). */
 bool model_wireframe_wanted(void);
+bool model_textures_wanted(void);
+bool model_lighting_wanted(void);
 bool model_build_wireframe(Model *model, Arena *arena);
 void model_draw_wireframe(const Model *model, Mtx view, Mtx world);
 
@@ -98,6 +106,8 @@ void model_reset_lighting(void);
 /* The point lights (GX_LIGHT0-6, loaded by the caller) that light the next
  * models drawn, as a mask. model_begin() clears it; the sun is GX_LIGHT7. */
 void model_set_point_lights(u8 mask);
+/* The ambient light model_set_lighting() set (terrain lights with it too). */
+GXColor model_ambient(void);
 
 void model_begin(Mtx44 projection, Mtx view);
 /* Draws the model placed by world (rotation, uniform scale, translation;

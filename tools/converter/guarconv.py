@@ -37,6 +37,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import budget  # noqa: E402
 import cells  # noqa: E402
 import ini  # noqa: E402
+import terrain  # noqa: E402
 from bsa import BsaArchive, BsaError, normalize_name  # noqa: E402
 from esm import (  # noqa: E402
     ContentFile,
@@ -1134,7 +1135,8 @@ def _converter_version() -> str:
 
 
 def cmd_pack_build(args: argparse.Namespace) -> int:
-    """Converts the game's models and their textures into one pack file."""
+    """Converts the game's models, terrain, cells, and the textures they
+    use into one pack file."""
     resolved = resolve_game(args)
     if not confirm_profile(resolved, args):
         return 1
@@ -1180,6 +1182,24 @@ def cmd_pack_build(args: argparse.Namespace) -> int:
                 else:
                     textures.setdefault(out_name, source)
 
+        # Terrain: every exterior cell's land, and its ground textures.
+        terrain_start = time.time()
+        content_files = [ContentFile.load(p) for p in resolved.content]
+        world = merge(content_files)
+
+        def terrain_texture(name: str) -> str | None:
+            found = find_texture(name, vfs)
+            if found is None:
+                return None
+            if found.endswith(".dds"):
+                textures.setdefault(gtx_path(found), found)
+            return gtx_path(found)
+
+        terrain_files = terrain.build_terrain(world, content_files, terrain_texture)
+        for t in terrain_files:
+            writer.add(t.pack_name, t.data)
+        terrain_seconds = time.time() - terrain_start
+
         jobs = [(out, src, args.max_size) for out, src in sorted(textures.items())]
         for i, r in enumerate(pool.map(_pack_texture_worker, jobs, chunksize=16), 1):
             if i % 1000 == 0 or i == len(jobs):
@@ -1198,7 +1218,6 @@ def cmd_pack_build(args: argparse.Namespace) -> int:
 
     # Cells: the placed objects whose models are in the pack.
     cells_start = time.time()
-    world = merge([ContentFile.load(p) for p in resolved.content])
     fallback, _ini_path, _from_ini = ini.load(resolved.base)
     cell_files = [c for c in cells.build_cells(world, bounds, attach_points, fallback) if c.models]
     for c in cell_files:
@@ -1220,6 +1239,7 @@ def cmd_pack_build(args: argparse.Namespace) -> int:
         f"models: {len(model_list)}",
         f"textures: {len(textures)}",
         f"cells: {len(cell_files)}",
+        f"terrain: {len(terrain_files)}",
         "",
     ]
     writer.add(INFO_NAME, "\n".join(info).encode("utf-8"))
@@ -1233,6 +1253,7 @@ def cmd_pack_build(args: argparse.Namespace) -> int:
         f"{human_size(out.stat().st_size)} in {elapsed:.0f} s"
     )
     print(f"  models with nothing to draw yet (skinned, particles): {empty}")
+    print(f"  terrain: {len(terrain_files)} exterior cells, in {terrain_seconds:.0f} s")
     interiors = sum(c.interior for c in cell_files)
     print(
         f"  cells: {interiors} interiors and {len(cell_files) - interiors} exteriors, "

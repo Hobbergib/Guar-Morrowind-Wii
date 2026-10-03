@@ -1,0 +1,54 @@
+/*
+ * terrain.h - one exterior cell's land (.gtr, docs/formats.md), built and drawn.
+ *
+ * The pack stores land compactly (heights, normals, colors, and the ground
+ * texture of every quad); loading builds the mesh, a regular 64 x 64 grid
+ * of quads, in 4 x 4 chunks for culling. Ground textures blend over two
+ * quads where they meet, as OpenMW's do. A quad's blend uses at most four
+ * textures (the texture grid is 4 quads wide), so each chunk draws its
+ * quads grouped by their four textures, in one pass: TEV adds texture x
+ * weight for each, with the weights in a second vertex color (one per
+ * channel), then multiplies by the light.
+ *
+ * Memory: everything lives in the arena passed to terrain_load(), next to
+ * the cell: the file, the positions (25 KB), the display lists (about
+ * 100 KB a cell), and textures not already in the cache.
+ */
+#ifndef GUAR_SCENE_TERRAIN_H
+#define GUAR_SCENE_TERRAIN_H
+
+#include <gccore.h>
+
+#include "core/arena.h"
+#include "scene/cell.h"
+#include "scene/model.h"
+
+typedef struct GtrHeader GtrHeader;
+typedef struct TerrainBatch TerrainBatch;
+
+typedef struct Terrain {
+    u8 *file;
+    size_t file_size;
+    const GtrHeader *header;
+    s16 *positions; /* 65 x 65 x (x, y, height / 8) */
+    GXTexObj *textures;
+    u8 *texture_loaded;
+    int texture_count;
+    int missing_textures;
+    TerrainBatch *batches;
+    int batch_count;
+    u32 triangles;
+} Terrain;
+
+/* Loads exterior cell (x, y)'s land from the pack and builds its mesh.
+ * False, logging why, when there's none or it can't be used. */
+bool terrain_load(Terrain *terrain, int x, int y, Arena *arena, TextureCache *cache);
+
+/* The ground's height under a point (world units), or false off the cell. */
+bool terrain_height(const Terrain *terrain, f32 x, f32 y, f32 *height);
+
+/* Draws the visible chunks. Call between model_begin() and model_end(),
+ * before the cell's objects. */
+void terrain_draw(const Terrain *terrain, Mtx view, const Frustum *frustum, CellDrawStats *stats);
+
+#endif

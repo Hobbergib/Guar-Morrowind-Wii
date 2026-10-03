@@ -18,10 +18,13 @@
 #include "scene/cell.h"
 #include "scene/cellview.h"
 #include "scene/model.h"
+#include "scene/terrain.h"
 
 #define CELL_ARENA_SIZE (16 * 1024 * 1024)
 #define CELLS_LIST      "pack/cells.txt"
-#define DEFAULT_CELL    "Seyda Neen, Census and Excise Office"
+/* Different textures one cell can use; the busiest use a few hundred. */
+#define TEXTURE_CACHE_SIZE 1024
+#define DEFAULT_CELL       "Seyda Neen, Census and Excise Office"
 
 /* Camera, in Morrowind units (about 1.4 cm) and radians per second. */
 #define MOVE_SPEED    400.0f
@@ -49,6 +52,10 @@ static Cell s_cell;
 static bool s_loaded;
 static f32 s_load_ms;
 static char s_wanted[256]; /* pack name of the cell to load next ("" for none) */
+static bool s_wanted_exterior;
+static int s_wanted_x, s_wanted_y;
+static Terrain s_terrain;
+static TextureCache s_cache; /* textures shared by the cell's models and its terrain */
 static char s_wanted_label[128];
 static char s_label[128];
 static CellDrawStats s_stats;
@@ -169,6 +176,7 @@ static void cmd_coc(int argc, char **argv)
         console_printf("no interior cell named \"%s\" in the pack (try cells %s)", text, text);
         return;
     }
+    s_wanted_exterior = false;
     console_printf("going to %s", s_wanted_label);
 }
 
@@ -179,13 +187,17 @@ static void cmd_coe(int argc, char **argv)
         return;
     }
     int x = atoi(argv[1]), y = atoi(argv[2]);
-    char name[64];
+    char name[64], land[64];
     snprintf(name, sizeof name, "cells/ext/%d,%d.gcl", x, y);
-    if (!pack_find(name)) {
-        console_printf("exterior %d, %d has no objects in the pack", x, y);
+    snprintf(land, sizeof land, "terrain/%d,%d.gtr", x, y);
+    if (!pack_find(name) && !pack_find(land)) {
+        console_printf("exterior %d, %d has no land or objects in the pack", x, y);
         return;
     }
     snprintf(s_wanted, sizeof s_wanted, "%s", name);
+    s_wanted_exterior = true;
+    s_wanted_x = x;
+    s_wanted_y = y;
     snprintf(s_wanted_label, sizeof s_wanted_label, "Exterior %d, %d", x, y);
     console_printf("going to exterior %d, %d", x, y);
 }
@@ -230,18 +242,39 @@ static void load_wanted(void)
     arena_reset(&s_arena);
     snprintf(s_label, sizeof s_label, "%s", s_wanted_label);
     u64 start = gettime();
-    s_loaded = cell_load(&s_cell, s_wanted, &s_arena);
+    memset(&s_cell, 0, sizeof s_cell);
+    memset(&s_terrain, 0, sizeof s_terrain);
+    bool cell_ok = false, terrain_ok = false;
+    if (texture_cache_init(&s_cache, &s_arena, TEXTURE_CACHE_SIZE)) {
+        /* An exterior may have land without objects, or objects without land. */
+        if (s_wanted_exterior)
+            terrain_ok = terrain_load(&s_terrain, s_wanted_x, s_wanted_y, &s_arena, &s_cache);
+        if (!s_wanted_exterior || pack_find(s_wanted))
+            cell_ok = cell_load(&s_cell, s_wanted, &s_arena, &s_cache);
+    }
     s_load_ms = ticks_to_microsecs(gettime() - start) / 1000.0f;
     s_wanted[0] = '\0';
+    s_loaded = cell_ok || terrain_ok;
     if (!s_loaded)
         return;
 
-    cell_start(&s_cell, &s_eye, &s_yaw);
-    s_eye.z += EYE_HEIGHT;
     s_pitch = 0.0f;
-    log_info("cell", "%s: %u objects, %d models (%d failed), %u KB, loaded in %.0f ms", s_label,
-             (unsigned)s_cell.ref_count, s_cell.model_count, s_cell.models_failed,
-             (unsigned)(s_arena.used / 1024), s_load_ms);
+    if (cell_ok)
+        cell_start(&s_cell, &s_eye, &s_yaw);
+    f32 ground;
+    if (s_wanted_exterior && terrain_ok) {
+        /* coe puts you in the middle of the cell, on the ground. */
+        s_eye.x = (s_wanted_x + 0.5f) * 8192.0f;
+        s_eye.y = (s_wanted_y + 0.5f) * 8192.0f;
+        s_yaw = 0.0f;
+        s_eye.z = terrain_height(&s_terrain, s_eye.x, s_eye.y, &ground) ? ground : 0.0f;
+    }
+    s_eye.z += EYE_HEIGHT;
+    log_info("cell",
+             "%s: %u objects, %d models (%d failed), %u terrain triangles, %u KB, loaded "
+             "in %.0f ms",
+             s_label, (unsigned)s_cell.ref_count, s_cell.model_count, s_cell.models_failed,
+             (unsigned)s_terrain.triangles, (unsigned)(s_arena.used / 1024), s_load_ms);
 }
 
 static void forward_vector(guVector *forward, f32 yaw, f32 pitch)
@@ -326,7 +359,9 @@ void cellview_draw_3d(void)
         model_set_lighting(ambient, light, toward_light);
     else
         model_reset_lighting();
+    memset(&s_stats, 0, sizeof s_stats);
     model_begin(projection, view);
+    terrain_draw(&s_terrain, view, &frustum, &s_stats);
     cell_draw(&s_cell, view, &frustum, &s_stats);
     model_end();
 }
@@ -351,9 +386,14 @@ void cellview_draw_2d(f32 x, f32 y)
                      "Drawn %u, culled %u, %u triangles; %u lights, %u light loads",
                      (unsigned)s_stats.drawn, (unsigned)s_stats.culled, (unsigned)s_stats.triangles,
                      (unsigned)s_cell.light_count, (unsigned)s_stats.light_loads);
-    if (s_cell.models_failed || s_cell.missing_textures)
+    if (s_cell.models_failed || s_cell.missing_textures || s_terrain.missing_textures)
         debugtext_printf(x, y + 44.0f, 1, k_warn, "%d models failed to load, %d textures missing",
-                         s_cell.models_failed, s_cell.missing_textures);
+                         s_cell.models_failed,
+                         s_cell.missing_textures + s_terrain.missing_textures);
+    else if (s_terrain.header)
+        debugtext_printf(x, y + 44.0f, 1, k_text, "Terrain: %u triangles, %u of %d batches drawn",
+                         (unsigned)s_terrain.triangles, (unsigned)s_stats.terrain_batches,
+                         s_terrain.batch_count);
     f32 heading = fmodf(s_yaw * 180.0f / (f32)M_PI, 360.0f);
     if (heading < 0.0f)
         heading += 360.0f;

@@ -158,6 +158,30 @@ The converter picks each object's lights (those that reach its sphere, strongest
 
 **`pack/cells.txt`** lists the cells: one per line, `int` or `ext`, a tab, the pack name, a tab, and the cell's name (interiors, as the console's `coc` takes it) or `x,y`. Names keep the game's bytes (Windows-1252).
 
+## `.gtr`: terrain
+
+Written by `guarconv pack build` (`tools/converter/terrain.py`); read by `scene/terrain.c`. One exterior cell's land, compact: the Wii builds the mesh (a regular grid) when it loads the cell. In the pack as `terrain/<x>,<y>.gtr`. Big-endian.
+
+| Offset | Size | Field |
+|---|---|---|
+| 0 | 4 | Magic `GTER` |
+| 4 | 2 | Version: 1 |
+| 6 | 2 | Flags: 1 has vertex colors |
+| 8 | 8 | Cell x, y (s32) |
+| 16 | 2 | Number of textures |
+| 18 | 2 | Reserved |
+| 20 | 20 | Offsets of the heights, normals, colors (0 if none), quad textures, and texture names |
+| 40 | 8 | Lowest and highest height (f32, world units) |
+| 48 | 16 | Reserved |
+
+- **Heights:** 65 × 65 s16, row by row from the cell's south-west corner (y, then x): the height / 8 (Morrowind's heights are multiples of 8). Vertex (x, y) is at (cell x × 8192 + 128x, cell y × 8192 + 128y).
+- **Normals:** 65 × 65 × 3 s8, 64 = 1.0. The last row and column are the next cell's first, and corners average their neighbors, as OpenMW does.
+- **Colors:** 65 × 65 RGB8, the same way.
+- **Quad textures:** 66 × 66 u8, an index into the texture names for every quad from −1 to 64 (the ring belongs to the neighboring cells). The texture grid (16 × 16 per cell, from VTEX) is placed as OpenMW places it: texture cell (r, c) covers quads 4r + 1 to 4r + 4 in x and 4c − 1 to 4c + 2 in y.
+- **Texture names:** a length byte and the pack name of each `.gtx`, as in `.gmd`.
+
+The Wii weighs each vertex's textures by the four quads around it, so textures blend over two quads where they meet (like OpenMW's blend map), and a quad's blend uses at most four textures. Each of the 4 × 4 chunks draws its quads grouped by their four textures in one pass; ground textures repeat once per four quads.
+
 ## `.pak`: pack
 
 Written by `guarconv pack build` (`tools/converter/pack.py`); read by `core/pack.c`. Every converted file in one file, so the Wii doesn't search FAT folders or make many small reads. The engine reads the header and index once, then finds any file with a binary search and reads it with one seek.
@@ -187,5 +211,6 @@ Written by `guarconv pack build` (`tools/converter/pack.py`); read by `core/pack
 - `pack/info.txt`: what built the pack: date, converter version, profile, content files, archives, and counts. The console command `pack` shows it.
 - `pack/models.txt`: every model in the pack, one per line, for the model viewer.
 - `pack/cells.txt`: every cell in the pack (see `.gcl` above).
+- `terrain/<x>,<y>.gtr`: each exterior cell's land (see `.gtr` above).
 
 The converter writes `<name>.tmp` and renames it only when the pack is complete, so a failed build leaves no half-written pack.
