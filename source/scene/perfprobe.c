@@ -17,7 +17,6 @@
 
 #define SETTLE_FRAMES    10 /* after a change, before measuring */
 #define MEASURE_FRAMES   30
-#define COUNTER_FRAMES   6         /* per GPU counter; the first after switching isn't counted */
 #define GP_CLOCKS_PER_MS 243000.0f /* the GPU runs at 243 MHz */
 
 /* The ways the view is drawn: a setting changed, then put back. */
@@ -33,34 +32,23 @@ static const Variant k_variants[] = {
     { "no lighting", "render.lighting", "0" },
     { "no textures", "render.textures", "0" },
     { "no land", "render.terrain", "0" },
+    { "state only", "render.geometry", "0" },
     { "no objects", "render.objects", "0" },
     { "half distance", "view.distance", NULL },
 };
 #define VARIANT_COUNT ((int)(sizeof k_variants / sizeof k_variants[0]))
 
-/* The GPU counters read while everything is drawn, one at a time. */
-enum {
-    COUNT_CLOCKS,
-    COUNT_VERTICES,
-    COUNT_TRANSFORM,
-    COUNT_LIGHTING,
-    COUNT_WAIT_OUT,
-    COUNT_WAIT_IN,
-    COUNT_QUADS,
-    COUNTER_COUNT
-};
-
-static const u32 k_metrics[COUNTER_COUNT] = {
-    [COUNT_CLOCKS] = GX_PERF0_CLOCKS,          [COUNT_VERTICES] = GX_PERF0_VERTICES,
-    [COUNT_TRANSFORM] = GX_PERF0_XF_XFRM_CLKS, [COUNT_LIGHTING] = GX_PERF0_XF_LIT_CLKS,
-    [COUNT_WAIT_OUT] = GX_PERF0_XF_WAIT_OUT,   [COUNT_WAIT_IN] = GX_PERF0_XF_WAIT_IN,
-    [COUNT_QUADS] = GX_PERF0_QUAD_NON0CVG,
-};
+/* The four counters GX_InitXfRasMetric() sets up, in GPU clocks. */
+typedef struct Counters {
+    u32 wait_in, wait_out, ras_busy, clocks;
+} Counters;
 
 typedef struct Result {
     f32 cpu_ms, gpu_ms, busy_ms, worst_ms; /* sums, but the worst */
     u32 drawn, triangles, lists;           /* sums */
     int frames;
+    u64 wait_in, wait_out, ras_busy, clocks; /* the GPU counters' sums */
+    int counted;                             /* frames they were read */
 } Result;
 
 typedef enum State { IDLE, WAITING, RUNNING } State;
@@ -72,12 +60,10 @@ static char s_saved[16]; /* its setting's value before */
 static char s_where[128];
 static Result s_results[VARIANT_COUNT];
 
-static u64 s_counter_sums[COUNTER_COUNT];
-static int s_counter_frames[COUNTER_COUNT];
-static u32 s_metric = GX_PERF0_NONE; /* selected in the GPU */
-static int s_reading = -1;           /* the counter to read when this frame is drawn */
-static int s_read = -1;              /* ...and the one that was read last frame */
-static u32 s_read_value;
+static bool s_reading;    /* read the counters when this frame is drawn */
+static bool s_read;       /* ...and they were, for the frame that just finished */
+static Counters s_before; /* at the start of the frame */
+static Counters s_counts; /* the frame's */
 
 static void say(const char *format, ...) __attribute__((format(printf, 1, 2)));
 
@@ -115,21 +101,18 @@ static void restore(const Variant *v)
         settings_parse(setting, s_saved);
 }
 
-static void select_metric(u32 metric)
+static void read_counters(Counters *c)
 {
-    if (metric != s_metric) {
-        GX_SetGPMetric(metric, GX_PERF1_NONE);
-        s_metric = metric;
-    }
+    GX_ReadXfRasMetric(&c->wait_in, &c->wait_out, &c->ras_busy, &c->clocks);
 }
 
-/* Puts everything back. why: said if it didn't finish. */
+/* Puts everything back. why: said if it didn't finish. The counters go on
+ * counting afterwards, which costs nothing. */
 static void finish(const char *why)
 {
     if (s_state == RUNNING && s_variant < VARIANT_COUNT)
         restore(&k_variants[s_variant]);
-    select_metric(GX_PERF0_NONE);
-    s_reading = s_read = -1;
+    s_reading = s_read = false;
     cellview_hold_camera(false);
     s_state = IDLE;
     if (why) {
@@ -138,16 +121,20 @@ static void finish(const char *why)
     }
 }
 
-/* video.c, when the GPU has drawn the frame. */
+/* video.c, when the GPU has drawn the frame: the counters since it started
+ * (unsigned differences, so wrapping doesn't matter). */
 static void read_counter(void)
 {
-    if (s_reading < 0)
+    if (!s_reading)
         return;
-    u32 value, unused; /* libogc doesn't read the second counter */
-    GX_ReadGPMetric(&value, &unused);
-    s_read_value = value;
-    s_read = s_reading;
-    s_reading = -1;
+    Counters now;
+    read_counters(&now);
+    s_counts.wait_in = now.wait_in - s_before.wait_in;
+    s_counts.wait_out = now.wait_out - s_before.wait_out;
+    s_counts.ras_busy = now.ras_busy - s_before.ras_busy;
+    s_counts.clocks = now.clocks - s_before.clocks;
+    s_read = true;
+    s_reading = false;
 }
 
 static void cmd_perf(int argc, char **argv)
@@ -159,8 +146,6 @@ static void cmd_perf(int argc, char **argv)
         return;
     }
     memset(s_results, 0, sizeof s_results);
-    memset(s_counter_sums, 0, sizeof s_counter_sums);
-    memset(s_counter_frames, 0, sizeof s_counter_frames);
     s_state = WAITING;
     console_print("perf: starts once loading is done; hands off the controls until the console "
                   "opens again with the results (also in the log)");
@@ -174,16 +159,11 @@ void perfprobe_init(void)
     video_set_gpu_done_hook(read_counter);
 }
 
-static int measure_frames(void)
-{
-    return s_variant == 0 ? COUNTER_COUNT * COUNTER_FRAMES : MEASURE_FRAMES;
-}
-
 /* The frame that just finished, if it's one to measure. */
 static void collect(void)
 {
-    int counter = s_read;
-    s_read = -1;
+    bool counted = s_read;
+    s_read = false;
     if (s_frame - 1 < SETTLE_FRAMES)
         return;
     const FrameTimes *t = frametime_get();
@@ -198,37 +178,37 @@ static void collect(void)
     r->triangles += stats->triangles;
     r->lists += debugoverlay_last_lists();
     r->frames++;
-    if (counter >= 0) {
-        s_counter_sums[counter] += s_read_value;
-        s_counter_frames[counter]++;
+    if (counted) {
+        r->wait_in += s_counts.wait_in;
+        r->wait_out += s_counts.wait_out;
+        r->ras_busy += s_counts.ras_busy;
+        r->clocks += s_counts.clocks;
+        r->counted++;
     }
 }
 
-static f32 counter_average(int counter)
+/* A counter's average a frame, in ms. */
+static f32 counter_ms(u64 sum, int frames)
 {
-    int frames = s_counter_frames[counter];
-    return frames ? (f32)s_counter_sums[counter] / (f32)frames : 0.0f;
+    return frames ? (f32)sum / (f32)frames / GP_CLOCKS_PER_MS : 0.0f;
 }
 
 static void report_counters(void)
 {
     bool any = false;
-    for (int c = 0; c < COUNTER_COUNT; c++)
-        any |= s_counter_sums[c] != 0;
+    for (int v = 0; v < VARIANT_COUNT; v++)
+        any |= s_results[v].clocks != 0;
     if (!any) {
         say("GPU counters: all 0 (Dolphin doesn't emulate them)");
         return;
     }
-    const GXRModeObj *mode = video_mode();
-    f32 pixels = (f32)mode->fbWidth * (f32)mode->efbHeight;
-    say("GPU, ms of %.1f counted: transforming %.1f, lighting %.1f,",
-        counter_average(COUNT_CLOCKS) / GP_CLOCKS_PER_MS,
-        counter_average(COUNT_TRANSFORM) / GP_CLOCKS_PER_MS,
-        counter_average(COUNT_LIGHTING) / GP_CLOCKS_PER_MS);
-    say("  waiting on pixels %.1f, for input %.1f; %.0fk vertices, overdraw %.1f",
-        counter_average(COUNT_WAIT_OUT) / GP_CLOCKS_PER_MS,
-        counter_average(COUNT_WAIT_IN) / GP_CLOCKS_PER_MS,
-        counter_average(COUNT_VERTICES) / 1000.0f, counter_average(COUNT_QUADS) * 4.0f / pixels);
+    say("GPU counters, ms a frame: clock, raster busy, transform waiting for input, for pixels");
+    for (int v = 0; v < VARIANT_COUNT; v++) {
+        const Result *r = &s_results[v];
+        say("%-15s %5.1f %5.1f %5.1f %5.1f", k_variants[v].label, counter_ms(r->clocks, r->counted),
+            counter_ms(r->ras_busy, r->counted), counter_ms(r->wait_in, r->counted),
+            counter_ms(r->wait_out, r->counted));
+    }
 }
 
 /* A change from everything, with noise under 0.05 ms shown as none. */
@@ -282,22 +262,6 @@ static void next_variant(void)
     console_set_open(true);
 }
 
-/* Chooses the GPU counter for the frame about to be drawn. */
-static void select_counter(void)
-{
-    int m = s_frame - SETTLE_FRAMES;
-    s_reading = -1;
-    if (s_variant != 0 || m < 0 || m >= COUNTER_COUNT * COUNTER_FRAMES) {
-        select_metric(GX_PERF0_NONE);
-        return;
-    }
-    select_metric(k_metrics[m / COUNTER_FRAMES]);
-    if (m % COUNTER_FRAMES != 0) {
-        GX_ClearGPMetric(); /* at once, while the GPU is idle */
-        s_reading = m / COUNTER_FRAMES;
-    }
-}
-
 void perfprobe_frame(void)
 {
     if (s_state == IDLE)
@@ -308,6 +272,7 @@ void perfprobe_frame(void)
         cellview_where(s_where, sizeof s_where);
         cellview_hold_camera(true);
         log_info("perf", "measuring %s", s_where);
+        GX_InitXfRasMetric(); /* reaches the GPU during the first frames, which settle */
         s_state = RUNNING;
         s_variant = 0;
         s_frame = 0;
@@ -317,13 +282,16 @@ void perfprobe_frame(void)
             return;
         }
         collect();
-        if (s_frame == SETTLE_FRAMES + measure_frames()) {
+        if (s_frame == SETTLE_FRAMES + MEASURE_FRAMES) {
             next_variant();
             if (s_state != RUNNING)
                 return;
         }
     }
-    select_counter();
+    /* The GPU is idle: the counters now are where this frame starts. */
+    s_reading = s_frame >= SETTLE_FRAMES;
+    if (s_reading)
+        read_counters(&s_before);
     s_frame++;
 }
 

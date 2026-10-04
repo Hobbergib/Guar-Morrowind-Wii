@@ -64,9 +64,10 @@ u32 model_triangle_count(const Model *model);
 void model_bounds(const Model *model, guVector *center, f32 *radius);
 
 /* Registers the render debug settings: render.textures, render.lighting,
- * render.point_lights, and render.fog (all on by default; "set render.fog 0"
- * turns fog off), and render.wireframe and render.blend_cutouts (off). Call
- * before settingsfile_load(). */
+ * render.point_lights, render.geometry (models' triangles; off sends only
+ * their state), and render.fog (all on by default; "set render.fog 0" turns
+ * fog off), and render.wireframe and render.blend_cutouts (off). Call before
+ * settingsfile_load(). */
 void model_init(void);
 
 /* Wireframe (render.wireframe): every triangle's edges as unlit lines,

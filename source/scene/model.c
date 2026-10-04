@@ -50,6 +50,7 @@ static bool s_lighting = true;
 static bool s_fog = true;
 static bool s_wireframe = false;
 static bool s_point_lights_on = true;
+static bool s_geometry = true; /* off: models send their state but no triangles */
 /* Cut-outs (alpha tested) that also ask for blending, like most foliage:
  * blending them unsorted lets a leaf's soft edge hide the leaves behind it,
  * so by default they're only alpha tested (crisp edges, any order). */
@@ -220,6 +221,8 @@ void model_init(void)
                       "blend alpha-tested batches too (soft leaf edges, but halos)");
     settings_add_bool("render.point_lights", &s_point_lights_on,
                       "light objects with lamps and fires too (off: the sun and ambient only)");
+    settings_add_bool("render.geometry", &s_geometry,
+                      "send models' triangles (off: only their state, to time the CPU's part)");
 }
 
 void model_set_fog(f32 start, f32 end, f32 near, f32 far, GXColor color)
@@ -494,7 +497,8 @@ void model_draw_pass(const Model *m, Mtx view, Mtx world, ModelPass pass)
         if (!in_pass(b, pass))
             continue;
         setup_batch(m, b);
-        GX_CallDispList(m->file + b->list_offset, b->list_size);
+        if (s_geometry)
+            GX_CallDispList(m->file + b->list_offset, b->list_size);
         s_draw_calls++;
     }
 }

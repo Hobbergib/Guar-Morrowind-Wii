@@ -6,20 +6,21 @@
  * "perf" closes the console, waits for loading to finish, holds the camera
  * still, and draws the same view several ways, 30 frames each after 10 to
  * settle: as it is, then without point lights, without any lighting,
- * without textures, without the land, without placed objects, and at half
- * the view distance (each a debug setting, put back afterwards). For each it
- * reports the average busy time (CPU + GPU), the CPU and GPU parts, the
- * worst frame, and what was drawn. CPU time includes waiting when the GPU's
- * command queue is full, so a GPU-bound frame shows some of its cost there.
+ * without textures, without the land, with objects sending their state but
+ * no triangles ("state only": what's left is the CPU's own work), without
+ * placed objects, and at half the view distance (each a debug setting, put
+ * back afterwards). For each it reports the average busy time (CPU + GPU),
+ * the CPU and GPU parts, the worst frame, and what was drawn. CPU time
+ * includes waiting when the GPU's command queue is full, so a GPU-bound
+ * frame shows some of its cost there.
  *
- * With everything drawn it also reads the GPU's performance counters
- * (GX_SetGPMetric(); libogc only reads the first counter, so one metric at a
- * time, 6 frames each), from the start of the frame until the GPU is done:
- * the GPU's clock (a check of the 243 MHz conversion), vertices, how long
- * the transform and lighting units were busy, how long they waited for the
- * pixel stages behind them (fill rate) or for input (the CPU's commands and
- * vertex data from memory), and the pixel quads drawn (overdraw). Dolphin
- * reads 0 for all of them; the Wii doesn't.
+ * It also reads the GPU's four counters that GX_InitXfRasMetric() sets up,
+ * from the start of each frame until the GPU is done: its clock (a check of
+ * the 243 MHz conversion), how long the rasterizer was busy, and how long
+ * the transform unit waited for input (the CPU's commands, vertex data) or
+ * for the pixel stages behind it. (The first version read
+ * GX_SetGPMetric()'s selectable counter, and gave numbers that didn't add
+ * up on the Wii.) Dolphin reads 0 for all of them.
  *
  * Results go to the console (reopened at the end) and the log.
  *

@@ -130,7 +130,7 @@ Everything else waits until profiling points at it.
 3. **GPU in-flight corruption check:** free a cell's arena immediately after drawing, and check whether it corrupts geometry on hardware but not in Dolphin. This confirms whether the one-frame delay is needed.
 4. **Draw call counts** in Balmora or Vivec once NPCs exist, before and after body-part merging.
 5. **CPU versus GPU frame time**, measured in Dolphin and on hardware, before reaching for paired singles or locked cache.
-6. **Where a heavy place's frame goes**, before choosing a cut: `perf` on the Wii (the same view without point lights, lighting, textures, land, or objects, and at half the view distance, plus the GPU's counters: transform, lighting, waiting on pixels or input, vertices, overdraw), and `guarconv budget --cell X Y` on the PC (the models behind its triangles). First for Raven Rock, the heaviest 3x3 in the game.
+6. **Where a heavy place's frame goes**, before choosing a cut: `perf` on the Wii (the same view without point lights, lighting, textures, land, objects' triangles, or objects, and at half the view distance, plus the GPU's counters), and `guarconv budget --cell X Y` on the PC (the models behind its triangles). First for Raven Rock, the heaviest 3x3 in the game.
 
 ---
 
