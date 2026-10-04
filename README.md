@@ -236,7 +236,7 @@ After a run, `make sdlog` shows the log from the card (`guar/logs/guar.log`).
 
 ### Debug console (USB keyboard)
 
-Plug a USB keyboard into the back of the Wii and press **`** (the key left of 1) or **F1** to open the console. **Esc** closes it.
+Plug a USB keyboard into the back of the Wii and press **`** (the key left of 1) or **F1** to open the console. **Esc** closes it. Its text is twice as tall as the overlay's, easier to read on a TV (`set console.tall_text 0` for small text and more lines).
 
 | Command | What it does |
 |---|---|

@@ -10,7 +10,13 @@ typedef enum Draw2dMode {
     MODE_NONE,
     MODE_COLOR,   /* vertex color only (VTXFMT0) */
     MODE_TEXTURE, /* texture times vertex color (VTXFMT1) */
+    MODE_COMPACT, /* the same, in 16-bit positions and 8-bit coordinates (VTXFMT4) */
 } Draw2dMode;
+
+/* Vertex format 4: whole-pixel positions and 8-bit texture coordinates in
+ * 128ths, for text: 10 bytes a vertex instead of 20. (Models use format 2,
+ * the land 3.) */
+#define COMPACT_VTXFMT GX_VTXFMT4
 
 static Draw2dMode s_mode;
 
@@ -59,6 +65,9 @@ void draw2d_begin(void)
     GX_SetVtxAttrFmt(GX_VTXFMT1, GX_VA_POS, GX_POS_XY, GX_F32, 0);
     GX_SetVtxAttrFmt(GX_VTXFMT1, GX_VA_CLR0, GX_CLR_RGBA, GX_RGBA8, 0);
     GX_SetVtxAttrFmt(GX_VTXFMT1, GX_VA_TEX0, GX_TEX_ST, GX_F32, 0);
+    GX_SetVtxAttrFmt(COMPACT_VTXFMT, GX_VA_POS, GX_POS_XY, GX_S16, 0);
+    GX_SetVtxAttrFmt(COMPACT_VTXFMT, GX_VA_CLR0, GX_CLR_RGBA, GX_RGBA8, 0);
+    GX_SetVtxAttrFmt(COMPACT_VTXFMT, GX_VA_TEX0, GX_TEX_ST, GX_U8, 7);
 
     /* Vertex color, unlit, feeding a single TEV stage. */
     GX_SetNumChans(1);
@@ -107,10 +116,9 @@ void draw2d_rect_outline(f32 x, f32 y, f32 w, f32 h, f32 t, GXColor c)
     draw2d_rect(x + w - t, y + t, t, h - 2 * t, c); /* right */
 }
 
-void draw2d_bind_texture(GXTexObj *texture)
+static void use_texture_mode(Draw2dMode mode)
 {
-    GX_LoadTexObj(texture, GX_TEXMAP0);
-    if (s_mode == MODE_TEXTURE)
+    if (s_mode == mode)
         return;
     GX_ClearVtxDesc();
     GX_SetVtxDesc(GX_VA_POS, GX_DIRECT);
@@ -120,7 +128,44 @@ void draw2d_bind_texture(GXTexObj *texture)
     GX_SetTexCoordGen(GX_TEXCOORD0, GX_TG_MTX2x4, GX_TG_TEX0, GX_IDENTITY);
     GX_SetTevOrder(GX_TEVSTAGE0, GX_TEXCOORD0, GX_TEXMAP0, GX_COLOR0A0);
     GX_SetTevOp(GX_TEVSTAGE0, GX_MODULATE);
-    s_mode = MODE_TEXTURE;
+    s_mode = mode;
+}
+
+void draw2d_bind_texture(GXTexObj *texture)
+{
+    GX_LoadTexObj(texture, GX_TEXMAP0);
+    use_texture_mode(MODE_TEXTURE);
+}
+
+void draw2d_bind_compact(GXTexObj *texture)
+{
+    GX_LoadTexObj(texture, GX_TEXMAP0);
+    use_texture_mode(MODE_COMPACT);
+}
+
+bool draw2d_compact_begin(int count)
+{
+    if (s_mode != MODE_COMPACT || count <= 0)
+        return false;
+    s_draw_calls++;
+    GX_Begin(GX_QUADS, COMPACT_VTXFMT, (u16)(4 * count));
+    return true;
+}
+
+void draw2d_compact_quad(s16 x, s16 y, s16 w, s16 h, u8 u0, u8 v0, u8 u1, u8 v1, GXColor c)
+{
+    GX_Position2s16(x, y);
+    GX_Color4u8(c.r, c.g, c.b, c.a);
+    GX_TexCoord2u8(u0, v0);
+    GX_Position2s16(x + w, y);
+    GX_Color4u8(c.r, c.g, c.b, c.a);
+    GX_TexCoord2u8(u1, v0);
+    GX_Position2s16(x + w, y + h);
+    GX_Color4u8(c.r, c.g, c.b, c.a);
+    GX_TexCoord2u8(u1, v1);
+    GX_Position2s16(x, y + h);
+    GX_Color4u8(c.r, c.g, c.b, c.a);
+    GX_TexCoord2u8(u0, v1);
 }
 
 /* Textured quads in one draw call: begin with how many, emit each, end. */

@@ -350,6 +350,7 @@ int main(int argc, char **argv)
     cellview_init();
     perfprobe_init();
     screenshot_init();
+    consoleview_init();
     music_init();
     console_add_command("memcheck", "memcheck          check that loaded models haven't changed",
                         cmd_memcheck);

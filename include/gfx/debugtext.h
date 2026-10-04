@@ -22,13 +22,21 @@ void debugtext_init(void);
  * Draws text with its top-left corner at (x, y) in UI canvas coordinates.
  * Each character is 8 * scale pixels square; '\n' starts a new line.
  * Characters outside printable ASCII are drawn as '?'. The text gets a dark
- * shadow so it stays readable on any background.
+ * shadow so it stays readable on any background (part of the font texture,
+ * so text is one draw call of 40 bytes a character: compact vertices).
+ * Positions round to whole pixels.
  * Call between draw2d_begin() and video_end_frame().
  */
 void debugtext_draw(f32 x, f32 y, int scale, GXColor color, const char *text);
 
+/* The same with characters width x height pixels (8 x 16: the console's tall
+ * text, which stays readable when the TV signal softens single lines). */
+void debugtext_draw_sized(f32 x, f32 y, int width, int height, GXColor color, const char *text);
+
 /* Like debugtext_draw(), with printf-style formatting (up to 255 characters). */
 void debugtext_printf(f32 x, f32 y, int scale, GXColor color, const char *format, ...)
     __attribute__((format(printf, 5, 6)));
+void debugtext_printf_sized(f32 x, f32 y, int width, int height, GXColor color, const char *format,
+                            ...) __attribute__((format(printf, 6, 7)));
 
 #endif

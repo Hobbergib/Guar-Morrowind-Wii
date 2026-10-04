@@ -46,4 +46,11 @@ bool draw2d_textured_begin(int count);
 void draw2d_textured_quad(f32 x, f32 y, f32 w, f32 h, f32 u0, f32 v0, f32 u1, f32 v1, GXColor c);
 void draw2d_textured_end(void);
 
+/* The same in a compact vertex format, for text: whole-pixel positions and
+ * texture coordinates in 128ths (0-128, so a texture at most 128 texels on
+ * a side maps exactly when it's 128 wide). Bind with draw2d_bind_compact(). */
+void draw2d_bind_compact(GXTexObj *texture);
+bool draw2d_compact_begin(int count);
+void draw2d_compact_quad(s16 x, s16 y, s16 w, s16 h, u8 u0, u8 v0, u8 u1, u8 v1, GXColor c);
+
 #endif
