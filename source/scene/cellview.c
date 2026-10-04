@@ -44,6 +44,17 @@
  * in Phase 4 ("set view.distance"). Exteriors have no weather yet, so
  * their fog is a plain grey-blue from halfway out. */
 static float s_view_distance = 6144.0f;
+
+/* Snowy regions (Solstheim) are heavy to draw and foggy in the game, so
+ * while a snowy cell is in the 3x3 the camera sees less far, eased in and
+ * out over a couple of seconds so the fog doesn't jump at a border. */
+static float s_snow_distance = 3072.0f;
+static f32 s_snow; /* 0 to 1: how far the snowy distance has taken over */
+#define SNOW_FADE_SECONDS 2.0f
+
+/* Debug: the share of the screen's width and height the 3D view fills, to
+ * time the GPU's pixel work apart from its vertices (perf). */
+static float s_viewport = 1.0f;
 static const GXColor k_exterior_fog = { 0x84, 0x94, 0xa4, 0xff };
 
 static const GXColor k_text = { 0xf0, 0xe6, 0xd2, 0xff };
@@ -103,6 +114,10 @@ void cellview_init(void)
 {
     settings_add_float("view.distance", &s_view_distance, 1024.0f, 16384.0f,
                        "how far the camera sees, in game units (fog ends there)");
+    settings_add_float("view.snow_distance", &s_snow_distance, 1024.0f, 16384.0f,
+                       "how far the camera sees near snowy regions (Solstheim), at most");
+    settings_add_float("render.viewport", &s_viewport, 0.25f, 1.0f,
+                       "share of the screen's width and height the 3D view fills (timing)");
     settings_add_bool("render.terrain", &s_draw_land, "draw the land");
     settings_add_bool("render.objects", &s_draw_objects, "draw placed objects");
     cellslots_init();
@@ -329,6 +344,34 @@ static void place_camera(void)
     s_place_camera = false;
 }
 
+/* Eases toward the snowy view distance while a snowy cell is shown in the
+ * 3x3 (any of them, so a coast next to Solstheim counts too), or at once
+ * while the camera waits to be placed (after coe). */
+static void update_snow(f32 dt)
+{
+    f32 target = 0.0f;
+    for (int i = 0; s_mode == MODE_EXTERIOR && i < cellslots_count(); i++) {
+        CellSlot *s = cellslots_slot(i);
+        if (s->state == SLOT_SHOWN && s->cell_ok && cell_snowy(&s->cell))
+            target = 1.0f;
+    }
+    if (s_place_camera) {
+        s_snow = target;
+        return;
+    }
+    f32 step = dt / SNOW_FADE_SECONDS;
+    s_snow = target > s_snow ? fminf(s_snow + step, target) : fmaxf(s_snow - step, target);
+}
+
+/* How far the camera sees now. */
+static f32 view_distance(void)
+{
+    if (s_mode != MODE_EXTERIOR)
+        return s_view_distance;
+    f32 snowy = fminf(s_view_distance, s_snow_distance);
+    return s_view_distance + (snowy - s_view_distance) * s_snow;
+}
+
 static void forward_vector(guVector *forward, f32 yaw, f32 pitch)
 {
     /* Yaw 0 looks along +Y (north) and turns clockwise, as Morrowind's does. */
@@ -346,9 +389,10 @@ void cellview_update(void)
         stream_exteriors();
     if (s_place_camera)
         place_camera();
+    f32 dt = 1.0f / video_refresh_hz();
+    update_snow(dt);
     if (s_mode == MODE_NONE || s_hold_camera)
         return;
-    f32 dt = 1.0f / video_refresh_hz();
 
     s_yaw += input_look_x() * TURN_SPEED * dt;
     s_pitch += input_look_y() * TURN_SPEED * dt;
@@ -385,14 +429,15 @@ void cellview_draw_3d(void)
     Mtx view;
     guLookAt(view, &s_eye, &up, &target);
 
+    f32 distance = view_distance();
     f32 aspect = video_is_widescreen() ? 16.0f / 9.0f : 4.0f / 3.0f;
     Mtx44 projection;
-    guPerspective(projection, FIELD_OF_VIEW, aspect, NEAR_PLANE, s_view_distance);
+    guPerspective(projection, FIELD_OF_VIEW, aspect, NEAR_PLANE, distance);
     Frustum frustum;
     frustum.tan_half_y = tanf(FIELD_OF_VIEW * 0.5f * (f32)M_PI / 180.0f);
     frustum.tan_half_x = frustum.tan_half_y * aspect;
     frustum.near = NEAR_PLANE;
-    frustum.far = s_view_distance;
+    frustum.far = distance;
 
     /* Interiors: OpenMW's fog without distant land, from view distance x
      * (1 - the cell's fog density) to the view distance; no fog at density
@@ -402,13 +447,12 @@ void cellview_draw_3d(void)
     f32 density;
     if (in && cell_fog(&in->cell, &fog, &density)) {
         if (density > 0.0f)
-            model_set_fog(s_view_distance * (1.0f - density), s_view_distance, NEAR_PLANE,
-                          s_view_distance, fog);
+            model_set_fog(distance * (1.0f - density), distance, NEAR_PLANE, distance, fog);
         else
             model_clear_fog();
     } else {
         fog = s_mode == MODE_INTERIOR ? (GXColor){ 0, 0, 0, 0xff } : k_exterior_fog;
-        model_set_fog(s_view_distance * 0.5f, s_view_distance, NEAR_PLANE, s_view_distance, fog);
+        model_set_fog(distance * 0.5f, distance, NEAR_PLANE, distance, fog);
     }
     video_set_clear_color(fog);
 
@@ -419,6 +463,9 @@ void cellview_draw_3d(void)
     else
         model_reset_lighting();
     memset(&s_stats, 0, sizeof s_stats);
+    const GXRModeObj *mode = video_mode();
+    if (s_viewport < 1.0f)
+        GX_SetViewport(0, 0, mode->fbWidth * s_viewport, mode->efbHeight * s_viewport, 0, 1);
     model_begin(projection, view);
     cell_begin_frame();
     /* The land, then every cell's solid objects, then every cell's blended
@@ -436,6 +483,8 @@ void cellview_draw_3d(void)
         }
     }
     model_end();
+    if (s_viewport < 1.0f)
+        GX_SetViewport(0, 0, mode->fbWidth, mode->efbHeight, 0, 1);
 }
 
 const CellDrawStats *cellview_draw_stats(void)
@@ -526,8 +575,9 @@ void cellview_draw_2d(f32 x, f32 y)
         debugtext_printf(x, y + 44.0f, 1, k_text, "Terrain: %u triangles, %u of %d batches drawn",
                          (unsigned)t.terrain_triangles, (unsigned)s_stats.terrain_batches,
                          t.terrain_batches);
-    debugtext_printf(x, y + 56.0f, 1, k_text_dim, "At %.0f %.0f %.0f, facing %.0f degrees", s_eye.x,
-                     s_eye.y, s_eye.z, heading_degrees());
+    debugtext_printf(x, y + 56.0f, 1, k_text_dim,
+                     "At %.0f %.0f %.0f, facing %.0f degrees, seeing %.0f", s_eye.x, s_eye.y,
+                     s_eye.z, heading_degrees(), view_distance());
     debugtext_draw(x, y + 70.0f, 1, k_text_dim,
                    "Move: stick or D-pad   Look: C-stick or point at the edges");
     debugtext_draw(x, y + 82.0f, 1, k_text_dim,

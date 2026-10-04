@@ -11,6 +11,7 @@
 #define GCL_FLAG_INTERIOR     0x0001
 #define GCL_FLAG_HAS_ENTRANCE 0x0002
 #define GCL_FLAG_HAS_LIGHTING 0x0004
+#define GCL_FLAG_SNOWY        0x0008
 
 /* The file layout, big-endian like the Wii, so these overlay the file. */
 struct GclHeader {
@@ -188,6 +189,11 @@ bool cell_lighting(const Cell *c, GXColor *ambient, GXColor *light, guVector *to
      * read as a vector, in radians. */
     *toward_light = (guVector){ -1.0f, 0.785398f, 0.785398f };
     return true;
+}
+
+bool cell_snowy(const Cell *c)
+{
+    return c->header && (c->header->flags & GCL_FLAG_SNOWY);
 }
 
 bool cell_fog(const Cell *c, GXColor *color, f32 *density)

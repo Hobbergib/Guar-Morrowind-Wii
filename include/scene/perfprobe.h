@@ -6,10 +6,12 @@
  * "perf" closes the console, waits for loading to finish, holds the camera
  * still, and draws the same view several ways, 30 frames each after 10 to
  * settle: as it is, then without point lights, without any lighting,
- * without textures, without the land, with objects sending their state but
- * no triangles ("state only": what's left is the CPU's own work), without
- * placed objects, and at half the view distance (each a debug setting, put
- * back afterwards). For each it reports the average busy time (CPU + GPU),
+ * without textures, in a quarter of the pixels (the view drawn at half the
+ * width and height: same vertices, a quarter of the pixel work), without the
+ * land, with objects sending their state but no triangles ("state only":
+ * what's left is the CPU's own work), without placed objects, and at half
+ * the view distance, snowy regions' too (each a debug setting, put back
+ * afterwards). For each it reports the average busy time (CPU + GPU),
  * the CPU and GPU parts, the worst frame, and what was drawn. CPU time
  * includes waiting when the GPU's command queue is full, so a GPU-bound
  * frame shows some of its cost there.

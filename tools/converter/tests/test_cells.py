@@ -14,7 +14,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import cells  # noqa: E402
 import guarconv  # noqa: E402
-from esm import Header, Record, write_content_file, zstring  # noqa: E402
+from esm import ContentFile, Header, Record, write_content_file, zstring  # noqa: E402
+from loadorder import merge  # noqa: E402
 from pack import PackReader  # noqa: E402
 from test_loadorder import exterior, named, sub  # noqa: E402
 from test_nif import barrel  # noqa: E402
@@ -211,7 +212,10 @@ class PackCellsTest(unittest.TestCase):
                 placed(5, "door", door_to=("Seyda Neen, Shop", (1.0, 2.0, 3.0), 0.5)),
             ),
             exterior(5, 5),
+            named("REGN", "Hirstaang Forest Region", sub("WEAT", bytes([20] * 8 + [15, 5]))),
         ]
+        outside = next(r for r in records if r.type == "CELL" and r.first("NAME").data == b"\0")
+        outside.subrecords.insert(2, sub("RGNN", zstring("Hirstaang Forest Region")))
         write_content_file(self.data / "Morrowind.esm", Header(), records)
         self.pack = tmp / "guar.pak"
         self.out = io.StringIO()
@@ -245,7 +249,7 @@ class PackCellsTest(unittest.TestCase):
 
     def test_exterior_and_empty_cells(self):
         gcl = cells.read_gcl(self.reader.read("cells/ext/-2,-9.gcl"))
-        self.assertEqual(gcl["flags"], 0)
+        self.assertEqual(gcl["flags"], cells.GCL_FLAG_SNOWY)  # in a snowy region
         self.assertEqual(len(gcl["refs"]), 1)
         self.assertIsNone(self.reader.find("cells/ext/5,5.gcl"))  # nothing to draw
 
@@ -260,6 +264,15 @@ class PackCellsTest(unittest.TestCase):
             self.out.getvalue(),
             r"cells: 1 interiors and 1 exteriors, 3 placed objects and 0 lights, in \d+ s; 1 more",
         )
+
+    def test_snowy_regions(self):
+        records = [
+            named("REGN", "Bitter Coast Region", sub("WEAT", bytes([60, 20, 10, 10, 0, 0, 0, 0]))),
+            named("REGN", "Ascadian Isles Region", sub("WEAT", bytes([60] + [5] * 7 + [0, 0]))),
+            named("REGN", "Moesring Mountains Region", sub("WEAT", bytes([0] * 9 + [40]))),
+        ]
+        world = merge([ContentFile(Path("Bloodmoon.esm"), Header(), records)])
+        self.assertEqual(cells.snowy_regions(world), {"moesring mountains region"})
 
     def test_refs_32_byte_aligned(self):
         data = self.reader.read("cells/int/seyda neen, shop.gcl")

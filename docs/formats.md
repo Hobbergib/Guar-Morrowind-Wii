@@ -110,7 +110,7 @@ Written by `guarconv pack build` (`tools/converter/cells.py`); read by `scene/ce
 |---|---|---|
 | 0 | 4 | Magic `GCEL` |
 | 4 | 2 | Version: 2 (1 had no lights; the engine needs a rebuilt pack) |
-| 6 | 2 | Flags: 1 interior, 2 the start is a door's destination, 4 has its own lighting |
+| 6 | 2 | Flags: 1 interior, 2 the start is a door's destination, 4 has its own lighting, 8 an exterior in a snowy region (its region's weather has snow or blizzards: Solstheim's), where the engine sees less far |
 | 8 | 4 | Number of models |
 | 12 | 4 | Number of placed objects |
 | 16 | 4 | Model table offset (96: right after the header) |

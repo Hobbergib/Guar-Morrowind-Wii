@@ -55,6 +55,7 @@ CELL_FLAG_QUASI_EXTERIOR = 0x80
 GCL_FLAG_INTERIOR = 0x0001
 GCL_FLAG_HAS_ENTRANCE = 0x0002  # the start position is a door's destination
 GCL_FLAG_HAS_LIGHTING = 0x0004  # the cell has its own ambient and sunlight (AMBI)
+GCL_FLAG_SNOWY = 0x0008  # an exterior whose region's weather has snow or blizzards
 
 ACTOR_TYPES = {"CREA", "NPC_"}
 
@@ -286,6 +287,20 @@ def assign_lights(cf: CellFile) -> None:
         placed.sort(key=lambda p: p.slots)
 
 
+def snowy_regions(world) -> set[str]:
+    """Regions (lowercase IDs) whose weather includes snow or blizzards:
+    Solstheim's. A REGN's WEAT gives a chance for each weather type, ten in
+    Bloodmoon (the last two snow and blizzard), eight before it."""
+    out = set()
+    for key, (rec, _source) in world.records.items():
+        if len(key) != 2 or key[0] != "REGN":
+            continue
+        weat = rec.first("WEAT")
+        if weat is not None and len(weat.data) >= 10 and (weat.data[8] or weat.data[9]):
+            out.add(key[1])
+    return out
+
+
 def build_cells(
     world,
     bounds: dict[str, tuple],
@@ -303,6 +318,7 @@ def build_cells(
     objects = object_models(world)
     light_ids = light_objects(world)
     doors = entrances(world)
+    snowy = snowy_regions(world)
     out = []
     for cell in world.cells.values():
         key = cell_key(cell.header)
@@ -351,13 +367,21 @@ def build_cells(
             placed = place(pos_rot[:3], pos_rot[3:], scale, actor, center, radius)
             cf.models.setdefault(model, []).append(placed)
         assign_lights(cf)
-        cf.data = write_gcl(cell.header, cf, doors.get(name.lower()) if interior else None)
+        region = (cell.header.string("RGNN") or "").lower()
+        cf.data = write_gcl(
+            cell.header,
+            cf,
+            doors.get(name.lower()) if interior else None,
+            snowy=not interior and region in snowy,
+        )
         out.append(cf)
     return out
 
 
-def write_gcl(header, cf: CellFile, entrance) -> bytes:
+def write_gcl(header, cf: CellFile, entrance, snowy: bool = False) -> bytes:
     flags = GCL_FLAG_INTERIOR if cf.interior else 0
+    if snowy:
+        flags |= GCL_FLAG_SNOWY
     ambient = sunlight = fog = (0, 0, 0, 255)
     fog_density = 0.0
     ambi = header.first("AMBI")

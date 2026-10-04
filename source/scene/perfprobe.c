@@ -19,22 +19,24 @@
 #define MEASURE_FRAMES   30
 #define GP_CLOCKS_PER_MS 243000.0f /* the GPU runs at 243 MHz */
 
-/* The ways the view is drawn: a setting changed, then put back. */
+/* The ways the view is drawn: a setting or two changed, then put back. */
 typedef struct Variant {
     const char *label; /* up to 15 characters, for the report's columns */
     const char *key;   /* NULL: as it is */
-    const char *value; /* NULL: half the current value */
+    const char *value; /* NULL: half the current value (key2's too) */
+    const char *key2;  /* a second setting halved, or NULL */
 } Variant;
 
 static const Variant k_variants[] = {
-    { "everything", NULL, NULL },
-    { "no point lights", "render.point_lights", "0" },
-    { "no lighting", "render.lighting", "0" },
-    { "no textures", "render.textures", "0" },
-    { "no land", "render.terrain", "0" },
-    { "state only", "render.geometry", "0" },
-    { "no objects", "render.objects", "0" },
-    { "half distance", "view.distance", NULL },
+    { "everything", NULL, NULL, NULL },
+    { "no point lights", "render.point_lights", "0", NULL },
+    { "no lighting", "render.lighting", "0", NULL },
+    { "no textures", "render.textures", "0", NULL },
+    { "quarter pixels", "render.viewport", "0.5", NULL },
+    { "no land", "render.terrain", "0", NULL },
+    { "state only", "render.geometry", "0", NULL },
+    { "no objects", "render.objects", "0", NULL },
+    { "half distance", "view.distance", NULL, "view.snow_distance" },
 };
 #define VARIANT_COUNT ((int)(sizeof k_variants / sizeof k_variants[0]))
 
@@ -54,9 +56,9 @@ typedef struct Result {
 typedef enum State { IDLE, WAITING, RUNNING } State;
 
 static State s_state;
-static int s_variant;    /* being drawn */
-static int s_frame;      /* frames since it was set */
-static char s_saved[16]; /* its setting's value before */
+static int s_variant;       /* being drawn */
+static int s_frame;         /* frames since it was set */
+static char s_saved[2][16]; /* its settings' values before */
 static char s_where[128];
 static Result s_results[VARIANT_COUNT];
 
@@ -78,27 +80,42 @@ static void say(const char *format, ...)
     log_info("perf", "%s", line);
 }
 
-/* Sets the variant's setting, remembering its value. */
-static bool apply(const Variant *v)
+/* Sets one setting to value (NULL: half), remembering its value in saved. */
+static bool apply_one(const char *key, const char *value, char *saved, size_t size)
 {
-    if (!v->key)
-        return true;
-    const Setting *setting = settings_find(v->key);
-    if (!setting || (!v->value && setting->type != SETTING_FLOAT))
+    const Setting *setting = settings_find(key);
+    if (!setting || (!value && setting->type != SETTING_FLOAT))
         return false;
-    settings_format(setting, s_saved, sizeof s_saved);
-    if (v->value)
-        return settings_parse(setting, v->value);
+    settings_format(setting, saved, size);
+    if (value)
+        return settings_parse(setting, value);
     char half[16];
     snprintf(half, sizeof half, "%.0f", *(const float *)setting->value * 0.5f);
     return settings_parse(setting, half);
 }
 
+/* Sets the variant's settings, remembering their values. */
+static bool apply(const Variant *v)
+{
+    if (!v->key)
+        return true;
+    if (!apply_one(v->key, v->value, s_saved[0], sizeof s_saved[0]))
+        return false;
+    if (v->key2 && !apply_one(v->key2, v->value, s_saved[1], sizeof s_saved[1])) {
+        settings_parse(settings_find(v->key), s_saved[0]);
+        return false;
+    }
+    return true;
+}
+
 static void restore(const Variant *v)
 {
-    const Setting *setting = v->key ? settings_find(v->key) : NULL;
-    if (setting)
-        settings_parse(setting, s_saved);
+    const char *keys[2] = { v->key, v->key2 };
+    for (int i = 0; i < 2; i++) {
+        const Setting *setting = keys[i] ? settings_find(keys[i]) : NULL;
+        if (setting)
+            settings_parse(setting, s_saved[i]);
+    }
 }
 
 static void read_counters(Counters *c)

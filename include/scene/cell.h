@@ -92,6 +92,10 @@ void cell_start(const Cell *cell, guVector *position, f32 *yaw);
  * interiors. False when the cell has none of its own (exteriors). */
 bool cell_lighting(const Cell *cell, GXColor *ambient, GXColor *light, guVector *toward_light);
 
+/* True for an exterior in a region whose weather has snow or blizzards
+ * (Solstheim; the converter decides from the region's weather chances). */
+bool cell_snowy(const Cell *cell);
+
 /* The cell's fog color and density (0-1), for interiors (AMBI). False for
  * exteriors, whose fog comes from the weather. */
 bool cell_fog(const Cell *cell, GXColor *color, f32 *density);
