@@ -43,6 +43,7 @@ typedef struct Cell {
     u32 light_count;
     GXLightObj *light_objs; /* rebuilt each frame in view space */
     u32 checksum;           /* of the file, when it loaded (cell_intact) */
+    f32 max_radius;         /* the biggest placed object's bounding sphere */
 } Cell;
 
 /* What the camera can see: a perspective view, in view space. */
@@ -124,13 +125,16 @@ bool cell_fog(const Cell *cell, GXColor *color, f32 *density);
  * (cell_draw() loads a light into a slot only when the slot holds another). */
 void cell_begin_frame(void);
 
-/* Draws one pass of the visible objects, adding to stats (which the caller
- * clears; objects are counted in the solid pass). Draw MODEL_PASS_SOLID for
- * every cell in view, then MODEL_PASS_BLENDED, so that glass and other
- * blended objects go over every cell's solid ones. Wireframe (a debug
- * setting) draws everything in the solid pass. Call between model_begin()
- * and model_end(). */
-void cell_draw(const Cell *cell, Mtx view, const Frustum *frustum, ModelPass pass,
-               CellDrawStats *stats);
+/* Draws the visible objects' solid batches, adding to stats (which the
+ * caller clears), and queues those with blended batches. Call for every
+ * shown cell, then cell_draw_blended() once, so that glass and other
+ * blended things go over every cell's solid ones, farthest first.
+ * Wireframe (a debug setting) draws everything here. Call between
+ * cell_begin_frame() and model_end(), after model_begin(). */
+void cell_draw(const Cell *cell, Mtx view, const Frustum *frustum, CellDrawStats *stats);
+
+/* Draws the queued blended objects of every cell, farthest first (by their
+ * bounding spheres' centers). Up to 2048 a frame (.bss, 32 KB). */
+void cell_draw_blended(Mtx view, CellDrawStats *stats);
 
 #endif

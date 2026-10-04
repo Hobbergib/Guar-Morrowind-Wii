@@ -38,7 +38,8 @@ typedef struct Terrain {
     TerrainBatch *batches;
     int batch_count;
     u32 triangles;
-    u32 checksum; /* of the file, positions and display lists (terrain_intact) */
+    f32 max_radius; /* the biggest chunk's bounding sphere */
+    u32 checksum;   /* of the file, positions and display lists (terrain_intact) */
     int cell_x, cell_y;
 } Terrain;
 

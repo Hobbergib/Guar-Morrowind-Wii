@@ -17,6 +17,7 @@ from mesh import (  # noqa: E402
     ATTR_COLOR,
     ATTR_NORMAL,
     ATTR_UV,
+    GMD_BATCH,
     GMD_HEADER_SIZE,
     GX_TRIANGLES,
     GX_TRIANGLESTRIP,
@@ -34,6 +35,7 @@ from mesh import (  # noqa: E402
     node_position,
     read_gmd,
     shape_triangles,
+    test_blended_cutouts,
     triangle_strips,
     uv_frac_for,
     write_gmd,
@@ -450,6 +452,24 @@ class FileTest(unittest.TestCase):
         self.assertAlmostEqual(back.scale, model.scale)
         self.assertEqual(canonical(back.batches[0].indices), canonical(model.batches[0].indices))
         self.assertEqual(back.batches[0].material.alpha_flags, 0x12ED)
+
+    def test_blended_cutouts_get_an_alpha_test(self):
+        model = build_model(flatten_model(read_nif(barrel())), lambda name: "textures/x.gtx")
+        data = bytearray(write_gmd(model))
+        fields = list(GMD_BATCH.unpack_from(data, GMD_HEADER_SIZE))
+        fields[6] = 0x00ED  # blended only (SRC_ALPHA/INV_SRC_ALPHA), no test
+        fields[8] |= RENDER_NO_DEPTH_WRITE
+        GMD_BATCH.pack_into(data, GMD_HEADER_SIZE, *fields)
+        same, changed = test_blended_cutouts(bytes(data), lambda name: False)
+        self.assertEqual((same, changed), (bytes(data), 0))  # not a cut-out texture
+        tested, changed = test_blended_cutouts(bytes(data), lambda name: name == "textures/x.gtx")
+        self.assertEqual(changed, 1)
+        material = read_gmd(tested).batches[0].material
+        self.assertEqual(material.alpha_flags, 0x00ED | 0x0200 | (6 << 10))  # >= 128
+        self.assertEqual(material.alpha_threshold, 128)
+        self.assertFalse(material.render_flags & RENDER_NO_DEPTH_WRITE)
+        # Already tested: left alone.
+        self.assertEqual(test_blended_cutouts(tested, lambda name: True)[1], 0)
 
     def test_sections_are_32_byte_aligned(self):
         data = write_gmd(build_model(flatten_model(read_nif(one_shape(colors=True)))))

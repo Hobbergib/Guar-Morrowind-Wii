@@ -759,6 +759,52 @@ def gmd_vertices_sent(data: bytes, name: str = "<gmd>") -> int:
     return total
 
 
+ALPHA_BLEND = 0x0001  # NiAlphaProperty flags
+ALPHA_TEST = 0x0200
+ALPHA_TEST_SHIFT = 10
+TEST_GEQUAL = 6
+CUTOUT_TEST_THRESHOLD = 128  # texture.CUTOUT_THRESHOLD: what a 1-bit cut-out keeps
+
+
+def gmd_texture_names(data: bytes) -> list[str]:
+    """The texture names a .gmd file lists, in index order."""
+    num_batches, num_textures = GMD_HEADER.unpack_from(data)[2:4]
+    pos = GMD_HEADER_SIZE + GMD_BATCH.size * num_batches
+    pos += -pos % 32
+    names = []
+    for _ in range(num_textures):
+        n = data[pos]
+        names.append(data[pos + 1 : pos + 1 + n].decode("latin-1"))
+        pos += 1 + n
+    return names
+
+
+def test_blended_cutouts(data: bytes, is_cutout) -> tuple[bytes, int]:
+    """Gives blended batches whose texture became a 1-bit cut-out (CMPR) an
+    alpha test (alpha >= 128) and depth writes, so the Wii draws them with
+    the solid ones: their texels are solid or clear, so blending adds
+    nothing, and unsorted blending without depth writes let farther leaves
+    and sails show through nearer ones. is_cutout(texture name) -> bool.
+    Returns the new bytes and how many batches changed."""
+    out = bytearray(data)
+    textures = gmd_texture_names(data)
+    changed = 0
+    for b in range(GMD_HEADER.unpack_from(data)[2]):
+        at = GMD_HEADER_SIZE + GMD_BATCH.size * b
+        f = list(GMD_BATCH.unpack_from(out, at))
+        tex, aflags, rflags = f[2], f[6], f[8]
+        if not aflags & ALPHA_BLEND or aflags & ALPHA_TEST or tex == NO_TEXTURE:
+            continue
+        if not is_cutout(textures[tex]):
+            continue
+        f[6] = (aflags & ~(7 << ALPHA_TEST_SHIFT)) | ALPHA_TEST | (TEST_GEQUAL << ALPHA_TEST_SHIFT)
+        f[7] = CUTOUT_TEST_THRESHOLD
+        f[8] = rflags & ~RENDER_NO_DEPTH_WRITE
+        GMD_BATCH.pack_into(out, at, *f)
+        changed += 1
+    return bytes(out), changed
+
+
 def read_gmd(data: bytes, name: str = "<gmd>") -> GxModel:
     """Reads a .gmd file back, decoding the display lists (for previews and
     tests)."""

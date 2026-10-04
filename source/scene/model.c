@@ -50,9 +50,11 @@ static bool s_lighting = true;
 static bool s_fog = true;
 static bool s_wireframe = false;
 static bool s_point_lights_on = true;
-/* At most this many lamps and fires light one object (timing: each costs
- * the transform unit time for every vertex; Vivec's big cantons get many). */
-static int s_max_point_lights = 7;
+/* At most this many lamps and fires light one object, its strongest: each
+ * costs the transform unit time for every vertex (Vivec, where the cantons'
+ * huge meshes reach many: about 0.5 ms a light a frame). 3 looked the same
+ * as 7 on the Wii there. */
+static int s_max_point_lights = 3;
 static bool s_geometry = true; /* off: models send their state but no triangles */
 static bool s_culling = true;
 /* The GPU clips triangles that cross the view's edges, which costs a lot on
@@ -423,11 +425,13 @@ static void setup_batch(const Model *m, const GmdBatch *b)
     else
         GX_SetBlendMode(GX_BM_NONE, GX_BL_ONE, GX_BL_ZERO, GX_LO_CLEAR);
 
-    /* Depth writes follow NiZBufferProperty, as in OpenMW, which sorts
-     * blended objects back to front. Nothing is sorted yet, so purely
-     * blended batches (no alpha test) don't write depth for now: otherwise
-     * layered effects hide each other. Foliage has an alpha test and writes
-     * depth (and by default isn't blended: see s_blend_cutouts). */
+    /* Depth writes follow NiZBufferProperty, as in OpenMW, except purely
+     * blended batches (no alpha test): objects are sorted farthest first
+     * (cell_draw_blended()) but not the triangles within one, so writing
+     * depth would let a soft edge hide what's behind it in the same object.
+     * Foliage has an alpha test and writes depth (and by default isn't
+     * blended: see s_blend_cutouts); the converter gives blended batches
+     * with 1-bit cut-out textures one (test_blended_cutouts() in mesh.py). */
     bool depth_test = !(b->render_flags & RENDER_NO_DEPTH_TEST);
     bool depth_write = !(b->render_flags & RENDER_NO_DEPTH_WRITE) && !(blend && !test);
     GX_SetZMode(depth_test ? GX_TRUE : GX_FALSE, GX_LEQUAL, depth_write ? GX_TRUE : GX_FALSE);

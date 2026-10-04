@@ -328,6 +328,8 @@ bool terrain_load(Terrain *t, int x, int y, Arena *arena)
             for (int i = 0; i < MAX_LAYERS; i++)
                 b->layers[i] = key_layer(key, i);
             chunk_bounds(t, cx, cy, b);
+            if (b->radius > t->max_radius)
+                t->max_radius = b->radius;
             t->triangles += triangles;
         }
     }

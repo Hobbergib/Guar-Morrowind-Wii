@@ -1,4 +1,5 @@
 #include <math.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include "core/checksum.h"
@@ -131,6 +132,9 @@ bool cell_load(Cell *c, const char *pack_name, Arena *arena)
         }
         c->model_ids[i] = assets_want_model(model_name(c, i), pack_name);
     }
+    for (u32 r = 0; r < c->ref_count; r++)
+        if (c->refs[r].radius > c->max_radius)
+            c->max_radius = c->refs[r].radius;
     c->checksum = checksum_add(CHECKSUM_START, c->file, c->file_size);
     return true;
 }
@@ -242,9 +246,31 @@ static struct {
     u16 light;
 } s_slot_holds[POINT_SLOTS];
 
+/* The blended pass: every shown cell's blended objects in view, drawn after
+ * all the solid ones and farthest first, so nearer ones blend over farther
+ * ones (as OpenMW sorts them). Within one object, its batches keep their
+ * order. In .bss: 16 bytes each, 32 KB. */
+#define MAX_BLENDED 2048
+
+typedef struct Blended {
+    f32 depth;
+    const Cell *cell;
+    u16 model;
+    u8 planes;
+    u8 reserved;
+    u32 ref;
+} Blended;
+
+static Blended s_blended[MAX_BLENDED];
+static int s_blended_count;
+static int s_blended_dropped; /* past MAX_BLENDED this frame: not drawn */
+
+static void queue_blended(const Cell *c, int model, u32 ref, f32 depth, u32 planes);
+
 void cell_begin_frame(void)
 {
     memset(s_slot_holds, 0, sizeof s_slot_holds);
+    s_blended_count = 0;
 }
 
 bool frustum_sees(const Frustum *f, Mtx view, const f32 p[3], f32 radius)
@@ -341,47 +367,82 @@ static int pick_lights(const Cell *c, const GclRef *ref, int max, int slots[POIN
     return max;
 }
 
-void cell_draw(const Cell *c, Mtx view, const Frustum *f, ModelPass pass, CellDrawStats *stats)
+/* Loads an object's lights into their GX slots (only those a slot doesn't
+ * hold already) and turns them on. Returns how many. */
+static int use_lights(const Cell *c, const GclRef *ref, int max_lights, CellDrawStats *stats)
+{
+    u8 mask = 0;
+    int slots[POINT_SLOTS];
+    int lights = max_lights > 0 ? pick_lights(c, ref, max_lights, slots) : 0;
+    for (int k = 0; k < lights; k++) {
+        int s = slots[k];
+        u16 light = ref->lights[s];
+        if (s_slot_holds[s].cell != c || s_slot_holds[s].light != light) {
+            GX_LoadLightObj(&c->light_objs[light], (u8)(GX_LIGHT0 << s));
+            s_slot_holds[s].cell = c;
+            s_slot_holds[s].light = light;
+            stats->light_loads++;
+        }
+        mask |= (u8)(GX_LIGHT0 << s);
+    }
+    model_set_point_lights(mask);
+    return lights;
+}
+
+/* Where a placed object is in view space, and whether it's in view. */
+typedef struct InView {
+    f32 x, y, depth;
+    u32 planes; /* CLIP_ bits */
+} InView;
+
+static bool in_view(const Frustum *f, f32 kx, f32 ky, Mtx view, const GclRef *ref, bool culling,
+                    InView *out)
+{
+    const f32 *p = ref->center;
+    out->x = view[0][0] * p[0] + view[0][1] * p[1] + view[0][2] * p[2] + view[0][3];
+    out->y = view[1][0] * p[0] + view[1][1] * p[1] + view[1][2] * p[2] + view[1][3];
+    out->depth = -(view[2][0] * p[0] + view[2][1] * p[1] + view[2][2] * p[2] + view[2][3]);
+    f32 r = ref->radius;
+    if (culling && (out->depth + r < f->near || out->depth - r > f->far ||
+                    fabsf(out->x) > out->depth * f->tan_half_x + r * kx ||
+                    fabsf(out->y) > out->depth * f->tan_half_y + r * ky))
+        return false;
+    out->planes = clip_planes(f, kx, ky, out->x, out->y, out->depth, r);
+    return true;
+}
+
+void cell_draw(const Cell *c, Mtx view, const Frustum *f, CellDrawStats *stats)
 {
     bool wireframe = model_wireframe_wanted();
     int max_lights = model_point_lights_max();
     bool culling = model_culling_wanted();
-    if (!c->header || (wireframe && pass != MODEL_PASS_SOLID))
+    if (!c->header)
         return;
-    if (pass == MODEL_PASS_SOLID)
-        prepare_lights(c, view);
+    prepare_lights(c, view);
     /* A sphere is outside a side plane (through the eye) when its center is
      * more than its radius past it: |x| > depth x tan + radius x sqrt(1 + tan^2). */
     f32 kx = sqrtf(1.0f + f->tan_half_x * f->tan_half_x);
     f32 ky = sqrtf(1.0f + f->tan_half_y * f->tan_half_y);
 
-    bool first_pass = pass == MODEL_PASS_SOLID;
     for (int i = 0; i < c->model_count; i++) {
         const Model *model = assets_model(c->model_ids[i]);
         if (!model)
             continue;
         u8 *lines = NULL; /* wireframe: made when a copy is first in view */
         u32 lines_size = 0;
-        if (!first_pass && !model_has_pass(model, MODEL_PASS_BLENDED))
-            continue;
+        bool solid = model_has_pass(model, MODEL_PASS_SOLID);
+        bool blended = model_has_pass(model, MODEL_PASS_BLENDED);
         u32 triangles = model_triangle_count(model);
         const GclModel *m = &c->model_table[i];
         for (u32 r = m->first_ref; r < m->first_ref + m->ref_count; r++) {
             const GclRef *ref = &c->refs[r];
-            const f32 *p = ref->center;
-            f32 x = view[0][0] * p[0] + view[0][1] * p[1] + view[0][2] * p[2] + view[0][3];
-            f32 y = view[1][0] * p[0] + view[1][1] * p[1] + view[1][2] * p[2] + view[1][3];
-            f32 depth = -(view[2][0] * p[0] + view[2][1] * p[1] + view[2][2] * p[2] + view[2][3]);
-            f32 radius = ref->radius;
-            if (culling && (depth + radius < f->near || depth - radius > f->far ||
-                            fabsf(x) > depth * f->tan_half_x + radius * kx ||
-                            fabsf(y) > depth * f->tan_half_y + radius * ky)) {
-                stats->culled += first_pass;
+            InView v;
+            if (!in_view(f, kx, ky, view, ref, culling, &v)) {
+                stats->culled++;
                 continue;
             }
             /* Wholly inside the view: nothing for the GPU to clip. */
-            u32 planes = clip_planes(f, kx, ky, x, y, depth, radius);
-            model_set_clipping(planes != 0);
+            model_set_clipping(v.planes != 0);
             if (wireframe) {
                 if (!lines &&
                     !wireframe_lines(model, assets_key(c->model_ids[i]), &lines, &lines_size))
@@ -391,28 +452,60 @@ void cell_draw(const Cell *c, Mtx view, const Frustum *f, ModelPass pass, CellDr
                 stats->triangles += triangles;
                 continue;
             }
-            u8 mask = 0;
-            int slots[POINT_SLOTS];
-            int lights = max_lights > 0 ? pick_lights(c, ref, max_lights, slots) : 0;
-            for (int k = 0; k < lights; k++) {
-                int s = slots[k];
-                u16 light = ref->lights[s];
-                if (s_slot_holds[s].cell != c || s_slot_holds[s].light != light) {
-                    GX_LoadLightObj(&c->light_objs[light], (u8)(GX_LIGHT0 << s));
-                    s_slot_holds[s].cell = c;
-                    s_slot_holds[s].light = light;
-                    stats->light_loads++;
-                }
-                mask |= (u8)(GX_LIGHT0 << s);
+            int lights = 0;
+            if (solid) {
+                lights = use_lights(c, ref, max_lights, stats);
+                model_draw_pass(model, view, (f32(*)[4])ref->matrix, MODEL_PASS_SOLID);
             }
-            model_set_point_lights(mask);
-            model_draw_pass(model, view, (f32(*)[4])ref->matrix, pass);
-            if (first_pass) {
-                stats->drawn++;
-                stats->triangles += triangles;
-                cell_count_clipped(stats, planes, triangles);
-                stats->lit_triangles += triangles * (u32)lights;
-            }
+            stats->drawn++;
+            stats->triangles += triangles;
+            cell_count_clipped(stats, v.planes, triangles);
+            stats->lit_triangles += triangles * (u32)lights;
+            if (blended)
+                queue_blended(c, i, r, v.depth, v.planes);
         }
     }
+}
+
+static void queue_blended(const Cell *c, int model, u32 ref, f32 depth, u32 planes)
+{
+    if (s_blended_count == MAX_BLENDED) {
+        s_blended_dropped++;
+        return;
+    }
+    Blended *b = &s_blended[s_blended_count++];
+    b->depth = depth;
+    b->cell = c;
+    b->model = (u16)model;
+    b->planes = (u8)planes;
+    b->ref = ref;
+}
+
+static int farther_first(const void *a, const void *b)
+{
+    f32 da = ((const Blended *)a)->depth, db = ((const Blended *)b)->depth;
+    return da < db ? 1 : da > db ? -1 : 0;
+}
+
+void cell_draw_blended(Mtx view, CellDrawStats *stats)
+{
+    if (s_blended_dropped) {
+        log_warn("cell", "%d blended objects past the %d sorted; not drawn", s_blended_dropped,
+                 MAX_BLENDED);
+        s_blended_dropped = 0;
+    }
+    qsort(s_blended, (size_t)s_blended_count, sizeof s_blended[0], farther_first);
+    int max_lights = model_point_lights_max();
+    for (int k = 0; k < s_blended_count; k++) {
+        const Blended *b = &s_blended[k];
+        const Cell *c = b->cell;
+        const Model *model = assets_model(c->model_ids[b->model]);
+        if (!model)
+            continue;
+        const GclRef *ref = &c->refs[b->ref];
+        model_set_clipping(b->planes != 0);
+        use_lights(c, ref, max_lights, stats);
+        model_draw_pass(model, view, (f32(*)[4])ref->matrix, MODEL_PASS_BLENDED);
+    }
+    s_blended_count = 0;
 }

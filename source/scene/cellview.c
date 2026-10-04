@@ -31,13 +31,14 @@
 #define FIELD_OF_VIEW 60.0f  /* vertical, degrees: OpenMW's default */
 #define NEAR_PLANE    5.0f
 
-/* Outside, the far plane is render.far_margin past the end of the fog,
- * where everything is the fog's color anyway, so objects that cross the
- * view distance needn't be clipped there (clipping is costly on the Wii;
- * see model_set_clipping()). Objects wholly past the view distance are
- * culled, but a huge one (Vivec's cantons) can still reach past the far
- * plane. */
-static f32 s_far_margin = 2048.0f;
+/* The projection's far plane goes past everything that can be drawn: an
+ * object is culled only once it's wholly past the view distance, so it
+ * reaches at most twice its radius further. The GPU's clipping at the far
+ * plane costs a lot on the Wii (Vivec: 4-5 ms a frame of triangles
+ * crossing it, against 0.1-0.2 ms at the near plane), so nothing should
+ * cross it. Fog ends at the view distance, so what's beyond is fog-colored
+ * anyway. */
+#define FAR_SLACK 64.0f
 
 /* Outside, the 3x3 around the camera is checked when the camera enters
  * another cell, and every this many frames (a slot may have come free). The
@@ -132,8 +133,6 @@ void cellview_init(void)
                        "share of the screen's width and height the 3D view fills (timing)");
     settings_add_bool("render.terrain", &s_draw_land, "draw the land");
     settings_add_bool("render.objects", &s_draw_objects, "draw placed objects");
-    settings_add_float("render.far_margin", &s_far_margin, 0.0f, 65536.0f,
-                       "how far past the fog's end the far plane is, outside (timing)");
     cellslots_init();
 
     console_add_command("coc", "coc \"<name>\"      go to an interior cell", cmd_coc);
@@ -447,6 +446,22 @@ void cellview_update(void)
     s_eye.z += (forward.z * forward_amount + up_amount) * speed;
 }
 
+/* The biggest bounding sphere among the shown cells' objects and land. */
+static f32 shown_max_radius(void)
+{
+    f32 radius = 0.0f;
+    for (int i = 0; i < cellslots_count(); i++) {
+        const CellSlot *s = cellslots_slot(i);
+        if (s->state != SLOT_SHOWN)
+            continue;
+        if (s->cell_ok && s->cell.max_radius > radius)
+            radius = s->cell.max_radius;
+        if (s->terrain_ok && s->terrain.max_radius > radius)
+            radius = s->terrain.max_radius;
+    }
+    return radius;
+}
+
 void cellview_draw_3d(void)
 {
     if (s_mode == MODE_NONE)
@@ -462,7 +477,7 @@ void cellview_draw_3d(void)
     f32 distance = view_distance();
     f32 aspect = video_is_widescreen() ? 16.0f / 9.0f : 4.0f / 3.0f;
     Mtx44 projection;
-    f32 clip_far = s_mode == MODE_EXTERIOR ? distance + s_far_margin : distance;
+    f32 clip_far = distance + 2.0f * shown_max_radius() + FAR_SLACK;
     guPerspective(projection, FIELD_OF_VIEW, aspect, NEAR_PLANE, clip_far);
     Frustum frustum;
     frustum.tan_half_y = tanf(FIELD_OF_VIEW * 0.5f * (f32)M_PI / 180.0f);
@@ -501,19 +516,19 @@ void cellview_draw_3d(void)
     model_begin(projection, view);
     cell_begin_frame();
     /* The land, then every cell's solid objects, then every cell's blended
-     * ones, so blending goes over all of them. */
+     * ones, farthest first, so blending goes over all of them. */
     for (int i = 0; s_draw_land && i < cellslots_count(); i++) {
         CellSlot *s = cellslots_slot(i);
         if (s->state == SLOT_SHOWN && s->terrain_ok)
             terrain_draw(&s->terrain, view, &frustum, &s_stats);
     }
-    for (int pass = MODEL_PASS_SOLID; s_draw_objects && pass <= MODEL_PASS_BLENDED; pass++) {
-        for (int i = 0; i < cellslots_count(); i++) {
-            CellSlot *s = cellslots_slot(i);
-            if (s->state == SLOT_SHOWN && s->cell_ok)
-                cell_draw(&s->cell, view, &frustum, (ModelPass)pass, &s_stats);
-        }
+    for (int i = 0; s_draw_objects && i < cellslots_count(); i++) {
+        CellSlot *s = cellslots_slot(i);
+        if (s->state == SLOT_SHOWN && s->cell_ok)
+            cell_draw(&s->cell, view, &frustum, &s_stats);
     }
+    if (s_draw_objects)
+        cell_draw_blended(view, &s_stats);
     model_end();
     if (s_viewport < 1.0f)
         GX_SetViewport(0, 0, mode->fbWidth, mode->efbHeight, 0, 1);

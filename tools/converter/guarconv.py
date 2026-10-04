@@ -59,6 +59,7 @@ from mesh import (  # noqa: E402
     gmd_vertices_sent,
     node_position,
     read_gmd,
+    test_blended_cutouts,
     write_gmd,
 )
 from nif import (  # noqa: E402
@@ -982,6 +983,7 @@ def cmd_mesh_convert(args: argparse.Namespace) -> int:
     out_dir = Path(args.out)
     done_textures: set[str] = set()
     texture_sources: dict[str, str] = {}  # output .gtx path -> the game file it comes from
+    cutout_textures: set[str] = set()  # those that became 1-bit cut-outs
     converted: list[str] = []
     status = 0
     for name in args.models:
@@ -1004,8 +1006,6 @@ def cmd_mesh_convert(args: argparse.Namespace) -> int:
         target = out_dir / rel
         target.parent.mkdir(parents=True, exist_ok=True)
         gmd = write_gmd(model)
-        target.write_bytes(gmd)
-        converted.append(rel)
         print(
             f"{game_path}: {len(model.batches)} batches, {model.triangle_count} triangles, "
             f"{len(model.positions)} positions, {gmd_vertices_sent(gmd)} vertices sent "
@@ -1035,7 +1035,13 @@ def cmd_mesh_convert(args: argparse.Namespace) -> int:
             tex_target = out_dir / texture
             tex_target.parent.mkdir(parents=True, exist_ok=True)
             tex_target.write_bytes(write_gtx(tex))
+            if _is_cutout(tex):
+                cutout_textures.add(texture)
             print(f"  {texture}: {tex.format_name} {tex.width}x{tex.height}")
+
+        gmd, _changed = test_blended_cutouts(gmd, lambda t: t in cutout_textures)
+        target.write_bytes(gmd)
+        converted.append(rel)
 
     listing = out_dir / "models.txt"
     known = [line.strip() for line in listing.read_text().splitlines()] if listing.is_file() else []
@@ -1117,7 +1123,12 @@ def _pack_texture_worker(job: tuple[str, str, int]) -> dict:
         tex, _warnings = convert(image, max_size=max_size)
     except TextureError as e:
         return {"name": out_name, "error": str(e)}
-    return {"name": out_name, "gtx": write_gtx(tex)}
+    return {"name": out_name, "gtx": write_gtx(tex), "cutout": _is_cutout(tex)}
+
+
+def _is_cutout(tex) -> bool:
+    """A 1-bit cut-out: CMPR with transparent texels."""
+    return tex.has_alpha and tex.format_name == "CMPR"
 
 
 def _converter_version() -> str:
@@ -1157,6 +1168,8 @@ def cmd_pack_build(args: argparse.Namespace) -> int:
     not_dds: dict[str, str] = {}
     errors: list[dict] = []
     empty = 0
+    gmds: dict[str, bytes] = {}  # model pack name -> .gmd, added once textures are known
+    cutouts: set[str] = set()  # textures that became 1-bit cut-outs
 
     with concurrent.futures.ProcessPoolExecutor(
         initializer=_worker_init, initargs=(resolved,)
@@ -1173,7 +1186,7 @@ def cmd_pack_build(args: argparse.Namespace) -> int:
             if r.get("empty"):
                 empty += 1
                 continue
-            writer.add(rel, r["gmd"])
+            gmds[rel] = r["gmd"]
             model_list.append(rel)
             bounds[normalize(rel)] = cells.model_bounds(r["gmd"])
             for tex in r["missing"]:
@@ -1210,6 +1223,15 @@ def cmd_pack_build(args: argparse.Namespace) -> int:
                 errors.append(r)
             else:
                 writer.add(r["name"], r["gtx"])
+                if r["cutout"]:
+                    cutouts.add(normalize(r["name"]))
+
+    # Blended batches whose texture became a cut-out are drawn as cut-outs.
+    tested = 0
+    for rel, gmd in gmds.items():
+        gmd, changed = test_blended_cutouts(gmd, lambda t: normalize(t) in cutouts)
+        writer.add(rel, gmd)
+        tested += changed
 
     if errors:
         # Content policy rule 6: never half-build.
@@ -1267,6 +1289,10 @@ def cmd_pack_build(args: argparse.Namespace) -> int:
     print(
         f"  snowy: {snowy} exteriors in regions with snow or blizzards "
         "(the Wii sees less far near them: view.short_distance)"
+    )
+    print(
+        f"  cut-outs: {tested} blended batches with 1-bit cut-out textures drawn as "
+        "alpha-tested (with the solid ones, writing depth)"
     )
     if missing:
         print(f"  textures named by models but missing from the game: {len(missing)}")
