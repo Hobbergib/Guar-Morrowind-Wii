@@ -5,7 +5,7 @@ CFLAGS  := -std=gnu11 -O1 -g -Wall -Wextra -Werror -iquote ../../include
 ROOT    := ../..
 OUT     := build
 
-TESTS   := test_swing test_pointer test_console test_log test_pack test_ima test_checksum test_blockalloc
+TESTS   := test_swing test_pointer test_framepace test_console test_log test_pack test_ima test_checksum test_blockalloc
 
 .PHONY: all clean
 all: $(addprefix $(OUT)/,$(TESTS))
@@ -18,6 +18,10 @@ $(OUT)/test_swing: test_swing.c $(ROOT)/source/input/swing.c $(ROOT)/include/inp
 $(OUT)/test_pointer: test_pointer.c $(ROOT)/source/input/pointer.c $(ROOT)/include/input/pointer.h
 	@mkdir -p $(OUT)
 	$(CC) $(CFLAGS) -o $@ test_pointer.c $(ROOT)/source/input/pointer.c -lm
+
+$(OUT)/test_framepace: test_framepace.c $(ROOT)/source/core/framepace.c $(ROOT)/include/core/framepace.h
+	@mkdir -p $(OUT)
+	$(CC) $(CFLAGS) -o $@ test_framepace.c $(ROOT)/source/core/framepace.c
 
 $(OUT)/test_console: test_console.c $(ROOT)/source/core/console.c $(ROOT)/source/core/settings.c \
 		$(ROOT)/include/core/console.h $(ROOT)/include/core/settings.h

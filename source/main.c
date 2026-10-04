@@ -392,6 +392,7 @@ int main(int argc, char **argv)
         if (input_pressed(ACTION_MENU))
             page = next_page(page);
         video_set_in_world(page == PAGE_CELL);
+        video_pace(frametime_get()->busy_ms, frametime_get()->frame_ms);
         frametime_set_refreshes(video_refreshes_per_frame());
         if (page == PAGE_CELL)
             perfprobe_frame(); /* before anything draws */

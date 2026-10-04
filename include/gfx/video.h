@@ -37,6 +37,13 @@ void video_set_in_world(bool in_world);
 int video_refreshes_per_frame(void);
 f32 video_frame_seconds(void);
 
+/* The fail-safe (video.fallback_30, core/framepace.h): at 60 fps in the
+ * world, frames that keep taking longer than a refresh switch to an even
+ * 30 until there's room again. Main loop, once a frame, with the last
+ * frame's work (busy) and length, before video_refreshes_per_frame(). */
+void video_pace(f32 busy_ms, f32 frame_ms);
+bool video_fallen_back(void); /* at 30 because of it */
+
 /* True when the console is set to 16:9 in the Wii settings. Output stays
  * 640 pixels wide; the TV stretches it (anamorphic widescreen). */
 bool video_is_widescreen(void);

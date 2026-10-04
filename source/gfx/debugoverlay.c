@@ -8,6 +8,7 @@
 #include "gfx/debugtext.h"
 #include "gfx/draw2d.h"
 #include "gfx/perfbar.h"
+#include "gfx/video.h"
 #include "input/input.h"
 #include "scene/model.h"
 
@@ -76,8 +77,9 @@ f32 debugoverlay_draw(f32 x, f32 bottom)
     }
     y -= LINE_HEIGHT;
     debugtext_printf(x, y, 1, k_text,
-                     "%.0f fps  CPU %.2f ms  GPU %.2f ms  worst %.2f ms  missed %d", s_fps,
-                     t->cpu_ms, t->gpu_ms, t->worst_busy_ms, t->missed);
+                     "%.0f fps%s  CPU %.2f ms  GPU %.2f ms  worst %.2f ms  missed %d", s_fps,
+                     video_fallen_back() ? " (fail-safe)" : "", t->cpu_ms, t->gpu_ms,
+                     t->worst_busy_ms, t->missed);
 
     y -= LINE_HEIGHT;
     /* 2D draw calls (GX_Begin), plus model display lists when there are any. */

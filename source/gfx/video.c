@@ -3,7 +3,9 @@
 
 #include <gccore.h>
 
+#include "core/framepace.h"
 #include "core/frametime.h"
+#include "core/log.h"
 #include "core/settings.h"
 #include "gfx/screenshot.h"
 #include "gfx/video.h"
@@ -23,6 +25,9 @@ static void (*s_gpu_done_hook)(void);
  * refreshes a frame, so frames come at an even pace; menus and the other
  * pages at the TV's rate. */
 static int s_world_fps = 60;
+/* The fail-safe: 60 fps that keeps missing drops to 30 (core/framepace.h). */
+static bool s_fallback = true;
+static FramePace s_pace;
 static bool s_in_world;
 static volatile u32 s_retraces; /* counted in the retrace interrupt */
 static u32 s_last_shown;        /* s_retraces when the last frame was shown */
@@ -51,6 +56,9 @@ void video_init(void)
 
     settings_add_int("video.world_fps", &s_world_fps, 20, 60,
                      "frames a second in the world (30: an even pace where 60 misses)");
+    settings_add_bool("video.fallback_30", &s_fallback,
+                      "drop to 30 fps while 60 keeps missing, back when there's room");
+    framepace_init(&s_pace);
     VIDEO_SetPostRetraceCallback(count_retrace);
     VIDEO_Configure(s_rmode);
     VIDEO_SetNextFramebuffer(s_xfb[0]);
@@ -166,12 +174,43 @@ void video_set_in_world(bool in_world)
     s_in_world = in_world;
 }
 
+/* Refreshes a frame as video.world_fps asks, before the fail-safe. */
+static int wanted_refreshes(void)
+{
+    int n = (int)(video_refresh_hz() / (f32)s_world_fps + 0.5f);
+    return n < 1 ? 1 : n;
+}
+
 int video_refreshes_per_frame(void)
 {
     if (!s_in_world)
         return 1;
-    int n = (int)(video_refresh_hz() / (f32)s_world_fps + 0.5f);
-    return n < 1 ? 1 : n;
+    int n = wanted_refreshes();
+    return n == 1 && s_pace.fallen_back ? 2 : n;
+}
+
+void video_pace(f32 busy_ms, f32 frame_ms)
+{
+    /* Only for 60 (or 50) fps in the world; anything else starts afresh. */
+    if (!s_in_world || !s_fallback || wanted_refreshes() != 1 || frame_ms <= 0.0f) {
+        framepace_init(&s_pace);
+        return;
+    }
+    f32 refresh_ms = 1000.0f / video_refresh_hz();
+    if (!framepace_update(&s_pace, busy_ms, refresh_ms, frame_ms / 1000.0f))
+        return;
+    if (s_pace.fallen_back)
+        log_info("video",
+                 "%.0f fps keeps missing: %.0f fps until there's room "
+                 "(video.fallback_30)",
+                 video_refresh_hz(), video_refresh_hz() / 2.0f);
+    else
+        log_info("video", "back to %.0f fps", video_refresh_hz());
+}
+
+bool video_fallen_back(void)
+{
+    return s_in_world && s_pace.fallen_back && wanted_refreshes() == 1;
 }
 
 f32 video_frame_seconds(void)
