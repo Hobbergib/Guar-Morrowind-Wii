@@ -16,6 +16,11 @@ void video_restore_state(void);
 void video_begin_frame(void);
 void video_end_frame(void);
 
+/* Called at the end of every frame once the GPU has finished drawing, before
+ * waiting for the TV's refresh: for reading the GPU's performance counters
+ * over just the frame's work (scene/perfprobe.h). NULL for none. */
+void video_set_gpu_done_hook(void (*hook)(void));
+
 const GXRModeObj *video_mode(void);
 
 /* The TV's refresh rate: 50 for PAL 50 Hz, otherwise 60. */

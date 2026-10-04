@@ -18,6 +18,7 @@
 static const GXColor k_text = { 0xb0, 0xa0, 0x88, 0xff };
 
 static bool s_visible = true;
+static u32 s_last_lists;
 static const Arena *s_arenas[MAX_ARENAS];
 static int s_arena_count;
 
@@ -30,6 +31,11 @@ void debugoverlay_track_arena(const Arena *arena)
 {
     if (s_arena_count < MAX_ARENAS)
         s_arenas[s_arena_count++] = arena;
+}
+
+u32 debugoverlay_last_lists(void)
+{
+    return s_last_lists;
 }
 
 bool debugoverlay_visible(void)
@@ -53,6 +59,7 @@ static f32 kib(size_t bytes)
 f32 debugoverlay_draw(f32 x, f32 bottom)
 {
     u32 lists = model_take_draw_calls(); /* every frame, so counts don't pile up */
+    s_last_lists = lists;
     if (!s_visible)
         return bottom;
 

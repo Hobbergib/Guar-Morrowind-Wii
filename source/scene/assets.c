@@ -30,8 +30,10 @@
  * step, and evicting costs reading them again if they're wanted again. */
 #define EVICT_BEFORE_SLIDING (1024 * 1024)
 
-/* What the main loop moves in one frame when sliding files together. */
-#define SLIDE_STEP_BYTES (1024 * 1024)
+/* What the main loop moves in one frame when sliding files together (a
+ * bigger file moves alone): on the Wii, 1 MB took 10-14 ms (moving it and
+ * flushing it from the CPU's cache), too much of a 16.7 ms frame. */
+#define SLIDE_STEP_BYTES (256 * 1024)
 
 typedef enum AssetState {
     ASSET_FREE,

@@ -56,6 +56,7 @@
 #include "scene/cellview.h"
 #include "scene/model.h"
 #include "scene/modelviewer.h"
+#include "scene/perfprobe.h"
 #include "scene/wireframe.h"
 
 #define FRAME_ARENA_SIZE (256 * 1024)
@@ -346,6 +347,7 @@ int main(int argc, char **argv)
     assets_init();
     modelviewer_init();
     cellview_init();
+    perfprobe_init();
     music_init();
     console_add_command("memcheck", "memcheck          check that loaded models haven't changed",
                         cmd_memcheck);
@@ -386,6 +388,10 @@ int main(int argc, char **argv)
             break;
         if (input_pressed(ACTION_MENU))
             page = next_page(page);
+        if (page == PAGE_CELL)
+            perfprobe_frame(); /* before anything draws */
+        else
+            perfprobe_stop();
         if (page == PAGE_VIEWER)
             modelviewer_update();
         if (page == PAGE_CELL)

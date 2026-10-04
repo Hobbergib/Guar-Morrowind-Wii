@@ -54,10 +54,11 @@ uint32_t blockalloc_largest_gap(const BlockAlloc *alloc);
  * (can_move() false) stays, and the ones after it close up behind it.
  * move() is called for each block that moves, before the next one: it
  * must copy size bytes from offset from to offset to (to < from; the
- * ranges may overlap, as with memmove). It stops once it has moved
- * max_bytes (0: no limit; one block always moves), so the work can be
- * spread over several calls: each picks up where the last one stopped.
- * Returns how many blocks moved: 0 when there's nothing left to do. */
+ * ranges may overlap, as with memmove). It moves at most max_bytes (0: no
+ * limit), stopping before a block that would go past it, but one block
+ * always moves, however big; so the work can be spread over several calls:
+ * each picks up where the last one stopped. Returns how many blocks moved:
+ * 0 when there's nothing left to do. */
 int blockalloc_compact(
     BlockAlloc *alloc, uint32_t max_bytes, bool (*can_move)(uint16_t owner, void *ctx),
     void (*move)(uint16_t owner, uint32_t from, uint32_t to, uint32_t size, void *ctx), void *ctx);

@@ -15,6 +15,7 @@ static void *s_gp_fifo;
 static bool s_first_frame = true;
 static bool s_widescreen;
 static bool s_sharp_copy;
+static void (*s_gpu_done_hook)(void);
 
 static void apply_copy_filter(void)
 {
@@ -122,6 +123,8 @@ void video_end_frame(void)
     GX_DrawDone();
 
     frametime_gpu_done();
+    if (s_gpu_done_hook)
+        s_gpu_done_hook();
 
     VIDEO_SetNextFramebuffer(s_xfb[s_current_fb]);
     if (s_first_frame) {
@@ -132,6 +135,11 @@ void video_end_frame(void)
     VIDEO_WaitVSync();
 
     s_current_fb ^= 1;
+}
+
+void video_set_gpu_done_hook(void (*hook)(void))
+{
+    s_gpu_done_hook = hook;
 }
 
 f32 video_refresh_hz(void)

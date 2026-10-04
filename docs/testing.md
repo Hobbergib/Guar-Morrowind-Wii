@@ -59,6 +59,17 @@ Use this every time there's a new build to try. The first-time setup (installing
    - the build version from the bottom of the screen
    - for problems on the Wii, the output of `make sdlog` (the log from the SD card)
 
+## Measuring a slow place
+
+When somewhere on the Wii is slow (the frame-time bar runs past its ticks, `missed` climbs):
+
+1. Stand still where it's slow and open the console (` on the USB keyboard).
+2. Type `perf` and press Enter. The console closes, the loading finishes, and the camera holds still while the view is drawn seven ways, 40 frames each (5–15 seconds). Don't touch the controls until the console opens again.
+3. The console shows the results: for each way, the average milliseconds a frame (and the change from drawing everything), split into CPU and GPU, then the GPU's own counters. Take a photo, or run `make sdlog` afterwards: it's all in the log, with where you stood.
+4. Do it from two or three spots (looking at the busiest part, and away from it).
+
+On the PC, `python3 tools/converter/guarconv.py budget --cell X Y --top 25` (the `coe` numbers) lists the models that make up that place's triangles, heaviest first.
+
 ## When a build fails
 
 - **`make` stops with an error:** run `make doctor` first. If it's all `[ ok ]`, paste the full output of `make clean && make`.

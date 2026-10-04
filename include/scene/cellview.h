@@ -13,15 +13,21 @@
  * exterior cell, and cells <text> lists interiors. It starts in the Census
  * and Excise Office in Seyda Neen.
  *
+ * Debug settings: render.terrain and render.objects (on) draw the land and
+ * the placed objects.
+ *
  * Memory: cells live in the cell slots (world/cellslots.h), their models
  * and textures in the shared asset cache (scene/assets.h).
  */
 #ifndef GUAR_SCENE_CELLVIEW_H
 #define GUAR_SCENE_CELLVIEW_H
 
+#include <stddef.h>
+
 #include <gctypes.h>
 
 #include "core/arena.h"
+#include "scene/cell.h"
 
 /* Call after gamedata_init() and logfile_init_threads(). */
 void cellview_init(void);
@@ -40,6 +46,15 @@ void cellview_draw_3d(void);
 
 /* Draws the cell's name, statistics, and the controls. */
 void cellview_draw_2d(f32 x, f32 y);
+
+/* What the last frame drew. */
+const CellDrawStats *cellview_draw_stats(void);
+
+/* Where the camera is, as "Exterior -25, 19 at x y z, facing d degrees". */
+void cellview_where(char *out, size_t size);
+
+/* While held, the camera ignores the controls (cells still stream). */
+void cellview_hold_camera(bool hold);
 
 /* Checks that the loaded cell's data hasn't changed in memory since it
  * loaded, and says so in the console and the log (memcheck command). */

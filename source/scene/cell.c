@@ -247,6 +247,7 @@ bool frustum_sees(const Frustum *f, Mtx view, const f32 p[3], f32 radius)
 void cell_draw(const Cell *c, Mtx view, const Frustum *f, ModelPass pass, CellDrawStats *stats)
 {
     bool wireframe = model_wireframe_wanted();
+    bool point_lights = model_point_lights_wanted();
     if (!c->header || (wireframe && pass != MODEL_PASS_SOLID))
         return;
     if (pass == MODEL_PASS_SOLID)
@@ -290,7 +291,7 @@ void cell_draw(const Cell *c, Mtx view, const Frustum *f, ModelPass pass, CellDr
                 continue;
             }
             u8 mask = 0;
-            for (int s = 0; s < POINT_SLOTS; s++) {
+            for (int s = 0; point_lights && s < POINT_SLOTS; s++) {
                 u16 light = ref->lights[s];
                 if (light >= c->light_count)
                     continue;

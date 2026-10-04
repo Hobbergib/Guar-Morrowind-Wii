@@ -49,6 +49,7 @@ static bool s_textures = true;
 static bool s_lighting = true;
 static bool s_fog = true;
 static bool s_wireframe = false;
+static bool s_point_lights_on = true;
 /* Cut-outs (alpha tested) that also ask for blending, like most foliage:
  * blending them unsorted lets a leaf's soft edge hide the leaves behind it,
  * so by default they're only alpha tested (crisp edges, any order). */
@@ -217,6 +218,8 @@ void model_init(void)
     settings_add_bool("render.wireframe", &s_wireframe, "draw triangle edges as lines (cells)");
     settings_add_bool("render.blend_cutouts", &s_blend_cutouts,
                       "blend alpha-tested batches too (soft leaf edges, but halos)");
+    settings_add_bool("render.point_lights", &s_point_lights_on,
+                      "light objects with lamps and fires too (off: the sun and ambient only)");
 }
 
 void model_set_fog(f32 start, f32 end, f32 near, f32 far, GXColor color)
@@ -509,6 +512,11 @@ bool model_textures_wanted(void)
 bool model_lighting_wanted(void)
 {
     return s_lighting;
+}
+
+bool model_point_lights_wanted(void)
+{
+    return s_point_lights_on;
 }
 
 /* The display lists' commands (formats.md): strips and triangle lists of

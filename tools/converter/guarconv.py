@@ -1360,7 +1360,10 @@ def cmd_budget(args: argparse.Namespace) -> int:
     if f"profile: {resolved.profile.name}\n" not in info:
         print(f"warning: {args.pack} wasn't built from profile {resolved.profile.name}")
     world = merge([ContentFile.load(p) for p in resolved.content])
-    cells = budget.cell_costs(world, reader, _cell_label)
+    models = budget.model_costs(reader)
+    cells = budget.cell_costs(world, reader, _cell_label, models)
+    if args.cell:
+        return _budget_cell(cells, models, args.cell, args.top)
 
     interiors = [c for c in cells if c.key[1] == "int"]
     exteriors = [c for c in cells if c.key[1] == "ext"]
@@ -1446,6 +1449,43 @@ def cmd_budget(args: argparse.Namespace) -> int:
         for c in sorted(over, key=lambda c: -(c.memory_3x3 or c.memory))[: args.top]:
             print(f"  {human_size(c.memory_3x3 or c.memory):>9}  {c.label}")
         return 1 if over else 0
+    return 0
+
+
+def _budget_cell(cells, models, words: list[str], top: int) -> int:
+    """budget --cell: the models that make up a place's triangles."""
+    try:
+        key = ("CELL", "ext", int(words[0]), int(words[1])) if len(words) == 2 else None
+    except ValueError:
+        key = None
+    if key is None:
+        key = ("CELL", "int", " ".join(words).lower())
+    cell = next((c for c in cells if c.key == key), None)
+    if cell is None:
+        print(
+            f"no cell {' '.join(words)} with anything to draw (exterior: X Y; interior: its name)"
+        )
+        return 1
+    rows = budget.models_in(cells, cell, models)
+    triangles = sum(count * cost.triangles for _name, count, cost in rows)
+    draws = sum(count * cost.batches for _name, count, cost in rows)
+    copies = sum(count for _name, count, _cost in rows)
+    where = f"the 3x3 around {cell.label}" if key[1] == "ext" else cell.label
+    print(f"Models in {where}, the most triangles first ({cell.command}):")
+    print(
+        f"  {triangles} triangles and {draws} draw calls in {copies} placed objects"
+        f"{' (all nine cells, before culling)' if key[1] == 'ext' else ''}"
+    )
+    print("  triangles share  copies   each  draws  model")
+    for name, count, cost in rows[:top]:
+        share = 100 * count * cost.triangles / triangles if triangles else 0
+        print(
+            f"  {count * cost.triangles:>9} {share:>4.0f}%  {count:>6} {cost.triangles:>6} "
+            f"{count * cost.batches:>6}  {name}"
+        )
+    if len(rows) > top:
+        rest = sum(count * cost.triangles for _name, count, cost in rows[top:])
+        print(f"  {rest:>9} in {len(rows) - top} more models (--top shows more)")
     return 0
 
 
@@ -1596,6 +1636,13 @@ def build_parser() -> argparse.ArgumentParser:
     )
     p.add_argument(
         "--budget-mb", type=float, metavar="MB", help="flag cells needing more than this"
+    )
+    p.add_argument(
+        "--cell",
+        nargs="+",
+        metavar="X Y | NAME",
+        help="instead: the models that make up a place's triangles, the most first "
+        '(an exterior\'s 3x3, "--cell -25 19", or an interior by name)',
     )
     _add_game_args(p)
     p.set_defaults(func=cmd_budget)

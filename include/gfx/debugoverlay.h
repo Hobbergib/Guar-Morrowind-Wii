@@ -25,6 +25,9 @@ void debugoverlay_track_arena(const Arena *arena);
 
 bool debugoverlay_visible(void);
 
+/* Model display lists the last frame drew (the overlay counts them). */
+u32 debugoverlay_last_lists(void);
+
 /* Call once per frame, after input_update(): handles the toggle combo. */
 void debugoverlay_update(void);
 

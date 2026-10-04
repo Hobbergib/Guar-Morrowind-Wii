@@ -106,6 +106,58 @@ class BudgetTest(unittest.TestCase):
         self.assertIn("Exterior cells over the Wii's 1 MB slot: 0", text)
         self.assertIn("Over the Wii's 18 MB asset cache (an interior, or the 3x3 around an", text)
 
+    def test_models_in(self):
+        reader = PackReader(self.pack)
+        world = merge([ContentFile.load(self.data / "Morrowind.esm")])
+        models = budget.model_costs(reader)
+        cells = budget.cell_costs(world, reader, guarconv._cell_label, models)
+        by_key = {c.key: c for c in cells}
+        shop = budget.models_in(cells, by_key[("CELL", "int", "seyda neen, shop")], models)
+        self.assertEqual(
+            [(name, count) for name, count, _cost in shop], [("meshes/o/barrel.gmd", 2)]
+        )
+        self.assertEqual(shop[0][2].triangles, 2)
+        # An exterior counts its 3x3: its own barrel and its neighbor's.
+        here = budget.models_in(cells, by_key[("CELL", "ext", 0, 0)], models)
+        self.assertEqual(
+            [(name, count) for name, count, _cost in here], [("meshes/o/barrel.gmd", 2)]
+        )
+
+    def test_cell_command(self):
+        report = io.StringIO()
+        with contextlib.redirect_stdout(report), contextlib.redirect_stderr(io.StringIO()):
+            status = guarconv.main(
+                ["budget", "--data", str(self.data), "--pack", str(self.pack), "--cell", "-1", "0"]
+            )
+        self.assertEqual(status, 1)  # nothing at -1, 0
+        report = io.StringIO()
+        with contextlib.redirect_stdout(report), contextlib.redirect_stderr(io.StringIO()):
+            status = guarconv.main(
+                ["budget", "--data", str(self.data), "--pack", str(self.pack), "--cell", "0", "0"]
+            )
+        text = report.getvalue()
+        self.assertEqual(status, 0)
+        self.assertIn("Models in the 3x3 around wilderness (exterior 0, 0)", text)
+        self.assertIn("4 triangles and 2 draw calls in 2 placed objects", text)
+        self.assertIn("meshes/o/barrel.gmd", text)
+        report = io.StringIO()
+        with contextlib.redirect_stdout(report), contextlib.redirect_stderr(io.StringIO()):
+            status = guarconv.main(
+                [
+                    "budget",
+                    "--data",
+                    str(self.data),
+                    "--pack",
+                    str(self.pack),
+                    "--cell",
+                    "seyda",
+                    "neen,",
+                    "shop",
+                ]
+            )
+        self.assertEqual(status, 0)
+        self.assertIn("Models in Seyda Neen, Shop (interior)", report.getvalue())
+
     def test_model_names(self):
         self.assertEqual(budget.model_pack_name("x\\Ex_A.NIF"), "meshes/x/ex_a.gmd")
         self.assertEqual(budget.model_pack_name("meshes\\o\\b.nif"), "meshes/o/b.gmd")

@@ -88,7 +88,7 @@ int blockalloc_compact(
     for (int i = 0; i < a->count; i++) {
         Block *b = &a->blocks[i];
         if (b->offset > cursor && can_move(b->owner, ctx)) {
-            if (max_bytes && bytes >= max_bytes)
+            if (max_bytes && moved && bytes + b->size > max_bytes)
                 break;
             move(b->owner, b->offset, cursor, b->size, ctx);
             b->offset = cursor;

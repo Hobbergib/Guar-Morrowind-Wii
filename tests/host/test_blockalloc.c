@@ -195,11 +195,34 @@ static void test_steps(void)
               a.blocks[i].offset, whole.blocks[i].offset);
 }
 
+/* A step stays within its budget, unless one block alone is bigger. */
+static void test_step_budget(void)
+{
+    memset(pinned, 0, sizeof pinned);
+    Block storage[8];
+    BlockAlloc a;
+    blockalloc_init(&a, 4096, storage, 8);
+    for (uint16_t i = 0; i < 4; i++) {
+        blockalloc_add(&a, 200u + i * 400u, 300, i); /* a gap in front of each */
+        fill(i, 200u + i * 400u, 300);
+    }
+    CHECK(blockalloc_compact(&a, 700, can_move, move, NULL) == 2,
+          "a 700-byte step moves two 300-byte blocks, not three");
+    check(&a, "a 700-byte step");
+    CHECK(blockalloc_compact(&a, 100, can_move, move, NULL) == 1,
+          "a step smaller than a block still moves one");
+    check(&a, "a 100-byte step");
+    CHECK(blockalloc_compact(&a, 0, can_move, move, NULL) == 1, "the last block moves");
+    CHECK(blockalloc_compact(&a, 0, can_move, move, NULL) == 0, "then nothing is left to do");
+    check(&a, "the budget test");
+}
+
 int main(void)
 {
     test_basics();
     test_compact_with_pinned();
     test_steps();
+    test_step_budget();
     test_random();
     if (failures)
         return 1;

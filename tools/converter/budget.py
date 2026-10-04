@@ -20,6 +20,9 @@ allowances for the land's mesh and the cell's tables.
 Not counted yet: objects whose models don't convert yet (skinned creatures
 and NPCs, particles), and the world records themselves.
 The report lists those references separately so the gap is visible.
+
+For one place, models_in() lists the models that make up its triangles,
+the most first (budget --cell): what to simplify when a place is too heavy.
 """
 
 from __future__ import annotations
@@ -63,6 +66,7 @@ class CellCost:
     not_converted: int = 0  # references whose model doesn't convert yet
     no_model: int = 0  # references to things without a model (leveled lists, markers)
     models: set[str] = field(default_factory=set)
+    model_copies: dict[str, int] = field(default_factory=dict)  # placed copies of each
     textures: set[str] = field(default_factory=set)
     draw_calls: int = 0
     triangles: int = 0
@@ -104,9 +108,11 @@ def object_models(world) -> dict[str, str]:
     return out
 
 
-def cell_costs(world, reader: PackReader, label_of) -> list[CellCost]:
-    """label_of(cell) -> (label, console command)."""
-    models = model_costs(reader)
+def cell_costs(world, reader: PackReader, label_of, models=None) -> list[CellCost]:
+    """label_of(cell) -> (label, console command). models: model_costs(reader),
+    if already read."""
+    if models is None:
+        models = model_costs(reader)
     sizes = {e.name: e.size for e in reader.entries}
     objects = object_models(world)
     cells = []
@@ -133,6 +139,7 @@ def cell_costs(world, reader: PackReader, label_of) -> list[CellCost]:
             cost.draw_calls += model.batches
             cost.triangles += model.triangles
             cost.models.add(model_name)
+            cost.model_copies[model_name] = cost.model_copies.get(model_name, 0) + 1
             cost.textures.update(model.textures)
         if key[1] == "ext":
             land = reader.find(f"terrain/{key[2]},{key[3]}.gtr")
@@ -161,6 +168,31 @@ def cell_costs(world, reader: PackReader, label_of) -> list[CellCost]:
             + SLOT_TABLES
         )
     return cells
+
+
+def models_in(
+    cells: list[CellCost], cell: CellCost, models: dict[str, ModelCost]
+) -> list[tuple[str, int, ModelCost]]:
+    """The models placed in an interior, or in the 3x3 around an exterior
+    (all nine cells, as the Wii loads them): (pack name, copies, cost), the
+    most triangles first."""
+    places = [cell]
+    if cell.key[1] == "ext":
+        exteriors = {c.key[2:]: c for c in cells if c.key[1] == "ext"}
+        x, y = cell.key[2:]
+        places = [
+            exteriors[(x + dx, y + dy)]
+            for dx in (-1, 0, 1)
+            for dy in (-1, 0, 1)
+            if (x + dx, y + dy) in exteriors
+        ]
+    copies: dict[str, int] = {}
+    for place in places:
+        for name, count in place.model_copies.items():
+            copies[name] = copies.get(name, 0) + count
+    rows = [(name, count, models[name]) for name, count in copies.items()]
+    rows.sort(key=lambda row: (-row[1] * row[2].triangles, row[0]))
+    return rows
 
 
 def _memory(models: set[str], textures: set[str], sizes: dict[str, int]) -> int:

@@ -62,6 +62,9 @@ static int s_center_x, s_center_y;
 static bool s_center_known;
 static int s_stream_timer;
 static CellDrawStats s_stats;
+static bool s_draw_land = true;
+static bool s_draw_objects = true;
+static bool s_hold_camera; /* scene/perfprobe.h measures a still view */
 
 static guVector s_eye;
 static f32 s_yaw, s_pitch;
@@ -100,6 +103,8 @@ void cellview_init(void)
 {
     settings_add_float("view.distance", &s_view_distance, 1024.0f, 16384.0f,
                        "how far the camera sees, in game units (fog ends there)");
+    settings_add_bool("render.terrain", &s_draw_land, "draw the land");
+    settings_add_bool("render.objects", &s_draw_objects, "draw placed objects");
     cellslots_init();
 
     console_add_command("coc", "coc \"<name>\"      go to an interior cell", cmd_coc);
@@ -341,7 +346,7 @@ void cellview_update(void)
         stream_exteriors();
     if (s_place_camera)
         place_camera();
-    if (s_mode == MODE_NONE)
+    if (s_mode == MODE_NONE || s_hold_camera)
         return;
     f32 dt = 1.0f / video_refresh_hz();
 
@@ -418,12 +423,12 @@ void cellview_draw_3d(void)
     cell_begin_frame();
     /* The land, then every cell's solid objects, then every cell's blended
      * ones, so blending goes over all of them. */
-    for (int i = 0; i < cellslots_count(); i++) {
+    for (int i = 0; s_draw_land && i < cellslots_count(); i++) {
         CellSlot *s = cellslots_slot(i);
         if (s->state == SLOT_SHOWN && s->terrain_ok)
             terrain_draw(&s->terrain, view, &frustum, &s_stats);
     }
-    for (int pass = MODEL_PASS_SOLID; pass <= MODEL_PASS_BLENDED; pass++) {
+    for (int pass = MODEL_PASS_SOLID; s_draw_objects && pass <= MODEL_PASS_BLENDED; pass++) {
         for (int i = 0; i < cellslots_count(); i++) {
             CellSlot *s = cellslots_slot(i);
             if (s->state == SLOT_SHOWN && s->cell_ok)
@@ -431,6 +436,28 @@ void cellview_draw_3d(void)
         }
     }
     model_end();
+}
+
+const CellDrawStats *cellview_draw_stats(void)
+{
+    return &s_stats;
+}
+
+void cellview_hold_camera(bool hold)
+{
+    s_hold_camera = hold;
+}
+
+static f32 heading_degrees(void)
+{
+    f32 heading = fmodf(s_yaw * 180.0f / (f32)M_PI, 360.0f);
+    return heading < 0.0f ? heading + 360.0f : heading;
+}
+
+void cellview_where(char *out, size_t size)
+{
+    snprintf(out, size, "%s at %.0f %.0f %.0f, facing %.0f degrees", s_label, s_eye.x, s_eye.y,
+             s_eye.z, heading_degrees());
 }
 
 /* What the shown cells add up to. */
@@ -499,11 +526,8 @@ void cellview_draw_2d(f32 x, f32 y)
         debugtext_printf(x, y + 44.0f, 1, k_text, "Terrain: %u triangles, %u of %d batches drawn",
                          (unsigned)t.terrain_triangles, (unsigned)s_stats.terrain_batches,
                          t.terrain_batches);
-    f32 heading = fmodf(s_yaw * 180.0f / (f32)M_PI, 360.0f);
-    if (heading < 0.0f)
-        heading += 360.0f;
     debugtext_printf(x, y + 56.0f, 1, k_text_dim, "At %.0f %.0f %.0f, facing %.0f degrees", s_eye.x,
-                     s_eye.y, s_eye.z, heading);
+                     s_eye.y, s_eye.z, heading_degrees());
     debugtext_draw(x, y + 70.0f, 1, k_text_dim,
                    "Move: stick or D-pad   Look: C-stick or point at the edges");
     debugtext_draw(x, y + 82.0f, 1, k_text_dim,
