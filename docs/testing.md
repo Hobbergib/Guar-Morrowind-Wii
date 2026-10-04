@@ -59,12 +59,40 @@ Use this every time there's a new build to try. The first-time setup (installing
    - the build version from the bottom of the screen
    - for problems on the Wii, the output of `make sdlog` (the log from the SD card)
 
+## Places to go
+
+Open the console (` on the USB keyboard) and type one of these. `coe x y` goes to an exterior cell (you land in its middle); `coc "name"` goes to an interior (part of the name works too, and `cells <text>` lists the interiors that match).
+
+| Place | Command | Why it's on the list |
+|---|---|---|
+| Seyda Neen | `coe -2 -9` | the usual starting test |
+| Balmora | `coe -3 -2` | many draw calls (1,340 in one cell) |
+| Vivec, St. Delyn | `coe 3 -12` | big city cantons |
+| Vivec, Temple | `coe 3 -13` | |
+| Ebonheart | `coe 1 -13` | heavy 3x3 |
+| Ald-ruhn | `coe -2 6` | |
+| Bitter Coast | `coe -6 -4` | heavy 3x3, trees |
+| Molag Mar Region | `coe 8 0` | lava |
+| Raven Rock (Solstheim) | `coe -24 19` | the heaviest 3x3 in the game |
+| Raven Rock, west half | `coe -25 19` | |
+| Seyda Neen, Census and Excise Office | `coc "Seyda Neen, Census and Excise Office"` | the first interior |
+| Seyda Neen, Shop | `coc "Seyda Neen, Shop"` | |
+| Balmora, Guild of Mages | `coc "Balmora, Guild of Mages"` | |
+| Ebonheart, Hawkmoth Legion Garrison | `coc "Ebonheart, Hawkmoth Legion Garrison"` | |
+| Mournhold, Great Bazaar | `coc "Mournhold, Great Bazaar"` | Tribunal |
+| Mournhold, Craftsmen's Hall | `coc "Mournhold, Craftsmen's Hall"` | Tribunal |
+| Old Mournhold: Temple Gardens | `coc "Old Mournhold: Temple Gardens"` | Tribunal, large ruin |
+| Solstheim, Thirsk | `coc "Solstheim, Thirsk"` | Bloodmoon |
+| Fort Frostmoth, General Quarters | `coc "Fort Frostmoth, General Quarters"` | Bloodmoon |
+
+On the PC, `python3 tools/converter/guarconv.py budget` lists the heaviest places with their commands.
+
 ## Measuring a slow place
 
 When somewhere on the Wii is slow (the frame-time bar runs past its ticks, `missed` climbs):
 
 1. Stand still where it's slow and open the console (` on the USB keyboard).
-2. Type `perf` and press Enter. The console closes, the loading finishes, and the camera holds still while the view is drawn seven ways, 40 frames each (5–15 seconds). Don't touch the controls until the console opens again.
+2. Type `perf` and press Enter. The console closes, the loading finishes, and the camera holds still while the view is drawn eleven ways, 40 frames each (15–30 seconds). Don't touch the controls until the console opens again.
 3. The console shows the results: for each way, the average milliseconds a frame (and the change from drawing everything), split into CPU and GPU, then the GPU's own counters. Take a photo, or run `make sdlog` afterwards: it's all in the log, with where you stood.
 4. Do it from two or three spots (looking at the busiest part, and away from it).
 
