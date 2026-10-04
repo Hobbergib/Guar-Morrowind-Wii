@@ -45,9 +45,16 @@ static f32 s_load_ms;
 static f32 s_yaw, s_pitch, s_distance;
 
 /* Stress test: draw the model grid x grid times ("grid" command), to
- * measure what each draw call costs on the Wii. */
+ * measure what each draw call costs on the Wii. A mixed grid spreads the
+ * copies over the shown model and the ones after it in the list, each
+ * model's copies in a row as the cell page draws them, to see whether many
+ * different models cost more than one model over and over. */
 #define MAX_GRID 30
+#define MAX_MIX  32
 static int s_grid = 1;
+static AssetId s_mix[MAX_MIX - 1];         /* the other models in a mixed grid */
+static int s_mix_count = 1;                /* models in the grid, the shown one too */
+static u32 s_grid_lists, s_grid_triangles; /* what the last frame drew */
 
 static void cmd_view(int argc, char **argv);
 static void cmd_grid(int argc, char **argv);
@@ -64,8 +71,10 @@ void modelviewer_init(void)
 {
     console_add_command("view", "view [n|name]     list models, or show model n or the next match",
                         cmd_view);
-    console_add_command("grid", "grid <n>          draw the model n x n times (draw-call test)",
-                        cmd_grid);
+    console_add_command(
+        "grid", "grid <n> [m]      draw n x n copies of this and the next m-1 models", cmd_grid);
+    for (int i = 0; i < MAX_MIX - 1; i++)
+        s_mix[i] = ASSET_NONE;
 
     /* The pack lists its models; loose files come with models.txt. */
     const char *list_name = gamedata_from_pack() ? "pack/models.txt" : "models.txt";
@@ -109,12 +118,20 @@ static const Model *shown_model(void)
     return s_state == VIEW_SHOWN ? assets_model(s_model) : NULL;
 }
 
+/* Main loop, before drawing: the GPU is done with them. */
+static void release_mix(void)
+{
+    assets_release_all(s_mix, MAX_MIX - 1);
+    s_mix_count = 1;
+}
+
 static void load_wanted(void)
 {
     if (s_wanted == s_current || s_model_count == 0)
         return;
     s_current = s_wanted;
     /* Main loop, before drawing: the GPU is done with the last one. */
+    release_mix();
     assets_release(s_model);
     s_model = assets_want_model(s_models[s_current], "viewer");
     s_load_start = gettime();
@@ -201,11 +218,19 @@ void modelviewer_draw_3d(void)
     model_clear_fog();
     model_begin(projection, view);
     f32 first = -0.5f * spacing * (f32)(s_grid - 1);
-    for (int gy = 0; gy < s_grid; gy++) {
-        for (int gx = 0; gx < s_grid; gx++) {
+    s_grid_lists = s_grid_triangles = 0;
+    int copies = s_grid * s_grid;
+    for (int k = 0; k < s_mix_count; k++) {
+        const Model *model = k == 0 ? m : assets_model(s_mix[k - 1]);
+        if (!model)
+            continue; /* still loading, or failed */
+        for (int c = k; c < copies; c += s_mix_count) {
             Mtx at;
-            guMtxTrans(at, first + spacing * (f32)gx, first + spacing * (f32)gy, 0.0f);
-            model_draw(m, view, at);
+            guMtxTrans(at, first + spacing * (f32)(c % s_grid), first + spacing * (f32)(c / s_grid),
+                       0.0f);
+            model_draw(model, view, at);
+            s_grid_lists += (u32)model_batch_count(model);
+            s_grid_triangles += model_triangle_count(model);
         }
     }
     model_end();
@@ -238,8 +263,10 @@ void modelviewer_draw_2d(f32 x, f32 y)
                              missing);
     }
     if (s_grid > 1 && m)
-        debugtext_printf(x, y + 74.0f, 1, k_warn, "Grid test: %d copies, %d draw calls",
-                         s_grid * s_grid, s_grid * s_grid * model_batch_count(m));
+        debugtext_printf(x, y + 74.0f, 1, k_warn,
+                         "Grid test: %d copies of %d models, %u draw calls, %u triangles",
+                         s_grid * s_grid, s_mix_count, (unsigned)s_grid_lists,
+                         (unsigned)s_grid_triangles);
     if (s_model_count > 1)
         debugtext_draw(x, y + 62.0f, 1, k_text_dim,
                        "Stick: turn   D-pad up/down: zoom   left/right (hold): next model");
@@ -256,10 +283,17 @@ static void cmd_grid(int argc, char **argv)
         console_printf("grid 1 to %d (1 turns it off)", MAX_GRID);
         return;
     }
+    int mix = argc > 2 ? atoi(argv[2]) : 1;
+    if (mix < 1 || mix > MAX_MIX) {
+        console_printf("grid <n> <m>: m from 1 to %d models", MAX_MIX);
+        return;
+    }
     s_grid = n;
-    const Model *m = shown_model();
-    console_printf("drawing %d copies: %d draw calls", n * n,
-                   n * n * (m ? model_batch_count(m) : 0));
+    release_mix();
+    for (int i = 1; i < mix && s_model_count > 0; i++)
+        s_mix[i - 1] = assets_want_model(s_models[(s_current + i) % s_model_count], "viewer grid");
+    s_mix_count = mix;
+    console_printf("drawing %d copies of %d models (the overlay counts draw calls)", n * n, mix);
 }
 
 static void cmd_view(int argc, char **argv)

@@ -409,7 +409,7 @@ void cellview_update(void)
         stream_exteriors();
     if (s_place_camera)
         place_camera();
-    f32 dt = 1.0f / video_refresh_hz();
+    f32 dt = video_frame_seconds();
     update_short_view(dt);
     if (s_mode == MODE_NONE || s_hold_camera)
         return;

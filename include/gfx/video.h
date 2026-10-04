@@ -26,6 +26,17 @@ const GXRModeObj *video_mode(void);
 /* The TV's refresh rate: 50 for PAL 50 Hz, otherwise 60. */
 f32 video_refresh_hz(void);
 
+/* The world (the cell page) runs at video.world_fps (30 by default: 2
+ * refreshes a frame at 60 Hz, 25 fps at 50 Hz), so its frames come at an
+ * even pace instead of switching between 60 and 30; other pages at the
+ * TV's rate. Main loop, once a frame. */
+void video_set_in_world(bool in_world);
+
+/* Refreshes each frame is shown for (at least: a slow frame takes more),
+ * and the time that makes: for movement and the frame timer. */
+int video_refreshes_per_frame(void);
+f32 video_frame_seconds(void);
+
 /* True when the console is set to 16:9 in the Wii settings. Output stays
  * 640 pixels wide; the TV stretches it (anamorphic widescreen). */
 bool video_is_widescreen(void);

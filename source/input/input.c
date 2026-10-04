@@ -344,7 +344,7 @@ void input_update(void)
 
     /* ---- Wii Remote, channel 1, plus whatever is plugged into it ---- */
     s_report_count += WPAD_ScanPads();
-    if (++s_report_frames >= (int)(video_refresh_hz() + 0.5f)) {
+    if (++s_report_frames >= (int)(1.0f / video_frame_seconds() + 0.5f)) {
         s_reports_per_second = s_report_count;
         s_report_count = s_report_frames = 0;
     }

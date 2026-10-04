@@ -238,7 +238,8 @@ static f32 change(f32 value, f32 sum, int frames)
 static void report(void)
 {
     say("%s", s_where);
-    say("ms a frame (budget %.1f), average (change): busy, CPU, GPU", 1000.0f / video_refresh_hz());
+    say("ms a frame (budget %.1f), average (change): busy, CPU, GPU",
+        1000.0f * video_frame_seconds());
     const Result *base = &s_results[0];
     for (int v = 0; v < VARIANT_COUNT; v++) {
         const Result *r = &s_results[v];

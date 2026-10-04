@@ -4,6 +4,7 @@
 #include <gccore.h>
 
 #include "core/frametime.h"
+#include "core/settings.h"
 #include "gfx/video.h"
 
 #define GP_FIFO_SIZE (256 * 1024)
@@ -16,6 +17,19 @@ static bool s_first_frame = true;
 static bool s_widescreen;
 static bool s_sharp_copy;
 static void (*s_gpu_done_hook)(void);
+
+/* The world (the cell page) runs at video.world_fps, a whole number of
+ * refreshes a frame, so frames come at an even pace; menus and the other
+ * pages at the TV's rate. */
+static int s_world_fps = 30;
+static bool s_in_world;
+static volatile u32 s_retraces; /* counted in the retrace interrupt */
+static u32 s_last_shown;        /* s_retraces when the last frame was shown */
+
+static void count_retrace(u32 count)
+{
+    s_retraces = count;
+}
 
 static void apply_copy_filter(void)
 {
@@ -34,6 +48,9 @@ void video_init(void)
     s_xfb[0] = MEM_K0_TO_K1(SYS_AllocateFramebuffer(s_rmode));
     s_xfb[1] = MEM_K0_TO_K1(SYS_AllocateFramebuffer(s_rmode));
 
+    settings_add_int("video.world_fps", &s_world_fps, 20, 60,
+                     "frames a second in the world (30 steady, 60 where the Wii keeps up)");
+    VIDEO_SetPostRetraceCallback(count_retrace);
     VIDEO_Configure(s_rmode);
     VIDEO_SetNextFramebuffer(s_xfb[0]);
     VIDEO_SetBlack(TRUE); /* hide garbage until the first real frame */
@@ -132,9 +149,32 @@ void video_end_frame(void)
         s_first_frame = false;
     }
     VIDEO_Flush();
-    VIDEO_WaitVSync();
+    /* At least one refresh, and as many as the frame rate asks. */
+    int refreshes = video_refreshes_per_frame();
+    do
+        VIDEO_WaitVSync();
+    while ((u32)(s_retraces - s_last_shown) < (u32)refreshes);
+    s_last_shown = s_retraces;
 
     s_current_fb ^= 1;
+}
+
+void video_set_in_world(bool in_world)
+{
+    s_in_world = in_world;
+}
+
+int video_refreshes_per_frame(void)
+{
+    if (!s_in_world)
+        return 1;
+    int n = (int)(video_refresh_hz() / (f32)s_world_fps + 0.5f);
+    return n < 1 ? 1 : n;
+}
+
+f32 video_frame_seconds(void)
+{
+    return (f32)video_refreshes_per_frame() / video_refresh_hz();
 }
 
 void video_set_gpu_done_hook(void (*hook)(void))

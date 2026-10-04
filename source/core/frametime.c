@@ -3,6 +3,7 @@
 #include "core/frametime.h"
 
 static f32 s_refresh_ms = 1000.0f / 60.0f;
+static int s_refreshes = 1; /* a frame is meant to last this many */
 static u64 s_begin, s_prev_begin, s_cpu_done;
 static FrameTimes s_times;
 
@@ -20,6 +21,11 @@ void frametime_init(f32 refresh_hz)
 {
     s_refresh_ms = 1000.0f / refresh_hz;
     s_prev_begin = 0;
+}
+
+void frametime_set_refreshes(int refreshes)
+{
+    s_refreshes = refreshes < 1 ? 1 : refreshes;
 }
 
 void frametime_begin(void)
@@ -42,10 +48,10 @@ void frametime_gpu_done(void)
     s_times.busy_ms = s_times.cpu_ms + s_times.gpu_ms;
     s_times.frame_ms = s_prev_begin ? ms_between(s_prev_begin, s_begin) : s_refresh_ms;
 
-    /* A frame counts as missed when it spanned more than one refresh. Half a
-     * refresh of slack keeps timer jitter from counting. */
+    /* A frame counts as missed when it spanned more refreshes than it's
+     * meant to. Half a refresh of slack keeps timer jitter from counting. */
     s_busy_history[s_history_pos] = s_times.busy_ms;
-    s_missed_history[s_history_pos] = s_times.frame_ms > s_refresh_ms * 1.5f;
+    s_missed_history[s_history_pos] = s_times.frame_ms > s_refresh_ms * ((f32)s_refreshes + 0.5f);
     s_history_pos = (s_history_pos + 1) % FRAMETIME_WINDOW;
 
     s_times.worst_busy_ms = 0.0f;
