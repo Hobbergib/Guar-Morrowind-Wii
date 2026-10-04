@@ -10,6 +10,7 @@
 #include "core/log.h"
 #include "core/settings.h"
 #include "gfx/debugoverlay.h"
+#include "gfx/screenshot.h"
 #include "gfx/video.h"
 #include "scene/cellview.h"
 #include "scene/perfprobe.h"
@@ -30,11 +31,13 @@ typedef struct Variant {
 static const Variant k_variants[] = {
     { "everything", NULL, NULL, NULL },
     { "no point lights", "render.point_lights", "0", NULL },
+    { "2 point lights", "render.max_point_lights", "2", NULL },
     { "no lighting", "render.lighting", "0", NULL },
     { "no textures", "render.textures", "0", NULL },
     { "quarter pixels", "render.viewport", "0.5", NULL },
     { "no fog", "render.fog", "0", NULL },
     { "no clipping", "render.clipping", "0", NULL },
+    { "guard band", "render.guard_band", "1", NULL },
     { "no land", "render.terrain", "0", NULL },
     { "state only", "render.geometry", "0", NULL },
     { "no objects", "render.objects", "0", NULL },
@@ -50,6 +53,7 @@ typedef struct Counters {
 typedef struct Result {
     f32 cpu_ms, gpu_ms, busy_ms, worst_ms; /* sums, but the worst */
     u32 drawn, triangles, lists;           /* sums */
+    u64 clipped, lit;                      /* sums: triangles clipped, lights x triangles */
     int frames;
     u64 wait_in, wait_out, ras_busy, clocks; /* the GPU counters' sums */
     int counted;                             /* frames they were read */
@@ -195,6 +199,8 @@ static void collect(void)
         r->worst_ms = t->busy_ms;
     r->drawn += stats->drawn;
     r->triangles += stats->triangles;
+    r->clipped += stats->clipped_triangles;
+    r->lit += stats->lit_triangles;
     r->lists += debugoverlay_last_lists();
     r->frames++;
     if (counted) {
@@ -259,10 +265,11 @@ static void report(void)
                 change(busy, base->busy_ms, base->frames), cpu,
                 change(cpu, base->cpu_ms, base->frames), gpu,
                 change(gpu, base->gpu_ms, base->frames));
-        say("  worst %.1f; %u objects, %uk triangles, %u lists", r->worst_ms,
-            (unsigned)(r->drawn / (u32)r->frames),
-            (unsigned)(r->triangles / (u32)r->frames / 1000u),
-            (unsigned)(r->lists / (u32)r->frames));
+        f32 triangles = r->triangles ? (f32)r->triangles : 1.0f;
+        say("  worst %.1f; %u objects, %uk triangles (%.0f%% clipped, %.1f lights each), %u lists",
+            r->worst_ms, (unsigned)(r->drawn / (u32)r->frames),
+            (unsigned)(r->triangles / (u32)r->frames / 1000u), 100.0f * (f32)r->clipped / triangles,
+            (f32)r->lit / triangles, (unsigned)(r->lists / (u32)r->frames));
     }
     report_counters();
 }
@@ -292,7 +299,8 @@ void perfprobe_frame(void)
         cellview_where(s_where, sizeof s_where);
         cellview_hold_camera(true);
         log_info("perf", "measuring %s", s_where);
-        GX_InitXfRasMetric(); /* reaches the GPU during the first frames, which settle */
+        screenshot_request(s_where); /* the view as measured, for the log */
+        GX_InitXfRasMetric();        /* reaches the GPU during the first frames, which settle */
         s_state = RUNNING;
         s_variant = 0;
         s_frame = 0;

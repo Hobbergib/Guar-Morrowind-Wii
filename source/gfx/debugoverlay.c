@@ -19,6 +19,7 @@ static const GXColor k_text = { 0xb0, 0xa0, 0x88, 0xff };
 
 static bool s_visible = true;
 static u32 s_last_lists;
+static f32 s_fps;
 static const Arena *s_arenas[MAX_ARENAS];
 static int s_arena_count;
 
@@ -68,8 +69,14 @@ f32 debugoverlay_draw(f32 x, f32 bottom)
     perfbar_draw(x, y);
 
     const FrameTimes *t = frametime_get();
+    /* Frames a second, smoothed over about half a second. */
+    if (t->frame_ms > 0.0f) {
+        f32 fps = 1000.0f / t->frame_ms;
+        s_fps = s_fps > 0.0f ? s_fps + (fps - s_fps) * 0.05f : fps;
+    }
     y -= LINE_HEIGHT;
-    debugtext_printf(x, y, 1, k_text, "CPU %.2f ms  GPU %.2f ms  worst %.2f ms  missed %d",
+    debugtext_printf(x, y, 1, k_text,
+                     "%.0f fps  CPU %.2f ms  GPU %.2f ms  worst %.2f ms  missed %d", s_fps,
                      t->cpu_ms, t->gpu_ms, t->worst_busy_ms, t->missed);
 
     y -= LINE_HEIGHT;

@@ -5,6 +5,7 @@
 
 #include "core/frametime.h"
 #include "core/settings.h"
+#include "gfx/screenshot.h"
 #include "gfx/video.h"
 
 #define GP_FIFO_SIZE (256 * 1024)
@@ -142,6 +143,7 @@ void video_end_frame(void)
     frametime_gpu_done();
     if (s_gpu_done_hook)
         s_gpu_done_hook();
+    screenshot_frame_done(s_xfb[s_current_fb], s_rmode->fbWidth, s_rmode->xfbHeight, s_widescreen);
 
     VIDEO_SetNextFramebuffer(s_xfb[s_current_fb]);
     if (s_first_frame) {

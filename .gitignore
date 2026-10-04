@@ -16,6 +16,9 @@
 # original one; `make package` copies it if it exists.
 /hbc/icon.png
 
+# Screenshots from the Wii (make sdlog): pictures of the game
+/shots/
+
 # Python
 __pycache__/
 *.pyc

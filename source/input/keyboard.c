@@ -6,6 +6,7 @@
 
 #include "core/console.h"
 #include "core/settings.h"
+#include "gfx/screenshot.h"
 #include "input/keyboard.h"
 
 static bool s_available;
@@ -78,6 +79,10 @@ static bool repeats(int key)
 
 static void press(const keyboard_event *event)
 {
+    if (event->symbol == KS_f12 || event->symbol == KS_F12) {
+        screenshot_request("F12");
+        return;
+    }
     if (is_console_toggle(event->symbol)) {
         console_set_open(!console_is_open());
         s_repeat_key = -1;

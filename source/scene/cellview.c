@@ -37,6 +37,13 @@
  * model_set_clipping()). Objects wholly past the view distance are culled. */
 #define CLIP_MARGIN 2048.0f
 
+/* render.guard_band: the GPU draws a little past the screen's edges
+ * without clipping. Its scissor coordinates run from 342 pixels left of and
+ * above the screen (GX_SetScissor adds 342; 11 bits), so a triangle that
+ * stays within twice the view's width and height is presumably drawn right
+ * unclipped. An experiment until the Wii shows it draws correctly. */
+#define GUARD_BAND 2.0f
+
 /* Outside, the 3x3 around the camera is checked when the camera enters
  * another cell, and every this many frames (a slot may have come free). The
  * camera must be this far into another cell before the 3x3 moves, so
@@ -83,6 +90,7 @@ static int s_stream_timer;
 static CellDrawStats s_stats;
 static bool s_draw_land = true;
 static bool s_draw_objects = true;
+static bool s_guard_band = false;
 static bool s_hold_camera; /* scene/perfprobe.h measures a still view */
 
 static guVector s_eye;
@@ -130,6 +138,8 @@ void cellview_init(void)
                        "share of the screen's width and height the 3D view fills (timing)");
     settings_add_bool("render.terrain", &s_draw_land, "draw the land");
     settings_add_bool("render.objects", &s_draw_objects, "draw placed objects");
+    settings_add_bool("render.guard_band", &s_guard_band,
+                      "clip only what reaches far past the screen's edges (experiment)");
     cellslots_init();
 
     console_add_command("coc", "coc \"<name>\"      go to an interior cell", cmd_coc);
@@ -466,6 +476,7 @@ void cellview_draw_3d(void)
     frustum.near = NEAR_PLANE;
     frustum.far = distance;
     frustum.clip_far = clip_far;
+    frustum.guard = s_guard_band ? GUARD_BAND : 1.0f;
 
     /* Interiors: OpenMW's fog without distant land, from view distance x
      * (1 - the cell's fog density) to the view distance; no fog at density
@@ -523,6 +534,17 @@ const CellDrawStats *cellview_draw_stats(void)
 void cellview_hold_camera(bool hold)
 {
     s_hold_camera = hold;
+}
+
+static u32 percent(u32 part, u32 whole)
+{
+    return whole ? (u32)((u64)part * 100u / whole) : 0;
+}
+
+/* Point lights on the average drawn triangle (land counts, with none). */
+static f32 lights_per_triangle(const CellDrawStats *s)
+{
+    return s->triangles ? (f32)s->lit_triangles / (f32)s->triangles : 0.0f;
 }
 
 static f32 heading_degrees(void)
@@ -593,9 +615,12 @@ void cellview_draw_2d(f32 x, f32 y)
                          pending, (unsigned)t.objects, t.models, (unsigned)t.kb);
     }
     debugtext_printf(x, y + 32.0f, 1, k_text,
-                     "Drawn %u, culled %u, %u triangles; %u lights, %u light loads",
+                     "Drawn %u, culled %u, %u triangles, %u%% clipped; %u lights (%.1f each), "
+                     "%u loads",
                      (unsigned)s_stats.drawn, (unsigned)s_stats.culled, (unsigned)s_stats.triangles,
-                     (unsigned)t.lights, (unsigned)s_stats.light_loads);
+                     (unsigned)percent(s_stats.clipped_triangles, s_stats.triangles),
+                     (unsigned)t.lights, lights_per_triangle(&s_stats),
+                     (unsigned)s_stats.light_loads);
     if (t.models_failed || t.missing_textures)
         debugtext_printf(x, y + 44.0f, 1, k_warn, "%d models failed to load, %d textures missing",
                          t.models_failed, t.missing_textures);

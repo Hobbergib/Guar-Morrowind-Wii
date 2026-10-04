@@ -10,7 +10,8 @@
 #   make run        build and send to the Homebrew Channel over Wi-Fi (needs WIILOAD)
 #   make package    build dist/apps/guar/ ready to copy to an SD card
 #   make sd         build and copy to the SD card (override with SD=...)
-#   make sdlog      show the log of the last run from the SD card
+#   make sdlog      show the log of the last run from the SD card, and fetch
+#                   its screenshots into shots/
 #---------------------------------------------------------------------------------
 .SUFFIXES:
 
@@ -231,6 +232,7 @@ sdlog:
 	@if [ -f "$(SD)/guar/logs/guar.log" ]; then cat "$(SD)/guar/logs/guar.log"; \
 	else echo "No log at $(SD)/guar/logs/guar.log. Is the card mounted, and has this build run on the Wii?"; \
 	exit 1; fi
+	@python3 tools/converter/shots.py "$(SD)/guar/logs" shots
 
 format: $(TOOLS)/.installed
 	$(CLANG_FORMAT) -i $(C_SOURCES)

@@ -261,22 +261,44 @@ bool frustum_sees(const Frustum *f, Mtx view, const f32 p[3], f32 radius)
              fabsf(y) > depth * f->tan_half_y + radius * ky);
 }
 
+/* The sides clipping needs: the view's tangents widened by the guard band,
+ * and sqrt(1 + tan^2) for each (a sphere's distance past a side). */
+typedef struct ClipSides {
+    f32 tx, ty, kx, ky;
+} ClipSides;
+
+static ClipSides clip_sides(const Frustum *f)
+{
+    ClipSides s;
+    s.tx = f->tan_half_x * f->guard;
+    s.ty = f->tan_half_y * f->guard;
+    s.kx = sqrtf(1.0f + s.tx * s.tx);
+    s.ky = sqrtf(1.0f + s.ty * s.ty);
+    return s;
+}
+
+/* A sphere in view space (x, y, depth) is inside what the GPU draws
+ * without clipping. The near plane always clips: behind it, positions
+ * divide by a negative depth and come out wild. */
+static bool inside_clip(const Frustum *f, const ClipSides *s, f32 x, f32 y, f32 depth, f32 radius)
+{
+    return depth - radius > f->near && depth + radius < f->clip_far &&
+           fabsf(x) + radius * s->kx < depth * s->tx && fabsf(y) + radius * s->ky < depth * s->ty;
+}
+
 bool frustum_contains(const Frustum *f, Mtx view, const f32 p[3], f32 radius)
 {
     f32 x = view[0][0] * p[0] + view[0][1] * p[1] + view[0][2] * p[2] + view[0][3];
     f32 y = view[1][0] * p[0] + view[1][1] * p[1] + view[1][2] * p[2] + view[1][3];
     f32 depth = -(view[2][0] * p[0] + view[2][1] * p[1] + view[2][2] * p[2] + view[2][3]);
-    f32 kx = sqrtf(1.0f + f->tan_half_x * f->tan_half_x);
-    f32 ky = sqrtf(1.0f + f->tan_half_y * f->tan_half_y);
-    return depth - radius > f->near && depth + radius < f->clip_far &&
-           fabsf(x) + radius * kx < depth * f->tan_half_x &&
-           fabsf(y) + radius * ky < depth * f->tan_half_y;
+    ClipSides sides = clip_sides(f);
+    return inside_clip(f, &sides, x, y, depth, radius);
 }
 
 void cell_draw(const Cell *c, Mtx view, const Frustum *f, ModelPass pass, CellDrawStats *stats)
 {
     bool wireframe = model_wireframe_wanted();
-    bool point_lights = model_point_lights_wanted();
+    int max_lights = model_point_lights_max();
     bool culling = model_culling_wanted();
     if (!c->header || (wireframe && pass != MODEL_PASS_SOLID))
         return;
@@ -286,6 +308,7 @@ void cell_draw(const Cell *c, Mtx view, const Frustum *f, ModelPass pass, CellDr
      * more than its radius past it: |x| > depth x tan + radius x sqrt(1 + tan^2). */
     f32 kx = sqrtf(1.0f + f->tan_half_x * f->tan_half_x);
     f32 ky = sqrtf(1.0f + f->tan_half_y * f->tan_half_y);
+    ClipSides sides = clip_sides(f);
 
     bool first_pass = pass == MODEL_PASS_SOLID;
     for (int i = 0; i < c->model_count; i++) {
@@ -311,10 +334,10 @@ void cell_draw(const Cell *c, Mtx view, const Frustum *f, ModelPass pass, CellDr
                 stats->culled += first_pass;
                 continue;
             }
-            /* Wholly inside the view: nothing for the GPU to clip. */
-            model_set_clipping(!(depth - radius > f->near && depth + radius < f->clip_far &&
-                                 fabsf(x) + radius * kx < depth * f->tan_half_x &&
-                                 fabsf(y) + radius * ky < depth * f->tan_half_y));
+            /* Wholly inside the view (or its guard band): nothing for the
+             * GPU to clip. */
+            bool clip = !inside_clip(f, &sides, x, y, depth, radius);
+            model_set_clipping(clip);
             if (wireframe) {
                 if (!lines &&
                     !wireframe_lines(model, assets_key(c->model_ids[i]), &lines, &lines_size))
@@ -325,7 +348,8 @@ void cell_draw(const Cell *c, Mtx view, const Frustum *f, ModelPass pass, CellDr
                 continue;
             }
             u8 mask = 0;
-            for (int s = 0; point_lights && s < POINT_SLOTS; s++) {
+            int lights = 0;
+            for (int s = 0; lights < max_lights && s < POINT_SLOTS; s++) {
                 u16 light = ref->lights[s];
                 if (light >= c->light_count)
                     continue;
@@ -336,12 +360,15 @@ void cell_draw(const Cell *c, Mtx view, const Frustum *f, ModelPass pass, CellDr
                     stats->light_loads++;
                 }
                 mask |= (u8)(GX_LIGHT0 << s);
+                lights++;
             }
             model_set_point_lights(mask);
             model_draw_pass(model, view, (f32(*)[4])ref->matrix, pass);
             if (first_pass) {
                 stats->drawn++;
                 stats->triangles += triangles;
+                stats->clipped_triangles += clip ? triangles : 0;
+                stats->lit_triangles += triangles * (u32)lights;
             }
         }
     }

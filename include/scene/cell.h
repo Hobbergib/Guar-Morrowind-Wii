@@ -50,21 +50,25 @@ typedef struct Frustum {
     f32 tan_half_x, tan_half_y; /* half the field of view, as tangents */
     f32 near, far;              /* far: beyond it, things are culled */
     f32 clip_far;               /* the projection's far plane (at least far) */
+    f32 guard;                  /* clipping's sides: tangents times this (1: the view's) */
 } Frustum;
 
 typedef struct CellDrawStats {
     u32 drawn, culled; /* placed objects */
     u32 triangles;
-    u32 light_loads;     /* lights loaded into GX slots this frame */
-    u32 terrain_batches; /* terrain chunks' texture batches drawn */
+    u32 clipped_triangles; /* drawn with the GPU's clipping on */
+    u32 lit_triangles;     /* triangles times the point lights on them */
+    u32 light_loads;       /* lights loaded into GX slots this frame */
+    u32 terrain_batches;   /* terrain chunks' texture batches drawn */
 } CellDrawStats;
 
 /* True if a sphere (world space) may be in view: it isn't wholly behind
  * one of the four sides through the eye, the near plane, or the far one. */
 bool frustum_sees(const Frustum *frustum, Mtx view, const f32 center[3], f32 radius);
 
-/* True if a sphere is wholly inside the view, between the near plane and
- * clip_far: the GPU needn't clip it. */
+/* True if the GPU needn't clip a sphere: it's wholly between the near plane
+ * and clip_far, and inside the sides widened by guard (the GPU draws a bit
+ * past the screen's edges without clipping; render.guard_band). */
 bool frustum_contains(const Frustum *frustum, Mtx view, const f32 center[3], f32 radius);
 
 /* Loads a cell ("cells/int/seyda neen, census and excise office.gcl") into

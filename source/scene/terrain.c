@@ -491,11 +491,13 @@ void terrain_draw(const Terrain *t, Mtx view, const Frustum *f, CellDrawStats *s
         const TerrainBatch *b = &t->batches[i];
         if (!frustum_sees(f, view, b->center, b->radius))
             continue;
-        model_set_clipping(!frustum_contains(f, view, b->center, b->radius));
+        bool clip = !frustum_contains(f, view, b->center, b->radius);
+        model_set_clipping(clip);
         setup_layers(t, b);
         GX_CallDispList(b->list, b->size);
         stats->terrain_batches++;
         stats->triangles += b->triangles;
+        stats->clipped_triangles += clip ? b->triangles : 0;
     }
 
     /* Back to what models and the 2D code expect. */

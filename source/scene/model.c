@@ -50,6 +50,9 @@ static bool s_lighting = true;
 static bool s_fog = true;
 static bool s_wireframe = false;
 static bool s_point_lights_on = true;
+/* At most this many lamps and fires light one object (timing: each costs
+ * the transform unit time for every vertex; Vivec's big cantons get many). */
+static int s_max_point_lights = 7;
 static bool s_geometry = true; /* off: models send their state but no triangles */
 static bool s_culling = true;
 /* The GPU clips triangles that cross the view's edges, which costs a lot on
@@ -228,6 +231,8 @@ void model_init(void)
                       "blend alpha-tested batches too (soft leaf edges, but halos)");
     settings_add_bool("render.point_lights", &s_point_lights_on,
                       "light objects with lamps and fires too (off: the sun and ambient only)");
+    settings_add_int("render.max_point_lights", &s_max_point_lights, 0, 7,
+                     "the most lamps and fires that light one object (fewer: faster)");
     settings_add_bool("render.clipping", &s_clipping,
                       "clip what crosses the view's edges (off: faster, can draw wrongly)");
     settings_add_bool("render.culling", &s_culling,
@@ -545,9 +550,9 @@ bool model_culling_wanted(void)
     return s_culling;
 }
 
-bool model_point_lights_wanted(void)
+int model_point_lights_max(void)
 {
-    return s_point_lights_on;
+    return s_point_lights_on ? s_max_point_lights : 0;
 }
 
 /* The display lists' commands (formats.md): strips and triangle lists of

@@ -49,6 +49,7 @@
 #include "gfx/debugoverlay.h"
 #include "gfx/debugtext.h"
 #include "gfx/draw2d.h"
+#include "gfx/screenshot.h"
 #include "gfx/video.h"
 #include "input/input.h"
 #include "input/keyboard.h"
@@ -348,6 +349,7 @@ int main(int argc, char **argv)
     modelviewer_init();
     cellview_init();
     perfprobe_init();
+    screenshot_init();
     music_init();
     console_add_command("memcheck", "memcheck          check that loaded models haven't changed",
                         cmd_memcheck);

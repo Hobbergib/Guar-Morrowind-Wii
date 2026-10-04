@@ -69,6 +69,7 @@ Open the console (` on the USB keyboard) and type one of these. `coe x y` goes t
 | Balmora | `coe -3 -2` | many draw calls (1,340 in one cell) |
 | Vivec, St. Delyn | `coe 3 -12` | big city cantons |
 | Vivec, Temple | `coe 3 -13` | |
+| Vivec, its slowest spots | `coe 3 -11` | lamps and huge canton meshes: the slowest at 60 fps |
 | Ebonheart | `coe 1 -13` | heavy 3x3 |
 | Ald-ruhn | `coe -2 6` | |
 | Bitter Coast | `coe -6 -4` | heavy 3x3, trees |
@@ -92,11 +93,21 @@ On the PC, `python3 tools/converter/guarconv.py budget` lists the heaviest place
 When somewhere on the Wii is slow (the frame-time bar runs past its ticks, `missed` climbs):
 
 1. Stand still where it's slow and open the console (` on the USB keyboard).
-2. Type `perf` and press Enter. The console closes, the loading finishes, and the camera holds still while the view is drawn eleven ways, 40 frames each (15–30 seconds). Don't touch the controls until the console opens again.
-3. The console shows the results: for each way, the average milliseconds a frame (and the change from drawing everything), split into CPU and GPU, then the GPU's own counters. Take a photo, or run `make sdlog` afterwards: it's all in the log, with where you stood.
+2. Type `perf` and press Enter. The console closes, the loading finishes, and the camera holds still while the view is drawn thirteen ways, 40 frames each (15–30 seconds). Don't touch the controls until the console opens again.
+3. The console shows the results: for each way, the average milliseconds a frame (and the change from drawing everything), split into CPU and GPU, then the GPU's own counters. `make sdlog` afterwards shows it all in the log, with where you stood, and fetches a screenshot of the view it measured.
 4. Do it from two or three spots (looking at the busiest part, and away from it).
 
 On the PC, `python3 tools/converter/guarconv.py budget --cell X Y --top 25` (the `coe` numbers) lists the models that make up that place's triangles, heaviest first.
+
+## Screenshots
+
+Type `shot` in the console (it closes, and the next frame is saved), or press **F12** on the USB keyboard. `perf` takes one by itself. They're saved next to the log on the Wii's drive, and
+
+```sh
+cd ~/Morrowind-Wii && make sdlog SD=/run/media/user/WIIUSB
+```
+
+shows the log, then moves the pictures to `~/Morrowind-Wii/shots/` as PNGs (`shot-001.png`, ...) and removes them from the drive. The log names each one and says what it shows. Attach the PNGs to your message. They're pictures of the game, so they stay out of git (`shots/` is ignored).
 
 ## When a build fails
 

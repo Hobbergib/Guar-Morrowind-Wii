@@ -64,7 +64,7 @@ u32 model_triangle_count(const Model *model);
 void model_bounds(const Model *model, guVector *center, f32 *radius);
 
 /* Registers the render debug settings: render.textures, render.lighting,
- * render.point_lights, render.culling (objects outside the view skipped),
+ * render.point_lights, render.max_point_lights, render.culling (objects outside the view skipped),
  * render.clipping (the GPU clips what crosses the view's edges),
  * render.geometry (models' triangles; off sends only their state), and
  * render.fog (all on by default; "set render.fog 0" turns
@@ -79,7 +79,9 @@ void model_init(void);
 bool model_wireframe_wanted(void);
 bool model_textures_wanted(void);
 bool model_lighting_wanted(void);
-bool model_point_lights_wanted(void);
+/* How many lamps and fires may light one object: render.max_point_lights,
+ * or 0 with render.point_lights off. */
+int model_point_lights_max(void);
 bool model_culling_wanted(void); /* render.culling: objects outside the view are skipped */
 
 /* The GPU's clipping for what's drawn next: off for things wholly inside

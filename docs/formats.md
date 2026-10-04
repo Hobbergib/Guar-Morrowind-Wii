@@ -220,3 +220,7 @@ Written by `guarconv pack build` (`tools/converter/pack.py`); read by `core/pack
 - `terrain/<x>,<y>.gtr`: each exterior cell's land (see `.gtr` above).
 
 The converter writes `<name>.tmp` and renames it only when the pack is complete, so a failed build leaves no half-written pack.
+
+## `.gsh`: screenshot
+
+Written by `gfx/screenshot.c` on the Wii (logs/shot-NNN.gsh); read by `tools/converter/shots.py`, which `make sdlog` runs to turn them into PNGs. Header (16 bytes, big-endian): magic `GSHT`, width u16, height u16, flags u16 (1: widescreen, so the PC stretches it to 16:9), reserved u16, byte count u32 (width × height × 2). Then the external framebuffer's rows as they are: YUV 4:2:2, each pair of pixels as Y0, Cb, Y1, Cr (BT.601, video range).
