@@ -9,7 +9,7 @@
 #include "gfx/video.h"
 
 #define GC_STICK_RANGE 80.0f /* typical usable range of PAD_StickX/Y */
-#define CHARGE_FRAMES  60    /* button attack: frames of holding for a full-strength swing */
+#define CHARGE_SECONDS 1.0f  /* button attack: holding this long gives a full-strength swing */
 
 /* Tunable from the console; registered in register_settings(). */
 static float s_stick_deadzone = 0.20f;
@@ -103,7 +103,7 @@ static f32 s_wii_x, s_wii_y, s_wii_lx, s_wii_ly;
 /* Attacks: Wii Remote swings, and button attacks charged by holding. */
 static SwingDetector s_swing;
 static bool s_motion_attacks = true;
-static int s_attack_hold;
+static f32 s_attack_hold; /* seconds the attack button has been held */
 static bool s_attack_ready;
 static SwingEvent s_attack_event;
 
@@ -153,24 +153,26 @@ static void register_settings(void)
                        "acceleration (g) that starts a swing");
     settings_add_float("swing.full_g", &swing->full_g, 1.0f, 6.0f,
                        "acceleration (g) for a full-strength swing");
-    settings_add_int("swing.track_frames", &swing->track_frames, 1, 15,
-                     "frames of motion that pick the direction");
+    settings_add_float("swing.track_ms", &swing->track_ms, 10.0f, 250.0f,
+                       "ms of motion that pick the direction");
     settings_add_float("swing.calm_g", &swing->calm_g, 0.1f, 2.0f,
                        "below this (g) the remote counts as still");
-    settings_add_int("swing.cooldown_min", &swing->min_cooldown, 0, 120,
-                     "frames before another swing can start");
-    settings_add_int("swing.cooldown_max", &swing->max_cooldown, 1, 240,
-                     "longest wait (frames) for the remote to settle");
-    settings_add_int("swing.pointer_hold", &swing->pointer_hold, 0, 60,
-                     "frames the cursor stays still after a swing");
+    settings_add_float("swing.quiet_ms", &swing->quiet_ms, 0.0f, 1000.0f,
+                       "ms the remote must stay still to end a swing");
+    settings_add_float("swing.cooldown_min_ms", &swing->min_cooldown, 0.0f, 2000.0f,
+                       "ms before another swing can start");
+    settings_add_float("swing.cooldown_max_ms", &swing->max_cooldown, 10.0f, 4000.0f,
+                       "longest wait (ms) for the remote to settle");
+    settings_add_float("swing.pointer_hold_ms", &swing->pointer_hold, 0.0f, 1000.0f,
+                       "ms the cursor stays still after a swing");
 
     PointerTuning *pointer = pointer_tuning();
     settings_add_float("pointer.smoothing", &pointer->smoothing, 0.05f, 1.0f,
                        "how fast the cursor follows (1 = no smoothing)");
     settings_add_float("pointer.deadzone", &pointer->deadzone, 0.0f, 10.0f,
                        "ignore aim jitter smaller than this (pixels)");
-    settings_add_int("pointer.grace", &pointer->grace, 0, 120,
-                     "frames to hold the cursor when tracking drops");
+    settings_add_float("pointer.grace_ms", &pointer->grace, 0.0f, 2000.0f,
+                       "ms to hold the cursor when tracking drops");
 
     settings_add_float("look.box", &s_look_box, 0.0f, 0.95f,
                        "middle part of the screen where pointing doesn't turn");
@@ -229,7 +231,8 @@ static void update_pointer(const WPADData *wd)
     if (tracking)
         ir_to_canvas(&wd->ir, &x, &y);
     f32 extra = canvas_extra_x();
-    pointer_update(&s_pointer, tracking, x, y, -extra, 640.0f + extra, 0.0f, 480.0f);
+    pointer_update(&s_pointer, tracking, x, y, -extra, 640.0f + extra, 0.0f, 480.0f,
+                   video_frame_seconds());
 }
 
 /* Pointer look: past the dead box in the middle of the screen, turn faster
@@ -272,18 +275,18 @@ static void update_look(void)
 static void update_button_attack(void)
 {
     if (input_held(ACTION_ATTACK)) {
-        s_attack_hold++;
+        s_attack_hold += video_frame_seconds();
         return;
     }
     if (s_attack_hold > 0 && !s_attack_ready) {
         s_attack_event = (SwingEvent){ 0 };
         s_attack_event.type = attack_type_from_movement(s_move_x, s_move_y);
         s_attack_event.strength =
-            s_attack_hold >= CHARGE_FRAMES ? 1.0f : (f32)s_attack_hold / CHARGE_FRAMES;
+            s_attack_hold >= CHARGE_SECONDS ? 1.0f : s_attack_hold / CHARGE_SECONDS;
         s_attack_event.side = 0;
         s_attack_ready = true;
     }
-    s_attack_hold = 0;
+    s_attack_hold = 0.0f;
 }
 
 /*
@@ -387,7 +390,8 @@ void input_update(void)
         if (!have_accel)
             swing_init(&s_swing); /* still setting up: see update_wiimote_setup() */
         SwingEvent swing;
-        if (have_accel && swing_update(&s_swing, accel, &swing) && kind != INPUT_DEVICE_CLASSIC) {
+        if (have_accel && swing_update(&s_swing, accel, video_frame_seconds(), &swing) &&
+            kind != INPUT_DEVICE_CLASSIC) {
             s_last_device = kind;
             if (s_motion_attacks) {
                 s_attack_event = swing;
@@ -464,7 +468,7 @@ void input_motion(f32 out[3])
 
 f32 input_attack_charge(void)
 {
-    return s_attack_hold >= CHARGE_FRAMES ? 1.0f : (f32)s_attack_hold / CHARGE_FRAMES;
+    return s_attack_hold >= CHARGE_SECONDS ? 1.0f : s_attack_hold / CHARGE_SECONDS;
 }
 
 void input_set_motion_attacks(bool enabled)

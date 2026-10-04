@@ -40,30 +40,31 @@ typedef enum SwingState {
 } SwingState;
 
 /* Tuning shared by every detector. input.c registers these as settings
- * ("swing.*"), so they can be changed from the console. Frames are display
- * frames: 60 per second (50 on PAL at 50 Hz). */
+ * ("swing.*"), so they can be changed from the console. Times are in
+ * milliseconds, so swings feel the same at any frame rate; the defaults
+ * are a whole number of 60 fps frames (4, 6, 12, 60, 10) less a little. */
 typedef struct SwingTuning {
-    float start_g;    /* acceleration across the screen that starts a swing */
-    float full_g;     /* acceleration that counts as full strength */
-    int track_frames; /* frames of motion used to pick the direction */
-    float calm_g;     /* below this the remote counts as settled */
-    int quiet_frames; /* settled frames needed to end the cooldown */
-    int min_cooldown; /* never accept a new swing sooner than this */
-    int max_cooldown; /* give up waiting for the remote to settle */
-    int pointer_hold; /* frames the pointer stays still after a swing is recognized */
+    float start_g;      /* acceleration across the screen that starts a swing */
+    float full_g;       /* acceleration that counts as full strength */
+    float track_ms;     /* motion used to pick the direction */
+    float calm_g;       /* below this the remote counts as settled */
+    float quiet_ms;     /* settled time needed to end the cooldown */
+    float min_cooldown; /* ms: never accept a new swing sooner than this */
+    float max_cooldown; /* ms: give up waiting for the remote to settle */
+    float pointer_hold; /* ms the pointer stays still after a swing is recognized */
 } SwingTuning;
 
 SwingTuning *swing_tuning(void);
 
 typedef struct SwingDetector {
     SwingState state;
-    int frames; /* frames spent in the current state */
+    float ms; /* time spent in the current state */
     bool have_gravity;
-    float grav[3];    /* running estimate of gravity in remote space (points up) */
-    float sum[3];     /* motion (up, forward, sideways) summed while tracking */
-    int samples;      /* frames added into sum */
-    float peak;       /* largest acceleration across the screen while tracking, in g */
-    int quiet_frames; /* consecutive calm frames during cooldown */
+    float grav[3];   /* running estimate of gravity in remote space (points up) */
+    float sum[3];    /* motion (up, forward, sideways) summed while tracking */
+    int samples;     /* frames added into sum */
+    float peak;      /* largest acceleration across the screen while tracking, in g */
+    float quiet_ms;  /* calm time in a row during cooldown */
     float motion[3]; /* this frame's acceleration relative to the room: up, forward, sideways (g) */
 } SwingDetector;
 
@@ -71,10 +72,10 @@ void swing_init(SwingDetector *s);
 
 /*
  * Feed one accelerometer sample (in g, remote space, as wiiuse reports it in
- * WPADData.gforce), once per frame. Returns true when a swing is recognized,
- * filling *out.
+ * WPADData.gforce), once per frame; dt: the frame's length in seconds.
+ * Returns true when a swing is recognized, filling *out.
  */
-bool swing_update(SwingDetector *s, const float accel[3], SwingEvent *out);
+bool swing_update(SwingDetector *s, const float accel[3], float dt, SwingEvent *out);
 
 /* True while the IR pointer should be held still: while a swing is being
  * tracked, and for a short time after it (SwingTuning.pointer_hold), because

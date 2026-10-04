@@ -23,10 +23,17 @@ static int s_failures;
 #define TOP    0.0f
 #define BOTTOM 480.0f
 
-static void feed(PointerState *p, int frames, bool tracking, float x, float y)
+#define FRAME_60 (1.0f / 60.0f)
+
+static void feed_at(PointerState *p, int frames, bool tracking, float x, float y, float dt)
 {
     for (int i = 0; i < frames; i++)
-        pointer_update(p, tracking, x, y, LEFT, RIGHT, TOP, BOTTOM);
+        pointer_update(p, tracking, x, y, LEFT, RIGHT, TOP, BOTTOM, dt);
+}
+
+static void feed(PointerState *p, int frames, bool tracking, float x, float y)
+{
+    feed_at(p, frames, tracking, x, y, FRAME_60);
 }
 
 static void test_first_sample_jumps_then_smooths(void)
@@ -84,6 +91,25 @@ static void test_dropout_grace_period(void)
     CHECK(p.valid && p.x == 50.0f, "reacquiring should jump, not slide from the old spot");
 }
 
+/* At 30 fps the cursor covers in one frame what it covers in two at 60,
+ * and the grace period lasts as long. */
+static void test_same_at_any_frame_rate(void)
+{
+    PointerState a, b;
+    pointer_init(&a);
+    pointer_init(&b);
+    feed(&a, 1, true, 100.0f, 100.0f);
+    feed_at(&b, 1, true, 100.0f, 100.0f, 2 * FRAME_60);
+    feed(&a, 2, true, 300.0f, 100.0f);
+    feed_at(&b, 1, true, 300.0f, 100.0f, 2 * FRAME_60);
+    CHECK(a.x - b.x < 0.01f && b.x - a.x < 0.01f, "60 fps x=%.2f, 30 fps x=%.2f", a.x, b.x);
+
+    feed_at(&b, 10, false, 0.0f, 0.0f, 2 * FRAME_60); /* a third of a second */
+    CHECK(b.valid, "330 ms of dropout at 30 fps should keep the pointer");
+    feed_at(&b, 1, false, 0.0f, 0.0f, 2 * FRAME_60);
+    CHECK(!b.valid, "360 ms of dropout at 30 fps should hide it");
+}
+
 int main(void)
 {
     test_first_sample_jumps_then_smooths();
@@ -91,6 +117,7 @@ int main(void)
     test_tracks_past_the_edge();
     test_far_off_aim_is_limited();
     test_dropout_grace_period();
+    test_same_at_any_frame_rate();
 
     if (s_failures) {
         printf("%d check(s) failed\n", s_failures);

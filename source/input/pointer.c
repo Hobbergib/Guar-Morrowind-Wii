@@ -6,7 +6,7 @@
 static PointerTuning s_tuning = {
     .smoothing = 0.35f,
     .deadzone = 1.5f,
-    .grace = 20,
+    .grace = 340.0f, /* 20 frames at 60 fps, and a little */
     .overshoot = 0.25f,
 };
 
@@ -26,11 +26,11 @@ void pointer_init(PointerState *p)
 }
 
 void pointer_update(PointerState *p, bool tracking, float x, float y, float left, float right,
-                    float top, float bottom)
+                    float top, float bottom, float dt)
 {
     if (!tracking) {
-        p->lost_frames++;
-        if (p->lost_frames > s_tuning.grace)
+        p->lost_ms += dt * 1000.0f;
+        if (p->lost_ms > s_tuning.grace)
             p->valid = false;
         return;
     }
@@ -48,12 +48,16 @@ void pointer_update(PointerState *p, bool tracking, float x, float y, float left
     } else {
         float dx = x - p->x, dy = y - p->y;
         if (fabsf(dx) > s_tuning.deadzone || fabsf(dy) > s_tuning.deadzone) {
-            p->x += dx * s_tuning.smoothing;
-            p->y += dy * s_tuning.smoothing;
+            /* The same share per 60th of a second, at any frame rate. */
+            float k = s_tuning.smoothing >= 1.0f
+                          ? 1.0f
+                          : 1.0f - powf(1.0f - s_tuning.smoothing, dt * 60.0f);
+            p->x += dx * k;
+            p->y += dy * k;
         }
     }
 
     p->valid = true;
-    p->lost_frames = 0;
+    p->lost_ms = 0.0f;
     p->on_screen = p->x >= left && p->x <= right && p->y >= top && p->y <= bottom;
 }

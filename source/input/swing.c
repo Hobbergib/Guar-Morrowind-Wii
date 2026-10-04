@@ -15,19 +15,19 @@
  * pull-back, the push that stops it, and the forward part of a hard slash
  * all looked like thrusts on hardware.
  *
- * Tuning values are in g and in frames, and can be changed from the console
+ * Tuning values are in g and milliseconds, and can be changed from the console
  * ("get swing"). Tune them on hardware and in Dolphin (emulated "Swing"
  * input).
  */
 static SwingTuning s_tuning = {
     .start_g = 1.3f,
     .full_g = 3.0f,
-    .track_frames = 4,
+    .track_ms = 60.0f,
     .calm_g = 0.5f,
-    .quiet_frames = 6,
-    .min_cooldown = 12,
-    .max_cooldown = 60,
-    .pointer_hold = 10,
+    .quiet_ms = 90.0f,
+    .min_cooldown = 190.0f,
+    .max_cooldown = 990.0f,
+    .pointer_hold = 160.0f,
 };
 
 #define GRAVITY_ALPHA   0.08f /* low-pass rate for the gravity estimate */
@@ -159,17 +159,17 @@ static void classify(const SwingDetector *s, SwingEvent *out)
     }
 }
 
-static void start_tracking(SwingDetector *s, float strength)
+static void start_tracking(SwingDetector *s, float strength, float ms)
 {
     s->state = SWING_TRACKING;
-    s->frames = 1;
+    s->ms = ms;
     s->samples = 1;
     s->peak = strength;
     for (int i = 0; i < 3; i++)
         s->sum[i] = s->motion[i];
 }
 
-bool swing_update(SwingDetector *s, const float accel[3], SwingEvent *out)
+bool swing_update(SwingDetector *s, const float accel[3], float dt, SwingEvent *out)
 {
     if (s->state == SWING_IDLE)
         update_gravity(s, accel);
@@ -185,12 +185,13 @@ bool swing_update(SwingDetector *s, const float accel[3], SwingEvent *out)
     s->motion[2] = dot3(dyn, side_axis) * SIDE_SIGN;
     float strength = across(s->motion[0], s->motion[2]);
 
-    s->frames++;
+    float ms = dt * 1000.0f;
+    s->ms += ms;
 
     switch (s->state) {
     case SWING_IDLE:
         if (strength >= s_tuning.start_g)
-            start_tracking(s, strength);
+            start_tracking(s, strength, ms);
         return false;
 
     case SWING_TRACKING:
@@ -205,21 +206,21 @@ bool swing_update(SwingDetector *s, const float accel[3], SwingEvent *out)
                 s->sum[i] += s->motion[i];
             s->samples++;
         }
-        if (s->frames >= s_tuning.track_frames || strength < s_tuning.calm_g || braking) {
+        if (s->ms >= s_tuning.track_ms || strength < s_tuning.calm_g || braking) {
             classify(s, out);
             s->state = SWING_COOLDOWN;
-            s->frames = 0;
-            s->quiet_frames = 0;
+            s->ms = 0.0f;
+            s->quiet_ms = 0.0f;
             return true;
         }
         return false;
 
     case SWING_COOLDOWN:
-        s->quiet_frames = (len3(dyn) < s_tuning.calm_g) ? s->quiet_frames + 1 : 0;
-        if ((s->frames >= s_tuning.min_cooldown && s->quiet_frames >= s_tuning.quiet_frames) ||
-            s->frames >= s_tuning.max_cooldown) {
+        s->quiet_ms = (len3(dyn) < s_tuning.calm_g) ? s->quiet_ms + ms : 0.0f;
+        if ((s->ms >= s_tuning.min_cooldown && s->quiet_ms >= s_tuning.quiet_ms) ||
+            s->ms >= s_tuning.max_cooldown) {
             s->state = SWING_IDLE;
-            s->frames = 0;
+            s->ms = 0.0f;
         }
         return false;
     }
@@ -230,7 +231,7 @@ bool swing_update(SwingDetector *s, const float accel[3], SwingEvent *out)
 bool swing_holds_pointer(const SwingDetector *s)
 {
     return s->state == SWING_TRACKING ||
-           (s->state == SWING_COOLDOWN && s->frames < s_tuning.pointer_hold);
+           (s->state == SWING_COOLDOWN && s->ms < s_tuning.pointer_hold);
 }
 
 AttackType attack_type_from_movement(float move_x, float move_y)

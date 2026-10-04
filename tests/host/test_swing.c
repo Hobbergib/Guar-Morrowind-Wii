@@ -46,6 +46,7 @@ typedef struct Run {
     SwingEvent last;
     unsigned seed;
     float noise;
+    float dt; /* seconds a frame */
 } Run;
 
 static float jitter(Run *r)
@@ -66,7 +67,7 @@ static void feed(Run *r, int frames, float up, float fwd, float side)
                    jitter(r);
         }
         SwingEvent ev;
-        if (swing_update(&r->det, a, &ev)) {
+        if (swing_update(&r->det, a, r->dt, &ev)) {
             r->events++;
             r->last = ev;
         }
@@ -81,6 +82,7 @@ static void run_init(Run *r, float pitch)
     r->last.type = ATTACK_NONE;
     r->seed = 1;
     r->noise = 0.0f;
+    r->dt = 1.0f / 60.0f;
     feed(r, 30, 0, 0, 0); /* hold still so gravity is learned */
 }
 
@@ -206,7 +208,8 @@ static void test_pointer_hold(void)
         feed(&r, 1, 0, 0, (i & 1) ? 0.8f : -0.8f); /* never calm enough to settle */
         held += swing_holds_pointer(&r.det);
     }
-    CHECK(held <= swing_tuning()->pointer_hold, "pointer held %d of 40 frames while waving", held);
+    CHECK(held * 1000.0f / 60.0f <= swing_tuning()->pointer_hold + 1000.0f / 60.0f,
+          "pointer held %d of 40 frames while waving", held);
 }
 
 static void test_gentle_swings_do_not_count(void)
@@ -284,9 +287,35 @@ static void test_button_attack_direction(void)
     CHECK(attack_type_from_movement(-1.0f, 0.3f) == ATTACK_SLASH, "strafing should slash");
 }
 
+/* At 30 fps a swing is half as many samples, and the cooldown lasts as long
+ * in time: a second swing a quarter of a second after the first counts at
+ * either rate, one a tenth of a second after doesn't. */
+static void test_same_at_any_frame_rate(void)
+{
+    for (int rate = 60; rate >= 30; rate -= 30) {
+        Run r;
+        run_init(&r, 0.0f);
+        r.dt = 1.0f / (float)rate;
+        int frames = rate == 60 ? 2 : 1;
+        feed(&r, frames, 0, -1.0f, 2.5f);
+        feed(&r, frames, 0, -0.5f, -2.5f);
+        CHECK(r.events == 1 && r.last.type == ATTACK_SLASH, "%d fps: slash not seen", rate);
+        feed(&r, rate / 10, 0, 0, 0); /* a tenth of a second, still */
+        feed(&r, frames, 0, -1.0f, 2.5f);
+        feed(&r, frames, 0, -0.5f, -2.5f);
+        CHECK(r.events == 1, "%d fps: a swing during the cooldown counted", rate);
+        feed(&r, rate / 4, 0, 0, 0); /* a quarter of a second more */
+        feed(&r, frames, 0, -1.0f, 2.5f);
+        feed(&r, frames, 0, -0.5f, -2.5f);
+        CHECK(r.events == 2, "%d fps: the swing after the cooldown didn't count (%d)", rate,
+              r.events);
+    }
+}
+
 int main(void)
 {
     test_basic_swings();
+    test_same_at_any_frame_rate();
     test_slash_sides();
     test_ignores_jitter();
     test_repeated_swings();

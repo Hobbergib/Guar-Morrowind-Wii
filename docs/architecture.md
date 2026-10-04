@@ -160,7 +160,7 @@ Each device has a binding table that maps raw buttons to actions (`input.c`). Th
   - upward: **thrust**
 
   Pushing toward or away from the screen does nothing. The direction comes from the first few frames of the motion, measured against a running gravity estimate, so it doesn't matter how the remote is tilted. How hard you swing becomes the attack's strength, which replaces Morrowind's hold-to-charge.
-- The cursor is held still while a swing is being read and for 10 frames after it (`swing.pointer_hold`), because the IR camera loses the sensor bar mid-swing. It used to stay held until the remote settled, which froze the cursor while waving the remote around.
+- The cursor is held still while a swing is being read and for 160 ms after it (`swing.pointer_hold_ms`), because the IR camera loses the sensor bar mid-swing. It used to stay held until the remote settled, which froze the cursor while waving the remote around.
 - **Buttons instead:** every device also has an Attack button (hold to charge, release to swing). It picks the attack type the way Morrowind does: moving forward or back thrusts, strafing slashes, standing still chops. Motion attacks can be turned off (`input_set_motion_attacks`).
 - Swings are ignored while a Classic Controller is in use.
 - **Why upward is a thrust:** a forward push was the thrust at first. With only an accelerometer, though, a pull-back, the push that stops it, and the forward part of a hard slash all look like forward pushes, and several rounds of tuning on hardware didn't separate them reliably. Reading only the plane facing the screen avoids the problem. MotionPlus, if added, could bring a real forward thrust back.
