@@ -30,7 +30,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 
 from esm import cell_key
-from mesh import gmd_summary
+from mesh import gmd_summary, gmd_vertices_sent
 from pack import PackReader
 from terrain import gtr_textures
 
@@ -54,6 +54,7 @@ class ModelCost:
     batches: int
     triangles: int
     textures: list[str]  # pack names of its textures
+    vertices: int = 0  # sent to the GPU by its display lists (strips share them)
 
 
 @dataclass
@@ -90,8 +91,10 @@ def model_costs(reader: PackReader) -> dict[str, ModelCost]:
     costs = {}
     for entry in reader.entries:
         if entry.name.endswith(".gmd"):
-            batches, triangles, textures = gmd_summary(reader.read(entry.name), entry.name)
-            costs[entry.name] = ModelCost(entry.size, batches, triangles, textures)
+            data = reader.read(entry.name)
+            batches, triangles, textures = gmd_summary(data, entry.name)
+            vertices = gmd_vertices_sent(data, entry.name)
+            costs[entry.name] = ModelCost(entry.size, batches, triangles, textures, vertices)
     return costs
 
 

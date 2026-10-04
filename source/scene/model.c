@@ -51,6 +51,7 @@ static bool s_fog = true;
 static bool s_wireframe = false;
 static bool s_point_lights_on = true;
 static bool s_geometry = true; /* off: models send their state but no triangles */
+static bool s_culling = true;
 /* Cut-outs (alpha tested) that also ask for blending, like most foliage:
  * blending them unsorted lets a leaf's soft edge hide the leaves behind it,
  * so by default they're only alpha tested (crisp edges, any order). */
@@ -221,6 +222,8 @@ void model_init(void)
                       "blend alpha-tested batches too (soft leaf edges, but halos)");
     settings_add_bool("render.point_lights", &s_point_lights_on,
                       "light objects with lamps and fires too (off: the sun and ambient only)");
+    settings_add_bool("render.culling", &s_culling,
+                      "skip objects outside the view (off: draw them all, to find wrong culling)");
     settings_add_bool("render.geometry", &s_geometry,
                       "send models' triangles (off: only their state, to time the CPU's part)");
 }
@@ -516,6 +519,11 @@ bool model_textures_wanted(void)
 bool model_lighting_wanted(void)
 {
     return s_lighting;
+}
+
+bool model_culling_wanted(void)
+{
+    return s_culling;
 }
 
 bool model_point_lights_wanted(void)

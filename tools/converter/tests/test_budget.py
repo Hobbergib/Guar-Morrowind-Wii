@@ -138,7 +138,8 @@ class BudgetTest(unittest.TestCase):
         text = report.getvalue()
         self.assertEqual(status, 0)
         self.assertIn("Models in the 3x3 around wilderness (exterior 0, 0)", text)
-        self.assertIn("4 triangles and 2 draw calls in 2 placed objects", text)
+        self.assertIn("4 triangles (", text)
+        self.assertIn("and 2 draw calls in 2 placed objects", text)
         self.assertIn("meshes/o/barrel.gmd", text)
         report = io.StringIO()
         with contextlib.redirect_stdout(report), contextlib.redirect_stderr(io.StringIO()):

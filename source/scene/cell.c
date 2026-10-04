@@ -248,6 +248,7 @@ void cell_draw(const Cell *c, Mtx view, const Frustum *f, ModelPass pass, CellDr
 {
     bool wireframe = model_wireframe_wanted();
     bool point_lights = model_point_lights_wanted();
+    bool culling = model_culling_wanted();
     if (!c->header || (wireframe && pass != MODEL_PASS_SOLID))
         return;
     if (pass == MODEL_PASS_SOLID)
@@ -275,9 +276,9 @@ void cell_draw(const Cell *c, Mtx view, const Frustum *f, ModelPass pass, CellDr
             f32 y = view[1][0] * p[0] + view[1][1] * p[1] + view[1][2] * p[2] + view[1][3];
             f32 depth = -(view[2][0] * p[0] + view[2][1] * p[1] + view[2][2] * p[2] + view[2][3]);
             f32 radius = ref->radius;
-            if (depth + radius < f->near || depth - radius > f->far ||
-                fabsf(x) > depth * f->tan_half_x + radius * kx ||
-                fabsf(y) > depth * f->tan_half_y + radius * ky) {
+            if (culling && (depth + radius < f->near || depth - radius > f->far ||
+                            fabsf(x) > depth * f->tan_half_x + radius * kx ||
+                            fabsf(y) > depth * f->tan_half_y + radius * ky)) {
                 stats->culled += first_pass;
                 continue;
             }

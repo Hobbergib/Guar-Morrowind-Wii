@@ -1469,19 +1469,23 @@ def _budget_cell(cells, models, words: list[str], top: int) -> int:
     rows = budget.models_in(cells, cell, models)
     triangles = sum(count * cost.triangles for _name, count, cost in rows)
     draws = sum(count * cost.batches for _name, count, cost in rows)
+    vertices = sum(count * cost.vertices for _name, count, cost in rows)
     copies = sum(count for _name, count, _cost in rows)
     where = f"the 3x3 around {cell.label}" if key[1] == "ext" else cell.label
     print(f"Models in {where}, the most triangles first ({cell.command}):")
     print(
-        f"  {triangles} triangles and {draws} draw calls in {copies} placed objects"
+        f"  {triangles} triangles ({vertices} vertices sent, "
+        f"{vertices / triangles if triangles else 0:.2f} a triangle) and {draws} draw calls "
+        f"in {copies} placed objects"
         f"{' (all nine cells, before culling)' if key[1] == 'ext' else ''}"
     )
-    print("  triangles share  copies   each  draws  model")
+    print("  triangles share  copies   each  verts/tri  draws  model")
     for name, count, cost in rows[:top]:
         share = 100 * count * cost.triangles / triangles if triangles else 0
+        per = cost.vertices / cost.triangles if cost.triangles else 0
         print(
             f"  {count * cost.triangles:>9} {share:>4.0f}%  {count:>6} {cost.triangles:>6} "
-            f"{count * cost.batches:>6}  {name}"
+            f"{per:>9.2f} {count * cost.batches:>6}  {name}"
         )
     if len(rows) > top:
         rest = sum(count * cost.triangles for _name, count, cost in rows[top:])
