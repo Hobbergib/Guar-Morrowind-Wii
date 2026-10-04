@@ -14,7 +14,7 @@ This is the current design. For the project's intent and the reasons behind thes
 
 ## Performance
 
-**Target:** a locked 30 fps in the 3D world (every frame under 33.3 ms) and 60 fps in menus. This is a starting point, to be revisited once real cells can be measured. *Now a setting: `video.world_fps` (30) makes the cell page wait for a whole number of refreshes a frame (`video_end_frame()` counts retraces with libogc's post-retrace callback); other pages run at the TV's rate. The maintainer would take 60 where the Wii can hold it.* A frame that sometimes takes 40 ms is worse than one that always takes 33.
+**Target:** a locked 30 fps in the 3D world (every frame under 33.3 ms) and 60 fps in menus. This is a starting point, to be revisited once real cells can be measured. *Now a setting: `video.world_fps` (60 since build d5066ba measured Raven Rock and Seyda Neen at 8–10 ms; 30 for an even pace) makes the cell page wait for a whole number of refreshes a frame (`video_end_frame()` counts retraces with libogc's post-retrace callback); other pages run at the TV's rate.* A frame that sometimes takes 40 ms is worse than one that always takes 33.
 
 How we keep it:
 

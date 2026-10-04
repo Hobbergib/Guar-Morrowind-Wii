@@ -26,10 +26,10 @@ const GXRModeObj *video_mode(void);
 /* The TV's refresh rate: 50 for PAL 50 Hz, otherwise 60. */
 f32 video_refresh_hz(void);
 
-/* The world (the cell page) runs at video.world_fps (30 by default: 2
- * refreshes a frame at 60 Hz, 25 fps at 50 Hz), so its frames come at an
- * even pace instead of switching between 60 and 30; other pages at the
- * TV's rate. Main loop, once a frame. */
+/* The world (the cell page) runs at video.world_fps (60 by default: 1
+ * refresh a frame, 50 fps at 50 Hz; 30 is 2 refreshes a frame), so its
+ * frames come at an even pace instead of switching between 60 and 30;
+ * other pages at the TV's rate. Main loop, once a frame. */
 void video_set_in_world(bool in_world);
 
 /* Refreshes each frame is shown for (at least: a slow frame takes more),

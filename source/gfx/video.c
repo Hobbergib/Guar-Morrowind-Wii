@@ -21,7 +21,7 @@ static void (*s_gpu_done_hook)(void);
 /* The world (the cell page) runs at video.world_fps, a whole number of
  * refreshes a frame, so frames come at an even pace; menus and the other
  * pages at the TV's rate. */
-static int s_world_fps = 30;
+static int s_world_fps = 60;
 static bool s_in_world;
 static volatile u32 s_retraces; /* counted in the retrace interrupt */
 static u32 s_last_shown;        /* s_retraces when the last frame was shown */
@@ -49,7 +49,7 @@ void video_init(void)
     s_xfb[1] = MEM_K0_TO_K1(SYS_AllocateFramebuffer(s_rmode));
 
     settings_add_int("video.world_fps", &s_world_fps, 20, 60,
-                     "frames a second in the world (30 steady, 60 where the Wii keeps up)");
+                     "frames a second in the world (30: an even pace where 60 misses)");
     VIDEO_SetPostRetraceCallback(count_retrace);
     VIDEO_Configure(s_rmode);
     VIDEO_SetNextFramebuffer(s_xfb[0]);
