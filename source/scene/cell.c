@@ -191,6 +191,17 @@ bool cell_lighting(const Cell *c, GXColor *ambient, GXColor *light, guVector *to
     return true;
 }
 
+u32 cell_triangles(const Cell *c)
+{
+    u32 total = 0;
+    for (int i = 0; c->header && i < c->model_count; i++) {
+        const Model *model = assets_model(c->model_ids[i]);
+        if (model)
+            total += model_triangle_count(model) * c->model_table[i].ref_count;
+    }
+    return total;
+}
+
 bool cell_snowy(const Cell *c)
 {
     return c->header && (c->header->flags & GCL_FLAG_SNOWY);

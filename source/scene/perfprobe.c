@@ -36,7 +36,7 @@ static const Variant k_variants[] = {
     { "no land", "render.terrain", "0", NULL },
     { "state only", "render.geometry", "0", NULL },
     { "no objects", "render.objects", "0", NULL },
-    { "half distance", "view.distance", NULL, "view.snow_distance" },
+    { "half distance", "view.distance", NULL, "view.short_distance" },
 };
 #define VARIANT_COUNT ((int)(sizeof k_variants / sizeof k_variants[0]))
 

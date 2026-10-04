@@ -1265,7 +1265,7 @@ def cmd_pack_build(args: argparse.Namespace) -> int:
     snowy = sum(c.snowy for c in cell_files)
     print(
         f"  snowy: {snowy} exteriors in regions with snow or blizzards "
-        "(the Wii sees less far near them: view.snow_distance)"
+        "(the Wii sees less far near them: view.short_distance)"
     )
     if missing:
         print(f"  textures named by models but missing from the game: {len(missing)}")
@@ -1523,7 +1523,7 @@ def _print_snow(world, cell) -> None:
             for dx in (-1, 0, 1)
             for dy in (-1, 0, 1)
         )
-        print(f"  snowy cells in the 3x3: {near} of 9 (any: the Wii sees view.snow_distance)")
+        print(f"  snowy cells in the 3x3: {near} of 9 (any: the Wii sees view.short_distance)")
 
 
 def _add_game_args(p: argparse.ArgumentParser, writes: bool = False) -> None:

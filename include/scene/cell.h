@@ -96,6 +96,10 @@ bool cell_lighting(const Cell *cell, GXColor *ambient, GXColor *light, guVector 
  * (Solstheim; the converter decides from the region's weather chances). */
 bool cell_snowy(const Cell *cell);
 
+/* Every placed object's triangles (all copies, before culling), counting
+ * models that are ready to draw. Main loop. */
+u32 cell_triangles(const Cell *cell);
+
 /* The cell's fog color and density (0-1), for interiors (AMBI). False for
  * exteriors, whose fog comes from the weather. */
 bool cell_fog(const Cell *cell, GXColor *color, f32 *density);

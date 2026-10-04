@@ -45,12 +45,14 @@
  * their fog is a plain grey-blue from halfway out. */
 static float s_view_distance = 6144.0f;
 
-/* Snowy regions (Solstheim) are heavy to draw and foggy in the game, so
- * while a snowy cell is in the 3x3 the camera sees less far, eased in and
- * out over a couple of seconds so the fog doesn't jump at a border. */
-static float s_snow_distance = 3072.0f;
-static f32 s_snow; /* 0 to 1: how far the snowy distance has taken over */
-#define SNOW_FADE_SECONDS 2.0f
+/* Heavy places (the 3x3's placed objects over view.heavy_triangles: Raven
+ * Rock) and snowy regions (foggy in the game) see less far: while one is
+ * in the 3x3, the view distance eases to view.short_distance over a couple
+ * of seconds, so the fog doesn't jump at a border. */
+static float s_short_distance = 3072.0f;
+static int s_heavy_triangles = 500000;
+static f32 s_short; /* 0 to 1: how far the short distance has taken over */
+#define SHORT_FADE_SECONDS 2.0f
 
 /* Debug: the share of the screen's width and height the 3D view fills, to
  * time the GPU's pixel work apart from its vertices (perf). */
@@ -114,8 +116,10 @@ void cellview_init(void)
 {
     settings_add_float("view.distance", &s_view_distance, 1024.0f, 16384.0f,
                        "how far the camera sees, in game units (fog ends there)");
-    settings_add_float("view.snow_distance", &s_snow_distance, 1024.0f, 16384.0f,
-                       "how far the camera sees near snowy regions (Solstheim), at most");
+    settings_add_float("view.short_distance", &s_short_distance, 1024.0f, 16384.0f,
+                       "how far the camera sees at most near heavy places and snowy regions");
+    settings_add_int("view.heavy_triangles", &s_heavy_triangles, 0, 10000000,
+                     "a 3x3 with more objects' triangles than this sees view.short_distance");
     settings_add_float("render.viewport", &s_viewport, 0.25f, 1.0f,
                        "share of the screen's width and height the 3D view fills (timing)");
     settings_add_bool("render.terrain", &s_draw_land, "draw the land");
@@ -344,30 +348,39 @@ static void place_camera(void)
     s_place_camera = false;
 }
 
-/* Eases toward the snowy view distance while a snowy cell is shown in the
- * 3x3 (any of them, so a coast next to Solstheim counts too), or at once
- * while the camera waits to be placed (after coe). */
-static void update_snow(f32 dt)
+/* Eases toward the short view distance while the 3x3 is heavy or a snowy
+ * cell is in it (a coast next to Solstheim's snow counts too), or switches
+ * at once while the camera waits to be placed (after coe). */
+static void update_short_view(f32 dt)
 {
-    f32 target = 0.0f;
+    u32 triangles = 0;
+    bool snowy = false;
     for (int i = 0; s_mode == MODE_EXTERIOR && i < cellslots_count(); i++) {
         CellSlot *s = cellslots_slot(i);
-        if (s->state == SLOT_SHOWN && s->cell_ok && cell_snowy(&s->cell))
-            target = 1.0f;
+        if (s->state != SLOT_SHOWN || !s->cell_ok)
+            continue;
+        triangles += cell_triangles(&s->cell);
+        snowy |= cell_snowy(&s->cell);
     }
+    bool heavy = triangles > (u32)s_heavy_triangles;
+    f32 target = heavy || snowy ? 1.0f : 0.0f;
     static f32 s_last_target;
     if (target != s_last_target) {
-        log_info("view", "%s: seeing %.0f",
-                 target > 0.0f ? "a snowy cell is near" : "no snowy cell near",
-                 target > 0.0f ? fminf(s_view_distance, s_snow_distance) : s_view_distance);
+        if (target > 0.0f)
+            log_info("view", "%s (%u triangles in the 3x3): seeing %.0f",
+                     heavy ? "a heavy place" : "a snowy region", (unsigned)triangles,
+                     fminf(s_view_distance, s_short_distance));
+        else
+            log_info("view", "nothing heavy or snowy near (%u triangles): seeing %.0f",
+                     (unsigned)triangles, s_view_distance);
         s_last_target = target;
     }
     if (s_place_camera) {
-        s_snow = target;
+        s_short = target;
         return;
     }
-    f32 step = dt / SNOW_FADE_SECONDS;
-    s_snow = target > s_snow ? fminf(s_snow + step, target) : fmaxf(s_snow - step, target);
+    f32 step = dt / SHORT_FADE_SECONDS;
+    s_short = target > s_short ? fminf(s_short + step, target) : fmaxf(s_short - step, target);
 }
 
 /* How far the camera sees now. */
@@ -375,8 +388,8 @@ static f32 view_distance(void)
 {
     if (s_mode != MODE_EXTERIOR)
         return s_view_distance;
-    f32 snowy = fminf(s_view_distance, s_snow_distance);
-    return s_view_distance + (snowy - s_view_distance) * s_snow;
+    f32 near = fminf(s_view_distance, s_short_distance);
+    return s_view_distance + (near - s_view_distance) * s_short;
 }
 
 static void forward_vector(guVector *forward, f32 yaw, f32 pitch)
@@ -397,7 +410,7 @@ void cellview_update(void)
     if (s_place_camera)
         place_camera();
     f32 dt = 1.0f / video_refresh_hz();
-    update_snow(dt);
+    update_short_view(dt);
     if (s_mode == MODE_NONE || s_hold_camera)
         return;
 
