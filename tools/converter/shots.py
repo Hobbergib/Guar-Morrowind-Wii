@@ -17,6 +17,8 @@ missing.
 Pictures of the game are made from its data: the folder is git-ignored.
 """
 
+from __future__ import annotations
+
 import argparse
 import struct
 import sys

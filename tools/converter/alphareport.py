@@ -9,6 +9,8 @@ that shows much more, or paler, than the full-size one shows up as blocks
 or halos at a distance.
 """
 
+from __future__ import annotations
+
 from mesh import NO_TEXTURE, RENDER_NO_DEPTH_WRITE, RENDER_TWO_SIDED, read_gmd
 from texture import decode_gx_level, read_gtx
 
