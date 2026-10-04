@@ -34,6 +34,7 @@ from pathlib import Path, PureWindowsPath
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+import alphareport  # noqa: E402
 import budget  # noqa: E402
 import cells  # noqa: E402
 import ini  # noqa: E402
@@ -1368,7 +1369,9 @@ def cmd_budget(args: argparse.Namespace) -> int:
     models = budget.model_costs(reader)
     cells = budget.cell_costs(world, reader, _cell_label, models)
     if args.cell:
-        return _budget_cell(world, cells, models, args.cell, args.top)
+        return _budget_cell(
+            world, cells, models, args.cell, args.top, reader if args.alpha else None
+        )
 
     interiors = [c for c in cells if c.key[1] == "int"]
     exteriors = [c for c in cells if c.key[1] == "ext"]
@@ -1457,7 +1460,7 @@ def cmd_budget(args: argparse.Namespace) -> int:
     return 0
 
 
-def _budget_cell(world, cells, models, words: list[str], top: int) -> int:
+def _budget_cell(world, cells, models, words: list[str], top: int, alpha_reader=None) -> int:
     """budget --cell: the models that make up a place's triangles."""
     try:
         key = ("CELL", "ext", int(words[0]), int(words[1])) if len(words) == 2 else None
@@ -1496,6 +1499,10 @@ def _budget_cell(world, cells, models, words: list[str], top: int) -> int:
     if len(rows) > top:
         rest = sum(count * cost.triangles for _name, count, cost in rows[top:])
         print(f"  {rest:>9} in {len(rows) - top} more models (--top shows more)")
+    if alpha_reader is not None:
+        print("See-through parts (alpha), the models with the most triangles first:")
+        for line in alphareport.report(alpha_reader, rows, top):
+            print(line)
     return 0
 
 
@@ -1680,6 +1687,12 @@ def build_parser() -> argparse.ArgumentParser:
         metavar="X Y | NAME",
         help="instead: the models that make up a place's triangles, the most first "
         '(an exterior\'s 3x3, "--cell -25 19", or an interior by name)',
+    )
+    p.add_argument(
+        "--alpha",
+        action="store_true",
+        help="with --cell: also its models' see-through parts, how the Wii draws them, and "
+        "their textures level by level",
     )
     _add_game_args(p)
     p.set_defaults(func=cmd_budget)

@@ -31,18 +31,13 @@
 #define FIELD_OF_VIEW 60.0f  /* vertical, degrees: OpenMW's default */
 #define NEAR_PLANE    5.0f
 
-/* Outside, the far plane is this far past the end of the fog, where
- * everything is the fog's color anyway: objects that cross the view
- * distance aren't clipped there (clipping is costly on the Wii; see
- * model_set_clipping()). Objects wholly past the view distance are culled. */
-#define CLIP_MARGIN 2048.0f
-
-/* render.guard_band: the GPU draws a little past the screen's edges
- * without clipping. Its scissor coordinates run from 342 pixels left of and
- * above the screen (GX_SetScissor adds 342; 11 bits), so a triangle that
- * stays within twice the view's width and height is presumably drawn right
- * unclipped. An experiment until the Wii shows it draws correctly. */
-#define GUARD_BAND 2.0f
+/* Outside, the far plane is render.far_margin past the end of the fog,
+ * where everything is the fog's color anyway, so objects that cross the
+ * view distance needn't be clipped there (clipping is costly on the Wii;
+ * see model_set_clipping()). Objects wholly past the view distance are
+ * culled, but a huge one (Vivec's cantons) can still reach past the far
+ * plane. */
+static f32 s_far_margin = 2048.0f;
 
 /* Outside, the 3x3 around the camera is checked when the camera enters
  * another cell, and every this many frames (a slot may have come free). The
@@ -90,7 +85,6 @@ static int s_stream_timer;
 static CellDrawStats s_stats;
 static bool s_draw_land = true;
 static bool s_draw_objects = true;
-static bool s_guard_band = false;
 static bool s_hold_camera; /* scene/perfprobe.h measures a still view */
 
 static guVector s_eye;
@@ -138,8 +132,8 @@ void cellview_init(void)
                        "share of the screen's width and height the 3D view fills (timing)");
     settings_add_bool("render.terrain", &s_draw_land, "draw the land");
     settings_add_bool("render.objects", &s_draw_objects, "draw placed objects");
-    settings_add_bool("render.guard_band", &s_guard_band,
-                      "clip only what reaches far past the screen's edges (experiment)");
+    settings_add_float("render.far_margin", &s_far_margin, 0.0f, 65536.0f,
+                       "how far past the fog's end the far plane is, outside (timing)");
     cellslots_init();
 
     console_add_command("coc", "coc \"<name>\"      go to an interior cell", cmd_coc);
@@ -468,7 +462,7 @@ void cellview_draw_3d(void)
     f32 distance = view_distance();
     f32 aspect = video_is_widescreen() ? 16.0f / 9.0f : 4.0f / 3.0f;
     Mtx44 projection;
-    f32 clip_far = s_mode == MODE_EXTERIOR ? distance + CLIP_MARGIN : distance;
+    f32 clip_far = s_mode == MODE_EXTERIOR ? distance + s_far_margin : distance;
     guPerspective(projection, FIELD_OF_VIEW, aspect, NEAR_PLANE, clip_far);
     Frustum frustum;
     frustum.tan_half_y = tanf(FIELD_OF_VIEW * 0.5f * (f32)M_PI / 180.0f);
@@ -476,7 +470,6 @@ void cellview_draw_3d(void)
     frustum.near = NEAR_PLANE;
     frustum.far = distance;
     frustum.clip_far = clip_far;
-    frustum.guard = s_guard_band ? GUARD_BAND : 1.0f;
 
     /* Interiors: OpenMW's fog without distant land, from view distance x
      * (1 - the cell's fog density) to the view distance; no fog at density
@@ -615,19 +608,22 @@ void cellview_draw_2d(f32 x, f32 y)
                          pending, (unsigned)t.objects, t.models, (unsigned)t.kb);
     }
     debugtext_printf(x, y + 32.0f, 1, k_text,
-                     "Drawn %u, culled %u, %u triangles, %u%% clipped; %u lights (%.1f each), "
-                     "%u loads",
+                     "Drawn %u, culled %u, %u triangles; %u lights (%.1f each), %u loads",
                      (unsigned)s_stats.drawn, (unsigned)s_stats.culled, (unsigned)s_stats.triangles,
-                     (unsigned)percent(s_stats.clipped_triangles, s_stats.triangles),
                      (unsigned)t.lights, lights_per_triangle(&s_stats),
                      (unsigned)s_stats.light_loads);
     if (t.models_failed || t.missing_textures)
         debugtext_printf(x, y + 44.0f, 1, k_warn, "%d models failed to load, %d textures missing",
                          t.models_failed, t.missing_textures);
     else if (t.terrain_triangles)
-        debugtext_printf(x, y + 44.0f, 1, k_text, "Terrain: %u triangles, %u of %d batches drawn",
+        debugtext_printf(x, y + 44.0f, 1, k_text,
+                         "Terrain: %u triangles, %u of %d batches drawn   Clipped %u%% (near %u, "
+                         "far %u)",
                          (unsigned)t.terrain_triangles, (unsigned)s_stats.terrain_batches,
-                         t.terrain_batches);
+                         t.terrain_batches,
+                         (unsigned)percent(s_stats.clipped_triangles, s_stats.triangles),
+                         (unsigned)percent(s_stats.near_triangles, s_stats.triangles),
+                         (unsigned)percent(s_stats.far_triangles, s_stats.triangles));
     debugtext_printf(x, y + 56.0f, 1, k_text_dim,
                      "At %.0f %.0f %.0f, facing %.0f degrees, seeing %.0f", s_eye.x, s_eye.y,
                      s_eye.z, heading_degrees(), view_distance());

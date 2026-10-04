@@ -107,7 +107,7 @@ Type `shot` in the console (it closes, and the next frame is saved), or press **
 cd ~/Morrowind-Wii && make sdlog SD=/run/media/user/WIIUSB
 ```
 
-shows the log, then moves the pictures to `~/Morrowind-Wii/shots/` as PNGs (`shot-001.png`, ...) and removes them from the drive. The log names each one and says what it shows. Attach the PNGs to your message. They're pictures of the game, so they stay out of git (`shots/` is ignored).
+shows the log, then moves the pictures to `~/Morrowind-Wii/shots/` as PNGs (`shot-001.png`, ...), each listed with what it shows, and removes them from the drive. The first time, it also makes `guar/logs/shots.bin` on the drive (12 MB, room for 16 pictures): with it the Wii saves a picture in a fraction of a second, without it a picture can take several seconds. If 16 aren't fetched yet, the log says it's full. Attach the PNGs to your message. They're pictures of the game, so they stay out of git (`shots/` is ignored).
 
 ## When a build fails
 

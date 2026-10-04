@@ -4,11 +4,13 @@
  * the view it measures.
  *
  * Each is the frame's external framebuffer as it is (YUV 4:2:2, as the TV
- * gets it), written to logs/shot-NNN.gsh next to the log: a 16-byte header
- * ("GSHT", width, height, flags: 1 = widescreen, the byte count) and the
- * rows. `make sdlog` turns them into PNGs on the PC and removes them from
- * the card (tools/converter/shots.py). Writing one takes the frame it's in
- * plus about 0.1 s (600 KB on USB).
+ * gets it), with a 16-byte header ("GSHT", width, height, flags: 1 =
+ * widescreen, the label's length, the byte count) and a label saying why
+ * it was taken (formats.md). It goes into the first free 768 KB slot of
+ * logs/shots.bin, which `make sdlog` makes on the PC: overwriting a file in
+ * place needs no new clusters (a file of its own took up to 8 s on a USB
+ * stick). Without shots.bin it's logs/shot-NNN.gsh. `make sdlog` turns them
+ * into PNGs (tools/converter/shots.py) and empties the slots.
  *
  * Memory: none; it writes straight from the framebuffer.
  */

@@ -223,4 +223,6 @@ The converter writes `<name>.tmp` and renames it only when the pack is complete,
 
 ## `.gsh`: screenshot
 
-Written by `gfx/screenshot.c` on the Wii (logs/shot-NNN.gsh); read by `tools/converter/shots.py`, which `make sdlog` runs to turn them into PNGs. Header (16 bytes, big-endian): magic `GSHT`, width u16, height u16, flags u16 (1: widescreen, so the PC stretches it to 16:9), reserved u16, byte count u32 (width × height × 2). Then the external framebuffer's rows as they are: YUV 4:2:2, each pair of pixels as Y0, Cb, Y1, Cr (BT.601, video range).
+Written by `gfx/screenshot.c` on the Wii; read by `tools/converter/shots.py`, which `make sdlog` runs to turn them into PNGs. Header (16 bytes, big-endian): magic `GSHT`, width u16, height u16, flags u16 (1: widescreen, so the PC stretches it to 16:9), label length u16, byte count u32 (width × height × 2). Then the external framebuffer's rows as they are: YUV 4:2:2, each pair of pixels as Y0, Cb, Y1, Cr (BT.601, video range). Then the label: why it was taken (`shot`, `F12`, or where `perf` measured), not NUL-terminated.
+
+They go into `logs/shots.bin`: slots of 768 KB (`SLOT_BYTES`), each empty (no `GSHT` at its start) or holding one screenshot. `make sdlog` makes it, 16 slots of zeros, so the Wii only ever overwrites it in place; it converts the full slots, oldest first, and zeroes their headers. Without `shots.bin`, each screenshot is a file of its own, `logs/shot-NNN.gsh`.

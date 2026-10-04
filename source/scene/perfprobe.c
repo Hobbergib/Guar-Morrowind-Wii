@@ -37,7 +37,7 @@ static const Variant k_variants[] = {
     { "quarter pixels", "render.viewport", "0.5", NULL },
     { "no fog", "render.fog", "0", NULL },
     { "no clipping", "render.clipping", "0", NULL },
-    { "guard band", "render.guard_band", "1", NULL },
+    { "far plane +16k", "render.far_margin", "16384", NULL },
     { "no land", "render.terrain", "0", NULL },
     { "state only", "render.geometry", "0", NULL },
     { "no objects", "render.objects", "0", NULL },
@@ -53,7 +53,7 @@ typedef struct Counters {
 typedef struct Result {
     f32 cpu_ms, gpu_ms, busy_ms, worst_ms; /* sums, but the worst */
     u32 drawn, triangles, lists;           /* sums */
-    u64 clipped, lit;                      /* sums: triangles clipped, lights x triangles */
+    u64 clipped, near, far, lit; /* sums: triangles clipped (at near, far), lights x triangles */
     int frames;
     u64 wait_in, wait_out, ras_busy, clocks; /* the GPU counters' sums */
     int counted;                             /* frames they were read */
@@ -200,6 +200,8 @@ static void collect(void)
     r->drawn += stats->drawn;
     r->triangles += stats->triangles;
     r->clipped += stats->clipped_triangles;
+    r->near += stats->near_triangles;
+    r->far += stats->far_triangles;
     r->lit += stats->lit_triangles;
     r->lists += debugoverlay_last_lists();
     r->frames++;
@@ -266,10 +268,13 @@ static void report(void)
                 change(cpu, base->cpu_ms, base->frames), gpu,
                 change(gpu, base->gpu_ms, base->frames));
         f32 triangles = r->triangles ? (f32)r->triangles : 1.0f;
-        say("  worst %.1f; %u objects, %uk triangles (%.0f%% clipped, %.1f lights each), %u lists",
+        say("  worst %.1f; %u objects, %uk triangles, %u lists; clipped %.0f%% (near %.0f, far "
+            "%.0f); %.1f lights each",
             r->worst_ms, (unsigned)(r->drawn / (u32)r->frames),
-            (unsigned)(r->triangles / (u32)r->frames / 1000u), 100.0f * (f32)r->clipped / triangles,
-            (f32)r->lit / triangles, (unsigned)(r->lists / (u32)r->frames));
+            (unsigned)(r->triangles / (u32)r->frames / 1000u),
+            (unsigned)(r->lists / (u32)r->frames), 100.0f * (f32)r->clipped / triangles,
+            100.0f * (f32)r->near / triangles, 100.0f * (f32)r->far / triangles,
+            (f32)r->lit / triangles);
     }
     report_counters();
 }

@@ -1,10 +1,16 @@
-"""Screenshots from the Wii: logs/shot-NNN.gsh on the card, to PNGs.
+"""Screenshots from the Wii: from the card's guar/logs to PNGs.
 
 The engine (gfx/screenshot.c) writes the TV picture as it is: a 16-byte
-header (b"GSHT", width, height, flags, byte count; big-endian; flag 1 =
-widescreen) and YUV 4:2:2 rows, each pair of pixels as Y0 Cb Y1 Cr. This
-turns each into an RGB PNG (widescreen ones stretched to 16:9) and removes
-the original from the card, so the Wii can reuse its number.
+header (b"GSHT", width, height, flags, label length, byte count;
+big-endian; flag 1 = widescreen), YUV 4:2:2 rows with each pair of pixels
+as Y0 Cb Y1 Cr, then the label (why it was taken). They go into the slots
+of logs/shots.bin, which this makes (overwriting a file in place is fast
+on the Wii; making new files on a USB stick took seconds), or into
+logs/shot-NNN.gsh files when there's no shots.bin yet.
+
+This turns each into an RGB PNG (widescreen ones stretched to 16:9),
+then empties its slot or removes its file, and makes shots.bin if it's
+missing.
 
     python3 tools/converter/shots.py <card>/guar/logs <folder>
 
@@ -20,6 +26,9 @@ from pathlib import Path
 HEADER = struct.Struct(">4sHHHHI")
 MAGIC = b"GSHT"
 FLAG_WIDESCREEN = 1
+POOL = "shots.bin"
+SLOT_BYTES = 768 * 1024  # as SLOT_BYTES in gfx/screenshot.c
+POOL_SLOTS = 16
 
 
 def _clamp(v: float) -> int:
@@ -76,43 +85,73 @@ def png(rows: list[bytearray], width: int) -> bytes:
     )
 
 
-def convert(data: bytes) -> bytes:
-    """A .gsh file's bytes to a PNG's."""
+def convert(data: bytes) -> tuple[bytes, str]:
+    """A screenshot's bytes (a .gsh file or a slot) to a PNG's, and its label."""
     if len(data) < HEADER.size:
         raise ValueError("too short for a screenshot")
-    magic, width, height, flags, _, size = HEADER.unpack_from(data)
-    if magic != MAGIC or width % 2 or size != width * height * 2 or len(data) < HEADER.size + size:
+    magic, width, height, flags, label_len, size = HEADER.unpack_from(data)
+    end = HEADER.size + size
+    if magic != MAGIC or width % 2 or size != width * height * 2 or len(data) < end + label_len:
         raise ValueError("not a whole screenshot")
-    rows = yuv422_to_rgb(data[HEADER.size : HEADER.size + size], width, height)
+    label = data[end : end + label_len].decode("utf-8", "replace")
+    rows = yuv422_to_rgb(data[HEADER.size : end], width, height)
     if flags & FLAG_WIDESCREEN:
         new_width = (width * 4 + 1) // 3  # 4:3 pixels shown 16:9
         rows = stretch(rows, width, new_width)
         width = new_width
-    return png(rows, width)
+    return png(rows, width), label
+
+
+def _next_name(out: Path) -> Path:
+    """The next shot-NNN.png after those already in out."""
+    numbers = [int(p.stem[5:]) for p in out.glob("shot-*.png") if p.stem[5:].isdigit()]
+    return out / f"shot-{max(numbers, default=0) + 1:03d}.png"
+
+
+def _save(out: Path, picture: bytes, label: str) -> None:
+    target = _next_name(out)
+    target.write_bytes(picture)
+    print(f"Screenshot: {target}" + (f"  ({label})" if label else ""))
 
 
 def fetch(logs: Path, out: Path) -> int:
-    """Converts every shot in logs into out; returns how many."""
-    shots = sorted(logs.glob("shot-*.gsh"))
-    if not shots:
-        return 0
-    out.mkdir(parents=True, exist_ok=True)
+    """Converts every screenshot in logs into out, oldest first, and empties
+    their slots or removes their files; makes the pool if it's missing.
+    Returns how many."""
     done = 0
-    for shot in shots:
+    pool = logs / POOL
+    if pool.is_file():
+        with pool.open("r+b") as f:
+            data = f.read()
+            for slot in range(len(data) // SLOT_BYTES):
+                start = slot * SLOT_BYTES
+                if data[start : start + 4] != MAGIC:
+                    continue
+                try:
+                    picture, label = convert(data[start : start + SLOT_BYTES])
+                except ValueError as e:
+                    print(f"{POOL} picture {slot + 1}: {e}; emptied")
+                else:
+                    out.mkdir(parents=True, exist_ok=True)
+                    _save(out, picture, label)
+                    done += 1
+                f.seek(start)
+                f.write(bytes(HEADER.size))
+    for shot in sorted(logs.glob("shot-*.gsh")):
         try:
-            picture = convert(shot.read_bytes())
+            picture, label = convert(shot.read_bytes())
         except ValueError as e:
             print(f"{shot.name}: {e}; left on the card")
             continue
-        target = out / (shot.stem + ".png")
-        n = 2
-        while target.exists():  # an earlier run's picture with the same number
-            target = out / f"{shot.stem}-{n}.png"
-            n += 1
-        target.write_bytes(picture)
+        out.mkdir(parents=True, exist_ok=True)
+        _save(out, picture, label)
         shot.unlink()
-        print(f"Screenshot: {target}")
         done += 1
+    if not pool.exists():
+        with pool.open("wb") as f:
+            for _ in range(POOL_SLOTS):  # written out: FAT files can't have holes
+                f.write(bytes(SLOT_BYTES))
+        print(f"Made {pool} ({POOL_SLOTS} pictures' room; the Wii saves into it quickly)")
     return done
 
 

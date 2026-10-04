@@ -143,6 +143,28 @@ class BudgetTest(unittest.TestCase):
         self.assertIn("meshes/o/barrel.gmd", text)
         self.assertIn("region: none", text)
         self.assertIn("snowy cells in the 3x3: 0 of 9", text)
+        self.assertNotIn("See-through parts", text)
+        report = io.StringIO()
+        with contextlib.redirect_stdout(report), contextlib.redirect_stderr(io.StringIO()):
+            guarconv.main(
+                [
+                    "budget",
+                    "--data",
+                    str(self.data),
+                    "--pack",
+                    str(self.pack),
+                    "--cell",
+                    "0",
+                    "0",
+                    "--alpha",
+                ]
+            )
+        alpha = report.getvalue()
+        self.assertIn("See-through parts (alpha), the models with the most triangles first:", alpha)
+        self.assertIn(
+            "textures/tx_barrel_01.gtx: blend SRC_ALPHA/INV_SRC_ALPHA, test GREATER", alpha
+        )
+        self.assertIn("RGB565; by level (width: texels shown, their brightness): 8: 100%", alpha)
         report = io.StringIO()
         with contextlib.redirect_stdout(report), contextlib.redirect_stderr(io.StringIO()):
             status = guarconv.main(
