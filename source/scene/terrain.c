@@ -491,6 +491,7 @@ void terrain_draw(const Terrain *t, Mtx view, const Frustum *f, CellDrawStats *s
         const TerrainBatch *b = &t->batches[i];
         if (!frustum_sees(f, view, b->center, b->radius))
             continue;
+        model_set_clipping(!frustum_contains(f, view, b->center, b->radius));
         setup_layers(t, b);
         GX_CallDispList(b->list, b->size);
         stats->terrain_batches++;

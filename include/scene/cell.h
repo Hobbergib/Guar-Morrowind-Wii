@@ -48,7 +48,8 @@ typedef struct Cell {
 /* What the camera can see: a perspective view, in view space. */
 typedef struct Frustum {
     f32 tan_half_x, tan_half_y; /* half the field of view, as tangents */
-    f32 near, far;
+    f32 near, far;              /* far: beyond it, things are culled */
+    f32 clip_far;               /* the projection's far plane (at least far) */
 } Frustum;
 
 typedef struct CellDrawStats {
@@ -61,6 +62,10 @@ typedef struct CellDrawStats {
 /* True if a sphere (world space) may be in view: it isn't wholly behind
  * one of the four sides through the eye, the near plane, or the far one. */
 bool frustum_sees(const Frustum *frustum, Mtx view, const f32 center[3], f32 radius);
+
+/* True if a sphere is wholly inside the view, between the near plane and
+ * clip_far: the GPU needn't clip it. */
+bool frustum_contains(const Frustum *frustum, Mtx view, const f32 center[3], f32 radius);
 
 /* Loads a cell ("cells/int/seyda neen, census and excise office.gcl") into
  * the arena and asks the asset cache for its models, which load in the

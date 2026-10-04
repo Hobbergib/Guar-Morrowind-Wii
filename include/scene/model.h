@@ -65,6 +65,7 @@ void model_bounds(const Model *model, guVector *center, f32 *radius);
 
 /* Registers the render debug settings: render.textures, render.lighting,
  * render.point_lights, render.culling (objects outside the view skipped),
+ * render.clipping (the GPU clips what crosses the view's edges),
  * render.geometry (models' triangles; off sends only their state), and
  * render.fog (all on by default; "set render.fog 0" turns
  * fog off), and render.wireframe and render.blend_cutouts (off). Call before
@@ -80,6 +81,11 @@ bool model_textures_wanted(void);
 bool model_lighting_wanted(void);
 bool model_point_lights_wanted(void);
 bool model_culling_wanted(void); /* render.culling: objects outside the view are skipped */
+
+/* The GPU's clipping for what's drawn next: off for things wholly inside
+ * the view (it costs a lot on the Wii), on for what crosses an edge. Off
+ * stays off with render.clipping off. model_begin() turns it on. */
+void model_set_clipping(bool on);
 bool model_build_wireframe(const Model *model, Arena *arena, u8 **list, u32 *size);
 void model_draw_wireframe(const Model *model, u8 *list, u32 size, Mtx view, Mtx world);
 

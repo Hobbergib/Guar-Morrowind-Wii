@@ -261,6 +261,18 @@ bool frustum_sees(const Frustum *f, Mtx view, const f32 p[3], f32 radius)
              fabsf(y) > depth * f->tan_half_y + radius * ky);
 }
 
+bool frustum_contains(const Frustum *f, Mtx view, const f32 p[3], f32 radius)
+{
+    f32 x = view[0][0] * p[0] + view[0][1] * p[1] + view[0][2] * p[2] + view[0][3];
+    f32 y = view[1][0] * p[0] + view[1][1] * p[1] + view[1][2] * p[2] + view[1][3];
+    f32 depth = -(view[2][0] * p[0] + view[2][1] * p[1] + view[2][2] * p[2] + view[2][3]);
+    f32 kx = sqrtf(1.0f + f->tan_half_x * f->tan_half_x);
+    f32 ky = sqrtf(1.0f + f->tan_half_y * f->tan_half_y);
+    return depth - radius > f->near && depth + radius < f->clip_far &&
+           fabsf(x) + radius * kx < depth * f->tan_half_x &&
+           fabsf(y) + radius * ky < depth * f->tan_half_y;
+}
+
 void cell_draw(const Cell *c, Mtx view, const Frustum *f, ModelPass pass, CellDrawStats *stats)
 {
     bool wireframe = model_wireframe_wanted();
@@ -299,6 +311,10 @@ void cell_draw(const Cell *c, Mtx view, const Frustum *f, ModelPass pass, CellDr
                 stats->culled += first_pass;
                 continue;
             }
+            /* Wholly inside the view: nothing for the GPU to clip. */
+            model_set_clipping(!(depth - radius > f->near && depth + radius < f->clip_far &&
+                                 fabsf(x) + radius * kx < depth * f->tan_half_x &&
+                                 fabsf(y) + radius * ky < depth * f->tan_half_y));
             if (wireframe) {
                 if (!lines &&
                     !wireframe_lines(model, assets_key(c->model_ids[i]), &lines, &lines_size))

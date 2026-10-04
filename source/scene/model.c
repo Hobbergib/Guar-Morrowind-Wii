@@ -52,6 +52,12 @@ static bool s_wireframe = false;
 static bool s_point_lights_on = true;
 static bool s_geometry = true; /* off: models send their state but no triangles */
 static bool s_culling = true;
+/* The GPU clips triangles that cross the view's edges, which costs a lot on
+ * the Wii (Raven Rock: 30 ms a frame with it, 9 without), so cells turn it
+ * off for what's wholly inside the view. render.clipping off turns it off
+ * for everything (debug: what crosses the near plane then draws wrongly). */
+static bool s_clipping = true;
+static bool s_clip_on = true; /* as last set */
 /* Cut-outs (alpha tested) that also ask for blending, like most foliage:
  * blending them unsorted lets a leaf's soft edge hide the leaves behind it,
  * so by default they're only alpha tested (crisp edges, any order). */
@@ -222,6 +228,8 @@ void model_init(void)
                       "blend alpha-tested batches too (soft leaf edges, but halos)");
     settings_add_bool("render.point_lights", &s_point_lights_on,
                       "light objects with lamps and fires too (off: the sun and ambient only)");
+    settings_add_bool("render.clipping", &s_clipping,
+                      "clip what crosses the view's edges (off: faster, can draw wrongly)");
     settings_add_bool("render.culling", &s_culling,
                       "skip objects outside the view (off: draw them all, to find wrong culling)");
     settings_add_bool("render.geometry", &s_geometry,
@@ -268,6 +276,8 @@ void model_set_point_lights(u8 mask)
 void model_begin(Mtx44 projection, Mtx view)
 {
     GX_LoadProjectionMtx(projection, GX_PERSPECTIVE);
+    GX_SetClipMode(s_clipping ? GX_CLIP_ENABLE : GX_CLIP_DISABLE);
+    s_clip_on = s_clipping;
     GX_SetCurrentMtx(GX_PNMTX0);
 
     GX_SetVtxAttrFmt(MODEL_VTXFMT, GX_VA_POS, GX_POS_XYZ, GX_S16, 0);
@@ -521,6 +531,15 @@ bool model_lighting_wanted(void)
     return s_lighting;
 }
 
+void model_set_clipping(bool on)
+{
+    on = on && s_clipping;
+    if (on != s_clip_on) {
+        GX_SetClipMode(on ? GX_CLIP_ENABLE : GX_CLIP_DISABLE);
+        s_clip_on = on;
+    }
+}
+
 bool model_culling_wanted(void)
 {
     return s_culling;
@@ -663,6 +682,8 @@ void model_end(void)
     GX_SetAlphaCompare(GX_ALWAYS, 0, GX_AOP_AND, GX_ALWAYS, 0);
     GX_SetZCompLoc(GX_TRUE);
     GX_SetCullMode(GX_CULL_NONE);
+    GX_SetClipMode(GX_CLIP_ENABLE);
+    s_clip_on = true;
 }
 
 u32 model_take_draw_calls(void)

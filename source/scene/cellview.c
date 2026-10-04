@@ -31,6 +31,12 @@
 #define FIELD_OF_VIEW 60.0f  /* vertical, degrees: OpenMW's default */
 #define NEAR_PLANE    5.0f
 
+/* Outside, the far plane is this far past the end of the fog, where
+ * everything is the fog's color anyway: objects that cross the view
+ * distance aren't clipped there (clipping is costly on the Wii; see
+ * model_set_clipping()). Objects wholly past the view distance are culled. */
+#define CLIP_MARGIN 2048.0f
+
 /* Outside, the 3x3 around the camera is checked when the camera enters
  * another cell, and every this many frames (a slot may have come free). The
  * camera must be this far into another cell before the 3x3 moves, so
@@ -57,9 +63,6 @@ static f32 s_short; /* 0 to 1: how far the short distance has taken over */
 /* Debug: the share of the screen's width and height the 3D view fills, to
  * time the GPU's pixel work apart from its vertices (perf). */
 static float s_viewport = 1.0f;
-/* Debug: the GPU's clipping of triangles that cross the view's edges, off
- * to time it (perf). Off, triangles behind the camera may draw wrongly. */
-static bool s_clipping = true;
 static const GXColor k_exterior_fog = { 0x84, 0x94, 0xa4, 0xff };
 
 static const GXColor k_text = { 0xf0, 0xe6, 0xd2, 0xff };
@@ -125,8 +128,6 @@ void cellview_init(void)
                      "a 3x3 with more objects' triangles than this sees view.short_distance");
     settings_add_float("render.viewport", &s_viewport, 0.25f, 1.0f,
                        "share of the screen's width and height the 3D view fills (timing)");
-    settings_add_bool("render.clipping", &s_clipping,
-                      "GPU clipping at the view's edges (off: faster, but can draw wrongly)");
     settings_add_bool("render.terrain", &s_draw_land, "draw the land");
     settings_add_bool("render.objects", &s_draw_objects, "draw placed objects");
     cellslots_init();
@@ -457,12 +458,14 @@ void cellview_draw_3d(void)
     f32 distance = view_distance();
     f32 aspect = video_is_widescreen() ? 16.0f / 9.0f : 4.0f / 3.0f;
     Mtx44 projection;
-    guPerspective(projection, FIELD_OF_VIEW, aspect, NEAR_PLANE, distance);
+    f32 clip_far = s_mode == MODE_EXTERIOR ? distance + CLIP_MARGIN : distance;
+    guPerspective(projection, FIELD_OF_VIEW, aspect, NEAR_PLANE, clip_far);
     Frustum frustum;
     frustum.tan_half_y = tanf(FIELD_OF_VIEW * 0.5f * (f32)M_PI / 180.0f);
     frustum.tan_half_x = frustum.tan_half_y * aspect;
     frustum.near = NEAR_PLANE;
     frustum.far = distance;
+    frustum.clip_far = clip_far;
 
     /* Interiors: OpenMW's fog without distant land, from view distance x
      * (1 - the cell's fog density) to the view distance; no fog at density
@@ -472,12 +475,12 @@ void cellview_draw_3d(void)
     f32 density;
     if (in && cell_fog(&in->cell, &fog, &density)) {
         if (density > 0.0f)
-            model_set_fog(distance * (1.0f - density), distance, NEAR_PLANE, distance, fog);
+            model_set_fog(distance * (1.0f - density), distance, NEAR_PLANE, clip_far, fog);
         else
             model_clear_fog();
     } else {
         fog = s_mode == MODE_INTERIOR ? (GXColor){ 0, 0, 0, 0xff } : k_exterior_fog;
-        model_set_fog(distance * 0.5f, distance, NEAR_PLANE, distance, fog);
+        model_set_fog(distance * 0.5f, distance, NEAR_PLANE, clip_far, fog);
     }
     video_set_clear_color(fog);
 
@@ -491,8 +494,6 @@ void cellview_draw_3d(void)
     const GXRModeObj *mode = video_mode();
     if (s_viewport < 1.0f)
         GX_SetViewport(0, 0, mode->fbWidth * s_viewport, mode->efbHeight * s_viewport, 0, 1);
-    if (!s_clipping)
-        GX_SetClipMode(GX_CLIP_DISABLE);
     model_begin(projection, view);
     cell_begin_frame();
     /* The land, then every cell's solid objects, then every cell's blended
@@ -512,8 +513,6 @@ void cellview_draw_3d(void)
     model_end();
     if (s_viewport < 1.0f)
         GX_SetViewport(0, 0, mode->fbWidth, mode->efbHeight, 0, 1);
-    if (!s_clipping)
-        GX_SetClipMode(GX_CLIP_ENABLE);
 }
 
 const CellDrawStats *cellview_draw_stats(void)
