@@ -355,6 +355,13 @@ static void update_snow(f32 dt)
         if (s->state == SLOT_SHOWN && s->cell_ok && cell_snowy(&s->cell))
             target = 1.0f;
     }
+    static f32 s_last_target;
+    if (target != s_last_target) {
+        log_info("view", "%s: seeing %.0f",
+                 target > 0.0f ? "a snowy cell is near" : "no snowy cell near",
+                 target > 0.0f ? fminf(s_view_distance, s_snow_distance) : s_view_distance);
+        s_last_target = target;
+    }
     if (s_place_camera) {
         s_snow = target;
         return;

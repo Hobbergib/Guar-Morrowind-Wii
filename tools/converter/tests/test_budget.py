@@ -141,6 +141,8 @@ class BudgetTest(unittest.TestCase):
         self.assertIn("4 triangles (", text)
         self.assertIn("and 2 draw calls in 2 placed objects", text)
         self.assertIn("meshes/o/barrel.gmd", text)
+        self.assertIn("region: none", text)
+        self.assertIn("snowy cells in the 3x3: 0 of 9", text)
         report = io.StringIO()
         with contextlib.redirect_stdout(report), contextlib.redirect_stderr(io.StringIO()):
             status = guarconv.main(

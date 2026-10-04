@@ -1262,6 +1262,11 @@ def cmd_pack_build(args: argparse.Namespace) -> int:
         f"{sum(c.skipped for c in cell_files)} more objects wait for their models to convert "
         "(creatures, NPCs, effects)"
     )
+    snowy = sum(c.snowy for c in cell_files)
+    print(
+        f"  snowy: {snowy} exteriors in regions with snow or blizzards "
+        "(the Wii sees less far near them: view.snow_distance)"
+    )
     if missing:
         print(f"  textures named by models but missing from the game: {len(missing)}")
     for source in sorted(not_dds.values())[:10]:
@@ -1363,7 +1368,7 @@ def cmd_budget(args: argparse.Namespace) -> int:
     models = budget.model_costs(reader)
     cells = budget.cell_costs(world, reader, _cell_label, models)
     if args.cell:
-        return _budget_cell(cells, models, args.cell, args.top)
+        return _budget_cell(world, cells, models, args.cell, args.top)
 
     interiors = [c for c in cells if c.key[1] == "int"]
     exteriors = [c for c in cells if c.key[1] == "ext"]
@@ -1452,7 +1457,7 @@ def cmd_budget(args: argparse.Namespace) -> int:
     return 0
 
 
-def _budget_cell(cells, models, words: list[str], top: int) -> int:
+def _budget_cell(world, cells, models, words: list[str], top: int) -> int:
     """budget --cell: the models that make up a place's triangles."""
     try:
         key = ("CELL", "ext", int(words[0]), int(words[1])) if len(words) == 2 else None
@@ -1479,6 +1484,7 @@ def _budget_cell(cells, models, words: list[str], top: int) -> int:
         f"in {copies} placed objects"
         f"{' (all nine cells, before culling)' if key[1] == 'ext' else ''}"
     )
+    _print_snow(world, cell)
     print("  triangles share  copies   each  verts/tri  draws  model")
     for name, count, cost in rows[:top]:
         share = 100 * count * cost.triangles / triangles if triangles else 0
@@ -1491,6 +1497,33 @@ def _budget_cell(cells, models, words: list[str], top: int) -> int:
         rest = sum(count * cost.triangles for _name, count, cost in rows[top:])
         print(f"  {rest:>9} in {len(rows) - top} more models (--top shows more)")
     return 0
+
+
+def _print_snow(world, cell) -> None:
+    """budget --cell: the place's region and its weather's snow, and how many
+    cells of its 3x3 count as snowy (the Wii sees less far near those)."""
+    snowy = cells.snowy_regions(world)
+
+    def region_of(key):
+        found = world.cells.get(key)
+        return (found.header.string("RGNN") or "") if found else ""
+
+    region = region_of(cell.key)
+    weat = cells.region_weather(world, region) if region else None
+    if not region:
+        print("  region: none")
+    elif weat is None or len(weat) < 10:
+        print(f"  region: {region} (no snow or blizzards in its weather)")
+    else:
+        print(f"  region: {region}, weather: snow {weat[8]}%, blizzard {weat[9]}%")
+    if cell.key[1] == "ext":
+        x, y = cell.key[2:]
+        near = sum(
+            region_of(("CELL", "ext", x + dx, y + dy)).lower() in snowy
+            for dx in (-1, 0, 1)
+            for dy in (-1, 0, 1)
+        )
+        print(f"  snowy cells in the 3x3: {near} of 9 (any: the Wii sees view.snow_distance)")
 
 
 def _add_game_args(p: argparse.ArgumentParser, writes: bool = False) -> None:

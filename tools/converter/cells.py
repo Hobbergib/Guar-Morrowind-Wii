@@ -98,6 +98,7 @@ class CellFile:
     pack_name: str
     label: str  # the cell's name, or "x,y" for exteriors
     interior: bool
+    snowy: bool = False  # an exterior in a region with snow or blizzards
     models: dict[str, list[Placed]] = field(default_factory=dict)
     lights: list[Light] = field(default_factory=list)
     skipped: int = 0  # placed objects whose models aren't in the pack
@@ -287,6 +288,14 @@ def assign_lights(cf: CellFile) -> None:
         placed.sort(key=lambda p: p.slots)
 
 
+def region_weather(world, region: str) -> bytes | None:
+    """A region's weather chances (WEAT: clear, cloudy, foggy, overcast,
+    rain, thunder, ash, blight, then Bloodmoon's snow and blizzard), or None."""
+    found = world.records.get(("REGN", region.lower()))
+    weat = found[0].first("WEAT") if found else None
+    return weat.data if weat is not None else None
+
+
 def snowy_regions(world) -> set[str]:
     """Regions (lowercase IDs) whose weather includes snow or blizzards:
     Solstheim's. A REGN's WEAT gives a chance for each weather type, ten in
@@ -368,11 +377,9 @@ def build_cells(
             cf.models.setdefault(model, []).append(placed)
         assign_lights(cf)
         region = (cell.header.string("RGNN") or "").lower()
+        cf.snowy = not interior and region in snowy
         cf.data = write_gcl(
-            cell.header,
-            cf,
-            doors.get(name.lower()) if interior else None,
-            snowy=not interior and region in snowy,
+            cell.header, cf, doors.get(name.lower()) if interior else None, snowy=cf.snowy
         )
         out.append(cf)
     return out
