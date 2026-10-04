@@ -57,6 +57,9 @@ static f32 s_short; /* 0 to 1: how far the short distance has taken over */
 /* Debug: the share of the screen's width and height the 3D view fills, to
  * time the GPU's pixel work apart from its vertices (perf). */
 static float s_viewport = 1.0f;
+/* Debug: the GPU's clipping of triangles that cross the view's edges, off
+ * to time it (perf). Off, triangles behind the camera may draw wrongly. */
+static bool s_clipping = true;
 static const GXColor k_exterior_fog = { 0x84, 0x94, 0xa4, 0xff };
 
 static const GXColor k_text = { 0xf0, 0xe6, 0xd2, 0xff };
@@ -122,6 +125,8 @@ void cellview_init(void)
                      "a 3x3 with more objects' triangles than this sees view.short_distance");
     settings_add_float("render.viewport", &s_viewport, 0.25f, 1.0f,
                        "share of the screen's width and height the 3D view fills (timing)");
+    settings_add_bool("render.clipping", &s_clipping,
+                      "GPU clipping at the view's edges (off: faster, but can draw wrongly)");
     settings_add_bool("render.terrain", &s_draw_land, "draw the land");
     settings_add_bool("render.objects", &s_draw_objects, "draw placed objects");
     cellslots_init();
@@ -486,6 +491,8 @@ void cellview_draw_3d(void)
     const GXRModeObj *mode = video_mode();
     if (s_viewport < 1.0f)
         GX_SetViewport(0, 0, mode->fbWidth * s_viewport, mode->efbHeight * s_viewport, 0, 1);
+    if (!s_clipping)
+        GX_SetClipMode(GX_CLIP_DISABLE);
     model_begin(projection, view);
     cell_begin_frame();
     /* The land, then every cell's solid objects, then every cell's blended
@@ -505,6 +512,8 @@ void cellview_draw_3d(void)
     model_end();
     if (s_viewport < 1.0f)
         GX_SetViewport(0, 0, mode->fbWidth, mode->efbHeight, 0, 1);
+    if (!s_clipping)
+        GX_SetClipMode(GX_CLIP_ENABLE);
 }
 
 const CellDrawStats *cellview_draw_stats(void)

@@ -33,6 +33,8 @@ static const Variant k_variants[] = {
     { "no lighting", "render.lighting", "0", NULL },
     { "no textures", "render.textures", "0", NULL },
     { "quarter pixels", "render.viewport", "0.5", NULL },
+    { "no fog", "render.fog", "0", NULL },
+    { "no clipping", "render.clipping", "0", NULL },
     { "no land", "render.terrain", "0", NULL },
     { "state only", "render.geometry", "0", NULL },
     { "no objects", "render.objects", "0", NULL },

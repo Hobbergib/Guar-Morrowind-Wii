@@ -7,7 +7,8 @@
  * still, and draws the same view several ways, 30 frames each after 10 to
  * settle: as it is, then without point lights, without any lighting,
  * without textures, in a quarter of the pixels (the view drawn at half the
- * width and height: same vertices, a quarter of the pixel work), without the
+ * width and height: same vertices, a quarter of the pixel work), without
+ * fog, without the GPU's clipping at the view's edges, without the
  * land, with objects sending their state but no triangles ("state only":
  * what's left is the CPU's own work), without placed objects, and at half
  * the view distance, snowy regions' too (each a debug setting, put back
