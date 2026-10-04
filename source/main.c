@@ -475,6 +475,7 @@ int main(int argc, char **argv)
     log_flush();
     keyboard_shutdown();
     music_shutdown();
+    screenshot_shutdown();
     cellview_shutdown(); /* the loaders read the pack; the cell loader waits on assets */
     assets_shutdown();
     gamedata_shutdown();
