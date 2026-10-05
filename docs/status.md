@@ -296,5 +296,5 @@ PAL Wii, GameCube controller, Wii Remote, an off-brand Wii Remote with MotionPlu
 
 1. The Nunchuk on hardware once it arrives (to finish Phase 0).
 2. The picture's width: look down (hold the C-stick or point low) and turn. Is the wobble gone? Compare with `set video.width 640` (the old width) and `reset video.width`. Are the sides of the picture cut off on your TV at 704 (the console's text starts near the left edge)? If so, try `set video.width 680`.
-3. Builds over Wi-Fi (testing.md, "Sending builds over Wi-Fi"): does `make run` start the build on the Wii?
+3. Builds over Wi-Fi: the first try stopped at "connecting to 192.168.2.6:4299". The checks in testing.md ("Sending builds over Wi-Fi"): what do `ping -c 3 192.168.2.6` and `ip -4 addr | grep inet` print, with the Homebrew Channel open on its main screen?
 4. If drawing ever breaks again: `memcheck`, then `gxreset`, and copy `guar/logs/guar.log`.
