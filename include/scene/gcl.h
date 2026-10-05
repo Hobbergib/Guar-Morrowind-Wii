@@ -32,7 +32,7 @@ struct GclHeader {
     u32 light_count;
     u32 lights_offset;
     u32 ids_offset;
-    u8 reserved[4];
+    u32 doors_offset; /* 0: none */
 };
 
 struct GclModel {
@@ -59,6 +59,22 @@ struct GclRefId {
 #define GCL_REF_ACTOR        0x0001 /* turns about Z only (creatures, NPCs) */
 #define GCL_REF_NO_COLLISION 0x0002 /* nothing collides with it: items, as in OpenMW */
 
+/* A door that leads somewhere; the doors' table is a u32 count and a
+ * reserved u32, then these, then their strings. */
+struct GclDoor {
+    u32 ref;         /* an index into the placed objects */
+    f32 position[3]; /* where it puts the player's feet */
+    f32 rotation[3]; /* the player's rotation there (radians; Z is used) */
+    u16 flags;       /* GCL_DOOR_ */
+    u16 lock;        /* lock level, 0 if not locked */
+    u32 interior;    /* offsets in the file of NUL-terminated strings: the */
+    u32 name;        /* destination interior's name ("" outside), the door's */
+    u32 label;       /* name, and the destination's name to show */
+};
+
+#define GCL_DOOR_EXTERIOR 0x0001 /* leads outside, to the cell its position is in */
+#define GCL_DOOR_LOCKED   0x0002
+
 struct GclLight {
     f32 position[3];
     f32 reach;
@@ -77,5 +93,6 @@ _Static_assert(sizeof(struct GclModel) == 16, "a .gcl model entry is 16 bytes");
 _Static_assert(sizeof(struct GclRef) == 80, "a .gcl reference is 80 bytes");
 _Static_assert(sizeof(struct GclLight) == 48, "a .gcl light is 48 bytes");
 _Static_assert(sizeof(struct GclRefId) == 8, "a .gcl reference id is 8 bytes");
+_Static_assert(sizeof(struct GclDoor) == 44, "a .gcl door is 44 bytes");
 
 #endif

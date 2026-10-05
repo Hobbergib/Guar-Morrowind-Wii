@@ -30,6 +30,7 @@ typedef struct GclModel GclModel;
 typedef struct GclRef GclRef;
 typedef struct GclLight GclLight;
 typedef struct GclRefId GclRefId;
+typedef struct GclDoor GclDoor;
 
 typedef struct Cell {
     u8 *file;
@@ -49,6 +50,8 @@ typedef struct Cell {
     u32 ref_count;
     const GclLight *lights;
     u32 light_count;
+    const GclDoor *doors; /* the doors that lead somewhere, in the cell's file */
+    u32 door_count;
     GXLightObj *light_objs; /* rebuilt each frame in view space */
     u32 checksum;           /* of the file, when it loaded (cell_intact) */
     f32 max_radius;         /* the biggest placed object's bounding sphere */
@@ -162,6 +165,18 @@ void cell_ref_placement(const Cell *cell, u32 index, WorldPlacement *out);
  * center. False if none. */
 bool cell_pick(const Cell *cell, const guVector *eye, const guVector *dir, f32 *distance,
                u32 *index);
+
+/* The door placed object ref is, if it leads somewhere; else NULL. */
+const GclDoor *cell_door(const Cell *cell, u32 ref);
+
+/* A string in the cell's file (a door's names). */
+const char *cell_string(const Cell *cell, u32 offset);
+
+/* The nearest of the cell's placed objects whose collision the line from
+ * from along dir (a unit vector) hits within max units: its index in *ref
+ * and how far in *distance. False if none. scene/cellcollide.c. */
+bool cell_ray(const Cell *cell, const f32 from[3], const f32 dir[3], f32 max, f32 *distance,
+              u32 *ref);
 
 /* The cell's placed objects' collision triangles inside the box lo..hi
  * (world units), relative to origin, for walking (physics/sweep.h): at most

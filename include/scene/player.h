@@ -26,8 +26,10 @@
 void player_init(void);
 
 /* Stands the player with their feet at feet (world units), falling until
- * they land. */
-void player_place(const guVector *feet);
+ * they land; with settle, put on what's below at once, as OpenMW places
+ * actors when they arrive somewhere (20 above, then traced down up to a
+ * cell's size: World::adjustPosition). */
+void player_place(const guVector *feet, bool settle);
 
 /* One frame: walks (forward, side: the stick, -1 to 1) with yaw (0 looks
  * along +Y, clockwise) for dt seconds, jumping if jump (pressed this frame)
