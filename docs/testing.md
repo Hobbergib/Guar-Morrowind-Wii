@@ -81,6 +81,15 @@ With the Wii on the same network as the PC, a new build can go over Wi-Fi instea
 
    It starts on the Wii straight away. The build sent this way isn't kept: next time the Homebrew Channel starts the copy on the card (`make sd` updates that).
 
+If it stops at "connecting to ..." (it gives up after a minute), check these in order:
+
+1. The Homebrew Channel is open on its main screen, not inside an app, and has been open a few seconds (it starts its network after it opens).
+2. The address answers: `ping -c 3 192.168.1.50` (your Wii's address). No answer means the address is wrong or has changed (look in the router's device list again), or the two can't see each other.
+3. The PC and the Wii are on the same network: `ip -4 addr | grep inet` shows the PC's address, and the first three numbers should match the Wii's (192.168.2.x and 192.168.2.y). A guest network, or a second router or mesh point, can keep them apart.
+4. If ping answers but sending still hangs, the Homebrew Channel isn't listening: restart it, or the Wii.
+
+A weak signal makes sending slow, not stuck at connecting. Until it works, `make sd` still does the job.
+
 ## Places to go
 
 Open the console (` on the USB keyboard) and type one of these. `coe x y` goes to an exterior cell (you land in its middle); `coc "name"` goes to an interior (part of the name works too, and `cells <text>` lists the interiors that match).

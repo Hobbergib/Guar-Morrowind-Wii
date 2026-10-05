@@ -339,7 +339,7 @@ For now the viewer shows static models only: skinned meshes (bodies, creatures),
 | `error: target not found: wii-dev` | The devkitPro repositories aren't in `/etc/pacman.conf`, or you skipped `sudo pacman -Syu` (step 2) |
 | `invalid or corrupted package (PGP signature)` | The devkitPro key isn't trusted yet (start of step 2) |
 | `dolphin-emu: command not found` | `sudo pacman -S dolphin-emu`, or pass `DOLPHIN=...` (see above) |
-| `make run` can't connect | The Homebrew Channel must be open on the Wii, and `WIILOAD` must hold the Wii's current IP |
+| `make run` can't connect | The Homebrew Channel must be open on the Wii, and `WIILOAD` must hold the Wii's current IP; docs/testing.md ("Sending builds over Wi-Fi") has the checks |
 | Dolphin says it can't boot `guar.dol` | Update to the latest code and `make clean && make`. Older builds made a file that current Dolphin rejects |
 | Status shows `GameCube ports: -` in Dolphin | Dolphin thinks the controller is unplugged. In Controllers > Port 1 > Configure, set **Device** (top left) to your gamepad, or tick **Always Connected** under Options |
 | Buttons don't respond in Dolphin | Click the Dolphin game window first; Dolphin ignores input while another window has focus |

@@ -117,13 +117,20 @@ clean:
 	@echo clean ...
 	@rm -fr $(BUILD) $(OUTPUT).elf $(OUTPUT).dol dist
 
+RUN_TIMEOUT ?= 60
 run: $(BUILD)
 	@if [ -z "$$WIILOAD" ]; then \
 		echo "Set WIILOAD to your Wii's address first, e.g.: export WIILOAD=tcp:192.168.1.50"; \
 		exit 1; \
 	fi
 	@echo "Sending $(OUTPUT).dol to $$WIILOAD (the Homebrew Channel must be open on the Wii)..."
-	$(DEVKITPRO)/tools/bin/wiiload $(OUTPUT).dol
+	@timeout $(RUN_TIMEOUT) $(DEVKITPRO)/tools/bin/wiiload $(OUTPUT).dol || { \
+		echo "No answer from the Wii in $(RUN_TIMEOUT) s. Check that:"; \
+		echo "  - the Homebrew Channel is open on its main screen (not inside an app);"; \
+		echo "  - $$WIILOAD is the Wii's address now (ping it: ping -c 3 $${WIILOAD#tcp:});"; \
+		echo "  - the PC and the Wii are on the same network (not a guest network)."; \
+		echo "docs/testing.md, \"Sending builds over Wi-Fi\", has more. make sd still works."; \
+		exit 1; }
 
 dolphin: $(BUILD)
 	$(DOLPHIN) -e $(OUTPUT).dol
