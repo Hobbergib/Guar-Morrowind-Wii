@@ -64,9 +64,9 @@ typedef struct Hit {
 /* Touches this close together count as at once (an edge two triangles share). */
 #define SAME_TIME 1e-4f
 
-/* The smallest root of a t^2 + b t + c in (0, max); one at or below 0
- * means the sphere already overlaps that corner or edge, which doesn't stop
- * it (the plane test catches real contact). */
+/* The smallest root of a t^2 + b t + c in (0, max). A sphere that already
+ * overlaps the corner or edge is handled by the callers (stopped at once if
+ * it's going deeper). */
 static bool lowest_root(float a, float b, float c, float max, float *root)
 {
     if (fabsf(a) < 1e-12f)
@@ -141,7 +141,11 @@ static void test_triangle(V3 p1, V3 p2, V3 p3, V3 base, V3 vel, float vel2, Hit 
         for (int i = 0; i < 3; i++) {
             float b = 2.0f * dot(vel, sub(base, ps[i]));
             float c = dot(sub(ps[i], base), sub(ps[i], base)) - 1.0f;
-            if (lowest_root(vel2, b, c, t, &root)) {
+            if (c < 0.0f && b < 0.0f) {
+                t = 0.0f; /* already overlapping it, and going deeper */
+                found = true;
+                point = ps[i];
+            } else if (lowest_root(vel2, b, c, t, &root)) {
                 t = root;
                 found = true;
                 point = ps[i];
@@ -154,7 +158,13 @@ static void test_triangle(V3 p1, V3 p2, V3 p3, V3 base, V3 vel, float vel2, Hit 
             float qa = e2 * -vel2 + ev * ev;
             float qb = e2 * (2.0f * dot(vel, to)) - 2.0f * ev * et;
             float qc = e2 * (1.0f - dot(to, to)) + et * et;
-            if (e2 > 1e-12f && lowest_root(qa, qb, qc, t, &root)) {
+            /* qa t^2 + qb t + qc is e2 (1 - distance^2): above 0 inside. */
+            float f0 = e2 > 1e-12f ? -et / e2 : -1.0f;
+            if (qc > 0.0f && qb > 0.0f && f0 >= 0.0f && f0 <= 1.0f) {
+                t = 0.0f; /* already overlapping it, and going deeper */
+                found = true;
+                point = add(a, scale(edge, f0));
+            } else if (e2 > 1e-12f && lowest_root(qa, qb, qc, t, &root)) {
                 float f = (ev * root - et) / e2;
                 if (f >= 0.0f && f <= 1.0f) {
                     t = root;

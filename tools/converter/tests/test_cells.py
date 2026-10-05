@@ -169,6 +169,17 @@ class LightTest(unittest.TestCase):
         self.assertEqual(len(gcl["lights"]), 2)
         self.assertEqual(gcl["lights"][1][:3], (0.0, 100.0, 50.0))
 
+    def test_hidden_markers_left_out(self):
+        records = [
+            named("STAT", "barrel", sub("MODL", zstring("o\\barrel.nif"))),
+            named("STAT", "PrisonMarker", sub("MODL", zstring("o\\barrel.nif"))),
+            interior_with_light(
+                "Room", 0, 0, placed(1, "barrel", (0.0, 0.0, 0.0)), placed(2, "PrisonMarker")
+            ),
+        ]
+        room = self.build(records)["Room"]
+        self.assertEqual(len(room.models["meshes/o/barrel.gmd"]), 1)  # as OpenMW: not placed
+
     def test_too_many_lights_keep_the_strongest(self):
         records = [named("STAT", "barrel", sub("MODL", zstring("o\\barrel.nif")))]
         refs = [placed(1, "barrel", (0.0, 0.0, 0.0))]

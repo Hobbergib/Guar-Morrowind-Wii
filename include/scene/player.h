@@ -29,6 +29,11 @@ void player_place(const guVector *feet);
  * nothing to stand on. */
 bool player_walk(f32 forward, f32 side, f32 yaw, f32 dt, guVector *feet);
 
+/* Whether the player fell for 10 seconds with nothing to land on (placed
+ * outside a room, or through a hole), and was put back where placed; asks
+ * once. The cell page then flies. */
+bool player_fell_away(void);
+
 /* Last frame's triangles near the player, and whether they stand on
  * something (for the cell page). */
 int player_triangles(void);

@@ -1,5 +1,6 @@
 #include <math.h>
 
+#include "core/log.h"
 #include "physics/mover.h"
 #include "scene/player.h"
 #include "scene/terrain.h"
@@ -13,15 +14,25 @@
 #define DEAD_PUSH     0.05f
 #define GATHER_SLACK  32.0f /* units round the body's reach */
 #define PLAYER_HEIGHT 133.0f
+/* Falling this long means there's nothing below (placed outside a room,
+ * or through a hole in the world): give up, back where placed. */
+#define FALL_LIMIT 10.0f
 
 static PhysTri s_tris[MAX_TRIS];
 static int s_count;
 static Mover s_mover;
 static guVector s_feet;
+static guVector s_placed; /* where player_place() put the feet */
+static f32 s_falling;     /* seconds since last standing */
+static bool s_fell_away;
+static bool s_landed; /* logged where the player first stood after placing */
 
 void player_place(const guVector *feet)
 {
     s_feet = *feet;
+    s_placed = *feet;
+    s_falling = 0.0f;
+    s_landed = false;
     V3 origin = { 0.0f, 0.0f, 0.0f };
     mover_init(&s_mover, origin);
 }
@@ -83,8 +94,29 @@ bool player_walk(f32 forward, f32 side, f32 yaw, f32 dt, guVector *feet)
     s_feet.x += s_mover.feet.x;
     s_feet.y += s_mover.feet.y;
     s_feet.z += s_mover.feet.z;
+    s_falling = s_mover.on_ground ? 0.0f : s_falling + dt;
+    if (s_mover.on_ground && !s_landed) {
+        s_landed = true;
+        log_info("player", "standing at %.0f %.0f %.0f (placed at %.0f; %d triangles near)",
+                 s_feet.x, s_feet.y, s_feet.z, s_placed.z, s_count);
+    }
+    if (s_falling > FALL_LIMIT) {
+        log_warn("player",
+                 "fell %.0f s with nothing to land on, from %.0f %.0f %.0f to %.0f: back where "
+                 "placed, flying",
+                 (double)FALL_LIMIT, s_placed.x, s_placed.y, s_placed.z, s_feet.z);
+        player_place(&s_placed);
+        s_fell_away = true;
+    }
     *feet = s_feet;
     return true;
+}
+
+bool player_fell_away(void)
+{
+    bool fell = s_fell_away;
+    s_fell_away = false;
+    return fell;
 }
 
 int player_triangles(void)

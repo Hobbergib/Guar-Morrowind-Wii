@@ -118,10 +118,13 @@ void mover_step(Mover *m, float vx, float vy, float dt, const PhysTri *tris, int
                 m->fall = 0.0f; /* a ceiling */
         } else {
             /* The probe falls, sliding down what's too steep to stand on;
-             * the body follows it across, staying out of walls. */
-            V3 probe = { feet.x, feet.y, feet.z + PROBE_RADIUS };
+             * the body follows it across, staying out of walls. It starts
+             * a step above the feet, as the body floats, so feet a little
+             * under a floor or a slope (placed there, or after a slide)
+             * land on it rather than fall through. */
+            V3 probe = { feet.x, feet.y, feet.z + LIFT + PROBE_RADIUS };
             SweepContact hit;
-            sweep_move(&k_probe, &probe, up(dz), NO_WALLS, tris, count, &hit);
+            sweep_move(&k_probe, &probe, up(dz - LIFT), NO_WALLS, tris, count, &hit);
             V3 c = body_center(m, feet);
             V3 shift = { probe.x - feet.x, probe.y - feet.y, 0.0f };
             if (shift.x != 0.0f || shift.y != 0.0f)
