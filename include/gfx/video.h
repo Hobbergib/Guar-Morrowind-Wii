@@ -8,6 +8,10 @@
 
 void video_init(void);
 
+/* Logs the video mode: lines, interlaced or progressive, refresh rate,
+ * shape, and whether 480p could be had (once the log is up). */
+void video_log_mode(void);
+
 /* Sets up the GPU state that's only set at start-up (and the GX_Init()
  * defaults no drawing code changes) again: the gxreset console command, to
  * test whether something left the GPU in a bad state. */
