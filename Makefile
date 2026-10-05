@@ -11,7 +11,7 @@
 #   make package    build dist/apps/guar/ ready to copy to an SD card
 #   make sd         build and copy to the SD card (override with SD=...)
 #   make sdlog      show the log of the last run from the SD card, and fetch
-#                   its screenshots into shots/
+#                   its screenshots into shots/ (PREV=1: the run before)
 #---------------------------------------------------------------------------------
 .SUFFIXES:
 
@@ -122,7 +122,8 @@ run: $(BUILD)
 		echo "Set WIILOAD to your Wii's address first, e.g.: export WIILOAD=tcp:192.168.1.50"; \
 		exit 1; \
 	fi
-	wiiload $(OUTPUT).dol
+	@echo "Sending $(OUTPUT).dol to $$WIILOAD (the Homebrew Channel must be open on the Wii)..."
+	$(DEVKITPRO)/tools/bin/wiiload $(OUTPUT).dol
 
 dolphin: $(BUILD)
 	$(DOLPHIN) -e $(OUTPUT).dol
@@ -228,10 +229,14 @@ sddata:
 	else echo "Copied $$(wc -l < "$(DATA)/models.txt") models (and their textures)."; fi
 	@echo "Eject the card in the file manager before taking it out."
 
+# PREV=1: the run before the last (each start-up moves guar.log to guar.prev.log).
+SDLOG := $(SD)/guar/logs/$(if $(PREV),guar.prev.log,guar.log)
 sdlog:
-	@if [ -f "$(SD)/guar/logs/guar.log" ]; then cat "$(SD)/guar/logs/guar.log"; \
-	else echo "No log at $(SD)/guar/logs/guar.log. Is the card mounted, and has this build run on the Wii?"; \
+	@if [ -f "$(SDLOG)" ]; then cat "$(SDLOG)"; \
+	else echo "No log at $(SDLOG). Is the card mounted, and has this build run on the Wii?"; \
 	exit 1; fi
+	@if [ -z "$(PREV)" ] && [ -f "$(SD)/guar/logs/guar.prev.log" ]; then \
+	echo "(The run before this one: make sdlog PREV=1)"; fi
 	@python3 tools/converter/shots.py "$(SD)/guar/logs" shots
 
 format: $(TOOLS)/.installed
