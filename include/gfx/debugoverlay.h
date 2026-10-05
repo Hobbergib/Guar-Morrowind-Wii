@@ -23,6 +23,10 @@ void debugoverlay_init(void);
 /* Arenas to show (usage and high-water mark). Up to 8. */
 void debugoverlay_track_arena(const Arena *arena);
 
+/* Logs every tracked arena's use and peak (at exit, so a log from the Wii
+ * says whether memory stayed within budget). */
+void debugoverlay_log_arenas(void);
+
 bool debugoverlay_visible(void);
 
 /* Model display lists the last frame drew (the overlay counts them). */

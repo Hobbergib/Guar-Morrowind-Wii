@@ -117,4 +117,8 @@ const Arena *assets_summary(void);
  * loader has stopped, before closing the pack. */
 void assets_shutdown(void);
 
+/* Writes what the cache holds, and its work since start-up, to the log
+ * (and the console): the "assets" command, also run at exit. */
+void assets_report(void);
+
 #endif

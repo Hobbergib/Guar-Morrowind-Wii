@@ -2,6 +2,7 @@
 
 #include "core/buildinfo.h"
 #include "core/frametime.h"
+#include "core/log.h"
 #include "core/settings.h"
 #include "core/storage.h"
 #include "gfx/debugoverlay.h"
@@ -56,6 +57,16 @@ void debugoverlay_update(void)
 static f32 kib(size_t bytes)
 {
     return (f32)bytes / 1024.0f;
+}
+
+void debugoverlay_log_arenas(void)
+{
+    for (int i = 0; i < s_arena_count; i++) {
+        const Arena *a = s_arenas[i];
+        log_info("memory", "arena %s: %.1f of %.0f KB in use, peak %.1f KB (%u%%)", a->name,
+                 kib(a->used), kib(a->size), kib(a->high_water),
+                 a->size ? (unsigned)(a->high_water * 100 / a->size) : 0u);
+    }
 }
 
 f32 debugoverlay_draw(f32 x, f32 bottom)

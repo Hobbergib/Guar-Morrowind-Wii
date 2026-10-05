@@ -472,6 +472,8 @@ int main(int argc, char **argv)
         video_end_frame();
     }
 
+    debugoverlay_log_arenas();
+    assets_report();
     log_info("guar", "exiting");
     log_flush();
     keyboard_shutdown();
