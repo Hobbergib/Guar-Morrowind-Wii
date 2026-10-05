@@ -187,9 +187,9 @@ A good first step inside this phase: draw **one static model** (for example a ba
 
 ## Phase 5: Walking (M) — tech demo milestone
 
-- [x] Collision (baked, simplified), player capsule, gravity, stairs. *The converter puts each model's collision triangles in its `.gmd` (OpenMW's rules: RootCollisionNode, NC, MRK, AvoidNode), with a box tree; the Wii gathers the triangles near the player each frame from the shown cells' objects and land. The player: an ellipsoid the size of OpenMW's player box floating a step above the feet, and a ground probe under it, with OpenMW's step (34), slope (46°), gravity (627) and step-down (62). A deviation: an ellipsoid and a probe instead of OpenMW's box, which a swept test on the Wii's CPU handles more simply; see status.md. Host-tested (floors, walls, sliding, stairs up and down, slopes, ledges) and checked in Dolphin. `tcl` flies. Not yet: jumping, swimming, animated collision (doors), moved objects crossing cells.*
+- [x] Collision (baked, simplified), player capsule, gravity, stairs. *The converter puts each model's collision triangles in its `.gmd` (OpenMW's rules: RootCollisionNode, NC, MRK, AvoidNode), with a box tree; the Wii gathers the triangles near the player each frame from the shown cells' objects and land. The player is OpenMW's: an axis-aligned box (its size from `base_anim.nif`'s "Bounding Box", as OpenMW's) moved by a port of its MovementSolver and Stepper (step 34, slopes 46°, ground offset 1, margin 0.2, stairs down 62, the 10- and 20-unit stair fixes, gravity 627), on an exact box-against-triangle sweep. (A first home-made body, an ellipsoid with a ground probe, didn't match OpenMW and was replaced.) Host-tested (floors, walls, sliding, stairs up and down, slopes, ledges, steep bumpy land, placed under a floor) and checked in Dolphin. `tcl` flies. Not yet: jumping, swimming, animated collision (doors), OpenMW's pushing out of geometry, moved objects crossing cells.*
 - [ ] First-person camera; third-person optional.
-- [ ] Movement on all controller types (the action layer and pointer look already exist). *Walking uses the same stick and D-pad as flying, so every controller walks; how far the stick is pushed picks walking (140) or running (252). To check on the Wii.*
+- [ ] Movement on all controller types (the action layer and pointer look already exist). *Walking uses the same stick and D-pad as flying, so every controller walks. As in OpenMW, running or walking is a switch (`input.always_run`, on until a Run button is mapped) and the stick's push scales the speed (run 252, walk 140 for a fresh character). Checked on the Wii with the Nunchuk; head bobbing (OpenMW's setting) comes with the first-person camera.*
 - [ ] Interior/exterior transitions through doors, with a loading screen that does useful work.
 
 **Done when:** you can walk from Seyda Neen to Balmora. This is the milestone to show people.
@@ -212,6 +212,7 @@ The tech demo is when other people will want to try it, so installing has to be 
 - Running the converter with no arguments starts a short guided mode. Command-line flags stay for advanced users and scripts.
 - No "install Python first": ship the converter as one self-contained executable per OS for Windows, macOS, and Linux, built by CI.
 - Auto-detection of the game on each OS, verified on real installs rather than trusted from documentation.
+- **Clean up the repository's front page and guides** (the maintainer's request): the README and docs are written for development and read as scattered. Players get simple steps: a guide for each main Linux distribution first (Arch/CachyOS, Debian/Ubuntu, Fedora), then Windows and macOS, even where the maintainer can't test them. Developer notes move out of the player's way.
 
 The packaging details (PyInstaller or something else, code signing, whether the converter should become C++) are decided when this phase starts, based on what's easiest to maintain then.
 

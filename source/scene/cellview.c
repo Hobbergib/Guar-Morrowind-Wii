@@ -175,6 +175,7 @@ void cellview_init(void)
                       "show the cells around the camera and their slots' state (cell page)");
     cellslots_init();
     cellpick_init();
+    player_init();
 
     console_add_command("coc", "coc \"<name>\"      go to an interior cell", cmd_coc);
     console_add_command("coe", "coe <x> <y>       go to an exterior cell", cmd_coe);

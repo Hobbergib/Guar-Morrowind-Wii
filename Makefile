@@ -8,6 +8,7 @@
 #   make clean      remove build output
 #   make dolphin    build and launch in Dolphin (override with DOLPHIN=...)
 #   make run        build and send to the Homebrew Channel over Wi-Fi (needs WIILOAD)
+#   make wiicheck   check the Homebrew Channel answers on WIILOAD, without sending
 #   make package    build dist/apps/guar/ ready to copy to an SD card
 #   make sd         build and copy to the SD card (override with SD=...)
 #   make sdlog      show the log of the last run from the SD card, and fetch
@@ -29,7 +30,7 @@ DATA ?= converted/data
 # These goals work without devkitPro. When only they are requested, the Wii
 # build setup below is skipped entirely. They are defined at the bottom of
 # the file so none of them becomes the default goal.
-NO_TOOLCHAIN_GOALS := doctor test format format-check sdlog sddata
+NO_TOOLCHAIN_GOALS := doctor test format format-check sdlog sddata wiicheck
 ifneq ($(MAKECMDGOALS),)
 ifeq ($(filter-out $(NO_TOOLCHAIN_GOALS),$(MAKECMDGOALS)),)
 SKIP_WII_BUILD := 1
@@ -211,7 +212,7 @@ $(TOOLS)/.installed: tools/requirements-dev.txt
 	$(TOOLS)/bin/pip install --quiet --requirement tools/requirements-dev.txt
 	@touch $@
 
-.PHONY: doctor test format format-check sdlog
+.PHONY: doctor test format format-check sdlog wiicheck
 doctor:
 	@sh tools/doctor.sh
 
@@ -235,6 +236,21 @@ sddata:
 	@if [ -f "$(DATA)/guar.pak" ]; then echo "Copied the pack (guar.pak); the Wii uses it instead of loose files."; \
 	else echo "Copied $$(wc -l < "$(DATA)/models.txt") models (and their textures)."; fi
 	@echo "Eject the card in the file manager before taking it out."
+
+# Whether the Homebrew Channel answers on WIILOAD (port 4299), in 3 s.
+wiicheck:
+	@if [ -z "$$WIILOAD" ]; then \
+		echo "Set WIILOAD to your Wii's address first, e.g.: export WIILOAD=tcp:192.168.1.50"; \
+		exit 1; \
+	fi
+	@host=$${WIILOAD#tcp:}; host=$${host%%:*}; \
+	if timeout 3 bash -c "exec 3<>/dev/tcp/$$host/4299" 2>/dev/null; then \
+		echo "The Homebrew Channel at $$host is listening: make run will send the build."; \
+	else \
+		echo "No answer from $$host on port 4299: is the Homebrew Channel open on its main"; \
+		echo "screen, and is the PC on the Wii's network? (ping -c 3 $$host)"; \
+		exit 1; \
+	fi
 
 # PREV=1: the run before the last (each start-up moves guar.log to guar.prev.log).
 SDLOG := $(SD)/guar/logs/$(if $(PREV),guar.prev.log,guar.log)

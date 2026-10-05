@@ -85,7 +85,7 @@ Hot data (display lists, collision, actors being processed) goes in MEM1; bulk d
 
 ### World streaming
 
-Follow the original engine's structure: a 3×3 grid of exterior cells around the player, and interiors as fully separate cells. Preload approaching cells from SD in a low-priority libogc thread. Keep a tight AI processing range, as OpenMW does. AI moves along the ESM pathgrids, so no navmeshes. Physics is essentially a capsule over static geometry.
+Follow the original engine's structure: a 3×3 grid of exterior cells around the player, and interiors as fully separate cells. Preload approaching cells from SD in a low-priority libogc thread. Keep a tight AI processing range, as OpenMW does. AI moves along the ESM pathgrids, so no navmeshes. Physics is OpenMW's actor box moved by a port of its movement solver over static geometry.
 
 ## Rendering on the Wii
 
@@ -151,6 +151,8 @@ Scope cuts to reach for if needed: main quest only, no spellmaking or enchanting
 - Dolphin is the main dev environment (fast iteration, debugger). Real hardware reveals what Dolphin hides, especially memory and timing, so test on the console regularly.
 
 ## Working agreements for AI assistance
+
+- **Do what's already established and works: follow OpenMW.** For behavior, mechanics, and how a system is built (its algorithms, numbers, and order of steps), port what OpenMW does rather than inventing something new, and prefer OpenMW over the original game where they differ: the original didn't have time to balance its mechanics, and many are broken. Change something only for a Wii-specific reason (memory, the single CPU core, the fixed-function GPU, the controllers), and record the reason in status.md under Deviations. (The maintainer's rule, after a home-made player body didn't match OpenMW's box.)
 
 - **Verify libogc/GX APIs against the actual headers** (`$DEVKITPRO/libogc/include`) and libogc examples before using them. libogc is niche and easy to hallucinate. Don't guess function names, struct fields, or enum values.
 - **You can't see the screen.** Rendering bugs get described or screenshotted by the user. Ask for that rather than assuming output is correct.

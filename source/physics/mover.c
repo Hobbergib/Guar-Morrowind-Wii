@@ -1,32 +1,82 @@
+/* A port of OpenMW's MovementSolver::move and Stepper::step
+ * (apps/openmw/mwphysics/movementsolver.cpp, stepper.cpp), for the player
+ * on land: what OpenMW does for water, flying, actors and storms is left
+ * out. The comments are OpenMW's where they explain a step. */
 #include <math.h>
-#include <stddef.h>
+#include <stdbool.h>
 
 #include "physics/mover.h"
 
-/* The cosine of MOVER_MAX_SLOPE (46 degrees). */
-#define COS_MAX_SLOPE 0.6946584f
-/* For sweep_move(): nothing slides as a wall. */
-#define NO_WALLS -2.0f
-/* The body (the ellipsoid) floats this high above the feet, so anything
- * lower passes under it: the ground probe steps the feet up onto it. */
-#define LIFT MOVER_STEP_UP
-/* OpenMW's player is about 133 units tall. */
-#define HEIGHT 133.0f
-/* The ground probe: a ball this big under the body's middle, so standing on
- * an edge holds until the middle is this far past it. */
-#define PROBE_RADIUS 12.0f
-/* Ground this much above the feet that can't be stood on stops the walk. */
-#define RISE 1.0f
+#define COS_MAX_SLOPE    0.6946584f /* cos(46 degrees) */
+#define COLLISION_MARGIN 0.2f       /* sCollisionMargin */
+#define GROUND_OFFSET    1.0f       /* sGroundOffset */
+#define MIN_STEP         10.0f      /* sMinStep: tiny unwalkable slopes */
+#define MIN_STEP2        20.0f      /* sMinStep2: shorter but wider ones */
+#define MAX_ITERATIONS   8          /* sMaxIterations */
 
-void mover_init(Mover *m, V3 feet)
+typedef struct World {
+    V3 half;
+    const PhysTri *tris;
+    int count;
+} World;
+
+static V3 v3(float x, float y, float z)
 {
-    m->feet = feet;
-    m->fall = 0.0f;
-    m->on_ground = false;
-    /* OpenMW's player box: half extents about 29.3 x 28.5 x 66.5. */
-    m->body.radii.x = 29.0f;
-    m->body.radii.y = 29.0f;
-    m->body.radii.z = (HEIGHT - LIFT) * 0.5f;
+    V3 v = { x, y, z };
+    return v;
+}
+
+static V3 add(V3 a, V3 b)
+{
+    return v3(a.x + b.x, a.y + b.y, a.z + b.z);
+}
+
+static V3 sub(V3 a, V3 b)
+{
+    return v3(a.x - b.x, a.y - b.y, a.z - b.z);
+}
+
+static V3 scale(V3 a, float s)
+{
+    return v3(a.x * s, a.y * s, a.z * s);
+}
+
+static float dot(V3 a, V3 b)
+{
+    return a.x * b.x + a.y * b.y + a.z * b.z;
+}
+
+static V3 cross(V3 a, V3 b)
+{
+    return v3(a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x);
+}
+
+static float length2(V3 a)
+{
+    return dot(a, a);
+}
+
+static V3 normalized(V3 a)
+{
+    float l = sqrtf(dot(a, a));
+    return l > 0.0f ? scale(a, 1.0f / l) : a;
+}
+
+/* What's left of v off the plane with normal n (OpenMW's reject()). */
+static V3 reject(V3 v, V3 n)
+{
+    return sub(v, scale(n, dot(v, n)));
+}
+
+/* v along a unit axis (OpenMW's project()). */
+static V3 project(V3 v, V3 axis)
+{
+    return scale(axis, dot(v, axis));
+}
+
+static void trace(const World *w, V3 from, V3 to, Trace *t)
+{
+    sweep_box(w->half, from, to, w->tris, w->count, t);
 }
 
 bool mover_walkable(V3 normal)
@@ -34,110 +84,252 @@ bool mover_walkable(V3 normal)
     return normal.z > COS_MAX_SLOPE;
 }
 
-static V3 up(float z)
+void mover_init(Mover *m, V3 feet, V3 half)
 {
-    V3 v = { 0.0f, 0.0f, z };
-    return v;
+    m->feet = feet;
+    m->half = half;
+    m->inertia = v3(0, 0, 0);
+    m->on_ground = false;
+    m->on_slope = false;
 }
 
-static const SweepBody k_probe = { { PROBE_RADIUS, PROBE_RADIUS, PROBE_RADIUS } };
-
-/* The body's middle for feet at feet. */
-static V3 body_center(const Mover *m, V3 feet)
+/* Can't step down onto air or non-walkable slopes (or actors). */
+static bool can_step_down(const Trace *t)
 {
-    feet.z += LIFT + m->body.radii.z;
-    return feet;
+    return t->hit && t->normal.z > COS_MAX_SLOPE;
 }
 
-typedef struct Ground {
-    bool found;    /* something within reach */
-    bool standing; /* ...that can be stood on */
-    float z;       /* where the feet would be on it */
-} Ground;
-
-/* Where the feet stand on a touch: the probe's bottom, or the edge it
- * rests on (a step's edge touching the probe's side: the feet go up onto
- * the step, or stay on it, while the middle is near enough). */
-static float stand_z(float probe_bottom, const SweepContact *c)
+/* Stairstepping algorithms work by moving up to avoid the step, moving
+ * forwards, then moving back down onto the ground. */
+static bool step(const World *w, V3 *position, V3 *velocity, float *remaining, bool on_ground,
+                 bool first_iteration)
 {
-    return fmaxf(probe_bottom, c->point.z);
-}
+    if (velocity->x == 0.0f && velocity->y == 0.0f)
+        return false;
 
-/* The ground under feet (x, y), from the body's bottom (LIFT above top_z)
- * down to depth below top_z. */
-static Ground find_ground(V3 feet, float top_z, float depth, const PhysTri *tris, int count)
-{
-    Ground g = { 0 };
-    V3 start = { feet.x, feet.y, top_z + LIFT + PROBE_RADIUS };
-    float reach = LIFT + depth;
-    SweepContact c;
-    float t = sweep_cast(&k_probe, start, up(-reach), tris, count, &c);
-    if (!c.hit)
-        return g;
-    g.found = true;
-    g.z = stand_z(start.z - t * reach - PROBE_RADIUS, &c);
-    g.standing = mover_walkable(c.face);
-    return g;
+    Trace up;
+    trace(w, *position, add(*position, v3(0, 0, MOVER_STEP_UP)), &up);
+    float up_distance;
+    if (!up.hit)
+        up_distance = MOVER_STEP_UP;
+    else if (up.fraction * MOVER_STEP_UP > COLLISION_MARGIN)
+        up_distance = up.fraction * MOVER_STEP_UP - COLLISION_MARGIN;
+    else
+        return false;
+
+    V3 to_move = scale(*velocity, *remaining);
+    V3 tracer_pos = add(*position, v3(0, 0, up_distance));
+    V3 normal_move = to_move;
+    float move_distance = sqrtf(length2(normal_move));
+    normal_move = normalized(normal_move);
+
+    /* Attempt 1: the move. Attempts 2 and 3, on the first bounce only,
+     * fixed short moves: work-arounds for vanilla Morrowind's assets. */
+    Trace tracer = { 0 }, down = { 0 };
+    V3 dest = tracer_pos;
+    float down_step = 0.0f;
+    for (int attempt = 1; attempt <= 3; attempt++) {
+        if (attempt == 1) {
+            dest = add(tracer_pos, to_move);
+        } else if (attempt == 2) {
+            move_distance = MIN_STEP;
+            dest = add(tracer_pos, scale(normal_move, MIN_STEP));
+        } else {
+            if (up_distance > MOVER_STEP_UP) {
+                up_distance = MOVER_STEP_UP;
+                tracer_pos = add(*position, v3(0, 0, up_distance));
+            }
+            move_distance = MIN_STEP2;
+            dest = add(tracer_pos, scale(normal_move, MIN_STEP2));
+        }
+
+        trace(w, tracer_pos, dest, &tracer);
+        if (tracer.hit) {
+            /* Map against what we hit, minus the safety margin. */
+            move_distance *= tracer.fraction;
+            if (move_distance <= COLLISION_MARGIN)
+                return false; /* didn't move enough to accomplish anything */
+            move_distance -= COLLISION_MARGIN;
+            dest = add(tracer_pos, scale(normal_move, move_distance));
+            /* Safely eject from what we hit by the safety margin. */
+            V3 away = add(dest, scale(tracer.normal, COLLISION_MARGIN * 2.0f));
+            Trace temp;
+            trace(w, dest, away, &temp);
+            if (temp.fraction > 0.5f)
+                dest = add(dest,
+                           scale(tracer.normal, COLLISION_MARGIN * (temp.fraction * 2.0f - 1.0f)));
+        }
+
+        /* Don't step down below the original height on attempt 3. */
+        down_step = attempt > 2 ? up_distance : move_distance + up_distance + MOVER_STEP_DOWN;
+        trace(w, dest, add(dest, v3(0, 0, -down_step)), &down);
+        if (can_step_down(&down))
+            break;
+        /* Don't try attempt 3 after attempt 2 if the distance across was
+         * rather large (gets the actor snug against a defective ledge). */
+        if (attempt == 2 && move_distance > up_distance - down.fraction * down_step)
+            return false;
+        if (first_iteration && attempt < 3)
+            continue;
+        return false;
+    }
+
+    float down_distance = 0.0f;
+    if (down.fraction * down_step > COLLISION_MARGIN)
+        down_distance = down.fraction * down_step - COLLISION_MARGIN;
+    if (down_distance - COLLISION_MARGIN - GROUND_OFFSET > up_distance && !on_ground)
+        return false;
+
+    V3 new_position = add(dest, v3(0, 0, -down_distance));
+    if (length2(sub(*position, new_position)) < COLLISION_MARGIN * COLLISION_MARGIN)
+        return false;
+
+    if (tracer.hit) {
+        V3 plane = tracer.normal;
+        if (on_ground && !mover_walkable(plane) && plane.z != 0.0f) {
+            plane.z = 0.0f;
+            plane = normalized(plane);
+        }
+        *velocity = reject(*velocity, plane);
+    }
+    *velocity = reject(*velocity, down.normal);
+    *position = new_position;
+    /* Remaining time is proportional to remaining distance. */
+    *remaining *= 1.0f - tracer.fraction;
+    return true;
 }
 
 void mover_step(Mover *m, float vx, float vy, float dt, const PhysTri *tris, int count)
 {
-    /* Across: the body slides along walls; what's too steep to stand on
-     * counts as a wall, so walking can't ride up it. */
-    V3 center = body_center(m, m->feet);
-    V3 move = { vx * dt, vy * dt, 0.0f };
-    if (move.x != 0.0f || move.y != 0.0f)
-        sweep_move(&m->body, &center, move, COS_MAX_SLOPE, tris, count, NULL);
-    V3 feet = { center.x, center.y, m->feet.z };
+    World w = { m->half, tris, count };
+    /* The box's center is half its height above the feet. */
+    V3 position = add(m->feet, v3(0, 0, m->half.z));
+    V3 velocity = v3(vx, vy, 0.0f);
+    if (!m->on_ground || m->on_slope)
+        velocity = add(velocity, m->inertia);
 
-    if (m->on_ground) {
-        /* The feet follow the ground: up steps the body floats over, down
-         * stairs and slopes within MOVER_STEP_DOWN. */
-        Ground g = find_ground(feet, m->feet.z, MOVER_STEP_DOWN, tris, count);
-        if (g.found && g.standing) {
-            feet.z = g.z;
-            m->fall = 0.0f;
-        } else if (g.found && g.z > m->feet.z + RISE) {
-            feet = m->feet; /* a slope too steep to walk up */
-        } else {
-            m->on_ground = false; /* walked off an edge, or onto a steep slope */
+    V3 orig_velocity = velocity;
+    V3 new_position = position;
+    float remaining = dt;
+    int times_slid = 0;
+    V3 last_slide = v3(0, 0, 1), last_slide_fallback = v3(0, 0, 1);
+    bool force_ground_test = false;
+
+    for (int i = 0; i < MAX_ITERATIONS && remaining > 0.0001f; i++) {
+        V3 next = add(new_position, scale(velocity, remaining));
+        if (length2(sub(new_position, next)) <= 0.0001f)
+            break; /* nearly the same: don't creep into anything */
+        Trace tracer;
+        trace(&w, new_position, next, &tracer);
+        if (!tracer.hit) {
+            new_position = tracer.end;
+            break;
         }
+
+        bool seen_ground = (m->on_ground && !m->on_slope) || mover_walkable(tracer.normal);
+
+        /* We hit something. Check if we can step up. */
+        float hit_height = tracer.point.z - tracer.end.z + m->half.z;
+        bool used_step = false;
+        if (hit_height < MOVER_STEP_UP)
+            used_step = step(&w, &new_position, &velocity, &remaining, seen_ground, i == 0);
+        if (used_step) {
+            force_ground_test = true;
+            continue;
+        }
+
+        /* Can't step up, so slide against what we ran into. */
+        remaining *= 1.0f - tracer.fraction;
+        V3 plane = tracer.normal;
+        V3 orig_plane = plane;
+        /* If we touched the ground this frame, and what we ran into is a wall
+         * of some sort, pretend its normal points horizontally (no snagging
+         * on slightly downward-facing walls, no crawling up the bases of
+         * very steep ones). */
+        if (seen_ground && !mover_walkable(plane) && plane.z != 0.0f) {
+            plane.z = 0.0f;
+            plane = normalized(plane);
+        }
+        /* Move up to what we ran into, with a bit of a margin. */
+        if (length2(sub(new_position, tracer.end)) > COLLISION_MARGIN * COLLISION_MARGIN) {
+            V3 direction = normalized(velocity);
+            new_position = sub(tracer.end, scale(direction, COLLISION_MARGIN));
+        }
+        V3 new_velocity = dot(velocity, plane) <= 0.0f ? reject(velocity, plane) : velocity;
+        bool used_seam = false;
+
+        /* Slide along the seam when this plane and the last form an acute
+         * angle (with the planes' own normals, or some geometry snags). */
+        if (times_slid > 0) {
+            float dot_a = dot(last_slide, orig_plane);
+            float dot_b = times_slid <= 1 ? 1.0f : dot(last_slide_fallback, orig_plane);
+            if (dot_a <= 0.0f || dot_b <= 0.0f) {
+                V3 best = last_slide;
+                if (dot_b < dot_a) {
+                    best = last_slide_fallback;
+                    last_slide = last_slide_fallback;
+                }
+                V3 constraint = cross(best, orig_plane);
+                if (length2(constraint) > 0.0f) {
+                    constraint = normalized(constraint);
+                    new_velocity = project(velocity, constraint);
+                    V3 average = normalized(add(best, orig_plane));
+                    Trace t;
+                    trace(&w, new_position,
+                          add(new_position, scale(average, COLLISION_MARGIN * 2.0f)), &t);
+                    new_position = scale(add(new_position, t.end), 0.5f);
+                    used_seam = true;
+                }
+            }
+        }
+        /* Move away from the plane slightly, if possible: less getting
+         * stuck in concave geometry (the gaps above Ald'ruhn's railings). */
+        if (!used_seam) {
+            Trace t;
+            trace(&w, new_position, add(new_position, scale(plane, COLLISION_MARGIN * 2.0f)), &t);
+            new_position = scale(add(new_position, t.end), 0.5f);
+        }
+        /* Stop if this sent us mostly back along the ground. */
+        if (seen_ground && dot(new_velocity, orig_velocity) <= 0.0f) {
+            V3 perpendicular = cross(new_velocity, orig_velocity);
+            if (length2(perpendicular) > 0.0f && fabsf(normalized(perpendicular).z) > 0.7071f)
+                break;
+        }
+        /* No sliding up steep slopes with gravity on. */
+        if (!mover_walkable(plane) && !used_seam)
+            new_velocity.z = fminf(new_velocity.z, velocity.z);
+
+        times_slid++;
+        last_slide_fallback = last_slide;
+        last_slide = orig_plane;
+        velocity = new_velocity;
     }
 
-    if (!m->on_ground) {
-        m->fall -= MOVER_GRAVITY * dt;
-        if (m->fall < -MOVER_MAX_FALL)
-            m->fall = -MOVER_MAX_FALL;
-        float dz = m->fall * dt;
-        if (dz > 0.0f) {
-            V3 c = body_center(m, feet);
-            SweepContact hit;
-            sweep_move(&m->body, &c, up(dz), NO_WALLS, tris, count, &hit);
-            feet.z = c.z - LIFT - m->body.radii.z;
-            if (hit.hit && hit.normal.z < -0.5f)
-                m->fall = 0.0f; /* a ceiling */
-        } else {
-            /* The probe falls, sliding down what's too steep to stand on;
-             * the body follows it across, staying out of walls. It starts
-             * a step above the feet, as the body floats, so feet a little
-             * under a floor or a slope (placed there, or after a slide)
-             * land on it rather than fall through. */
-            V3 probe = { feet.x, feet.y, feet.z + LIFT + PROBE_RADIUS };
-            SweepContact hit;
-            sweep_move(&k_probe, &probe, up(dz - LIFT), NO_WALLS, tris, count, &hit);
-            V3 c = body_center(m, feet);
-            V3 shift = { probe.x - feet.x, probe.y - feet.y, 0.0f };
-            if (shift.x != 0.0f || shift.y != 0.0f)
-                sweep_move(&m->body, &c, shift, COS_MAX_SLOPE, tris, count, NULL);
-            feet.x = c.x;
-            feet.y = c.y;
-            feet.z = probe.z - PROBE_RADIUS;
-            if (hit.hit && mover_walkable(hit.face)) {
-                feet.z = stand_z(feet.z, &hit);
-                m->on_ground = true;
-                m->fall = 0.0f;
+    bool on_ground = false, on_slope = false;
+    if (force_ground_test || m->inertia.z <= 0.0f) {
+        float drop = 2.0f * GROUND_OFFSET + (m->on_ground ? MOVER_STEP_DOWN : 0.0f);
+        Trace t;
+        trace(&w, new_position, add(new_position, v3(0, 0, -drop)), &t);
+        if (t.hit) {
+            on_ground = true;
+            on_slope = !mover_walkable(t.normal);
+            if (!on_slope) {
+                if (t.fraction * drop > GROUND_OFFSET) {
+                    new_position.z = t.end.z + GROUND_OFFSET;
+                } else {
+                    new_position.z = t.end.z;
+                    Trace up;
+                    trace(&w, new_position, add(new_position, v3(0, 0, 2.0f * GROUND_OFFSET)), &up);
+                    new_position = scale(add(new_position, up.end), 0.5f);
+                }
             }
         }
     }
-    m->feet = feet;
+    if (on_ground && !on_slope)
+        m->inertia = v3(0, 0, 0);
+    else
+        m->inertia.z -= dt * MOVER_GRAVITY;
+    m->on_ground = on_ground;
+    m->on_slope = on_slope;
+    m->feet = sub(new_position, v3(0, 0, m->half.z));
 }

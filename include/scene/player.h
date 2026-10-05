@@ -7,9 +7,11 @@
  * Speeds are OpenMW's for a fresh character (apps/openmw/mwclass/npc.cpp,
  * with the game's settings fMinWalkSpeed 100, fMaxWalkSpeed 200,
  * fBaseRunMultiplier 1.75, fAthleticsRunBonus 1): Speed 40 walks at 140
- * units a second, and Athletics 5 runs at 252. The stick pushed past
- * three quarters runs, less walks (architecture.md, "analog walking"). The
- * player's own stats replace these in Phase 10.
+ * units a second, and Athletics 5 runs at 252. As in OpenMW, running or
+ * walking is a switch (input.always_run, on: no Run button is mapped yet)
+ * and the stick's push scales the speed. The player's own stats replace
+ * these in Phase 10. The box is the one the pack names (pack/actors.txt,
+ * from base_anim.nif, as OpenMW's).
  *
  * Memory: the triangles near the player, 2,048 at most (72 KB, .bss),
  * gathered again each frame.
@@ -18,6 +20,10 @@
 #define GUAR_SCENE_PLAYER_H
 
 #include <gccore.h>
+
+/* Registers input.always_run and reads the player's box from the pack.
+ * Call during start-up, before the settings load. */
+void player_init(void);
 
 /* Stands the player with their feet at feet (world units), falling until
  * they land. */

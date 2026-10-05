@@ -41,7 +41,13 @@ import ini  # noqa: E402
 import music  # noqa: E402
 import terrain  # noqa: E402
 from bsa import BsaArchive, BsaError, normalize_name  # noqa: E402
-from collision import attach_collision  # noqa: E402
+from collision import (  # noqa: E402
+    ACTORS_NAME,
+    PLAYER_MODEL,
+    actor_box,
+    actors_list,
+    attach_collision,
+)
 from esm import (  # noqa: E402
     ContentFile,
     EsmError,
@@ -1233,6 +1239,15 @@ def cmd_pack_build(args: argparse.Namespace) -> int:
             return gtx_path(found)
 
         terrain_files = terrain.build_terrain(world, content_files, terrain_texture)
+
+        # The player's collision box, from the skeleton OpenMW gives NPCs.
+        player_box = None
+        try:
+            player_box = actor_box(read_nif(vfs.read(PLAYER_MODEL), PLAYER_MODEL))
+        except (OSError, KeyError, NifError):
+            pass
+        if player_box is not None:
+            writer.add(ACTORS_NAME, actors_list(player_box))
         for t in terrain_files:
             writer.add(t.pack_name, t.data)
         terrain_seconds = time.time() - terrain_start
@@ -1321,6 +1336,14 @@ def cmd_pack_build(args: argparse.Namespace) -> int:
         f"{human_size(collision_bytes)}; without: "
         + (", ".join(f"{n} {why}" for why, n in sorted(no_collision.items())) or "none")
     )
+    if player_box is not None:
+        print(
+            "  player: a box of half extents "
+            + " x ".join(f"{e:.1f}" for e in player_box[0])
+            + f" (from {PLAYER_MODEL})"
+        )
+    else:
+        print(f"  player: no box in {PLAYER_MODEL}; the Wii uses its own")
     if missing:
         print(f"  textures named by models but missing from the game: {len(missing)}")
     for source in sorted(not_dds.values())[:10]:
@@ -1403,6 +1426,78 @@ def cmd_pack_list(args: argparse.Namespace) -> int:
     for e in sorted(PackReader(args.file).entries, key=lambda e: e.name):
         if not args.match or args.match.lower() in e.name:
             print(f"{e.size:>10}  {e.name}")
+    return 0
+
+
+def cmd_pack_collision(args: argparse.Namespace) -> int:
+    """What a cell's placed objects collide with, from the pack alone: each
+    model's collision triangles (or why there are none), and the objects
+    near where the cell starts (an interior's door destination)."""
+    from collision import SECTION_HEADER
+    from mesh import GMD_HEADER
+
+    reader = PackReader(args.file)
+    if not reader.find(cells.CELLS_LIST_NAME):
+        print(f"{args.file} has no cells: build it with pack build")
+        return 1
+    wanted = args.cell.lower()
+    rows = [
+        line.split("\t")
+        for line in reader.read(cells.CELLS_LIST_NAME).decode("latin-1").splitlines()
+        if line.count("\t") == 2
+    ]
+    match = [r for r in rows if r[2].lower() == wanted] or [
+        r for r in rows if wanted in r[2].lower()
+    ]
+    if not match:
+        print(f"no cell named like {args.cell!r} (interiors by name, exteriors as x,y)")
+        return 1
+    kind, pack_name, label = match[0]
+    gcl = cells.read_gcl(reader.read(pack_name))
+    start = gcl["start"]
+    print(
+        f"{label} ({pack_name}): {len(gcl['refs'])} placed objects; starts at "
+        + " ".join(f"{c:.0f}" for c in start)
+    )
+    with_collision = without = 0
+    rows_out = []
+    near = []
+    for model, first, count in gcl["models"]:
+        entry = reader.find(model)
+        tris, why = 0, ""
+        if entry is None:
+            why = "model not in the pack"
+        else:
+            data = reader.read(model)
+            fields = GMD_HEADER.unpack_from(data)
+            if fields[1] != 2:
+                why = f"old .gmd version {fields[1]} (build the pack again)"
+            elif not fields[19]:
+                why = "none"
+            else:
+                section = SECTION_HEADER.unpack_from(data, fields[18])
+                tris = section[9]
+        if tris:
+            with_collision += count
+        else:
+            without += count
+        rows_out.append((model, count, tris, why))
+        for ref in gcl["refs"][first : first + count]:
+            center, radius = ref[12:15], ref[15]
+            dx, dy = center[0] - start[0], center[1] - start[1]
+            if (dx * dx + dy * dy) ** 0.5 < radius + 200:
+                near.append((model, center, radius, tris))
+    for model, count, tris, why in sorted(rows_out, key=lambda r: (r[2] == 0, r[0])):
+        what = f"{tris} triangles" if tris else f"no collision: {why}"
+        print(f"  {count:>4} x {model}: {what}")
+    print(f"objects with collision: {with_collision}; without: {without}")
+    print("near the start (sphere reaching within 200 units across):")
+    for model, center, radius, tris in near:
+        print(
+            f"  {model}: middle at {center[0]:.0f} {center[1]:.0f} {center[2]:.0f}, "
+            f"radius {radius:.0f}, z {center[2] - radius:.0f} to {center[2] + radius:.0f}, "
+            + (f"{tris} triangles" if tris else "no collision")
+        )
     return 0
 
 
@@ -1718,6 +1813,17 @@ def build_parser() -> argparse.ArgumentParser:
     p = pk_sub.add_parser("info", help="what built a pack, and its contents by kind")
     p.add_argument("file")
     p.set_defaults(func=cmd_pack_info)
+
+    p = pk_sub.add_parser(
+        "collision", help="what a cell's objects collide with (from the pack alone)"
+    )
+    p.add_argument("file")
+    p.add_argument(
+        "cell",
+        help="an interior's name (or part of it), "
+        'or "x,y" after -- (pack collision FILE -- -2,-9)',
+    )
+    p.set_defaults(func=cmd_pack_collision)
 
     p = pk_sub.add_parser("list", help="list the files in a pack")
     p.add_argument("file")
