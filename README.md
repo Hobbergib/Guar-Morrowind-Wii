@@ -9,7 +9,7 @@ Goals:
 - **Plugin support.** Use your load order of `.esp`/`.esm` files and mod assets. Plugins are merged by the converter on your PC.
 - **Wii Remote motion controls.**
   - The pointer drives the cursor and looks around.
-  - Swings become Morrowind's slash, chop, and thrust attacks.
+  - Swings can become Morrowind's slash, chop, and thrust attacks (off by default: `set input.motion_attacks 1`; the plan is aiming first, and swings later, maybe with MotionPlus).
 - **GameCube controller** and Classic Controller support, with button attacks that work the way they do in Morrowind.
 
 Guar is not affiliated with or endorsed by Bethesda Softworks. It contains no game assets. You need a legitimate copy of Morrowind to use it.
@@ -228,10 +228,10 @@ After a run, `make sdlog` shows the log from the card (`guar/logs/guar.log`).
 |---|---|---|---|
 | Move the square | Control stick | Nunchuk stick | Left stick |
 | Look (bottom-right box) | C-stick | Point toward the screen edges | Right stick |
-| Attack | Hold and release R | Swing the remote, or hold and release B | Hold and release R |
+| Attack | Hold and release R | Hold and release B (or swing, with `input.motion_attacks` on) | Hold and release R |
 | Cursor | | Point at the screen | |
 
-- **Swings:** side to side is a slash (wide bar), downward is a chop (tall bar), and upward is a thrust (square). Pushing toward or away from the screen does nothing. Harder swings draw bigger and brighter.
+- **Swings** (with `set input.motion_attacks 1`): side to side is a slash (wide bar), downward is a chop (tall bar), and upward is a thrust (square). Pushing toward or away from the screen does nothing. Harder swings draw bigger and brighter.
 - **Button attacks:** the direction you're moving picks the attack, like in Morrowind. Holding longer fills the charge bar.
 
 ### Debug console (USB keyboard)

@@ -102,7 +102,9 @@ static f32 s_wii_x, s_wii_y, s_wii_lx, s_wii_ly;
 
 /* Attacks: Wii Remote swings, and button attacks charged by holding. */
 static SwingDetector s_swing;
-static bool s_motion_attacks = true;
+/* Off by default: the maintainer wants the Wii Remote for aiming, and
+ * swing attacks maybe later as an option, with MotionPlus. */
+static bool s_motion_attacks = false;
 static f32 s_attack_hold; /* seconds the attack button has been held */
 static bool s_attack_ready;
 static SwingEvent s_attack_event;
@@ -179,7 +181,7 @@ static void register_settings(void)
     settings_add_float("input.stick_deadzone", &s_stick_deadzone, 0.0f, 0.6f,
                        "ignore stick movement smaller than this");
     settings_add_bool("input.motion_attacks", &s_motion_attacks,
-                      "Wii Remote swings attack (off: B button only)");
+                      "Wii Remote swings attack (off, the default: B button only)");
 }
 
 void input_init(void)
@@ -219,11 +221,17 @@ static void ir_to_canvas(const struct ir_t *ir, f32 *x, f32 *y)
     *y = screen_y;
 }
 
+/* The pointer is held still after a swing only when swings attack. */
+static bool swing_holds(const SwingDetector *s)
+{
+    return s_motion_attacks && swing_holds_pointer(s);
+}
+
 static void update_pointer(const WPADData *wd)
 {
-    /* Swinging the remote throws the IR camera around; hold the cursor
-     * where it was until the swing settles. */
-    if (swing_holds_pointer(&s_swing))
+    /* Swinging the remote throws the IR camera around; with swing attacks
+     * on, hold the cursor where it was until the swing settles. */
+    if (swing_holds(&s_swing))
         return;
 
     bool tracking = wd && wd->ir.smooth_valid;
@@ -262,7 +270,7 @@ static void update_look(void)
         break;
     case INPUT_DEVICE_WIIMOTE:
     case INPUT_DEVICE_WIIMOTE_NUNCHUK:
-        if (s_pointer.valid && !swing_holds_pointer(&s_swing)) {
+        if (s_pointer.valid && !swing_holds(&s_swing)) {
             f32 extra = canvas_extra_x();
             s_look_x = edge_turn(s_pointer.x, -extra, 640.0f + extra);
             s_look_y = -edge_turn(s_pointer.y, 0.0f, 480.0f); /* screen y grows downward */
@@ -501,7 +509,7 @@ InputPointer input_pointer(void)
     f32 extra = canvas_extra_x();
     p.valid = s_pointer.valid;
     p.on_screen = s_pointer.on_screen;
-    p.held = swing_holds_pointer(&s_swing);
+    p.held = swing_holds(&s_swing);
     p.x = clamp_range(s_pointer.x, -extra, 640.0f + extra);
     p.y = clamp_range(s_pointer.y, 0.0f, 480.0f);
     return p;
