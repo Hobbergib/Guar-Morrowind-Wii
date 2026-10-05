@@ -24,6 +24,7 @@
 #define CELL_V        16   /* ...and of the height in the same units (64 tall) */
 
 static GXTexObj s_texture;
+static GXTexObj s_console_texture;
 
 static bool lit(int glyph, int x, int y)
 {
@@ -55,6 +56,12 @@ void debugtext_init(void)
     GX_InitTexObj(&s_texture, data, ATLAS_WIDTH, ATLAS_HEIGHT, GX_TF_IA4, GX_CLAMP, GX_CLAMP,
                   GX_FALSE);
     GX_InitTexObjFilterMode(&s_texture, GX_NEAR, GX_NEAR); /* crisp pixels when scaled */
+
+    /* The console's font is baked offline, already in GX's layout. */
+    DCFlushRange((void *)k_consolefont, sizeof k_consolefont);
+    GX_InitTexObj(&s_console_texture, (void *)k_consolefont, 128, 128, GX_TF_IA4, GX_CLAMP,
+                  GX_CLAMP, GX_FALSE);
+    GX_InitTexObjFilterMode(&s_console_texture, GX_NEAR, GX_NEAR);
     GX_InvalidateTexAll();
 }
 
@@ -66,7 +73,17 @@ static int glyph_index(char ch)
     return c - DEBUGFONT_FIRST;
 }
 
-void debugtext_draw_sized(f32 x, f32 y, int width, int height, GXColor color, const char *text)
+/* A font texture: cells of the same size, 16 to a row, from ' '. */
+typedef struct Font {
+    GXTexObj *texture;
+    u8 cell_u, cell_v; /* a cell in the compact format's 128ths of the width */
+} Font;
+
+static const Font k_small = { &s_texture, CELL_U, CELL_V };
+static const Font k_console = { &s_console_texture, 8, 16 }; /* 128 x 128 texels */
+
+static void draw(const Font *font, f32 x, f32 y, int width, int height, GXColor color,
+                 const char *text)
 {
     /* One draw call per string: count the visible glyphs, then send them. */
     int visible = 0;
@@ -74,7 +91,7 @@ void debugtext_draw_sized(f32 x, f32 y, int width, int height, GXColor color, co
         if (*p != ' ' && *p != '\n')
             visible++;
     }
-    draw2d_bind_compact(&s_texture);
+    draw2d_bind_compact(font->texture);
     if (!draw2d_compact_begin(visible))
         return;
     s16 left = (s16)floorf(x + 0.5f);
@@ -87,19 +104,34 @@ void debugtext_draw_sized(f32 x, f32 y, int width, int height, GXColor color, co
         }
         if (*p != ' ') {
             int glyph = glyph_index(*p);
-            u8 u = (u8)((glyph % ATLAS_COLUMNS) * CELL_U);
-            u8 v = (u8)((glyph / ATLAS_COLUMNS) * CELL_V);
-            draw2d_compact_quad(cx, cy, (s16)width, (s16)height, u, v, (u8)(u + CELL_U),
-                                (u8)(v + CELL_V), color);
+            u8 u = (u8)((glyph % ATLAS_COLUMNS) * font->cell_u);
+            u8 v = (u8)((glyph / ATLAS_COLUMNS) * font->cell_v);
+            draw2d_compact_quad(cx, cy, (s16)width, (s16)height, u, v, (u8)(u + font->cell_u),
+                                (u8)(v + font->cell_v), color);
         }
         cx += (s16)width;
     }
     GX_End();
 }
 
+void debugtext_draw_console(f32 x, f32 y, GXColor color, const char *text)
+{
+    draw(&k_console, x, y, 8, 16, color, text);
+}
+
+void debugtext_printf_console(f32 x, f32 y, GXColor color, const char *format, ...)
+{
+    char buffer[256];
+    va_list args;
+    va_start(args, format);
+    vsnprintf(buffer, sizeof buffer, format, args);
+    va_end(args);
+    debugtext_draw_console(x, y, color, buffer);
+}
+
 void debugtext_draw(f32 x, f32 y, int scale, GXColor color, const char *text)
 {
-    debugtext_draw_sized(x, y, 8 * scale, 8 * scale, color, text);
+    draw(&k_small, x, y, 8 * scale, 8 * scale, color, text);
 }
 
 void debugtext_printf(f32 x, f32 y, int scale, GXColor color, const char *format, ...)
@@ -110,15 +142,4 @@ void debugtext_printf(f32 x, f32 y, int scale, GXColor color, const char *format
     vsnprintf(buffer, sizeof buffer, format, args);
     va_end(args);
     debugtext_draw(x, y, scale, color, buffer);
-}
-
-void debugtext_printf_sized(f32 x, f32 y, int width, int height, GXColor color, const char *format,
-                            ...)
-{
-    char buffer[256];
-    va_list args;
-    va_start(args, format);
-    vsnprintf(buffer, sizeof buffer, format, args);
-    va_end(args);
-    debugtext_draw_sized(x, y, width, height, color, buffer);
 }
