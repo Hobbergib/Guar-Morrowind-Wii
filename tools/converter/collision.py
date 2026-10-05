@@ -339,3 +339,43 @@ def attach_collision(model, nif: NifFile) -> dict:
         return {"triangles": 0, "bytes": 0, "none": mesh.why_none or "no triangles"}
     triangles = SECTION_HEADER.unpack_from(model.collision)[9]
     return {"triangles": triangles, "bytes": len(model.collision), "none": ""}
+
+
+PLAYER_MODEL = "meshes\\base_anim.nif"  # the skeleton OpenMW gives NPCs (and the player)
+ACTORS_NAME = "pack/actors.txt"
+
+
+def actor_box(nif: NifFile) -> tuple[tuple[float, float, float], tuple[float, float, float]] | None:
+    """An actor's collision box, as OpenMW's BulletNifLoader::findBoundingBox
+    finds it: the first node named "Bounding Box" (any case), whose bounds
+    must be a box with every half extent above 0. Returns (half extents,
+    center), or None (none, or not a usable box: OpenMW warns then)."""
+    visited: set[int] = set()
+
+    def walk(link):
+        rec = nif.get(link)
+        if rec is None or rec.index in visited:
+            return None, False
+        visited.add(rec.index)
+        if getattr(rec, "name", "").lower() == "bounding box":
+            bounds = getattr(rec, "bounds", None)
+            if bounds and bounds.get("type") == "box" and all(e > 0 for e in bounds["extents"]):
+                return (tuple(bounds["extents"]), tuple(bounds["center"])), True
+            return None, True  # found, but not a usable box
+        for child in getattr(rec, "children", ()):
+            box, found = walk(child)
+            if found:
+                return box, True
+        return None, False
+
+    for root in nif.roots:
+        box, found = walk(root)
+        if found:
+            return box
+    return None
+
+
+def actors_list(player_box) -> bytes:
+    """pack/actors.txt: "player" and the box's half extents (x, y, z)."""
+    (hx, hy, hz), _center = player_box
+    return f"player {hx:.3f} {hy:.3f} {hz:.3f}\n".encode("ascii")

@@ -11,6 +11,8 @@ Read these before making design decisions:
 
 ## Working agreements (from soul.md)
 
+- Do what's already established and works: follow OpenMW, for behavior and mechanics and for how systems are built (port its algorithms and numbers), preferring OpenMW over the original game. Deviate only for Wii-specific reasons, and record them in status.md.
+
 - Verify every libogc/GX function, struct field, and enum against the headers in `$DEVKITPRO/libogc/include` (and the libogc sources) before using it. Don't guess.
 - You can't see the screen. Ask the maintainer to describe or screenshot rendering results, and to test on real hardware, which reveals memory and timing problems Dolphin hides.
 - Say which arena or memory pool any new system lives in. No streamed allocations on the general heap.

@@ -81,7 +81,7 @@ With the Wii on the same network as the PC, a new build can go over Wi-Fi instea
 
    It starts on the Wii straight away. The build sent this way isn't kept: next time the Homebrew Channel starts the copy on the card (`make sd` updates that).
 
-If it stops at "connecting to ..." (it gives up after a minute), check these in order:
+`make wiicheck` checks the Homebrew Channel is listening without sending anything (it answers in a few seconds). If `make run` stops at "connecting to ..." (it gives up after a minute), check these in order:
 
 1. The Homebrew Channel is open on its main screen, not inside an app, and has been open a few seconds (it starts its network after it opens).
 2. The address answers: `ping -c 3 192.168.1.50` (your Wii's address). No answer means the address is wrong or has changed (look in the router's device list again), or the two can't see each other.
@@ -127,7 +127,11 @@ Finding the way outside: the cell page's title shows the cell and which way you 
 
 ## Walking and flying
 
-The cell page walks: the stick (or D-pad) moves, pushed halfway to walk and fully to run, and the C-stick or the pointer looks. `tcl` in the console turns collision off to fly (R/L or 2/1 up and down, hold A for speed) and on again to walk. After `coe` or `coc` you stand once the cell has loaded. The line under the stats says "Walking" (or "falling") and how many triangles are near you.
+The cell page walks: the stick (or D-pad) moves, and the C-stick or the pointer looks. As in OpenMW, you run or walk by a switch (`input.always_run`, on; `set input.always_run 0` walks) and the stick's push sets the speed. `tcl` in the console turns collision off to fly (R/L or 2/1 up and down, hold A for speed) and on again to walk. After `coe` or `coc` you stand once the cell has loaded. The line under the stats says "Walking" (or "falling") and how many triangles are near you.
+
+## What a cell collides with
+
+`python3 tools/converter/guarconv.py pack collision converted/data/guar.pak "Census and Excise"` lists a cell's models with their collision triangles (or why they have none) and the objects near where the cell starts, from the pack alone. For an exterior: `... guar.pak -- -2,-9`.
 
 ## Changing objects (world state)
 

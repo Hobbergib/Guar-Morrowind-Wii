@@ -1,23 +1,16 @@
 /*
- * mover.h - the player walking: gravity, sliding along walls, up and down
- * stairs, and standing only on slopes gentle enough, with OpenMW's numbers
- * (apps/openmw/mwphysics, components/misc/constants.hpp): steps up to 34
- * units, slopes up to 46 degrees, gravity 627 units a second squared (8.96
- * m/s^2 at 70 units a meter), and walking down stairs and slopes that drop
- * up to 62 units without falling.
+ * mover.h - the player walking, as OpenMW moves actors: a port of its
+ * MovementSolver::move and Stepper::step (apps/openmw/mwphysics) on the box
+ * trace in physics/sweep.h, with its numbers (constants.hpp,
+ * components/misc/constants.hpp): steps up to 34 units, slopes up to 46
+ * degrees, a ground offset of 1, a collision margin of 0.2, stairs down
+ * within 62, gravity 8.96 m/s^2 at 69.99 units a meter, and its fixes for
+ * Morrowind's stairs (the 10- and 20-unit step attempts).
  *
- * Two shapes, both swept through triangles (physics/sweep.h):
- *
- * - The body: an ellipsoid 58 units wide (OpenMW's player box is about 58 x
- *   57 x 133) floating a step's height above the feet, up to 133 units. It
- *   slides along walls; anything lower than a step passes under it, and
- *   anything too steep to stand on counts as a vertical wall, so walking
- *   can't ride up it.
- * - The ground probe: a 12-unit ball under the body's middle, cast down to
- *   find where the feet stand. A step the body floats over lifts the feet
- *   as the probe reaches it; going down, the feet follow the ground. On an
- *   edge the feet stay up while the probe touches it. Falling, the probe
- *   slides down what's too steep to stand on.
+ * The body is OpenMW's actor box, axis aligned; its center is half its
+ * height above the feet, as OpenMW's ("vanilla-accurate"). Not yet: water,
+ * flying, jumping, standing on actors, and OpenMW's pushing out of geometry
+ * an actor got stuck in.
  *
  * Plain C with no libogc dependency, so it's tested on a PC.
  */
@@ -30,20 +23,19 @@
 
 #define MOVER_STEP_UP   34.0f
 #define MOVER_STEP_DOWN 62.0f
-#define MOVER_MAX_SLOPE 46.0f   /* degrees */
-#define MOVER_GRAVITY   627.2f  /* units a second squared */
-#define MOVER_MAX_FALL  6000.0f /* units a second */
+#define MOVER_MAX_SLOPE 46.0f               /* degrees */
+#define MOVER_GRAVITY   (8.96f * 69.99125f) /* units a second squared */
 
 typedef struct Mover {
     V3 feet;    /* relative to the triangles' origin */
-    float fall; /* vertical speed, units a second (up is positive) */
+    V3 half;    /* the box's half sizes */
+    V3 inertia; /* OpenMW's: what falling (and sliding down slopes) carries */
     bool on_ground;
-    SweepBody body; /* the floating ellipsoid's radii */
+    bool on_slope; /* on ground too steep to stand on: sliding */
 } Mover;
 
-/* A body of OpenMW's player's size with its feet at feet, falling until it
- * lands. */
-void mover_init(Mover *m, V3 feet);
+/* A box of half sizes half with its feet at feet, falling until it lands. */
+void mover_init(Mover *m, V3 feet, V3 half);
 
 /* One step of dt seconds, walking at (vx, vy) units a second, against the
  * triangles near the body (relative to the same origin as feet). */

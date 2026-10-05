@@ -10,6 +10,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from collision import (  # noqa: E402
     LEAF_TRIANGLES,
+    actor_box,
+    actors_list,
     attach_collision,
     collision_mesh,
     collision_section,
@@ -243,6 +245,34 @@ class SectionTest(unittest.TestCase):
         self.assertEqual(size, stats["bytes"])
         self.assertEqual(read_gmd(gmd).collision, model.collision)
         self.assertEqual(len(read_collision_section(gmd, offset)["triangles"]), 2)
+
+
+class ActorBoxTest(unittest.TestCase):
+    def box_bounds(self, extents, center=(0, 0, 66.5)):
+        return u32(1) + f32(*center) + f32(*IDENTITY) + f32(*extents)
+
+    def test_found_as_openmw_finds_it(self):
+        data = nif(
+            [
+                ("NiNode", node("Bip01", children=[1])),
+                ("NiNode", node("Bounding Box", bounds=self.box_bounds((29.27, 28.48, 66.5)))),
+            ]
+        )
+        box = actor_box(read_nif(data))
+        (hx, hy, hz), center = box
+        self.assertAlmostEqual(hx, 29.27, places=4)
+        self.assertAlmostEqual(hz, 66.5, places=4)
+        self.assertEqual(actors_list(box), b"player 29.270 28.480 66.500\n")
+
+    def test_not_a_usable_box(self):
+        for bounds in (None, self.box_bounds((29.0, 0.0, 66.5))):
+            data = nif(
+                [
+                    ("NiNode", node("Bip01", children=[1])),
+                    ("NiNode", node("bounding box", bounds=bounds)),
+                ]
+            )
+            self.assertIsNone(actor_box(read_nif(data)))
 
 
 if __name__ == "__main__":
