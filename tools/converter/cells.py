@@ -60,6 +60,7 @@ NO_LIGHT = 0xFFFF
 GCL_DOOR = struct.Struct(">I3f3fHHIII")
 DOOR_EXTERIOR = 0x0001  # leads outside: the cell is the one the position is in
 DOOR_LOCKED = 0x0002  # locked (a lock level, or a key): it won't open
+DOOR_SWINGS = 0x0004  # leads nowhere: it swings open (OpenMW turns it 90 degrees)
 
 CELL_FLAG_INTERIOR = 0x01
 CELL_FLAG_WATER = 0x02
@@ -120,6 +121,7 @@ class Placed:
 
 @dataclass
 class Door:
+    teleport: bool  # leads somewhere; else it swings open
     interior: str  # the destination interior's name as the game spells it; "" outside
     position: tuple[float, float, float]
     rotation: tuple[float, float, float]
@@ -248,15 +250,8 @@ def cell_display_name(world, key: tuple, name: str = "") -> str:
     return (gmst.string("STRV") if gmst is not None else None) or "Wilderness"
 
 
-def door_of(world, ref, obj: str) -> Door | None:
-    """Where a placed door leads, if it's a teleport door."""
-    dest = _door_destination(ref)
-    if dest is None:
-        return None
-    key, pos, _yaw = dest
-    dodt = next(s for s in ref.subrecords if s.tag == "DODT")
-    rot = struct.unpack_from("<6f", dodt.data)[3:6]
-    interior = next((s.zstring() for s in ref.subrecords if s.tag == "DNAM"), "")
+def door_of(world, ref, obj: str) -> Door:
+    """A placed door: where it leads (a teleport door), or that it swings."""
     level_sub = next((s for s in ref.subrecords if s.tag == "FLTV" and len(s.data) >= 4), None)
     level = struct.unpack_from("<i", level_sub.data)[0] if level_sub else 0
     key_id = next((s.zstring() for s in ref.subrecords if s.tag == "KNAM"), "")
@@ -264,7 +259,14 @@ def door_of(world, ref, obj: str) -> Door | None:
     lock = min(level, 0xFFFF) if level > 0 else (0xFFFF if key_id else 0)
     rec = world.get("DOOR", obj)
     name = (rec.string("FNAM") if rec is not None else None) or ""
-    return Door(interior, pos, rot, lock, name, cell_display_name(world, key, interior))
+    dest = _door_destination(ref)
+    if dest is None:
+        return Door(False, "", (0.0, 0.0, 0.0), (0.0, 0.0, 0.0), lock, name, "")
+    key, pos, _yaw = dest
+    dodt = next(s for s in ref.subrecords if s.tag == "DODT")
+    rot = struct.unpack_from("<6f", dodt.data)[3:6]
+    interior = next((s.zstring() for s in ref.subrecords if s.tag == "DNAM"), "")
+    return Door(True, interior, pos, rot, lock, name, cell_display_name(world, key, interior))
 
 
 def object_kinds(world) -> dict[str, str]:
@@ -605,7 +607,11 @@ def write_gcl(header, cf: CellFile, entrance, snowy: bool = False) -> bytes:
 
         body += struct.pack(">II", len(doors), 0)
         for index, d in doors:
-            door_flags = (0 if d.interior else DOOR_EXTERIOR) | (DOOR_LOCKED if d.lock else 0)
+            if d.teleport:
+                door_flags = 0 if d.interior else DOOR_EXTERIOR
+            else:
+                door_flags = DOOR_SWINGS
+            door_flags |= DOOR_LOCKED if d.lock else 0
             body += GCL_DOOR.pack(
                 index,
                 *d.position,

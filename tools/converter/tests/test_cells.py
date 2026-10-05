@@ -219,19 +219,22 @@ class LightTest(unittest.TestCase):
                 + [sub("FLTV", struct.pack("<i", 30))],
                 placed(3, "trapdoor", door_to=("Room", (0.0, 0.0, 0.0), 0.0))
                 + [sub("KNAM", zstring("key_room"))],
+                placed(4, "trapdoor", (50.0, 0.0, 0.0)),  # leads nowhere: swings
             ),
             exterior(-2, -9),
         ]
         outside = next(r for r in records if r.type == "CELL" and r.first("NAME").data == b"\0")
         outside.subrecords.insert(2, sub("RGNN", zstring("Bitter Coast Region")))
         gcl = cells.read_gcl(self.build(records)["Room"].data)
-        out, locked, keyed = gcl["doors"]
+        out, locked, keyed, swings = gcl["doors"]
         self.assertEqual(out["flags"], cells.DOOR_EXTERIOR)
         self.assertEqual(out["interior"], "")
         self.assertEqual(out["name"], "Trapdoor")
         self.assertEqual(out["label"], "Bitter Coast Region")  # no name: the region's
         self.assertEqual((locked["flags"], locked["lock"]), (cells.DOOR_LOCKED, 30))
         self.assertEqual((keyed["flags"], keyed["lock"]), (cells.DOOR_LOCKED, 0xFFFF))
+        self.assertEqual(swings["flags"], cells.DOOR_SWINGS)
+        self.assertEqual((swings["name"], swings["label"]), ("Trapdoor", ""))
 
     def test_too_many_lights_keep_the_strongest(self):
         records = [named("STAT", "barrel", sub("MODL", zstring("o\\barrel.nif")))]

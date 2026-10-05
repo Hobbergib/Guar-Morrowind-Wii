@@ -122,6 +122,11 @@ void cell_ref_placement(const Cell *c, u32 r, WorldPlacement *out)
         *out = w->placement;
         return;
     }
+    cell_ref_file_placement(c, r, out);
+}
+
+void cell_ref_file_placement(const Cell *c, u32 r, WorldPlacement *out)
+{
     /* Undo rotation_matrix(): the matrix is Rx(-x) Ry(-y) Rz(-z) times the
      * scale, so m02 = s sin(-y), m12 = -s sin(-x) cos(-y), m22 = s cos(-x)
      * cos(-y), m01 = -s cos(-y) sin(-z), m00 = s cos(-y) cos(-z). */

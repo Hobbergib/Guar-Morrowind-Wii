@@ -74,6 +74,7 @@ struct GclDoor {
 
 #define GCL_DOOR_EXTERIOR 0x0001 /* leads outside, to the cell its position is in */
 #define GCL_DOOR_LOCKED   0x0002
+#define GCL_DOOR_SWINGS   0x0004 /* leads nowhere: swings open (OpenMW: 90 degrees) */
 
 struct GclLight {
     f32 position[3];

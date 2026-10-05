@@ -160,6 +160,15 @@ const char *cell_ref_info(const Cell *cell, u32 index, WorldRef *ref, f32 center
  * the cell's, worked back from its matrix. */
 void cell_ref_placement(const Cell *cell, u32 index, WorldPlacement *out);
 
+/* Where the cell file placed the object, whatever the world state says. */
+void cell_ref_file_placement(const Cell *cell, u32 index, WorldPlacement *out);
+
+/* One placed object's collision triangles within radius of center (world
+ * units), relative to origin, as it's placed now: at most max into out.
+ * scene/cellcollide.c. */
+int cell_ref_collision(const Cell *cell, u32 index, const f32 center[3], f32 radius,
+                       const f32 origin[3], PhysTri *out, int max);
+
 /* The nearest shown object whose bounding sphere the line from eye along
  * dir (a unit vector) passes through; a sphere around the eye counts at its
  * center. False if none. */

@@ -71,6 +71,15 @@ static void test_ray(void)
     CHECK(!ray_hits_triangle(normalized_p(1, 1, 0), &t, &d)); /* beside */
     PhysTri back = { { p(-10, 50, -10), p(0, 50, 10), p(10, 50, -10) } };
     CHECK(ray_hits_triangle(p(0, 1, 0), &back, &d)); /* from the other side too */
+
+    /* A box 10 each way against a wall 12 away, then 8 away. */
+    PhysTri wall = { { p(12, -50, -50), p(12, 50, -50), p(12, 0, 50) } };
+    CHECK(!box_overlaps_triangle(p(10, 10, 10), &wall));
+    PhysTri near_wall = { { p(8, -50, -50), p(8, 50, -50), p(8, 0, 50) } };
+    CHECK(box_overlaps_triangle(p(10, 10, 10), &near_wall));
+    /* Diagonal, missing the box's corner: apart along the normal only. */
+    PhysTri slant = { { p(30, 0, -50), p(0, 30, -50), p(15, 15, 50) } };
+    CHECK(!box_overlaps_triangle(p(10, 10, 10), &slant));
 }
 
 static void test_traced_down(void)

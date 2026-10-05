@@ -51,4 +51,9 @@ void sweep_box(V3 half, V3 start, V3 end, const PhysTri *tris, int count, Trace 
  * Trumbore's test). For what the player faces. */
 bool ray_hits_triangle(V3 dir, const PhysTri *t, float *distance);
 
+/* Whether a box (half sizes half) centered at the origin and triangle t
+ * overlap (or touch), by the same separating axes. For doors swinging into
+ * the player. */
+bool box_overlaps_triangle(V3 half, const PhysTri *t);
+
 #endif

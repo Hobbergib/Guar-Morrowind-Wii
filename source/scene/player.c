@@ -245,6 +245,13 @@ int player_triangles(void)
     return s_count;
 }
 
+void player_box(guVector *center, guVector *half)
+{
+    *center = s_feet;
+    center->z += s_half.z;
+    *half = (guVector){ s_half.x, s_half.y, s_half.z };
+}
+
 f32 player_speed(void)
 {
     return s_speed;

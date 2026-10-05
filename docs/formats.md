@@ -143,7 +143,7 @@ Written by `guarconv pack build` (`tools/converter/cells.py`); read by `scene/ce
 | 80 | 4 | Number of lights |
 | 84 | 4 | Lights' offset |
 | 88 | 4 | Identities' offset (one per placed object, after the lights) |
-| 92 | 4 | Doors' offset (after the identities), or 0: no door here leads anywhere |
+| 92 | 4 | Doors' offset (after the identities), or 0: no doors |
 
 ### Model table (16 bytes per model)
 
@@ -186,14 +186,14 @@ One per placed object, in the same order: who the object is, for the world state
 
 ### Doors
 
-The placed doors that lead somewhere (teleport doors, with `DODT`): a u32 count and a reserved u32, then 44 bytes for each, then their strings (NUL-terminated, the game's bytes: Windows-1252).
+The placed doors: those that lead somewhere (teleport doors, with `DODT`) and those that swing open: a u32 count and a reserved u32, then 44 bytes for each, then their strings (NUL-terminated, the game's bytes: Windows-1252).
 
 | Offset | Size | Field |
 |---|---|---|
 | 0 | 4 | The door: an index into the placed objects |
 | 4 | 12 | Where it puts the player (their feet), f32, as `DODT` has it |
 | 16 | 12 | The player's rotation there: about X, Y, Z in radians, as `DODT` has it (the engine uses Z) |
-| 28 | 2 | Flags: 1 it leads outside (the exterior cell is the one the position is in), 2 locked |
+| 28 | 2 | Flags: 1 it leads outside (the exterior cell is the one the position is in), 2 locked, 4 it leads nowhere: it swings open (the position, rotation and destination strings are empty) |
 | 30 | 2 | Lock level (`FLTV`; 65535 when only a key opens it, as OpenMW reads a key without a level) |
 | 32 | 4 | Offset of the destination interior's name (as `coc` takes it; empty outside) |
 | 36 | 4 | Offset of the door's name (`FNAM`) |

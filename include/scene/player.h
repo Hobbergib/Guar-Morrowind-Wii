@@ -54,6 +54,9 @@ int player_log_below(const guVector *at);
 int player_triangles(void);
 bool player_on_ground(void);
 
+/* The player's box: its center (world units) and half sizes. */
+void player_box(guVector *center, guVector *half);
+
 /* How fast the stick moved the player last frame, in units a second (for
  * head bobbing). */
 f32 player_speed(void);
