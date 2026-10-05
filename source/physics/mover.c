@@ -346,3 +346,20 @@ void mover_move(Mover *m, V3 movement, float dt, const PhysTri *tris, int count)
     m->on_slope = on_slope;
     m->feet = sub(new_position, v3(0, 0, m->half.z));
 }
+
+bool mover_trace_down(Mover *m, float max_height, const PhysTri *tris, int count)
+{
+    World w = { m->half, tris, count };
+    V3 position = add(m->feet, v3(0, 0, m->half.z));
+    Trace t;
+    trace(&w, position, add(position, v3(0, 0, -max_height)), &t);
+    if (!t.hit) {
+        m->on_ground = false;
+        return false;
+    }
+    m->feet = sub(add(t.end, v3(0, 0, GROUND_OFFSET)), v3(0, 0, m->half.z));
+    m->on_ground = true;
+    m->on_slope = !mover_walkable(t.normal);
+    m->inertia = v3(0, 0, 0);
+    return true;
+}

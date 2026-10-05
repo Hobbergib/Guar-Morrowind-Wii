@@ -25,6 +25,12 @@ static V3 p(float x, float y, float z)
     return v;
 }
 
+static V3 normalized_p(float x, float y, float z)
+{
+    float l = sqrtf(x * x + y * y + z * z);
+    return p(x / l, y / l, z / l);
+}
+
 /* A player-sized box (OpenMW's base_anim.nif box is about this). */
 static const V3 k_half = { 29.0f, 29.0f, 66.5f };
 
@@ -53,6 +59,33 @@ static void run(Mover *m, float vx, float vy, float seconds)
 {
     for (float t = 0.0f; t < seconds; t += 1.0f / 60.0f)
         mover_step(m, vx, vy, 1.0f / 60.0f, s_tris, s_count);
+}
+
+static void test_ray(void)
+{
+    PhysTri t = { { p(-10, 50, -10), p(10, 50, -10), p(0, 50, 10) } };
+    float d;
+    CHECK(ray_hits_triangle(p(0, 1, 0), &t, &d) && fabsf(d - 50.0f) < 1e-4f);
+    CHECK(!ray_hits_triangle(p(0, -1, 0), &t, &d));           /* behind */
+    CHECK(!ray_hits_triangle(p(1, 0, 0), &t, &d));            /* along */
+    CHECK(!ray_hits_triangle(normalized_p(1, 1, 0), &t, &d)); /* beside */
+    PhysTri back = { { p(-10, 50, -10), p(0, 50, 10), p(10, 50, -10) } };
+    CHECK(ray_hits_triangle(p(0, 1, 0), &back, &d)); /* from the other side too */
+}
+
+static void test_traced_down(void)
+{
+    s_count = 0;
+    floor_at(0, -1000, 1000);
+    floor_at(300, -1000, 1000); /* a floor above: the trace starts under it */
+    Mover m;
+    mover_init(&m, p(0, 0, 120), k_half);
+    CHECK(mover_trace_down(&m, 8192.0f, s_tris, s_count));
+    CHECK(m.on_ground && fabsf(m.feet.z - 1.0f) < 0.01f);
+    s_count = 0;
+    mover_init(&m, p(0, 0, 120), k_half);
+    CHECK(!mover_trace_down(&m, 8192.0f, s_tris, s_count)); /* nothing below */
+    CHECK(!m.on_ground && m.feet.z == 120.0f);
 }
 
 static void test_falls_onto_a_floor(void)
@@ -433,6 +466,8 @@ static void test_jumps(void)
 int main(void)
 {
     test_box_trace();
+    test_ray();
+    test_traced_down();
     test_falls_onto_a_floor();
     test_wall_stops_and_slides();
     test_climbs_stairs();

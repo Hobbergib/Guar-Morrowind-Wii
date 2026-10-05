@@ -23,6 +23,10 @@
 /* Falling this long is logged, with where the ground was lost and what's
  * under that spot (finding holes). A jump lasts about one second. */
 #define FALL_REPORT 2.0f
+/* OpenMW places an actor 20 above where it's put and traces it down up to
+ * a cell's size (World::adjustPosition). */
+#define SETTLE_LIFT  20.0f
+#define SETTLE_DEPTH 8192.0f
 
 static PhysTri s_tris[MAX_TRIS];
 static int s_count;
@@ -36,6 +40,7 @@ static bool s_first_step;  /* logged what's near on the first step after placing
 static guVector s_left;    /* where the feet last stood */
 static int s_left_count;   /* the triangles near then */
 static bool s_full_warned; /* logged that the triangles near didn't all fit */
+static bool s_settle;      /* trace down onto the ground on the next step */
 /* OpenMW's player box (base_anim.nif's "Bounding Box"), until the pack says. */
 static V3 s_half = { 29.0f, 29.0f, 66.5f };
 /* OpenMW's "Always Run": no Run button is mapped on the Wii yet, so it's on
@@ -83,9 +88,12 @@ void player_init(void)
     free(list);
 }
 
-void player_place(const guVector *feet)
+void player_place(const guVector *feet, bool settle)
 {
     s_feet = *feet;
+    s_settle = settle;
+    if (settle)
+        s_feet.z += SETTLE_LIFT;
     s_placed = *feet;
     s_falling = 0.0f;
     s_landed = false;
@@ -175,6 +183,15 @@ bool player_walk(f32 forward, f32 side, f32 yaw, f32 dt, bool jump, guVector *fe
     f32 along = sqrtf(move.x * move.x + move.y * move.y) + sqrtf(in.x * in.x + in.y * in.y);
     f32 fall = fabsf(in.z) * dt + MOVER_GRAVITY * dt * dt;
     f32 rise = (move.z + fmaxf(in.z, 0.0f)) * dt;
+    if (s_settle) {
+        /* Onto the ground first, as OpenMW places actors. */
+        s_settle = false;
+        gather(fmaxf(s_half.x, s_half.y) + GATHER_SLACK, SETTLE_DEPTH + GATHER_SLACK,
+               2.0f * s_half.z + GATHER_SLACK);
+        s_mover.feet.x = s_mover.feet.y = s_mover.feet.z = 0.0f;
+        if (mover_trace_down(&s_mover, SETTLE_DEPTH, s_tris, s_count))
+            s_feet.z += s_mover.feet.z;
+    }
     gather(fmaxf(s_half.x, s_half.y) + along * dt + MOVER_STEP_UP + GATHER_SLACK,
            MOVER_STEP_DOWN + fall + GATHER_SLACK,
            2.0f * s_half.z + MOVER_STEP_UP + fall + rise + GATHER_SLACK);
@@ -209,7 +226,7 @@ bool player_walk(f32 forward, f32 side, f32 yaw, f32 dt, bool jump, guVector *fe
                  "fell %.0f s with nothing to land on, from %.0f %.0f %.0f to %.0f: back where "
                  "placed, flying",
                  (double)FALL_LIMIT, s_placed.x, s_placed.y, s_placed.z, s_feet.z);
-        player_place(&s_placed);
+        player_place(&s_placed, false);
         s_fell_away = true;
     }
     *feet = s_feet;

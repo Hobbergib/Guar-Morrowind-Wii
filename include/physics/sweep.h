@@ -46,4 +46,9 @@ typedef struct Trace {
 /* Moves a box (half sizes half) from center start toward end. */
 void sweep_box(V3 half, V3 start, V3 end, const PhysTri *tris, int count, Trace *out);
 
+/* Whether the line from the origin along dir crosses triangle t (from
+ * either side), and how far along it, in lengths of dir (Moller and
+ * Trumbore's test). For what the player faces. */
+bool ray_hits_triangle(V3 dir, const PhysTri *t, float *distance);
+
 #endif

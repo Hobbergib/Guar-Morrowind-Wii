@@ -46,6 +46,11 @@ void mover_move(Mover *m, V3 movement, float dt, const PhysTri *tris, int count)
 /* mover_move walking at (vx, vy), without jumping. */
 void mover_step(Mover *m, float vx, float vy, float dt, const PhysTri *tris, int count);
 
+/* Puts the body straight down onto what's below, within max_height, as
+ * OpenMW places actors (MovementSolver::traceDown): 1 above it, standing.
+ * False, and left where it is, if there's nothing. */
+bool mover_trace_down(Mover *m, float max_height, const PhysTri *tris, int count);
+
 /* Whether a surface with this (unit, world) normal can be stood on. */
 bool mover_walkable(V3 normal);
 

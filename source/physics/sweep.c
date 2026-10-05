@@ -202,3 +202,27 @@ void sweep_box(V3 half, V3 start, V3 end, const PhysTri *tris, int count, Trace 
     out->normal = best_normal;
     out->point = touch_point(half, out->end, &tris[best]);
 }
+
+bool ray_hits_triangle(V3 dir, const PhysTri *t, float *distance)
+{
+    V3 a = t->v[0];
+    V3 e1 = sub(t->v[1], a), e2 = sub(t->v[2], a);
+    V3 p = cross(dir, e2);
+    float det = dot(e1, p);
+    if (fabsf(det) < 1e-8f)
+        return false; /* along the triangle */
+    float inv = 1.0f / det;
+    V3 s = scale(a, -1.0f);
+    float u = dot(s, p) * inv;
+    if (u < 0.0f || u > 1.0f)
+        return false;
+    V3 q = cross(s, e1);
+    float v = dot(dir, q) * inv;
+    if (v < 0.0f || u + v > 1.0f)
+        return false;
+    float d = dot(e2, q) * inv;
+    if (d < 0.0f)
+        return false;
+    *distance = d;
+    return true;
+}

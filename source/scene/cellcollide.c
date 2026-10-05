@@ -174,3 +174,62 @@ int cell_log_below(const Cell *c, f32 x, f32 y, f32 z)
     }
     return found;
 }
+
+bool cell_ray(const Cell *c, const f32 from[3], const f32 dir[3], f32 max, f32 *distance,
+              u32 *ref_out)
+{
+    /* Along the line a slice at a time (the tree is searched by a ball). */
+    static PhysTri tris[256];
+    const f32 slice = 32.0f;
+    if (!c->header)
+        return false;
+    f32 best = max;
+    bool hit = false;
+    V3 ray = { dir[0], dir[1], dir[2] };
+    for (int i = 0; i < c->model_count; i++) {
+        const Model *model = assets_model(c->model_ids[i]);
+        ModelCollision mc;
+        if (!model || !model_collision(model, &mc))
+            continue;
+        const GclModel *gm = &c->model_table[i];
+        for (u32 r = gm->first_ref; r < gm->first_ref + gm->ref_count; r++) {
+            if (c->ref_hidden[r] || (c->ref_ids[r].flags & GCL_REF_NO_COLLISION))
+                continue;
+            const GclRef *ref = &c->refs[r];
+            const f32(*m)[4] = ref->matrix;
+            f32 s = sqrtf(m[0][0] * m[0][0] + m[1][0] * m[1][0] + m[2][0] * m[2][0]);
+            const f32 *sc = mc.sphere_center;
+            f32 to[3], along = 0.0f;
+            for (int k = 0; k < 3; k++) {
+                to[k] = m[k][0] * sc[0] + m[k][1] * sc[1] + m[k][2] * sc[2] + m[k][3] - from[k];
+                along += to[k] * dir[k];
+            }
+            along = fmaxf(0.0f, fminf(along, best));
+            f32 miss2 = 0.0f;
+            for (int k = 0; k < 3; k++) {
+                f32 off = to[k] - dir[k] * along;
+                miss2 += off * off;
+            }
+            f32 reach = mc.sphere_radius * s;
+            if (miss2 > reach * reach)
+                continue;
+            for (f32 at = 0.0f; at < best; at += slice) {
+                f32 center[3];
+                for (int k = 0; k < 3; k++)
+                    center[k] = from[k] + dir[k] * (at + slice * 0.5f);
+                int n = collect_ref(ref, &mc, center, slice * 0.5f + 1.0f, from, tris, 256);
+                for (int t = 0; t < n; t++) {
+                    f32 d;
+                    if (ray_hits_triangle(ray, &tris[t], &d) && d < best) {
+                        best = d;
+                        *ref_out = r;
+                        hit = true;
+                    }
+                }
+            }
+        }
+    }
+    if (hit)
+        *distance = best;
+    return hit;
+}

@@ -65,6 +65,26 @@ bool cell_load(Cell *c, const char *pack_name, Arena *arena)
             return fail(pack_name, "damaged (a light has no valid slot)");
         }
     }
+    if (h->doors_offset) {
+        u32 count = 0;
+        if (in_file(c, h->doors_offset, 8) && !(h->doors_offset & 3))
+            count = *(const u32 *)(c->file + h->doors_offset);
+        if (!count || count > c->file_size / (u32)sizeof(GclDoor) ||
+            !in_file(c, h->doors_offset + 8, count * (u32)sizeof(GclDoor))) {
+            c->header = NULL;
+            return fail(pack_name, "damaged (the doors' table is outside the file)");
+        }
+        c->doors = (const GclDoor *)(c->file + h->doors_offset + 8);
+        c->door_count = count;
+        for (u32 i = 0; i < count; i++) {
+            const GclDoor *d = &c->doors[i];
+            if (d->ref >= c->ref_count || !cell_string(c, d->interior) ||
+                !cell_string(c, d->name) || !cell_string(c, d->label)) {
+                c->header = NULL;
+                return fail(pack_name, "damaged (a door's entry)");
+            }
+        }
+    }
 
     /* The asset cache reads the models in pack order (scene/assets.h). */
     for (int i = 0; i < c->model_count; i++) {
@@ -84,6 +104,21 @@ bool cell_load(Cell *c, const char *pack_name, Arena *arena)
             c->max_radius = c->refs[r].radius;
     c->checksum = checksum_add(CHECKSUM_START, c->file, c->file_size);
     return true;
+}
+
+const char *cell_string(const Cell *c, u32 offset)
+{
+    if (offset >= c->file_size || !memchr(c->file + offset, '\0', c->file_size - offset))
+        return NULL;
+    return (const char *)c->file + offset;
+}
+
+const GclDoor *cell_door(const Cell *c, u32 ref)
+{
+    for (u32 i = 0; i < c->door_count; i++)
+        if (c->doors[i].ref == ref)
+            return &c->doors[i];
+    return NULL;
 }
 
 bool cell_assets_complete(const Cell *c)

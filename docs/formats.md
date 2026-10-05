@@ -138,12 +138,12 @@ Written by `guarconv pack build` (`tools/converter/cells.py`); read by `scene/ce
 | 36 | 4 | Fog density, f32 |
 | 40 | 12 | Bounds of all the objects' spheres: minimum x, y, z (f32) |
 | 52 | 12 | Maximum x, y, z |
-| 64 | 12 | Start position (f32): where a door into this interior puts the player (their feet), else the middle of the bounds |
+| 64 | 12 | Start position (f32): where OpenMW puts the player going to this interior (their feet; flag 2), else the middle of the bounds |
 | 76 | 4 | Start direction: rotation about Z in radians (0 faces +Y, clockwise) |
 | 80 | 4 | Number of lights |
 | 84 | 4 | Lights' offset |
 | 88 | 4 | Identities' offset (one per placed object, after the lights) |
-| 92 | 4 | Reserved, zero |
+| 92 | 4 | Doors' offset (after the identities), or 0: no door here leads anywhere |
 
 ### Model table (16 bytes per model)
 
@@ -183,6 +183,21 @@ One per placed object, in the same order: who the object is, for the world state
 | 0 | 4 | Its number in the content file that created it (the low 24 bits of `FRMR`) |
 | 4 | 2 | That file's place in the load order: the `content:` lines of `pack/info.txt`, from 0. A plugin that changes a master's object keeps the master's file and number |
 | 6 | 2 | Flags: 1 an actor (turns about Z only), 2 no collision (an item that can be picked up: OpenMW gives them none) |
+
+### Doors
+
+The placed doors that lead somewhere (teleport doors, with `DODT`): a u32 count and a reserved u32, then 44 bytes for each, then their strings (NUL-terminated, the game's bytes: Windows-1252).
+
+| Offset | Size | Field |
+|---|---|---|
+| 0 | 4 | The door: an index into the placed objects |
+| 4 | 12 | Where it puts the player (their feet), f32, as `DODT` has it |
+| 16 | 12 | The player's rotation there: about X, Y, Z in radians, as `DODT` has it (the engine uses Z) |
+| 28 | 2 | Flags: 1 it leads outside (the exterior cell is the one the position is in), 2 locked |
+| 30 | 2 | Lock level (`FLTV`; 65535 when only a key opens it, as OpenMW reads a key without a level) |
+| 32 | 4 | Offset of the destination interior's name (as `coc` takes it; empty outside) |
+| 36 | 4 | Offset of the door's name (`FNAM`) |
+| 40 | 4 | Offset of the destination's name to show, as OpenMW's `World::getCellName`: an interior's name, an exterior's own name, else its region's, else `sDefaultCellname` |
 
 **`pack/cells.txt`** lists the cells: one per line, `int` or `ext`, a tab, the pack name, a tab, and the cell's name (interiors, as the console's `coc` takes it) or `x,y`. Names keep the game's bytes (Windows-1252).
 

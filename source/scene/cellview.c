@@ -16,6 +16,8 @@
 #include "scene/cell.h"
 #include "scene/cellpick.h"
 #include "scene/cellview.h"
+#include "scene/facing.h"
+#include "scene/gcl.h"
 #include "scene/headbob.h"
 #include "scene/model.h"
 #include "scene/player.h"
@@ -127,6 +129,18 @@ static bool s_walking = true;  /* false: flying through everything (tcl) */
 static bool s_head_bobbing = true;
 static f32 s_bob_step = 90.0f, s_bob_height = 3.0f, s_bob_roll = 0.2f;
 static HeadBob s_bob;
+/* A door's destination to stand at once the cell is in, instead of the
+ * cell's start (or the middle of an exterior). */
+static bool s_have_dest;
+static guVector s_dest; /* the feet there */
+static f32 s_dest_yaw;
+/* The door the view faces, for the prompt (copied: its cell may go). */
+static bool s_facing_door;
+static char s_door_name[64], s_door_label[96];
+static bool s_door_locked;
+/* A short message in the middle of the screen ("Locked"). */
+static char s_message[96];
+static f32 s_message_time;
 
 static guVector s_eye;
 static f32 s_yaw, s_pitch;
@@ -138,9 +152,11 @@ static void cmd_coe(int argc, char **argv);
 static void cmd_cells(int argc, char **argv);
 static void cmd_tcl(int argc, char **argv);
 static void cmd_below(int argc, char **argv);
+static void forward_vector(guVector *forward, f32 yaw, f32 pitch);
 
 static void go_interior(const char *pack_name, const char *label)
 {
+    s_have_dest = false;
     s_mode = MODE_INTERIOR;
     snprintf(s_interior, sizeof s_interior, "%s", pack_name);
     snprintf(s_label, sizeof s_label, "%s", label);
@@ -151,6 +167,7 @@ static void go_interior(const char *pack_name, const char *label)
 
 static void go_exterior(int x, int y)
 {
+    s_have_dest = false;
     if (s_mode != MODE_EXTERIOR)
         cellslots_unload_all();
     s_mode = MODE_EXTERIOR;
@@ -566,10 +583,10 @@ static void stream_exteriors(void)
 
 /* Stands the walking player under the camera (just above the ground it
  * was placed on, so they settle onto it). */
-static void place_player(void)
+static void place_player(bool settle)
 {
-    guVector feet = { s_eye.x, s_eye.y, s_eye.z - EYE_HEIGHT + 1.0f };
-    player_place(&feet);
+    guVector feet = { s_eye.x, s_eye.y, s_eye.z - EYE_HEIGHT + (settle ? 0.0f : 1.0f) };
+    player_place(&feet, settle);
 }
 
 static void place_camera(void)
@@ -578,23 +595,109 @@ static void place_camera(void)
         CellSlot *in = shown_interior();
         if (!in)
             return;
-        if (in->cell_ok) {
+        if (s_have_dest) {
+            s_eye = s_dest;
+            s_yaw = s_dest_yaw;
+            s_pitch = 0.0f;
+            s_eye.z += EYE_HEIGHT;
+        } else if (in->cell_ok) {
             cell_start(&in->cell, &s_eye, &s_yaw);
             s_pitch = 0.0f;
             s_eye.z += EYE_HEIGHT;
         }
         s_place_camera = false;
-        place_player();
+        s_have_dest = false;
+        place_player(true);
         return;
     }
     CellSlot *center = cellslots_find_exterior(s_center_x, s_center_y);
     if (!s_center_known || !center || center->state != SLOT_SHOWN)
         return;
     f32 ground;
-    if (center->terrain_ok && terrain_height(&center->terrain, s_eye.x, s_eye.y, &ground))
+    bool on_land =
+        center->terrain_ok && terrain_height(&center->terrain, s_eye.x, s_eye.y, &ground);
+    if (s_have_dest) {
+        /* OpenMW: no lower than the land, then traced down (place_player). */
+        if (on_land && s_eye.z - EYE_HEIGHT < ground)
+            s_eye.z = ground + EYE_HEIGHT;
+    } else if (on_land) {
         s_eye.z = ground + EYE_HEIGHT;
+    }
     s_place_camera = false;
-    place_player();
+    s_have_dest = false;
+    place_player(true);
+}
+
+static void show_message(const char *text)
+{
+    snprintf(s_message, sizeof s_message, "%s", text);
+    s_message_time = 2.0f;
+}
+
+/* Goes through a door, as OpenMW's ActionTeleport: to its destination
+ * cell, standing where it says, facing its way. */
+static void use_door(const Cell *c, const GclDoor *door)
+{
+    if (door->flags & GCL_DOOR_LOCKED) {
+        show_message("Locked"); /* OpenMW plays the locked sound; no keys or picks yet */
+        return;
+    }
+    /* Copied first: going elsewhere unloads this cell. */
+    guVector dest = { door->position[0], door->position[1], door->position[2] };
+    f32 yaw = door->rotation[2];
+    char interior[128], label[128];
+    snprintf(interior, sizeof interior, "%s", cell_string(c, door->interior));
+    snprintf(label, sizeof label, "%s", cell_string(c, door->label));
+    log_info("door", "to %s, at %.0f %.0f %.0f", label, dest.x, dest.y, dest.z);
+    if (door->flags & GCL_DOOR_EXTERIOR) {
+        go_exterior((int)floorf(dest.x / CELL_SIZE), (int)floorf(dest.y / CELL_SIZE));
+        s_eye = dest;
+        s_eye.z += EYE_HEIGHT;
+        s_yaw = yaw;
+        s_last_eye = s_eye;
+    } else {
+        char pack_name[256], found[128];
+        if (!find_interior(interior, pack_name, sizeof pack_name, found, sizeof found)) {
+            show_message("That place isn't in the pack");
+            log_warn("door", "%s isn't in pack/cells.txt", interior);
+            return;
+        }
+        if (s_mode == MODE_INTERIOR && strcmp(pack_name, s_interior) == 0 && shown_interior()) {
+            /* Within the same cell: only moved. */
+            s_eye = dest;
+            s_eye.z += EYE_HEIGHT;
+            s_yaw = yaw;
+            s_pitch = 0.0f;
+            place_player(true);
+            return;
+        }
+        go_interior(pack_name, found);
+    }
+    s_have_dest = true;
+    s_dest = dest;
+    s_dest_yaw = yaw;
+}
+
+/* What the view faces, for the prompt; A uses a door. */
+static void update_facing(void)
+{
+    s_facing_door = false;
+    if (!s_walking || console_is_open())
+        return;
+    guVector forward;
+    forward_vector(&forward, s_yaw, s_pitch);
+    Faced f;
+    if (!facing_find(&s_eye, &forward, FACING_REACH, &f))
+        return;
+    const GclDoor *door = cell_door(&f.slot->cell, f.ref);
+    if (!door)
+        return;
+    s_facing_door = true;
+    snprintf(s_door_name, sizeof s_door_name, "%s", cell_string(&f.slot->cell, door->name));
+    snprintf(s_door_label, sizeof s_door_label, "%s", cell_string(&f.slot->cell, door->label));
+    s_door_locked = door->flags & GCL_DOOR_LOCKED;
+    if (input_pressed(ACTION_ACTIVATE))
+        use_door(&f.slot->cell, door);
 }
 
 static void cmd_tcl(int argc, char **argv)
@@ -603,7 +706,7 @@ static void cmd_tcl(int argc, char **argv)
     (void)argv;
     s_walking = !s_walking;
     if (s_walking)
-        place_player();
+        place_player(false);
     console_print(s_walking ? "Collision on: walking" : "Collision off: flying");
 }
 
@@ -698,6 +801,8 @@ void cellview_update(void)
     if (s_place_camera)
         place_camera();
     f32 dt = video_frame_seconds();
+    s_message_time = fmaxf(0.0f, s_message_time - dt);
+    s_facing_door = false;
     update_short_view(dt);
     if (s_mode == MODE_NONE || s_hold_camera)
         return;
@@ -729,6 +834,7 @@ void cellview_update(void)
             s_walking = false;
             console_print("Fell with nothing to land on: back where you were, flying (tcl walks)");
         }
+        update_facing();
         return;
     }
     headbob_update(&s_bob, 0.0f, false, s_head_bobbing, dt, s_bob_step, s_bob_height, s_bob_roll);
@@ -784,8 +890,8 @@ static void view_matrix(Mtx view, const guVector *eye, const guVector *forward, 
 
 void cellview_draw_3d(void)
 {
-    if (s_mode == MODE_NONE)
-        return;
+    if (s_mode == MODE_NONE || s_place_camera)
+        return; /* loading: the loading screen (cellview_draw_2d) */
     guVector forward;
     forward_vector(&forward, s_yaw, s_pitch);
     Mtx view;
@@ -963,6 +1069,47 @@ static void draw_slot_map(f32 left, f32 top)
                      cellslots_load_ms());
 }
 
+/* Text centered across the screen at y. */
+static void draw_centered(f32 y, int scale, GXColor color, const char *text)
+{
+    f32 middle = (draw2d_left() + draw2d_right()) * 0.5f;
+    debugtext_draw(middle - (f32)strlen(text) * 4.0f * (f32)scale, y, scale, color, text);
+}
+
+/* While a cell loads (going through a door, coc, coe): a plain screen with
+ * where to and how far along, instead of a half-loaded world. */
+static void draw_loading_screen(void)
+{
+    f32 left = draw2d_left(), right = draw2d_right();
+    draw2d_rect(left, 0.0f, right - left, UI_HEIGHT, (GXColor){ 0, 0, 0, 255 });
+    char line[160];
+    snprintf(line, sizeof line, "Loading %s", s_label);
+    draw_centered(UI_HEIGHT * 0.5f - 24.0f, 2, k_text, line);
+    int pending = cellslots_pending();
+    if (pending)
+        snprintf(line, sizeof line, "%d %s to go", pending, pending == 1 ? "cell" : "cells");
+    else
+        snprintf(line, sizeof line, "Models and textures");
+    draw_centered(UI_HEIGHT * 0.5f + 4.0f, 1, k_text_dim, line);
+}
+
+/* A dot where the view points, what it faces, and the last message. */
+static void draw_facing(void)
+{
+    if (s_walking) {
+        f32 middle = (draw2d_left() + draw2d_right()) * 0.5f;
+        draw2d_rect(middle - 1.0f, UI_HEIGHT * 0.5f - 1.0f, 2.0f, 2.0f, k_text);
+    }
+    if (s_facing_door) {
+        char line[160];
+        draw_centered(UI_HEIGHT * 0.5f + 16.0f, 2, k_text, s_door_name[0] ? s_door_name : "Door");
+        snprintf(line, sizeof line, "to %s%s", s_door_label, s_door_locked ? " (locked)" : "");
+        draw_centered(UI_HEIGHT * 0.5f + 36.0f, 1, k_text, line);
+    }
+    if (s_message_time > 0.0f)
+        draw_centered(UI_HEIGHT * 0.5f - 48.0f, 2, k_warn, s_message);
+}
+
 void cellview_draw_2d(f32 x, f32 y)
 {
     if (!s_has_cells) {
@@ -971,6 +1118,11 @@ void cellview_draw_2d(f32 x, f32 y)
                        "Build the pack again with guarconv pack build and copy it to guar/data");
         return;
     }
+    if (s_place_camera && s_mode != MODE_NONE) {
+        draw_loading_screen();
+        return;
+    }
+    draw_facing();
     if (s_mode == MODE_EXTERIOR)
         debugtext_printf(x, y, 2, k_text, "%s, facing %s", s_label, compass());
     else
@@ -1013,7 +1165,7 @@ void cellview_draw_2d(f32 x, f32 y)
                      "At %.0f %.0f %.0f, facing %.0f degrees, seeing %.0f", s_eye.x, s_eye.y,
                      s_eye.z, heading_degrees(), view_distance());
     debugtext_draw(x, y + 70.0f, 1, k_text_dim,
-                   "Move: stick or D-pad   Look: C-stick or point at the edges");
+                   "Move: stick or D-pad   Look: C-stick or point at the edges   Use: A");
     if (s_walking)
         debugtext_printf(x, y + 82.0f, 1, k_text_dim,
                          "Walking%s (%d triangles near)   Jump: Y, C or X   Console: coc, coe, "
