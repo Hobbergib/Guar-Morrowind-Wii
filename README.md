@@ -236,7 +236,7 @@ After a run, `make sdlog` shows the log from the card (`guar/logs/guar.log`).
 
 ### Debug console (USB keyboard)
 
-Plug a USB keyboard into the back of the Wii and press **`** (the key left of 1) or **F1** to open the console. **Esc** closes it. Its text is Go Mono, a free monospace font, anti-aliased (smoother on a TV than the overlay's pixel font; `tools/make_consolefont.py` bakes it, license in [docs/licenses/GoFont.txt](docs/licenses/GoFont.txt)).
+Plug a USB keyboard into the back of the Wii and press **`** (the key left of 1) or **F1** to open the console. **Esc** closes it. Its text is Go Mono Bold, a free monospace font, anti-aliased (smoother on a TV than the overlay's pixel font; `tools/make_consolefont.py` bakes it, license in [docs/licenses/GoFont.txt](docs/licenses/GoFont.txt)).
 
 | Command | What it does |
 |---|---|

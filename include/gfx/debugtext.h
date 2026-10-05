@@ -2,7 +2,7 @@
  * debugtext.h - simple text for debug overlays and test screens.
  *
  * Uses a built-in 8x8 pixel font (see debugfont.c) covering printable ASCII,
- * and for the console Go Mono, anti-aliased (consolefont.c).
+ * and for the console Go Mono Bold, anti-aliased (consolefont.c).
  * This is for developers, not for the game's own UI, which will use proper
  * fonts rendered by the converter.
  */
@@ -31,7 +31,7 @@ void debugtext_init(void);
  */
 void debugtext_draw(f32 x, f32 y, int scale, GXColor color, const char *text);
 
-/* The console's text: Go Mono, anti-aliased, 8 pixels a character across
+/* The console's text: Go Mono Bold, anti-aliased, 8 pixels a character across
  * and 13 a line (DEBUGTEXT_CONSOLE_LINE). Same shadow, same cost. */
 #define DEBUGTEXT_CONSOLE_LINE 13
 void debugtext_draw_console(f32 x, f32 y, GXColor color, const char *text);

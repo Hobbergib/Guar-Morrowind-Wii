@@ -1,4 +1,4 @@
-Go Mono (the console's font, baked into source/gfx/consolefont.c by tools/make_consolefont.py) is part of the Go fonts, https://go.dev/blog/go-fonts, under this license:
+Go Mono Bold (the console's font, baked into source/gfx/consolefont.c by tools/make_consolefont.py) is part of the Go fonts, https://go.dev/blog/go-fonts, under this license:
 
 Copyright 2009 The Go Authors.
 

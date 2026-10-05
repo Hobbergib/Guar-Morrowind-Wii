@@ -1,15 +1,18 @@
 """Bakes the console's font texture: source/gfx/consolefont.c.
 
-Go Mono (the Go project's monospace font, BSD-licensed: docs/licenses/
+Go Mono Bold (the Go project's monospace font, BSD-licensed: docs/licenses/
 GoFont.txt) rendered anti-aliased at 12 pixels into 8 x 16 cells, printable
 ASCII, with a shadow one texel right and down, as GX's IA4 texture (4-bit
 intensity and alpha, tiled in 8 x 4 blocks), 128 x 128 texels. The engine
 uses the bytes as they are (gfx/debugtext.c).
 
-Needs Pillow. The font isn't in the repository; get it from
-https://raw.githubusercontent.com/golang/image/master/font/gofont/ttfs/Go-Mono.ttf
+Bold, because the regular weight's one-pixel strokes broke up on a TV
+(interlaced, through an analog-to-HDMI adapter).
 
-    python3 tools/make_consolefont.py Go-Mono.ttf
+Needs Pillow. The font isn't in the repository; get it from
+https://raw.githubusercontent.com/golang/image/master/font/gofont/ttfs/Go-Mono-Bold.ttf
+
+    python3 tools/make_consolefont.py Go-Mono-Bold.ttf
 """
 
 import sys
@@ -68,7 +71,7 @@ def main() -> int:
     lines = [
         "/*",
         " * consolefont.c - the console's font texture, made by",
-        " * tools/make_consolefont.py: Go Mono (BSD-licensed, see",
+        " * tools/make_consolefont.py: Go Mono Bold (BSD-licensed, see",
         " * docs/licenses/GoFont.txt) at 12 pixels in 8 x 16 cells, printable",
         " * ASCII, with a shadow, as a 128 x 128 IA4 texture. Don't edit by hand.",
         " */",
