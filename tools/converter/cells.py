@@ -51,17 +51,33 @@ GCL_LIGHT = struct.Struct(">3ff3f4BHBx12x")
 # file that created it, that file's place in the load order, and flags: 8 bytes
 GCL_REF_ID = struct.Struct(">IHH")
 REF_ID_ACTOR = 0x0001  # turns about Z only (creatures, NPCs)
+REF_ID_NO_COLLISION = 0x0002  # nothing collides with it (items, as in OpenMW)
 NO_LIGHT = 0xFFFF
 
 CELL_FLAG_INTERIOR = 0x01
 CELL_FLAG_WATER = 0x02
 CELL_FLAG_QUASI_EXTERIOR = 0x80
 GCL_FLAG_INTERIOR = 0x0001
-GCL_FLAG_HAS_ENTRANCE = 0x0002  # the start position is a door's destination
+GCL_FLAG_HAS_ENTRANCE = 0x0002  # the start is where OpenMW puts the player (interior_position)
 GCL_FLAG_HAS_LIGHTING = 0x0004  # the cell has its own ambient and sunlight (AMBI)
 GCL_FLAG_SNOWY = 0x0008  # an exterior whose region's weather has snow or blizzards
 
 ACTOR_TYPES = {"CREA", "NPC_"}
+# Objects that can be picked up: OpenMW gives them no collision (their
+# classes don't insert them into its physics; lights and containers do).
+ITEM_TYPES = {
+    "ALCH",
+    "APPA",
+    "ARMO",
+    "BOOK",
+    "CLOT",
+    "INGR",
+    "LOCK",
+    "MISC",
+    "PROB",
+    "REPA",
+    "WEAP",
+}
 # Placed objects OpenMW leaves out of the scene (Misc::ResourceHelpers::
 # isHiddenMarker): markers for scripts and the editor, with a visible model
 # (the green box with a "P" is the prison marker).
@@ -89,6 +105,7 @@ class Placed:
     radius: float
     ref_id: tuple[int, int] = (0, 0)  # (load order index of its creating file, number in it)
     actor: bool = False
+    item: bool = False  # can be picked up: no collision (ITEM_TYPES)
     lights: list[int] = field(default_factory=list)  # indices into the cell's lights
     slots: tuple[int, ...] = (NO_LIGHT,) * 8  # the light in each GX slot
 
@@ -112,6 +129,7 @@ class CellFile:
     models: dict[str, list[Placed]] = field(default_factory=dict)
     lights: list[Light] = field(default_factory=list)
     skipped: int = 0  # placed objects whose models aren't in the pack
+    start_found: str = ""  # how an interior's start was found (interior_position)
     data: bytes = b""
 
 
@@ -167,30 +185,94 @@ def _brighten(ambient: tuple[int, int, int, int]) -> tuple[int, int, int, int]:
     return (*(min(255, round(c * 255)) for c in (r, g, b)), 255)
 
 
-def entrances(world) -> dict[str, tuple]:
-    """Interior name (lowercase) -> (position, z rotation) where a door
-    into it puts the player: the first door found, in load order."""
-    found: dict[str, tuple] = {}
-    for cell in world.cells.values():
-        for ref in cell.refs.values():
-            dest = next((s for s in ref.subrecords if s.tag == "DODT"), None)
-            name = next((s.zstring() for s in ref.subrecords if s.tag == "DNAM"), None)
-            if dest is None or not name or len(dest.data) < 24:
+CELL_SIZE = 8192.0  # an exterior cell's side, in units
+
+
+def _ref_object(ref) -> str:
+    return next((s.zstring() for s in ref.subrecords if s.tag == "NAME"), "").lower()
+
+
+def _door_destination(ref):
+    """Where a teleport door leads: (cell key, position, z rotation), or None.
+    The cell is DNAM's interior, or else the exterior the position is in."""
+    dest = next((s for s in ref.subrecords if s.tag == "DODT"), None)
+    if dest is None or len(dest.data) < 24:
+        return None
+    pos_rot = struct.unpack_from("<6f", dest.data)
+    name = next((s.zstring() for s in ref.subrecords if s.tag == "DNAM"), "")
+    if name:
+        key = ("CELL", "int", name.lower())
+    else:
+        key = (
+            "CELL",
+            "ext",
+            math.floor(pos_rot[0] / CELL_SIZE),
+            math.floor(pos_rot[1] / CELL_SIZE),
+        )
+    return key, pos_rot[:3], pos_rot[5]
+
+
+def object_kinds(world) -> dict[str, str]:
+    """Object ID (lowercase) -> its record type ("DOOR", "STAT", ...)."""
+    return {
+        key[1]: key[0]
+        for key in world.records
+        if len(key) == 2 and isinstance(key[1], str) and len(key[0]) == 4
+    }
+
+
+def interior_position(world, name: str, kinds: dict[str, str]):
+    """Where OpenMW puts the player going to an interior by name (coc, and a
+    new game's start): World::findInteriorPosition. The cell's teleport
+    doors are sorted by object ID, then by where they lead; for the first
+    whose destination cell has a door leading back into this one, that
+    door's destination (any door into this cell, not just the one that
+    pairs with it). Failing that, the cell's first static. Returns
+    ((x, y, z), z rotation, how it was found), or None."""
+    want = ("CELL", "int", name.lower())
+    cell = world.cells.get(want)
+    if cell is None:
+        return None
+    live = [r for r in cell.refs.values() if not any(s.tag == "DELE" for s in r.subrecords)]
+    doors = []
+    for ref in live:
+        obj = _ref_object(ref)
+        dest = _door_destination(ref) if kinds.get(obj) == "DOOR" else None
+        if dest is not None:
+            doors.append((obj, tuple(str(k) for k in dest[0]), dest[0]))
+    doors.sort(key=lambda d: (d[0], d[1]))
+    for obj, _label, source_key in doors:
+        source = world.cells.get(source_key)
+        if source is None:
+            continue
+        for ref in source.refs.values():
+            if any(s.tag == "DELE" for s in ref.subrecords):
                 continue
-            pos_rot = struct.unpack_from("<6f", dest.data)
-            found.setdefault(name.lower(), (pos_rot[:3], pos_rot[5]))
-    return found
+            back = _ref_object(ref)
+            dest = _door_destination(ref) if kinds.get(back) == "DOOR" else None
+            if dest is not None and dest[0] == want:
+                where = (
+                    source_key[2] if source_key[1] == "int" else f"{source_key[2]},{source_key[3]}"
+                )
+                return dest[1], dest[2], f"door {back} in {where} (found by door {obj})"
+    for ref in live:
+        obj = _ref_object(ref)
+        data = next((s.data for s in ref.subrecords if s.tag == "DATA" and len(s.data) >= 24), None)
+        if kinds.get(obj) == "STAT" and data is not None:
+            pos_rot = struct.unpack_from("<6f", data)
+            return pos_rot[:3], pos_rot[5], f"no door leads in: the first static, {obj}"
+    return None
 
 
-def object_models(world) -> dict[str, tuple[str, bool]]:
-    """Object ID (lowercase) -> (its model's pack name, whether it's an actor)."""
+def object_models(world) -> dict[str, tuple[str, str]]:
+    """Object ID (lowercase) -> (its model's pack name, its record type)."""
     out = {}
     for key, (rec, _source) in world.records.items():
         if len(key) != 2 or not isinstance(key[1], str):
             continue
         model = rec.string("MODL")
         if model:
-            out[key[1]] = (model_pack_name(model), key[0] in ACTOR_TYPES)
+            out[key[1]] = (model_pack_name(model), key[0])
     return out
 
 
@@ -336,7 +418,7 @@ def build_cells(
     fallback = fallback if fallback is not None else DEFAULTS
     objects = object_models(world)
     light_ids = light_objects(world)
-    doors = entrances(world)
+    kinds = object_kinds(world)
     snowy = snowy_regions(world)
     out = []
     for cell in world.cells.values():
@@ -380,7 +462,8 @@ def build_cells(
                     )
             if obj not in objects:
                 continue  # a light without a model
-            model, actor = objects[obj]
+            model, kind = objects[obj]
+            actor = kind in ACTOR_TYPES
             if model not in bounds:
                 cf.skipped += 1
                 continue
@@ -388,13 +471,14 @@ def build_cells(
             placed = place(pos_rot[:3], pos_rot[3:], scale, actor, center, radius)
             placed.ref_id = ref_id
             placed.actor = actor
+            placed.item = kind in ITEM_TYPES
             cf.models.setdefault(model, []).append(placed)
         assign_lights(cf)
         region = (cell.header.string("RGNN") or "").lower()
         cf.snowy = not interior and region in snowy
-        cf.data = write_gcl(
-            cell.header, cf, doors.get(name.lower()) if interior else None, snowy=cf.snowy
-        )
+        entrance = interior_position(world, name, kinds) if interior else None
+        cf.start_found = entrance[2] if entrance else ""
+        cf.data = write_gcl(cell.header, cf, entrance[:2] if entrance else None, snowy=cf.snowy)
         out.append(cf)
     return out
 
@@ -447,7 +531,8 @@ def write_gcl(header, cf: CellFile, entrance, snowy: bool = False) -> bytes:
         )
     ids_offset = GCL_HEADER.size + len(body)
     for p in refs:
-        body += GCL_REF_ID.pack(p.ref_id[1], p.ref_id[0], REF_ID_ACTOR if p.actor else 0)
+        ref_flags = (REF_ID_ACTOR if p.actor else 0) | (REF_ID_NO_COLLISION if p.item else 0)
+        body += GCL_REF_ID.pack(p.ref_id[1], p.ref_id[0], ref_flags)
 
     head = GCL_HEADER.pack(
         GCL_MAGIC,

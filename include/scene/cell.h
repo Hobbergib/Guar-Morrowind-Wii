@@ -171,6 +171,11 @@ bool cell_pick(const Cell *cell, const guVector *eye, const guVector *dir, f32 *
 int cell_collect_collision(const Cell *cell, const f32 lo[3], const f32 hi[3], const f32 origin[3],
                            PhysTri *out, int max);
 
+/* For finding holes in the floor: logs each triangle of the cell's placed
+ * objects' collision right under (x, y), from z + 16 down to 2048 below,
+ * with its model and height. Returns how many. scene/cellcollide.c. */
+int cell_log_below(const Cell *cell, f32 x, f32 y, f32 z);
+
 /* Draws the queued blended objects of every cell, farthest first (by their
  * bounding spheres' centers). Up to 2048 a frame (.bss, 32 KB). */
 void cell_draw_blended(Mtx view, CellDrawStats *stats);

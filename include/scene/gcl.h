@@ -53,10 +53,11 @@ struct GclRef {
 struct GclRefId {
     u32 number; /* in the content file that created it */
     u16 file;   /* that file's place in the load order */
-    u16 flags;  /* GCL_REF_ACTOR */
+    u16 flags;  /* GCL_REF_ACTOR, GCL_REF_NO_COLLISION */
 };
 
-#define GCL_REF_ACTOR 0x0001 /* turns about Z only (creatures, NPCs) */
+#define GCL_REF_ACTOR        0x0001 /* turns about Z only (creatures, NPCs) */
+#define GCL_REF_NO_COLLISION 0x0002 /* nothing collides with it: items, as in OpenMW */
 
 struct GclLight {
     f32 position[3];

@@ -127,11 +127,15 @@ Finding the way outside: the cell page's title shows the cell and which way you 
 
 ## Walking and flying
 
-The cell page walks: the stick (or D-pad) moves, and the C-stick or the pointer looks. As in OpenMW, you run or walk by a switch (`input.always_run`, on; `set input.always_run 0` walks) and the stick's push sets the speed. `tcl` in the console turns collision off to fly (R/L or 2/1 up and down, hold A for speed) and on again to walk. After `coe` or `coc` you stand once the cell has loaded. The line under the stats says "Walking" (or "falling") and how many triangles are near you.
+The cell page walks: the stick (or D-pad) moves, and the C-stick or the pointer looks. As in OpenMW, you run or walk by a switch (`input.always_run`, on; `set input.always_run 0` walks) and the stick's push sets the speed. Jump with Y on the GameCube controller, C on the Nunchuk, or X on the Classic Controller. The view bobs a little with each step, as OpenMW's head bobbing (`set camera.head_bobbing 0` turns it off; `camera.head_bobbing_height`, `_step`, and `_roll` tune it). `tcl` in the console turns collision off to fly (R/L or 2/1 up and down, hold A for speed) and on again to walk. After `coe` or `coc` you stand once the cell has loaded. The line under the stats says "Walking" (or "falling") and how many triangles are near you.
+
+**A hole in the floor:** if you fall through somewhere, fly back with `tcl` to just above the spot and type `below` in the console. The log (`make sdlog`) then lists what collides under you: the land's height, and each object's triangles with its model and height. Falling for 2 seconds logs the same for where you last stood.
 
 ## What a cell collides with
 
 `python3 tools/converter/guarconv.py pack collision converted/data/guar.pak "Census and Excise"` lists a cell's models with their collision triangles (or why they have none) and the objects near where the cell starts, from the pack alone. For an exterior: `... guar.pak -- -2,-9`.
+
+`python3 tools/converter/guarconv.py data start "Census and Excise"` says where an interior starts (a new game, `coc`) as OpenMW finds it, which door that comes from, and every door leading in and out. It reads the game's files, like `data uses`.
 
 ## Changing objects (world state)
 

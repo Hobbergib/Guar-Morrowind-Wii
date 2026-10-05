@@ -47,6 +47,7 @@ from collision import (  # noqa: E402
     actor_box,
     actors_list,
     attach_collision,
+    movement_gmsts,
 )
 from esm import (  # noqa: E402
     ContentFile,
@@ -393,6 +394,51 @@ def cmd_data_uses(args: argparse.Namespace) -> int:
         print(f"  {count:>3}  {label:<48} {command}")
     if len(places) > args.limit:
         print(f"  ...and {len(places) - args.limit} more cells")
+    return 0
+
+
+def cmd_data_start(args: argparse.Namespace) -> int:
+    """Where an interior starts (a new game, coc, the Wii's cell page), as
+    OpenMW finds it, and every door leading in and out, to see why."""
+    resolved = resolve_game(args)
+    world = merge([ContentFile.load(p) for p in resolved.content])
+    wanted = args.cell.lower()
+    names = [c.header.string("NAME") or "" for k, c in world.cells.items() if k[1] == "int"]
+    match = [n for n in names if n.lower() == wanted] or [n for n in names if wanted in n.lower()]
+    if not match:
+        print(f"no interior named like {args.cell!r}")
+        return 1
+    name = sorted(match, key=len)[0]
+    kinds = cells.object_kinds(world)
+    found = cells.interior_position(world, name, kinds)
+    if found is None:
+        print(f"{name}: no door leads in and it has no statics: OpenMW starts at 0 0 0")
+    else:
+        pos, yaw, how = found
+        print(f"{name}: starts at {pos[0]:.0f} {pos[1]:.0f} {pos[2]:.0f}, facing {yaw:.2f}: {how}")
+    want = ("CELL", "int", name.lower())
+
+    def door_rows(cell):
+        for ref in cell.refs.values():
+            if any(s.tag == "DELE" for s in ref.subrecords):
+                continue
+            obj = next((s.zstring() for s in ref.subrecords if s.tag == "NAME"), "")
+            if kinds.get(obj.lower()) != "DOOR":
+                continue
+            dest = cells._door_destination(ref)
+            if dest is not None:
+                yield obj, dest
+
+    print("its doors that lead somewhere:")
+    for obj, (key, pos, _yaw) in door_rows(world.cells[want]):
+        where = key[2] if key[1] == "int" else f"exterior {key[2]},{key[3]}"
+        print(f"  {obj} -> {where} at {pos[0]:.0f} {pos[1]:.0f} {pos[2]:.0f}")
+    print("doors into it:")
+    for cell in world.cells.values():
+        for obj, (key, pos, _yaw) in door_rows(cell):
+            if key == want:
+                label, _command = _cell_label(cell)
+                print(f"  {obj} in {label} -> {pos[0]:.0f} {pos[1]:.0f} {pos[2]:.0f}")
     return 0
 
 
@@ -1246,8 +1292,7 @@ def cmd_pack_build(args: argparse.Namespace) -> int:
             player_box = actor_box(read_nif(vfs.read(PLAYER_MODEL), PLAYER_MODEL))
         except (OSError, KeyError, NifError):
             pass
-        if player_box is not None:
-            writer.add(ACTORS_NAME, actors_list(player_box))
+        writer.add(ACTORS_NAME, actors_list(player_box, movement_gmsts(world)))
         for t in terrain_files:
             writer.add(t.pack_name, t.data)
         terrain_seconds = time.time() - terrain_start
@@ -1477,6 +1522,9 @@ def cmd_pack_collision(args: argparse.Namespace) -> int:
             else:
                 section = SECTION_HEADER.unpack_from(data, fields[18])
                 tris = section[9]
+        ids = gcl["ids"][first : first + count]
+        if tris and all(i[2] & cells.REF_ID_NO_COLLISION for i in ids):
+            tris, why = 0, "items (OpenMW gives them none)"
         if tris:
             with_collision += count
         else:
@@ -1774,6 +1822,13 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--limit", type=int, default=20, metavar="N", help="cells to list (default 20)")
     _add_game_args(p)
     p.set_defaults(func=cmd_data_uses)
+
+    p = data_sub.add_parser(
+        "start", help="where an interior starts, as OpenMW finds it, and its doors"
+    )
+    p.add_argument("cell", help='an interior\'s name, or part of it ("Census and Excise")')
+    _add_game_args(p)
+    p.set_defaults(func=cmd_data_start)
 
     p = data_sub.add_parser("find", help="show where Morrowind is installed")
     p.set_defaults(func=cmd_data_find)

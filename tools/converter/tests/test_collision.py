@@ -1,6 +1,7 @@
 """Tests for the collision the converter puts in each model (collision.py)."""
 
 import math
+import struct
 import sys
 import unittest
 from pathlib import Path
@@ -15,6 +16,7 @@ from collision import (  # noqa: E402
     attach_collision,
     collision_mesh,
     collision_section,
+    movement_gmsts,
     read_collision_section,
 )
 from mesh import GMD_HEADER, build_model, flatten_model, read_gmd, write_gmd  # noqa: E402
@@ -273,6 +275,25 @@ class ActorBoxTest(unittest.TestCase):
                 ]
             )
             self.assertIsNone(actor_box(read_nif(data)))
+
+    def test_movement_gmsts(self):
+        from esm import ContentFile, Header, Record, Subrecord, zstring
+        from loadorder import merge
+
+        gmst = Record(
+            "GMST",
+            0,
+            [
+                Subrecord("NAME", zstring("fJumpAcrobaticsBase")),
+                Subrecord("FLTV", struct.pack("<f", 200.0)),
+            ],
+        )
+        world = merge([ContentFile(Path("Mod.esm"), Header(), [gmst])])
+        values = movement_gmsts(world)
+        self.assertEqual(values["fJumpAcrobaticsBase"], 200.0)  # the mod's
+        self.assertEqual(values["fMinWalkSpeed"], 100.0)  # Morrowind.esm's
+        text = actors_list(None, {"fMinWalkSpeed": 100.0, "fBaseRunMultiplier": 1.75})
+        self.assertEqual(text, b"gmst fMinWalkSpeed 100\ngmst fBaseRunMultiplier 1.75\n")
 
 
 if __name__ == "__main__":

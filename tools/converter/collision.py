@@ -375,7 +375,44 @@ def actor_box(nif: NifFile) -> tuple[tuple[float, float, float], tuple[float, fl
     return None
 
 
-def actors_list(player_box) -> bytes:
-    """pack/actors.txt: "player" and the box's half extents (x, y, z)."""
-    (hx, hy, hz), _center = player_box
-    return f"player {hx:.3f} {hy:.3f} {hz:.3f}\n".encode("ascii")
+# The game settings OpenMW moves actors by (apps/openmw/mwclass/npc.cpp,
+# mwmechanics/character.cpp), with Morrowind.esm's values for content that
+# doesn't have them.
+MOVEMENT_GMSTS = {
+    "fMinWalkSpeed": 100.0,
+    "fMaxWalkSpeed": 200.0,
+    "fBaseRunMultiplier": 1.75,
+    "fAthleticsRunBonus": 1.0,
+    "fJumpAcrobaticsBase": 128.0,
+    "fJumpAcroMultiplier": 4.0,
+    "fJumpEncumbranceBase": 0.5,
+    "fJumpEncumbranceMultiplier": 1.0,
+    "fJumpRunMultiplier": 1.0,
+    "fJumpMoveBase": 0.5,
+    "fJumpMoveMult": 0.5,
+    "fFatigueBase": 1.25,
+    "fFatigueMult": 0.5,
+}
+
+
+def movement_gmsts(world) -> dict[str, float]:
+    """MOVEMENT_GMSTS as the load order has them (a float's FLTV)."""
+    out = dict(MOVEMENT_GMSTS)
+    for name in out:
+        rec = world.get("GMST", name) if world is not None else None
+        sub = rec.first("FLTV") if rec is not None else None
+        if sub is not None and len(sub.data) >= 4:
+            out[name] = struct.unpack_from("<f", sub.data)[0]
+    return out
+
+
+def actors_list(player_box, gmsts: dict[str, float] | None = None) -> bytes:
+    """pack/actors.txt: "player" and the box's half extents (x, y, z), if
+    there's a box; then "gmst", a movement setting's name, and its value."""
+    lines = []
+    if player_box is not None:
+        (hx, hy, hz), _center = player_box
+        lines.append(f"player {hx:.3f} {hy:.3f} {hz:.3f}")
+    for name, value in (gmsts or {}).items():
+        lines.append(f"gmst {name} {value:.6g}")
+    return "".join(line + "\n" for line in lines).encode("ascii")

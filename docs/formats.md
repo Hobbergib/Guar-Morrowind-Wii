@@ -127,7 +127,7 @@ Written by `guarconv pack build` (`tools/converter/cells.py`); read by `scene/ce
 |---|---|---|
 | 0 | 4 | Magic `GCEL` |
 | 4 | 2 | Version: 3 (2 had no identities, 1 no lights; the engine needs a rebuilt pack) |
-| 6 | 2 | Flags: 1 interior, 2 the start is a door's destination, 4 has its own lighting, 8 an exterior in a snowy region (its region's weather has snow or blizzards: Solstheim's), where the engine sees less far |
+| 6 | 2 | Flags: 1 interior, 2 the start is where OpenMW puts the player in an interior (World::findInteriorPosition: a door's destination, or the first static), 4 has its own lighting, 8 an exterior in a snowy region (its region's weather has snow or blizzards: Solstheim's), where the engine sees less far |
 | 8 | 4 | Number of models |
 | 12 | 4 | Number of placed objects |
 | 16 | 4 | Model table offset (96: right after the header) |
@@ -182,7 +182,7 @@ One per placed object, in the same order: who the object is, for the world state
 |---|---|---|
 | 0 | 4 | Its number in the content file that created it (the low 24 bits of `FRMR`) |
 | 4 | 2 | That file's place in the load order: the `content:` lines of `pack/info.txt`, from 0. A plugin that changes a master's object keeps the master's file and number |
-| 6 | 2 | Flags: 1 an actor (turns about Z only) |
+| 6 | 2 | Flags: 1 an actor (turns about Z only), 2 no collision (an item that can be picked up: OpenMW gives them none) |
 
 **`pack/cells.txt`** lists the cells: one per line, `int` or `ext`, a tab, the pack name, a tab, and the cell's name (interiors, as the console's `coc` takes it) or `x,y`. Names keep the game's bytes (Windows-1252).
 
