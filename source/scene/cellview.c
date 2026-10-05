@@ -10,6 +10,7 @@
 #include "core/pack.h"
 #include "core/settings.h"
 #include "gfx/debugtext.h"
+#include "gfx/draw2d.h"
 #include "gfx/video.h"
 #include "input/input.h"
 #include "scene/cell.h"
@@ -101,7 +102,8 @@ static int s_ahead_x[3], s_ahead_y[3];
 static CellDrawStats s_stats;
 static bool s_draw_land = true;
 static bool s_draw_objects = true;
-static bool s_hold_camera; /* scene/perfprobe.h measures a still view */
+static bool s_slot_map = true; /* cell.slot_map: the slots around the camera */
+static bool s_hold_camera;     /* scene/perfprobe.h measures a still view */
 
 static guVector s_eye;
 static f32 s_yaw, s_pitch;
@@ -151,6 +153,8 @@ void cellview_init(void)
                        "share of the screen's width and height the 3D view fills (timing)");
     settings_add_bool("render.terrain", &s_draw_land, "draw the land");
     settings_add_bool("render.objects", &s_draw_objects, "draw placed objects");
+    settings_add_bool("cell.slot_map", &s_slot_map,
+                      "show the cells around the camera and their slots' state (cell page)");
     cellslots_init();
 
     console_add_command("coc", "coc \"<name>\"      go to an interior cell", cmd_coc);
@@ -725,6 +729,38 @@ static Totals totals(void)
     return t;
 }
 
+/* The slot map (cell.slot_map): the 5 x 5 cells around the camera, north
+ * up, each colored by its slot: shown in the 3x3 green, loaded ahead blue,
+ * loading yellow, queued grey; the camera's cell outlined. */
+#define MAP_CELL 12.0f
+
+static void draw_slot_map(f32 left, f32 top)
+{
+    static const GXColor k_shown = { 0x50, 0xb0, 0x50, 0xe0 };
+    static const GXColor k_ahead = { 0x50, 0x80, 0xd0, 0xe0 };
+    static const GXColor k_loading = { 0xe0, 0xc0, 0x40, 0xe0 };
+    static const GXColor k_queued = { 0x80, 0x80, 0x80, 0xc0 };
+    static const GXColor k_empty = { 0x20, 0x20, 0x20, 0x80 };
+    static const GXColor k_here = { 0xff, 0xff, 0xff, 0xff };
+    for (int dy = 2; dy >= -2; dy--)
+        for (int dx = -2; dx <= 2; dx++) {
+            const CellSlot *s = cellslots_find_exterior(s_center_x + dx, s_center_y + dy);
+            GXColor c = k_empty;
+            if (s && s->state == SLOT_SHOWN)
+                c = in_3x3(s) ? k_shown : k_ahead;
+            else if (s && (s->state == SLOT_LOADING || s->state == SLOT_LOADED))
+                c = k_loading;
+            else if (s && s->state == SLOT_QUEUED)
+                c = k_queued;
+            f32 px = left + (f32)(dx + 2) * MAP_CELL, py = top + (f32)(2 - dy) * MAP_CELL;
+            draw2d_rect(px + 1.0f, py + 1.0f, MAP_CELL - 2.0f, MAP_CELL - 2.0f, c);
+        }
+    draw2d_rect_outline(left + 2.0f * MAP_CELL, top + 2.0f * MAP_CELL, MAP_CELL, MAP_CELL, 1.0f,
+                        k_here);
+    debugtext_printf(left - 16.0f, top + 5.0f * MAP_CELL + 4.0f, 1, k_text_dim, "loads %4.0f ms",
+                     cellslots_load_ms());
+}
+
 void cellview_draw_2d(f32 x, f32 y)
 {
     if (!s_has_cells) {
@@ -748,7 +784,7 @@ void cellview_draw_2d(f32 x, f32 y)
                              t.models, (unsigned)t.kb, t.load_ms);
     } else {
         debugtext_printf(x, y + 20.0f, 1, pending ? k_text_dim : k_text,
-                         "%d cells shown, %d loading; %u objects, %d models, %u KB", t.cells,
+                         "%d cells loaded, %d loading; %u objects, %d models, %u KB", t.cells,
                          pending, (unsigned)t.objects, t.models, (unsigned)t.kb);
     }
     debugtext_printf(x, y + 32.0f, 1, k_text,
@@ -775,6 +811,8 @@ void cellview_draw_2d(f32 x, f32 y)
                    "Move: stick or D-pad   Look: C-stick or point at the edges");
     debugtext_draw(x, y + 82.0f, 1, k_text_dim,
                    "Up/down: R/L or 2/1   Hold A: faster   Console: coc, coe, cells");
+    if (s_slot_map && s_mode == MODE_EXTERIOR && s_center_known)
+        draw_slot_map(draw2d_right() - UI_SAFE_X - 5 * MAP_CELL, y + 96.0f);
 }
 
 static void memcheck_slot(CellSlot *s)
