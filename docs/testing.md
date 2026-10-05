@@ -37,21 +37,79 @@ Use this every time there's a new build to try. The first-time setup (installing
 5. **Test what's new.** Each pull request, or my message about it, lists what to try.
 
 6. **Always check these too:**
-   - [ ] It boots straight to the test scene, with no error from Dolphin.
+   - [ ] It boots straight to the test scene (or the model viewer, if `guar/data/models.txt` exists), with no error from Dolphin. Start or + switches between them.
    - [ ] The status text lists your controllers as connected. `GameCube ports: -` means no GameCube controller is seen; in Dolphin that usually means it thinks the controller is unplugged (see Troubleshooting in the README).
    - [ ] Pressing buttons shows them after `Held:`, and the tile for that controller lights up.
    - [ ] Sticks change the `Move` and `Look` numbers; the pointer changes `Pointer`.
    - [ ] The frame-time bar (bottom left) stays left of the white tick, and `missed` stays 0.
    - [ ] HOME exits back to Dolphin (**Enter** in Dolphin's default keys), or Start+Z on the GameCube controller.
+   - [ ] The bottom of the screen says `Storage: SD` (or `USB`), not `none`.
+   - [ ] On a Wii with a USB keyboard: the status text says `Keyboard: ` opens the console`, and ` (or F1) opens and closes the console.
 
    Dolphin only reads input while its game window has focus, so click it first.
 
-7. **Optional: test on your Wii.** Run `make package` and copy `dist/apps/guar/` to `apps/guar/` on the SD card. Or open the Homebrew Channel and use `make run` with `WIILOAD` set (see the README).
+7. **Optional: test on your Wii.** Mount the SD card (open it in the file manager), then run `make sd`. It prints the build version; check the same version is at the bottom of the screen on the Wii, so you know you're testing the new build. Eject the card before taking it out. Or open the Homebrew Channel and use `make run` with `WIILOAD` set (see the README).
+
+   After testing, put the card back in your PC and run `make sdlog` to see the log.
 
 8. **Report back**, in the chat or as a comment on the pull request:
    - what worked, what didn't, and what you tested on (Dolphin, or your Wii with which controllers)
    - screenshots help: press **F9** in Dolphin, and they're saved in `~/.local/share/dolphin-emu/ScreenShots/`
    - if a command failed, paste its **whole** output
+   - the build version from the bottom of the screen
+   - for problems on the Wii, the output of `make sdlog` (the log from the SD card)
+
+## Places to go
+
+Open the console (` on the USB keyboard) and type one of these. `coe x y` goes to an exterior cell (you land in its middle); `coc "name"` goes to an interior (part of the name works too, and `cells <text>` lists the interiors that match).
+
+| Place | Command | Why it's on the list |
+|---|---|---|
+| Seyda Neen | `coe -2 -9` | the usual starting test |
+| Balmora | `coe -3 -2` | many draw calls (1,340 in one cell) |
+| Vivec, St. Delyn | `coe 3 -12` | big city cantons |
+| Vivec, Temple | `coe 3 -13` | |
+| Vivec, its slowest spots | `coe 3 -11` | lamps and huge canton meshes: the slowest at 60 fps |
+| Ebonheart | `coe 1 -13` | heavy 3x3 |
+| Ald-ruhn | `coe -2 6` | |
+| Bitter Coast | `coe -6 -4` | heavy 3x3, trees |
+| Molag Mar Region | `coe 8 0` | lava |
+| Raven Rock (Solstheim) | `coe -24 19` | the heaviest 3x3 in the game |
+| Raven Rock, west half | `coe -25 19` | |
+| Seyda Neen, Census and Excise Office | `coc "Seyda Neen, Census and Excise Office"` | the first interior |
+| Seyda Neen, Shop | `coc "Seyda Neen, Shop"` | |
+| Balmora, Guild of Mages | `coc "Balmora, Guild of Mages"` | |
+| Ebonheart, Hawkmoth Legion Garrison | `coc "Ebonheart, Hawkmoth Legion Garrison"` | |
+| Mournhold, Great Bazaar | `coc "Mournhold, Great Bazaar"` | Tribunal |
+| Mournhold, Craftsmen's Hall | `coc "Mournhold, Craftsmen's Hall"` | Tribunal |
+| Old Mournhold: Temple Gardens | `coc "Old Mournhold: Temple Gardens"` | Tribunal, large ruin |
+| Solstheim, Thirsk | `coc "Solstheim, Thirsk"` | Bloodmoon |
+| Fort Frostmoth, General Quarters | `coc "Fort Frostmoth, General Quarters"` | Bloodmoon |
+
+On the PC, `python3 tools/converter/guarconv.py budget` lists the heaviest places with their commands.
+
+Finding the way outside: the cell page's title shows the cell and which way you face ("Exterior -2, -9, facing north"). Going north raises the second number, going east the first; one cell is 8192 units. From Seyda Neen (-2, -9), Balmora (-3, -2) is 7 cells north and 1 west.
+
+## Measuring a slow place
+
+When somewhere on the Wii is slow (the frame-time bar runs past its ticks, `missed` climbs):
+
+1. Stand still where it's slow and open the console (` on the USB keyboard).
+2. Type `perf` and press Enter. The console closes, the loading finishes, and the camera holds still while the view is drawn thirteen ways, 40 frames each (15–30 seconds). Don't touch the controls until the console opens again.
+3. The console shows the results: for each way, the average milliseconds a frame (and the change from drawing everything), split into CPU and GPU, then the GPU's own counters. `make sdlog` afterwards shows it all in the log, with where you stood, and fetches a screenshot of the view it measured.
+4. Do it from two or three spots (looking at the busiest part, and away from it).
+
+On the PC, `python3 tools/converter/guarconv.py budget --cell X Y --top 25` (the `coe` numbers) lists the models that make up that place's triangles, heaviest first.
+
+## Screenshots
+
+Type `shot` in the console (it closes, and the next frame is saved), or press **F12** on the USB keyboard. `perf` takes one by itself. They're saved next to the log on the Wii's drive, and
+
+```sh
+cd ~/Morrowind-Wii && make sdlog SD=/run/media/user/WIIUSB
+```
+
+shows the log, then moves the pictures to `~/Morrowind-Wii/shots/` as PNGs (`shot-001.png`, ...), each listed with what it shows, and removes them from the drive. The first time, it also makes `guar/logs/shots.bin` on the drive (12 MB, room for 16 pictures): The Wii writes pictures in the background while you play (on a slow USB stick that can take several seconds each; loading may be a little slower meanwhile), and the log says when each is saved. If 16 aren't fetched yet, the log says it's full. Attach the PNGs to your message. They're pictures of the game, so they stay out of git (`shots/` is ignored).
 
 ## When a build fails
 

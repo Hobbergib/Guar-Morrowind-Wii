@@ -1,30 +1,32 @@
 #!/usr/bin/env python3
 """guarconv - offline converter from Morrowind data to Guar's Wii formats.
 
-Right now it inspects BSA archives and content files, and merges a load
-order of masters and plugins. Conversion stages (textures to CMPR, meshes to
-display lists, audio to DSP ADPCM, cell packing) get added here as
-subcommands as the engine grows.
+It finds the Morrowind install by itself (or takes --data), and uses only
+the official content unless a profile names extra files (see profiles.py).
+Right now it inspects BSA archives and content files, merges a load order,
+converts textures, and converts static models. Other stages (audio, cell
+packing) get added here as subcommands as the engine grows.
 
 Examples:
-    python tools/converter/guarconv.py bsa list  gamedata/Morrowind.bsa --ext .nif
-    python tools/converter/guarconv.py bsa stats gamedata/Morrowind.bsa
-    python tools/converter/guarconv.py bsa extract gamedata/Morrowind.bsa \\
-        "meshes\\f\\flora_tree_ai_01.nif" out.nif
-    python tools/converter/guarconv.py esm info gamedata/MyMod.esp
-    python tools/converter/guarconv.py plugins merge --data gamedata \\
-        Morrowind.esm Tribunal.esm Bloodmoon.esm MyMod.esp
-    python tools/converter/guarconv.py plugins merge --openmw-cfg ~/.config/openmw/openmw.cfg
-    python tools/converter/guarconv.py data which --openmw-cfg openmw.cfg \\
-        "textures\\tx_rock_01.dds"
+    python tools/converter/guarconv.py data find
+    python tools/converter/guarconv.py profile show
+    python tools/converter/guarconv.py bsa list "Data Files/Morrowind.bsa" --ext .nif
+    python tools/converter/guarconv.py esm info "Data Files/Morrowind.esm"
+    python tools/converter/guarconv.py plugins merge --profile my-mods
+    python tools/converter/guarconv.py data which "textures\\tx_rock_01.dds"
+    python tools/converter/guarconv.py mesh check
+    python tools/converter/guarconv.py mesh convert --out converted/data "o\\contain_barrel_01.nif"
 """
 
 from __future__ import annotations
 
 import argparse
 import concurrent.futures
+import difflib
+import functools
 import io
 import os
+import re
 import sys
 import time
 from collections import defaultdict
@@ -32,16 +34,61 @@ from pathlib import Path, PureWindowsPath
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from bsa import BsaArchive, BsaError  # noqa: E402
+import alphareport  # noqa: E402
+import budget  # noqa: E402
+import cells  # noqa: E402
+import ini  # noqa: E402
+import music  # noqa: E402
+import terrain  # noqa: E402
+from bsa import BsaArchive, BsaError, normalize_name  # noqa: E402
 from esm import (  # noqa: E402
     ContentFile,
     EsmError,
+    cell_key,
     iter_records,
     record_key,
     write_content_file,
     write_record,
 )
+from install import InstallError, data_files, find_installs, parse_openmw_cfg  # noqa: E402, F401
 from loadorder import LoadOrderError, flatten, merge  # noqa: E402
+from mesh import (  # noqa: E402
+    MeshError,
+    build_model,
+    flatten_model,
+    gmd_vertices_sent,
+    node_position,
+    read_gmd,
+    test_blended_cutouts,
+    write_gmd,
+)
+from nif import (  # noqa: E402
+    GEOMETRY_DATA_TYPES,
+    NifError,
+    describe_tree,
+    read_nif,
+    texture_names,
+    triangle_count,
+)
+from pack import (  # noqa: E402
+    INFO_NAME,
+    MODELS_NAME,
+    PackError,
+    PackReader,
+    PackWriter,
+    normalize,
+)
+from profiles import (  # noqa: E402
+    ProfileError,
+    Resolved,
+    create_profile,
+    find_file,
+    load_profile,
+    profiles_dir,
+    resolve,
+    saved_profiles,
+)
+from render import render  # noqa: E402
 from texture import (  # noqa: E402
     CUTOUT_MAX_SOFT,
     TextureError,
@@ -168,84 +215,64 @@ def cmd_esm_check(args: argparse.Namespace) -> int:
     return 1 if failed else 0
 
 
-def _unquote_cfg(value: str) -> str:
-    """openmw.cfg paths may be quoted, with & as the escape character."""
-    value = value.strip()
-    if len(value) >= 2 and value[0] == '"':
-        out, i = [], 1
-        while i < len(value) and value[i] != '"':
-            if value[i] == "&" and i + 1 < len(value):
-                i += 1
-            out.append(value[i])
-            i += 1
-        return "".join(out)
-    return value
+# ---- game data and profiles ------------------------------------------------------
 
 
-def parse_openmw_cfg(path: Path) -> tuple[list[Path], list[str], list[str]]:
-    """Returns (data directories, content files, archives), each in order."""
-    data_dirs: list[Path] = []
-    content: list[str] = []
-    archives: list[str] = []
-    local: Path | None = None
-    for raw in path.read_text(encoding="utf-8", errors="replace").splitlines():
-        line = raw.strip()
-        if not line or line.startswith("#") or "=" not in line:
-            continue
-        key, value = (part.strip() for part in line.split("=", 1))
-        if key == "data":
-            data_dirs.append(Path(_unquote_cfg(value)).expanduser())
-        elif key == "data-local":
-            local = Path(_unquote_cfg(value)).expanduser()
-        elif key == "content":
-            content.append(value)
-        elif key == "fallback-archive":
-            archives.append(value)
-    if local is not None:
-        data_dirs.append(local)  # data-local always comes last
-    return data_dirs, content, archives
+def resolve_game(args: argparse.Namespace) -> Resolved:
+    """The files a command reads: the profile (vanilla unless --profile)
+    resolved against the Morrowind install (--data, or found)."""
+    base, how = data_files(args.data)
+    if how != "--data":
+        print(f"Morrowind data: {base} (found: {how})", file=sys.stderr)
+    return resolve(load_profile(args.profile), base)
 
 
-def find_in_dirs(name: str, dirs: list[Path]) -> Path | None:
-    """Finds a file by case-insensitive name; later directories win."""
-    candidate = Path(name)
-    if candidate.is_file():
-        return candidate
-    lowered = name.lower()
-    for d in reversed(dirs):
-        if not d.is_dir():
-            continue
-        for entry in d.iterdir():
-            if entry.name.lower() == lowered and entry.is_file():
-                return entry
-    return None
+def vfs_for(resolved: Resolved) -> Vfs:
+    """The game's files as the engine would see them: loose files over archives."""
+    vfs = Vfs()
+    for archive in resolved.archives:
+        vfs.add_archive(archive)
+    for folder in resolved.data_dirs:
+        vfs.add_dir(folder)
+    return vfs
 
 
-def _load_order_inputs(args: argparse.Namespace) -> tuple[list[Path], list[str], list[str]]:
-    data_dirs = [Path(d) for d in (args.data or [])]
-    content = list(getattr(args, "files", None) or [])
-    archives = list(getattr(args, "archive", None) or [])
-    if args.openmw_cfg:
-        cfg_dirs, cfg_content, cfg_archives = parse_openmw_cfg(Path(args.openmw_cfg).expanduser())
-        data_dirs = cfg_dirs + data_dirs
-        content = content or cfg_content
-        archives = cfg_archives + archives
-    return data_dirs, content, archives
+def build_vfs(args: argparse.Namespace) -> Vfs:
+    return vfs_for(resolve_game(args))
+
+
+def confirm_profile(resolved: Resolved, args: argparse.Namespace) -> bool:
+    """Before writing anything from a non-vanilla profile, show what's in it
+    and ask (Content policy rule 5). --yes skips the question."""
+    if resolved.profile.is_vanilla:
+        return True
+    for line in resolved.summary():
+        print(line)
+    if args.yes:
+        return True
+    if not sys.stdin.isatty():
+        print("error: not vanilla; add --yes to build with these files", file=sys.stderr)
+        return False
+    answer = input("Build with these files? [y/N] ").strip().lower()
+    return answer in ("y", "yes")
 
 
 def cmd_plugins_merge(args: argparse.Namespace) -> int:
-    data_dirs, content, _archives = _load_order_inputs(args)
-    if not content:
-        print("error: no content files given (list them, or use --openmw-cfg)", file=sys.stderr)
-        return 1
-
-    files = []
-    for name in content:
-        path = find_in_dirs(name, data_dirs)
-        if path is None:
-            print(f"error: can't find {name}", file=sys.stderr)
+    resolved = resolve_game(args)
+    if args.files:
+        # An explicit load order, for testing: each file named on the command line.
+        paths = []
+        for name in args.files:
+            path = Path(name) if Path(name).is_file() else find_file(name, resolved.data_dirs)
+            if path is None:
+                print(f"error: can't find {name}", file=sys.stderr)
+                return 1
+            paths.append(path)
+    else:
+        paths = resolved.content
+        if args.out and not confirm_profile(resolved, args):
             return 1
-        files.append(ContentFile.load(path))
+    files = [ContentFile.load(path) for path in paths]
 
     world = merge(files, allow_missing_masters=args.allow_missing_masters)
 
@@ -285,40 +312,6 @@ def cmd_plugins_merge(args: argparse.Namespace) -> int:
     return 0
 
 
-# The base game's archives load first, in this order; other archives follow.
-BASE_ARCHIVES = ["morrowind.bsa", "tribunal.bsa", "bloodmoon.bsa"]
-
-
-def default_archives(data_dirs: list[Path]) -> list[str]:
-    """Every .bsa in the data directories, base game archives first."""
-    found = {}
-    for d in data_dirs:
-        if d.is_dir():
-            for entry in d.iterdir():
-                if entry.suffix.lower() == ".bsa":
-                    found.setdefault(entry.name.lower(), entry.name)
-    base = [found[n] for n in BASE_ARCHIVES if n in found]
-    others = sorted(name for key, name in found.items() if key not in BASE_ARCHIVES)
-    return base + others
-
-
-def build_vfs(args: argparse.Namespace) -> Vfs:
-    """The game's files as the engine would see them: loose files over archives."""
-    data_dirs, _content, archives = _load_order_inputs(args)
-    if not archives:
-        archives = default_archives(data_dirs)
-    vfs = Vfs()
-    for name in archives:
-        path = find_in_dirs(name, data_dirs)
-        if path is None:
-            raise OSError(f"can't find archive {name}")
-        vfs.add_archive(path)
-    for d in data_dirs:
-        if d.is_dir():
-            vfs.add_dir(d)
-    return vfs
-
-
 def cmd_data_which(args: argparse.Namespace) -> int:
     vfs = build_vfs(args)
     status = 0
@@ -332,19 +325,152 @@ def cmd_data_which(args: argparse.Namespace) -> int:
     return status
 
 
+def _model_key(path: str) -> str:
+    """A model path as records name it, comparable: x\\a.nif."""
+    return normalize_name(path).lstrip("\\").removeprefix("meshes\\")
+
+
+def _cell_label(cell) -> tuple[str, str]:
+    """A cell's name for people, and the OpenMW console command to go there."""
+    key = cell_key(cell.header)
+    name = cell.header.string("NAME") or ""
+    if key is not None and key[1] == "int":
+        return f"{name} (interior)", f'coc "{name}"'
+    x, y = (key[2], key[3]) if key is not None else (0, 0)
+    region = cell.header.string("RGNN") or ""
+    label = f"{name or region or 'wilderness'} (exterior {x}, {y})"
+    return label, f"coe {x} {y}"
+
+
+def cmd_data_uses(args: argparse.Namespace) -> int:
+    """Where a model is used: the objects that use it, and the cells that
+    place those objects, so it can be found in the game."""
+    resolved = resolve_game(args)
+    world = merge([ContentFile.load(p) for p in resolved.content])
+    target = _model_key(args.model)
+    ids = {}
+    used_models: set[str] = set()
+    for key, (rec, _source) in world.records.items():
+        # Objects are keyed (type, id); others, like LAND (type, x, y), have no model.
+        if len(key) != 2 or not isinstance(key[1], str):
+            continue
+        model = rec.string("MODL")
+        if not model:
+            continue
+        used_models.add(_model_key(model))
+        if _model_key(model) == target:
+            ids[key[1]] = key[0]
+    if not ids:
+        print(f"no object uses {args.model}: the game has it but never places it")
+        close = difflib.get_close_matches(target, sorted(used_models), n=8, cutoff=0.6)
+        if close:
+            print("models with similar names that objects do use: " + ", ".join(close))
+        return 1
+    print(f"{args.model} is used by: " + ", ".join(f"{t} {i}" for i, t in sorted(ids.items())))
+
+    places = []
+    for cell in world.cells.values():
+        count = 0
+        for ref in cell.refs.values():
+            name = next((s.zstring() for s in ref.subrecords if s.tag == "NAME"), "")
+            if name.lower() in ids:
+                count += 1
+        if count:
+            places.append((count, *_cell_label(cell)))
+    if not places:
+        print("It isn't placed in any cell (it may be used by scripts or leveled lists).")
+        return 0
+    total = sum(p[0] for p in places)
+    print(f"Placed {total} times in {len(places)} cells (OpenMW console command to go there):")
+    for count, label, command in sorted(places, key=lambda p: (-p[0], p[1]))[: args.limit]:
+        print(f"  {count:>3}  {label:<48} {command}")
+    if len(places) > args.limit:
+        print(f"  ...and {len(places) - args.limit} more cells")
+    return 0
+
+
+def cmd_ini_show(args: argparse.Namespace) -> int:
+    """The Morrowind.ini values a build will use, as OpenMW imports them."""
+    base, how = data_files(args.data)
+    values, path, from_ini = ini.load(base)
+    if path is None:
+        print(f"no Morrowind.ini next to {base}: using OpenMW's defaults only")
+    else:
+        print(f"{path}: {from_ini} values, plus OpenMW's defaults for the rest")
+    kinds = {int: 0, float: 0, str: 0}
+    for value in values.values():
+        kinds[type(value)] += 1
+    print(
+        f"{len(values)} values: {kinds[int]} whole numbers, {kinds[float]} decimals, "
+        f"{kinds[str]} text"
+    )
+    shown = [k for k in sorted(values) if not args.match or args.match.lower() in k.lower()]
+    for key in shown if (args.all or args.match) else shown[:12]:
+        print(f"  {key} = {values[key]}")
+    if not (args.all or args.match) and len(shown) > 12:
+        print(f"  ...and {len(shown) - 12} more (--all, or a part of a name like Weather_Clear)")
+    return 0
+
+
+def cmd_data_find(args: argparse.Namespace) -> int:
+    found = find_installs()
+    if not found:
+        print("Morrowind not found. Give its Data Files folder with --data.")
+        return 1
+    for i, (how, folder) in enumerate(found):
+        print(f"{'*' if i == 0 else ' '} {folder}  ({how})")
+    if len(found) > 1:
+        print("* is used unless you give --data")
+    return 0
+
+
+def cmd_profile_list(args: argparse.Namespace) -> int:
+    print("vanilla  (built in: official content only)")
+    for name in saved_profiles():
+        print(name)
+    print(f"saved profiles are in {profiles_dir()}")
+    return 0
+
+
+def cmd_profile_show(args: argparse.Namespace) -> int:
+    args.profile = args.name
+    resolved = resolve_game(args)
+    for line in resolved.summary():
+        print(line)
+    print(f"Data Files: {resolved.base}")
+    print("Load order:")
+    for i, path in enumerate(resolved.content):
+        print(f"  [{i:>2}] {path.name}  ({path.parent})")
+    print("Archives:")
+    for path in resolved.archives:
+        print(f"       {path.name}  ({path.parent})")
+    if len(resolved.data_dirs) > 1:
+        print("Loose files (later folders win):")
+        for folder in resolved.data_dirs:
+            print(f"       {folder}")
+    return 0
+
+
+def cmd_profile_new(args: argparse.Namespace) -> int:
+    path = create_profile(args.name)
+    print(f"wrote {path}")
+    print("Edit it to add files, then use it with --profile " + args.name)
+    return 0
+
+
 # ---- textures ------------------------------------------------------------------
 
 
-def read_game_file(name: str, args: argparse.Namespace) -> tuple[str, bytes]:
-    """Reads a file from disk, or from the game data (loose files and BSAs)
-    when --data or --openmw-cfg is given. Returns (display name, bytes)."""
+def read_game_file(
+    name: str, args: argparse.Namespace, folder: str = "textures"
+) -> tuple[str, bytes]:
+    """Reads a file from disk, or else from the game data (loose files and
+    BSAs), also trying it inside folder. Returns (display name, bytes)."""
     path = Path(name)
     if path.is_file():
         return path.name, path.read_bytes()
-    if not (args.data or args.openmw_cfg):
-        raise OSError(f"{name}: no such file (use --data to read from the game's data)")
     vfs = build_vfs(args)
-    for candidate in (name, "textures\\" + name):
+    for candidate in (name, folder + "\\" + name):
         if candidate in vfs:
             return candidate, vfs.read(candidate)
     raise OSError(f"{name}: not found in the game data")
@@ -372,9 +498,9 @@ def cmd_texture_convert(args: argparse.Namespace) -> int:
 _worker_vfs: Vfs | None = None
 
 
-def _texture_worker_init(args: argparse.Namespace) -> None:
+def _worker_init(resolved: Resolved) -> None:
     global _worker_vfs
-    _worker_vfs = build_vfs(args)
+    _worker_vfs = vfs_for(resolved)
 
 
 def _texture_worker(job: tuple[str, int]) -> dict:
@@ -422,7 +548,8 @@ def _texture_note_kind(warning: str) -> str:
 def cmd_texture_check(args: argparse.Namespace) -> int:
     """Converts every texture in the game data in memory and reports totals,
     so the converter is tested against real files without writing anything."""
-    vfs = build_vfs(args)
+    resolved = resolve_game(args)
+    vfs = vfs_for(resolved)
     names = [n for n in vfs.names() if n.endswith(".dds")]
     other = [n for n in vfs.names() if n.startswith("textures\\") and not n.endswith(".dds")]
     if not names:
@@ -433,7 +560,7 @@ def cmd_texture_check(args: argparse.Namespace) -> int:
     results = []
     jobs = [(name, args.max_size) for name in names]
     with concurrent.futures.ProcessPoolExecutor(
-        initializer=_texture_worker_init, initargs=(args,)
+        initializer=_worker_init, initargs=(resolved,)
     ) as pool:
         for i, result in enumerate(pool.map(_texture_worker, jobs, chunksize=16), 1):
             results.append(result)
@@ -498,18 +625,955 @@ def cmd_texture_preview(args: argparse.Namespace) -> int:
     return 0
 
 
-def _add_load_order_args(p: argparse.ArgumentParser) -> None:
+# ---- meshes --------------------------------------------------------------------
+
+
+def _mesh_worker(name: str) -> dict:
+    """Reads one model in memory and reports what's in it."""
+    assert _worker_vfs is not None
+    data = _worker_vfs.read(name)
+    try:
+        nif = read_nif(data)
+    except NifError as e:
+        return {"name": name, "error": str(e)}
+    types: dict[str, int] = defaultdict(int)
+    shapes = vertices = triangles = skinned = 0
+    largest = (0, 0)
+    for rec in nif.records:
+        types[rec.type] += 1
+        if rec.type in ("NiTriShape", "NiTriStrips"):
+            shapes += 1
+            skinned += rec.skin >= 0
+            geom = nif.get(rec.data)
+            if geom is not None and geom.type in GEOMETRY_DATA_TYPES:
+                counts = (geom.num_vertices, triangle_count(geom))
+                vertices += counts[0]
+                triangles += counts[1]
+                largest = max(largest, counts)
+    result = {
+        "name": name,
+        "bytes": len(data),
+        "types": dict(types),
+        "shapes": shapes,
+        "vertices": vertices,
+        "triangles": triangles,
+        "skinned": skinned,
+        "largest": largest,
+        "textures": texture_names(nif),
+    }
+    if name.endswith(".nif"):
+        result.update(_convert_in_memory(nif))
+    return result
+
+
+def _convert_in_memory(nif) -> dict:
+    """Converts a model without writing it, for mesh check."""
+    try:
+        flat = flatten_model(nif)
+        out = {"skipped": flat.skipped, "notes": sorted(set(flat.notes))}
+        if not flat.shapes:
+            out["convert"] = "nothing to draw"
+            return out
+        model = build_model(flat)
+    except MeshError as e:
+        return {"convert": f"error: {e}"}
+    gmd = write_gmd(model)
+    out.update(
+        convert="ok",
+        gmd_bytes=len(gmd),
+        vertices_sent=gmd_vertices_sent(gmd),
+        batches=len(model.batches),
+        positions=len(model.positions),
+        out_triangles=model.triangle_count,
+    )
+    return out
+
+
+def _error_kind(message: str) -> str:
+    """Groups errors that differ only in numbers (offsets, indices)."""
+    return re.sub(r"\d+", "N", message)
+
+
+def _find_directory(path: str, directory: str) -> int | None:
+    """Where a whole path component named directory starts, if one does
+    (and isn't the last component)."""
+    pos = 0
+    while (pos := path.find(directory + "\\", pos)) != -1:
+        if pos == 0 or path[pos - 1] == "\\":
+            return pos
+        pos += len(directory)
+    return None
+
+
+def texture_candidates(name: str) -> list[str]:
+    """Where the game looks for a texture a model names, in order, following
+    OpenMW's correctTexturePath (components/misc/resourcehelpers.cpp):
+
+    1. Anything before a "textures" (or "bookart") folder in the name is
+       dropped; a name without one goes in textures.
+    2. The .dds version first (Bethesda converted the textures to DDS but
+       kept the .tga and .bmp names in models), then the name as written.
+    3. The same two, directly in textures, without subfolders."""
+    path = name.replace("/", "\\").lower().lstrip("\\")
+    for top in ("textures", "bookart"):
+        pos = _find_directory(path, top)
+        if pos is not None:
+            path = path[pos:]
+            break
+    else:
+        path = "textures\\" + path
+    stem, dot, ext = path.rpartition(".")
+    named = [stem + ".dds", path] if dot and "\\" not in ext and ext != "dds" else [path]
+    flat = ["textures\\" + p.rsplit("\\", 1)[-1] for p in named]
+    return list(dict.fromkeys(named + flat))
+
+
+def cmd_mesh_check(args: argparse.Namespace) -> int:
+    """Reads every model and animation in the game data in memory and reports
+    totals, so the NIF reader is tested against real files."""
+    resolved = resolve_game(args)
+    vfs = vfs_for(resolved)
+    names = [n for n in vfs.names() if n.endswith((".nif", ".kf"))]
+    if not names:
+        print("error: no .nif or .kf files found (check --data)", file=sys.stderr)
+        return 1
+
+    start = time.time()
+    results = []
+    with concurrent.futures.ProcessPoolExecutor(
+        initializer=_worker_init, initargs=(resolved,)
+    ) as pool:
+        for i, result in enumerate(pool.map(_mesh_worker, names, chunksize=16), 1):
+            results.append(result)
+            if i % 500 == 0 or i == len(names):
+                print(f"  {i}/{len(names)} files...", file=sys.stderr)
+
+    failed = [r for r in results if "error" in r]
+    ok = [r for r in results if "error" not in r]
+    elapsed = time.time() - start
+    print(f"{len(results)} files in {elapsed:.0f} s: {len(ok)} read, {len(failed)} failed")
+
+    shapes = sum(r["shapes"] for r in ok)
+    print(
+        f"  {shapes} shapes: {sum(r['vertices'] for r in ok)} vertices, "
+        f"{sum(r['triangles'] for r in ok)} triangles"
+    )
+    if ok:
+        big = max(ok, key=lambda r: r["largest"])
+        print(
+            f"  largest shape: {big['largest'][0]} vertices, {big['largest'][1]} triangles "
+            f"({big['name']})"
+        )
+        sizes = sorted(r["largest"][0] for r in ok if r["shapes"])
+        if sizes:
+            print(
+                f"  largest shape per model, median: {sizes[len(sizes) // 2]} vertices; "
+                f"over 1000 vertices: {sum(1 for v in sizes if v > 1000)} models"
+            )
+    skinned = [r for r in ok if r["skinned"]]
+    print(f"  skinned shapes: {sum(r['skinned'] for r in ok)} in {len(skinned)} files")
+
+    named: dict[str, str] = {}
+    for r in ok:
+        for tex in r["textures"]:
+            named.setdefault(tex.lower(), r["name"])
+    missing = [
+        (tex, model)
+        for tex, model in sorted(named.items())
+        if not any(c in vfs for c in texture_candidates(tex))
+    ]
+    print(f"  textures named: {len(named)} different, {len(missing)} not found")
+    for tex, model in missing[:10]:
+        print(f"    not found: {tex} (in {model})")
+    if len(missing) > 10:
+        print(f"    ...and {len(missing) - 10} more")
+
+    _report_conversion([r for r in ok if "convert" in r])
+
+    files_using: dict[str, int] = defaultdict(int)
+    total: dict[str, int] = defaultdict(int)
+    for r in ok:
+        for t, n in r["types"].items():
+            files_using[t] += 1
+            total[t] += n
+    print("  record types (files, records):")
+    for t in sorted(total, key=lambda t: -files_using[t]):
+        print(f"    {t:<28} {files_using[t]:>6} {total[t]:>8}")
+
+    groups: dict[str, list[dict]] = defaultdict(list)
+    for r in failed:
+        groups[_error_kind(r["error"])].append(r)
+    for kind, rs in sorted(groups.items(), key=lambda kv: -len(kv[1])):
+        print(f"FAIL {len(rs)} files: {kind}")
+        print(f"     e.g. {rs[0]['name']}: {rs[0]['error']}")
+    return 1 if failed else 0
+
+
+def cmd_mesh_info(args: argparse.Namespace) -> int:
+    name, data = read_game_file(args.input, args, folder="meshes")
+    nif = read_nif(data, name)
+    print(f"{name}: {len(nif.records)} records, {len(nif.roots)} root{'s' * (len(nif.roots) != 1)}")
+    for line in describe_tree(nif):
+        print("  " + line)
+    counts: dict[str, int] = defaultdict(int)
+    for rec in nif.records:
+        counts[rec.type] += 1
+    print("records: " + ", ".join(f"{t} {n}" for t, n in sorted(counts.items())))
+    textures = texture_names(nif)
+    if textures:
+        print("textures: " + ", ".join(dict.fromkeys(textures)))
+    flat = flatten_model(nif)
+    if flat.shapes:
+        print("as converted, per shape:")
+        for inst in flat.shapes:
+            for line in _describe_converted_shape(inst):
+                print("  " + line)
+    for reason, n in sorted(flat.skipped.items()):
+        print(f"left out: {n} {reason} shapes")
+    return 0
+
+
+VERTEX_COLOR_MODES = {0: "not used", 1: "used as emissive", 2: "used as ambient and diffuse"}
+BLEND_FACTORS = [
+    "ONE", "ZERO", "SRC_COLOR", "INV_SRC_COLOR", "DST_COLOR", "INV_DST_COLOR",
+    "SRC_ALPHA", "INV_SRC_ALPHA", "DST_ALPHA", "INV_DST_ALPHA", "SRC_ALPHA_SATURATE",
+]  # fmt: skip
+TEST_FUNCTIONS = ["ALWAYS", "LESS", "EQUAL", "LEQUAL", "GREATER", "NOTEQUAL", "GEQUAL", "NEVER"]
+
+
+def _ranges(values, size: int, names: str) -> str:
+    """Per-channel min-max of a flat array, like 'R 0.10-1.00 G ...'."""
+    parts = []
+    for k, label in enumerate(names):
+        channel = values[k::size]
+        parts.append(f"{label} {min(channel):.2f}-{max(channel):.2f}")
+    return " ".join(parts)
+
+
+def _describe_converted_shape(inst) -> list[str]:
+    """What the converter made of one shape: material, colors, alpha."""
+    m, data, shape = inst.material, inst.data, inst.shape
+    tex = f"{m.texture} (wrap {m.clamp})" if m.texture else "none"
+    lines = [f"{shape.name or shape.type}: {len(inst.triangles)} triangles, texture {tex}"]
+    if data.colors:
+        lines.append(
+            f"    vertex colors {VERTEX_COLOR_MODES[m.vertex_colors]}: "
+            + _ranges(data.colors, 4, "RGBA")
+        )
+    if m.alpha_flags:
+        f = m.alpha_flags
+        desc = []
+        if f & 1:
+            desc.append(f"blend {BLEND_FACTORS[(f >> 1) & 15]}/{BLEND_FACTORS[(f >> 5) & 15]}")
+        if f & 0x200:
+            desc.append(f"test {TEST_FUNCTIONS[(f >> 10) & 7]} {m.alpha_threshold}")
+        lines.append(f"    alpha flags {f:#06x}: {', '.join(desc) or 'off'}")
+    lines.append(
+        "    material: diffuse {:.2f} {:.2f} {:.2f} alpha {:.2f}, ambient {:.2f} {:.2f} {:.2f}, "
+        "emissive {:.2f} {:.2f} {:.2f}".format(*m.diffuse, *m.ambient, *m.emissive)
+    )
+    if data.uv_sets and m.texture:
+        lines.append("    texture coordinates: " + _ranges(data.uv_sets[0], 2, "UV"))
+    flags = [
+        name
+        for bit, name in ((1, "two-sided"), (2, "no depth test"), (4, "no depth write"))
+        if m.render_flags & bit
+    ]
+    if flags:
+        lines.append("    " + ", ".join(flags))
+    return lines
+
+
+def _report_conversion(results: list[dict]) -> None:
+    """The conversion half of mesh check: what became .gmd data and what
+    was left out."""
+    converted = [r for r in results if r["convert"] == "ok"]
+    empty = [r for r in results if r["convert"] == "nothing to draw"]
+    errors = [r for r in results if r["convert"].startswith("error")]
+    print(
+        f"  converted to .gmd: {len(converted)} models, {len(empty)} with nothing to draw "
+        f"yet, {len(errors)} errors"
+    )
+    if converted:
+        nif_bytes = sum(r["bytes"] for r in converted)
+        gmd_bytes = sum(r["gmd_bytes"] for r in converted)
+        triangles = sum(r["out_triangles"] for r in converted)
+        sent = sum(r["vertices_sent"] for r in converted)
+        print(
+            f"    size: {human_size(nif_bytes)} as NIF -> {human_size(gmd_bytes)} as .gmd; "
+            f"{sum(r['batches'] for r in converted)} batches, {triangles} triangles"
+        )
+        print(
+            f"    vertices sent to the GPU: {sent}, {sent / max(triangles, 1):.2f} per triangle "
+            "(3.00 without strips)"
+        )
+        big = max(converted, key=lambda r: r["positions"])
+        print(f"    most positions in one model: {big['positions']} ({big['name']})")
+        biggest = max(converted, key=lambda r: r["gmd_bytes"])
+        print(f"    largest .gmd: {human_size(biggest['gmd_bytes'])} ({biggest['name']})")
+    skipped: dict[str, list[str]] = defaultdict(list)
+    for r in results:
+        for reason, n in r.get("skipped", {}).items():
+            skipped[reason].extend([r["name"]] * n)
+    for reason, names in sorted(skipped.items(), key=lambda kv: -len(kv[1])):
+        print(f"    left out: {len(names)} {reason} shapes, e.g. {names[0]}")
+    notes: dict[str, list[str]] = defaultdict(list)
+    for r in results:
+        for note in r.get("notes", ()):
+            notes[note].append(r["name"])
+    for note, names in sorted(notes.items()):
+        print(f"    note: {len(names)} models with {note}, e.g. {names[0]}")
+    groups: dict[str, list[dict]] = defaultdict(list)
+    for r in errors:
+        groups[_error_kind(r["convert"])].append(r)
+    for kind, rs in sorted(groups.items(), key=lambda kv: -len(kv[1])):
+        print(f"FAIL {len(rs)} models: {kind}")
+        print(f"     e.g. {rs[0]['name']}: {rs[0]['convert']}")
+
+
+def find_texture(name: str, vfs: Vfs) -> str | None:
+    """The game data path of a texture a model names, or None if missing."""
+    for candidate in texture_candidates(name):
+        if candidate in vfs:
+            return candidate
+    return None
+
+
+def gtx_path(game_path: str) -> str:
+    """Where a converted texture goes, relative to the output folder:
+    textures\\tx_a.dds -> textures/tx_a.gtx."""
+    stem = game_path.rsplit(".", 1)[0] if "." in game_path else game_path
+    return stem.replace("\\", "/") + ".gtx"
+
+
+def _output_texture_path(
+    texture: str, vfs: Vfs, missing: list[str], sources: dict[str, str]
+) -> str:
+    """Where a model's texture goes in the output. Notes the game file it
+    comes from in sources, or the texture in missing."""
+    found = find_texture(texture, vfs)
+    if found is None:
+        missing.append(texture)
+        return gtx_path(texture_candidates(texture)[0])
+    sources[gtx_path(found)] = found
+    return gtx_path(found)
+
+
+def model_game_path(name: str, vfs: Vfs) -> str:
+    for candidate in (name, "meshes\\" + name):
+        if candidate in vfs:
+            return normalize_name(candidate)
+    # Suggest models with similar names, as they'd be typed (without meshes\\).
+    key = normalize_name(name).removeprefix("meshes\\")
+    models = [
+        n[len("meshes\\") :] for n in vfs.names() if n.startswith("meshes\\") and n.endswith(".nif")
+    ]
+    close = difflib.get_close_matches(key, models, n=5, cutoff=0.6)
+    hint = f"; similar: {', '.join(close)}" if close else ""
+    raise OSError(f"{name}: not found in the game data{hint}")
+
+
+def cmd_mesh_convert(args: argparse.Namespace) -> int:
+    """Converts models and the textures they use into a folder laid out
+    like the Wii's data folder, and lists the models in models.txt."""
+    resolved = resolve_game(args)
+    if not confirm_profile(resolved, args):
+        return 1
+    vfs = vfs_for(resolved)
+    out_dir = Path(args.out)
+    done_textures: set[str] = set()
+    texture_sources: dict[str, str] = {}  # output .gtx path -> the game file it comes from
+    cutout_textures: set[str] = set()  # those that became 1-bit cut-outs
+    converted: list[str] = []
+    status = 0
+    for name in args.models:
+        missing: list[str] = []
+        try:
+            game_path = model_game_path(name, vfs)
+            flat = flatten_model(read_nif(vfs.read(game_path), game_path))
+            model = build_model(
+                flat,
+                functools.partial(
+                    _output_texture_path, vfs=vfs, missing=missing, sources=texture_sources
+                ),
+            )
+        except (OSError, NifError, MeshError) as e:
+            # Keep going, so one wrong name doesn't lose the others.
+            print(f"error: {name}: {e}" if name not in str(e) else f"error: {e}")
+            status = 1
+            continue
+        rel = gtx_path(game_path)[: -len(".gtx")] + ".gmd"
+        target = out_dir / rel
+        target.parent.mkdir(parents=True, exist_ok=True)
+        gmd = write_gmd(model)
+        print(
+            f"{game_path}: {len(model.batches)} batches, {model.triangle_count} triangles, "
+            f"{len(model.positions)} positions, {gmd_vertices_sent(gmd)} vertices sent "
+            f"-> {rel} ({human_size(len(gmd))})"
+        )
+        for reason, n in sorted(flat.skipped.items()):
+            print(f"  left out: {n} {reason} shapes")
+        for note in sorted(set(flat.notes)):
+            print(f"  note: {note}")
+        for texture in missing:
+            print(f"  texture not found: {texture}")
+            status = 1
+
+        for texture in model.textures:
+            if texture in done_textures:
+                continue
+            done_textures.add(texture)
+            source = texture_sources.get(texture)
+            if source is None:
+                continue  # missing, reported above
+            if not source.endswith(".dds"):
+                print(f"  {texture}: not converted, only DDS textures convert so far ({source})")
+                status = 1
+                continue
+            image = read_dds(vfs.read(source), source)
+            tex, _warnings = convert(image, max_size=args.max_size)
+            tex_target = out_dir / texture
+            tex_target.parent.mkdir(parents=True, exist_ok=True)
+            tex_target.write_bytes(write_gtx(tex))
+            if _is_cutout(tex):
+                cutout_textures.add(texture)
+            print(f"  {texture}: {tex.format_name} {tex.width}x{tex.height}")
+
+        gmd, _changed = test_blended_cutouts(gmd, lambda t: t in cutout_textures)
+        target.write_bytes(gmd)
+        converted.append(rel)
+
+    listing = out_dir / "models.txt"
+    known = [line.strip() for line in listing.read_text().splitlines()] if listing.is_file() else []
+    known = [line for line in known if line]
+    for rel in converted:
+        if rel not in known:
+            known.append(rel)
+    listing.write_text("".join(line + "\n" for line in known))
+    print(f"wrote {len(converted)} models to {out_dir} ({len(known)} in models.txt)")
+    return status
+
+
+def _data_root(gmd: Path) -> Path:
+    """The output folder a .gmd file was written to (the parent of meshes/)."""
+    for parent in gmd.resolve().parents:
+        if parent.name.lower() == "meshes":
+            return parent.parent
+    return gmd.resolve().parent
+
+
+def cmd_mesh_preview(args: argparse.Namespace) -> int:
+    path = Path(args.input)
+    model = read_gmd(path.read_bytes(), args.input)
+    root = Path(args.root) if args.root else _data_root(path)
+
+    def load_texture(name: str):
+        tex_file = root / name
+        if not tex_file.is_file():
+            print(f"  texture not found: {tex_file}")
+            return None
+        return decode_gx_level(read_gtx(tex_file.read_bytes(), name), 0)
+
+    width, height = args.width, args.height
+    rgba = render(model, width, height, load_texture)
+    Path(args.output).write_bytes(write_png(width, height, rgba))
+    print(f"wrote {args.output} ({width}x{height}, {model.triangle_count} triangles)")
+    return 0
+
+
+# ---- pack ------------------------------------------------------------------------
+
+
+def _pack_model_worker(name: str) -> dict:
+    """Converts one model for the pack: its .gmd bytes and the textures it
+    names (output path -> game file), or what went wrong."""
+    assert _worker_vfs is not None
+    missing: list[str] = []
+    sources: dict[str, str] = {}
+    try:
+        nif = read_nif(_worker_vfs.read(name), name)
+        attach = node_position(nif, "AttachLight")  # where a light hangs, if it's a lamp
+        flat = flatten_model(nif)
+        if not flat.shapes:
+            return {"name": name, "empty": True, "attach": attach}
+        model = build_model(
+            flat,
+            functools.partial(
+                _output_texture_path, vfs=_worker_vfs, missing=missing, sources=sources
+            ),
+        )
+    except (NifError, MeshError) as e:
+        return {"name": name, "error": str(e)}
+    return {
+        "name": name,
+        "gmd": write_gmd(model),
+        "textures": model.textures,
+        "sources": sources,
+        "missing": missing,
+        "attach": attach,
+    }
+
+
+def _pack_texture_worker(job: tuple[str, str, int]) -> dict:
+    """Converts one texture for the pack."""
+    out_name, source, max_size = job
+    assert _worker_vfs is not None
+    try:
+        image = read_dds(_worker_vfs.read(source), source)
+        tex, _warnings = convert(image, max_size=max_size)
+    except TextureError as e:
+        return {"name": out_name, "error": str(e)}
+    return {"name": out_name, "gtx": write_gtx(tex), "cutout": _is_cutout(tex)}
+
+
+def _is_cutout(tex) -> bool:
+    """A 1-bit cut-out: CMPR with transparent texels."""
+    return tex.has_alpha and tex.format_name == "CMPR"
+
+
+def _converter_version() -> str:
+    try:
+        import subprocess
+
+        out = subprocess.run(
+            ["git", "describe", "--always", "--dirty"],
+            cwd=Path(__file__).resolve().parent,
+            capture_output=True,
+            text=True,
+            timeout=10,
+        )
+        return out.stdout.strip() or "unknown"
+    except (OSError, subprocess.SubprocessError):
+        return "unknown"
+
+
+def cmd_pack_build(args: argparse.Namespace) -> int:
+    """Converts the game's models, terrain, cells, and the textures they
+    use into one pack file."""
+    resolved = resolve_game(args)
+    if not confirm_profile(resolved, args):
+        return 1
+    vfs = vfs_for(resolved)
+    if args.models:
+        names = [model_game_path(m, vfs) for m in args.models]
+    else:
+        names = [n for n in vfs.names() if n.startswith("meshes\\") and n.endswith(".nif")]
+    start = time.time()
+    writer = PackWriter()
+    model_list: list[str] = []
+    bounds: dict[str, tuple] = {}  # model pack name -> bounding sphere, for the cells
+    attach_points: dict[str, tuple] = {}  # model pack name -> its AttachLight node
+    textures: dict[str, str] = {}  # output .gtx path -> game file
+    missing: dict[str, str] = {}  # texture name -> a model that names it
+    not_dds: dict[str, str] = {}
+    errors: list[dict] = []
+    empty = 0
+    gmds: dict[str, bytes] = {}  # model pack name -> .gmd, added once textures are known
+    cutouts: set[str] = set()  # textures that became 1-bit cut-outs
+
+    with concurrent.futures.ProcessPoolExecutor(
+        initializer=_worker_init, initargs=(resolved,)
+    ) as pool:
+        for i, r in enumerate(pool.map(_pack_model_worker, names, chunksize=16), 1):
+            if i % 1000 == 0 or i == len(names):
+                print(f"  {i}/{len(names)} models...", file=sys.stderr)
+            if "error" in r:
+                errors.append(r)
+                continue
+            rel = gtx_path(r["name"])[: -len(".gtx")] + ".gmd"
+            if r.get("attach") is not None:
+                attach_points[normalize(rel)] = r["attach"]
+            if r.get("empty"):
+                empty += 1
+                continue
+            gmds[rel] = r["gmd"]
+            model_list.append(rel)
+            bounds[normalize(rel)] = cells.model_bounds(r["gmd"])
+            for tex in r["missing"]:
+                missing.setdefault(tex, r["name"])
+            for out_name, source in r["sources"].items():
+                if not source.endswith(".dds"):
+                    not_dds.setdefault(out_name, source)
+                else:
+                    textures.setdefault(out_name, source)
+
+        # Terrain: every exterior cell's land, and its ground textures.
+        terrain_start = time.time()
+        content_files = [ContentFile.load(p) for p in resolved.content]
+        world = merge(content_files)
+
+        def terrain_texture(name: str) -> str | None:
+            found = find_texture(name, vfs)
+            if found is None:
+                return None
+            if found.endswith(".dds"):
+                textures.setdefault(gtx_path(found), found)
+            return gtx_path(found)
+
+        terrain_files = terrain.build_terrain(world, content_files, terrain_texture)
+        for t in terrain_files:
+            writer.add(t.pack_name, t.data)
+        terrain_seconds = time.time() - terrain_start
+
+        jobs = [(out, src, args.max_size) for out, src in sorted(textures.items())]
+        for i, r in enumerate(pool.map(_pack_texture_worker, jobs, chunksize=16), 1):
+            if i % 1000 == 0 or i == len(jobs):
+                print(f"  {i}/{len(jobs)} textures...", file=sys.stderr)
+            if "error" in r:
+                errors.append(r)
+            else:
+                writer.add(r["name"], r["gtx"])
+                if r["cutout"]:
+                    cutouts.add(normalize(r["name"]))
+
+    # Blended batches whose texture became a cut-out are drawn as cut-outs.
+    tested = 0
+    for rel, gmd in gmds.items():
+        gmd, changed = test_blended_cutouts(gmd, lambda t: normalize(t) in cutouts)
+        writer.add(rel, gmd)
+        tested += changed
+
+    if errors:
+        # Content policy rule 6: never half-build.
+        for r in errors[:20]:
+            print(f"FAIL {r['name']}: {r['error']}")
+        print(f"error: {len(errors)} files failed; no pack written", file=sys.stderr)
+        return 1
+
+    # Cells: the placed objects whose models are in the pack.
+    cells_start = time.time()
+    fallback, _ini_path, _from_ini = ini.load(resolved.base)
+    cell_files = [c for c in cells.build_cells(world, bounds, attach_points, fallback) if c.models]
+    for c in cell_files:
+        writer.add(c.pack_name, c.data)
+    writer.add(cells.CELLS_LIST_NAME, cells.cells_list(cell_files))
+    placed = sum(len(p) for c in cell_files for p in c.models.values())
+    lights = sum(len(c.lights) for c in cell_files)
+    cells_seconds = time.time() - cells_start
+
+    model_list.sort()
+    info = [
+        "Guar pack",
+        f"built: {time.strftime('%Y-%m-%d %H:%M UTC', time.gmtime())}",
+        f"converter: {_converter_version()}",
+        f"profile: {resolved.profile.name}",
+        *(f"content: {p.name}" for p in resolved.content),
+        *(f"archive: {p.name}" for p in resolved.archives),
+        *(f"data: {d}" for d in resolved.data_dirs[1:]),
+        f"models: {len(model_list)}",
+        f"textures: {len(textures)}",
+        f"cells: {len(cell_files)}",
+        f"terrain: {len(terrain_files)}",
+        "",
+    ]
+    writer.add(INFO_NAME, "\n".join(info).encode("utf-8"))
+    writer.add(MODELS_NAME, "".join(m + "\n" for m in model_list).encode("utf-8"))
+    out = Path(args.out)
+    writer.write(out)
+
+    elapsed = time.time() - start
+    print(
+        f"wrote {out}: {len(model_list)} models, {len(textures)} textures, "
+        f"{human_size(out.stat().st_size)} in {elapsed:.0f} s"
+    )
+    print(f"  models with nothing to draw yet (skinned, particles): {empty}")
+    print(f"  terrain: {len(terrain_files)} exterior cells, in {terrain_seconds:.0f} s")
+    interiors = sum(c.interior for c in cell_files)
+    print(
+        f"  cells: {interiors} interiors and {len(cell_files) - interiors} exteriors, "
+        f"{placed} placed objects and {lights} lights, in {cells_seconds:.0f} s; "
+        f"{sum(c.skipped for c in cell_files)} more objects wait for their models to convert "
+        "(creatures, NPCs, effects)"
+    )
+    snowy = sum(c.snowy for c in cell_files)
+    print(
+        f"  snowy: {snowy} exteriors in regions with snow or blizzards "
+        "(the Wii sees less far near them: view.short_distance)"
+    )
+    print(
+        f"  cut-outs: {tested} blended batches with 1-bit cut-out textures drawn as "
+        "alpha-tested (with the solid ones, writing depth)"
+    )
+    if missing:
+        print(f"  textures named by models but missing from the game: {len(missing)}")
+    for source in sorted(not_dds.values())[:10]:
+        print(f"  not converted (only DDS textures convert so far): {source}")
+    return 0
+
+
+def cmd_music_build(args: argparse.Namespace) -> int:
+    """Converts the game's music (MP3) for the Wii, with ffmpeg."""
+    resolved = resolve_game(args)
+    if not confirm_profile(resolved, args):
+        return 1
+    try:
+        ffmpeg = music.find_ffmpeg(args.ffmpeg)
+    except music.MusicError as e:
+        print(f"error: {e}", file=sys.stderr)
+        return 1
+    vfs = vfs_for(resolved)
+    found = music.tracks(vfs.names())
+    if not found:
+        print("error: no music in the game data (Data Files/Music/*/*.mp3)", file=sys.stderr)
+        return 1
+    out_dir = Path(args.out)
+    start = time.time()
+
+    def convert(item):
+        kind, name = item
+        try:
+            return kind, name, music.encode(vfs.read(name), ffmpeg), None
+        except music.MusicError as e:
+            return kind, name, None, str(e)
+
+    written, failed, size = [], 0, 0
+    workers = os.cpu_count() or 2
+    with concurrent.futures.ThreadPoolExecutor(max_workers=workers) as pool:
+        for i, (kind, name, wav, error) in enumerate(pool.map(convert, found), 1):
+            if error:
+                print(f"FAIL {name}: {error}")
+                failed += 1
+                continue
+            rel = music.output_name(name)
+            target = out_dir / rel
+            target.parent.mkdir(parents=True, exist_ok=True)
+            data = music.write_gmu(wav)
+            target.write_bytes(data)
+            size += len(data)
+            seconds = wav.samples / wav.rate
+            written.append((kind, rel, seconds))
+            print(f"  {i}/{len(found)} {name}: {seconds:.0f} s, {human_size(len(data))}")
+    if failed:
+        print(f"error: {failed} tracks failed; the list isn't written", file=sys.stderr)
+        return 1
+    (out_dir / music.LIST_NAME).write_text(music.music_list(written), encoding="utf-8")
+    kinds = defaultdict(int)
+    for kind, _rel, _seconds in written:
+        kinds[kind] += 1
+    summary = ", ".join(f"{n} {kind}" for kind, n in sorted(kinds.items()))
+    print(
+        f"wrote {len(written)} tracks ({summary}) to {out_dir / 'music'}: "
+        f"{human_size(size)} in {time.time() - start:.0f} s"
+    )
+    return 0
+
+
+def cmd_pack_info(args: argparse.Namespace) -> int:
+    reader = PackReader(args.file)
+    info = reader.find(INFO_NAME)
+    if info is not None:
+        print(reader.read(INFO_NAME).decode("utf-8").rstrip())
+    sizes: dict[str, list[int]] = defaultdict(list)
+    for e in reader.entries:
+        sizes[e.name.rsplit(".", 1)[-1] if "." in e.name else "other"].append(e.size)
+    print(f"{len(reader.entries)} files, {human_size(reader.path.stat().st_size)}:")
+    for kind, values in sorted(sizes.items(), key=lambda kv: -sum(kv[1])):
+        print(f"  .{kind:<5} {len(values):>6} files  {human_size(sum(values)):>10}")
+    return 0
+
+
+def cmd_pack_list(args: argparse.Namespace) -> int:
+    for e in sorted(PackReader(args.file).entries, key=lambda e: e.name):
+        if not args.match or args.match.lower() in e.name:
+            print(f"{e.size:>10}  {e.name}")
+    return 0
+
+
+# ---- budget ------------------------------------------------------------------------
+
+WATCH_CELLS = ("vivec", "balmora", "ald-ruhn")  # the heavy cells soul.md names
+
+
+def cmd_budget(args: argparse.Namespace) -> int:
+    """What each cell costs the Wii: memory, draw calls, triangles."""
+    resolved = resolve_game(args)
+    reader = PackReader(args.pack)
+    info = reader.read(INFO_NAME).decode("utf-8") if reader.find(INFO_NAME) else ""
+    if f"profile: {resolved.profile.name}\n" not in info:
+        print(f"warning: {args.pack} wasn't built from profile {resolved.profile.name}")
+    world = merge([ContentFile.load(p) for p in resolved.content])
+    models = budget.model_costs(reader)
+    cells = budget.cell_costs(world, reader, _cell_label, models)
+    if args.cell:
+        return _budget_cell(
+            world, cells, models, args.cell, args.top, reader if args.alpha else None
+        )
+
+    interiors = [c for c in cells if c.key[1] == "int"]
+    exteriors = [c for c in cells if c.key[1] == "ext"]
+    refs = sum(c.refs for c in cells)
+    print(
+        f"{len(cells)} cells ({len(interiors)} interiors, {len(exteriors)} exteriors), "
+        f"{refs} placed objects: {sum(c.drawn for c in cells)} drawn, "
+        f"{sum(c.not_converted for c in cells)} not converted yet (creatures, NPCs, effects), "
+        f"{sum(c.no_model for c in cells)} without a model (leveled lists, markers)"
+    )
+    print("Not counted yet: the objects that aren't converted.")
+
+    def stats(title, values, fmt=str):
+        print(
+            f"  {title:<34} median {fmt(budget.percentile(values, 0.5)):>9}   "
+            f"90% {fmt(budget.percentile(values, 0.9)):>9}   max {fmt(max(values, default=0)):>9}"
+        )
+
+    print("Per cell:")
+    stats("interior models and textures", [c.memory for c in interiors], human_size)
+    stats("exterior 3x3 models and textures", [c.memory_3x3 for c in exteriors], human_size)
+    stats("exterior cell's slot on the Wii", [c.memory_slot for c in exteriors], human_size)
+    stats("draw calls", [c.draw_calls for c in cells])
+    stats("exterior draw calls, 3x3", [c.draw_calls_3x3 for c in exteriors])
+    stats("triangles", [c.triangles for c in cells])
+    stats("exterior triangles, 3x3", [c.triangles_3x3 for c in exteriors])
+
+    def table(title, rows, value):
+        print(title)
+        for c in rows[: args.top]:
+            print(
+                f"  {value(c):>9}  {c.draw_calls:>5} draws {c.triangles:>7} tris  {c.label:<44} "
+                f"{c.command}"
+            )
+
+    table(
+        "Heaviest interiors (models and textures):",
+        sorted(interiors, key=lambda c: -c.memory),
+        lambda c: human_size(c.memory),
+    )
+    table(
+        "Heaviest exteriors (models and textures of the 3x3 around them):",
+        sorted(exteriors, key=lambda c: -c.memory_3x3),
+        lambda c: human_size(c.memory_3x3),
+    )
+    table(
+        "Heaviest exteriors (one cell's slot on the Wii: its cell and land):",
+        sorted(exteriors, key=lambda c: -c.memory_slot),
+        lambda c: human_size(c.memory_slot),
+    )
+    over_slot = [c for c in exteriors if c.memory_slot > budget.SLOT_SIZE]
+    slot_mb = budget.SLOT_SIZE // (1024 * 1024)
+    print(f"Exterior cells over the Wii's {slot_mb} MB slot: {len(over_slot)}")
+    for c in sorted(over_slot, key=lambda c: -c.memory_slot)[: args.top]:
+        print(f"  {human_size(c.memory_slot):>9}  {c.label:<44} {c.command}")
+    over_cache = [c for c in cells if (c.memory_3x3 or c.memory) > budget.CACHE_SIZE]
+    cache_mb = budget.CACHE_SIZE // (1024 * 1024)
+    print(
+        f"Over the Wii's {cache_mb} MB asset cache (an interior, or the 3x3 around an "
+        f"exterior): {len(over_cache)}"
+    )
+    for c in sorted(over_cache, key=lambda c: -(c.memory_3x3 or c.memory))[: args.top]:
+        print(f"  {human_size(c.memory_3x3 or c.memory):>9}  {c.label:<44} {c.command}")
+    table(
+        "Most draw calls in one cell:",
+        sorted(cells, key=lambda c: -c.draw_calls),
+        lambda c: human_size(c.memory_3x3 or c.memory),
+    )
+    print("Most draw calls in a 3x3 exterior neighborhood:")
+    for c in sorted(exteriors, key=lambda c: -c.draw_calls_3x3)[: args.top]:
+        print(f"  {c.draw_calls_3x3:>9} draws {c.triangles_3x3:>7} tris  {c.label:<44} {c.command}")
+    watched = [c for c in cells if c.label.lower().startswith(WATCH_CELLS)]
+    table(
+        "Cells to watch (soul.md: Vivec, Balmora, Ald-ruhn), heaviest first:",
+        sorted(watched, key=lambda c: -(c.memory_3x3 or c.memory)),
+        lambda c: human_size(c.memory_3x3 or c.memory),
+    )
+
+    if args.budget_mb:
+        limit = args.budget_mb * 1024 * 1024
+        over = [c for c in cells if (c.memory_3x3 or c.memory) > limit]
+        print(f"Over {args.budget_mb} MB: {len(over)} cells")
+        for c in sorted(over, key=lambda c: -(c.memory_3x3 or c.memory))[: args.top]:
+            print(f"  {human_size(c.memory_3x3 or c.memory):>9}  {c.label}")
+        return 1 if over else 0
+    return 0
+
+
+def _budget_cell(world, cells, models, words: list[str], top: int, alpha_reader=None) -> int:
+    """budget --cell: the models that make up a place's triangles."""
+    try:
+        key = ("CELL", "ext", int(words[0]), int(words[1])) if len(words) == 2 else None
+    except ValueError:
+        key = None
+    if key is None:
+        key = ("CELL", "int", " ".join(words).lower())
+    cell = next((c for c in cells if c.key == key), None)
+    if cell is None:
+        print(
+            f"no cell {' '.join(words)} with anything to draw (exterior: X Y; interior: its name)"
+        )
+        return 1
+    rows = budget.models_in(cells, cell, models)
+    triangles = sum(count * cost.triangles for _name, count, cost in rows)
+    draws = sum(count * cost.batches for _name, count, cost in rows)
+    vertices = sum(count * cost.vertices for _name, count, cost in rows)
+    copies = sum(count for _name, count, _cost in rows)
+    where = f"the 3x3 around {cell.label}" if key[1] == "ext" else cell.label
+    print(f"Models in {where}, the most triangles first ({cell.command}):")
+    print(
+        f"  {triangles} triangles ({vertices} vertices sent, "
+        f"{vertices / triangles if triangles else 0:.2f} a triangle) and {draws} draw calls "
+        f"in {copies} placed objects"
+        f"{' (all nine cells, before culling)' if key[1] == 'ext' else ''}"
+    )
+    _print_snow(world, cell)
+    print("  triangles share  copies   each  verts/tri  draws  model")
+    for name, count, cost in rows[:top]:
+        share = 100 * count * cost.triangles / triangles if triangles else 0
+        per = cost.vertices / cost.triangles if cost.triangles else 0
+        print(
+            f"  {count * cost.triangles:>9} {share:>4.0f}%  {count:>6} {cost.triangles:>6} "
+            f"{per:>9.2f} {count * cost.batches:>6}  {name}"
+        )
+    if len(rows) > top:
+        rest = sum(count * cost.triangles for _name, count, cost in rows[top:])
+        print(f"  {rest:>9} in {len(rows) - top} more models (--top shows more)")
+    if alpha_reader is not None:
+        print("See-through parts (alpha), the models with the most triangles first:")
+        for line in alphareport.report(alpha_reader, rows, top):
+            print(line)
+    return 0
+
+
+def _print_snow(world, cell) -> None:
+    """budget --cell: the place's region and its weather's snow, and how many
+    cells of its 3x3 count as snowy (the Wii sees less far near those)."""
+    snowy = cells.snowy_regions(world)
+
+    def region_of(key):
+        found = world.cells.get(key)
+        return (found.header.string("RGNN") or "") if found else ""
+
+    region = region_of(cell.key)
+    weat = cells.region_weather(world, region) if region else None
+    if not region:
+        print("  region: none")
+    elif weat is None or len(weat) < 10:
+        print(f"  region: {region} (no snow or blizzards in its weather)")
+    else:
+        print(f"  region: {region}, weather: snow {weat[8]}%, blizzard {weat[9]}%")
+    if cell.key[1] == "ext":
+        x, y = cell.key[2:]
+        near = sum(
+            region_of(("CELL", "ext", x + dx, y + dy)).lower() in snowy
+            for dx in (-1, 0, 1)
+            for dy in (-1, 0, 1)
+        )
+        print(f"  snowy cells in the 3x3: {near} of 9 (any: the Wii sees view.short_distance)")
+
+
+def _add_game_args(p: argparse.ArgumentParser, writes: bool = False) -> None:
     p.add_argument(
         "--data",
-        action="append",
         metavar="DIR",
-        help="data directory to search (repeatable; later wins)",
+        help="Morrowind's Data Files folder (default: found automatically, see data find)",
     )
     p.add_argument(
-        "--openmw-cfg",
-        metavar="FILE",
-        help="take data directories, content files, and archives from an openmw.cfg",
+        "--profile",
+        metavar="NAME",
+        help="which files to use: vanilla (the default), a saved profile, or a profile file",
     )
+    if writes:
+        p.add_argument(
+            "--yes", action="store_true", help="don't ask before building a non-vanilla profile"
+        )
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -552,7 +1616,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     p = plugins_sub.add_parser("merge", help="apply a load order and report what each file changes")
     p.add_argument("files", nargs="*", help="content files in load order (masters first)")
-    _add_load_order_args(p)
+    _add_game_args(p)
     p.add_argument(
         "--allow-missing-masters",
         action="store_true",
@@ -571,20 +1635,108 @@ def build_parser() -> argparse.ArgumentParser:
         help="also write the merged result as one .esp (for checking in other tools)",
     )
     p.set_defaults(func=cmd_plugins_merge)
+    p.add_argument(
+        "--yes", action="store_true", help="don't ask before writing a non-vanilla merge"
+    )
 
     data = sub.add_parser("data", help="look up game data across data directories and archives")
     data_sub = data.add_subparsers(dest="data_command", required=True)
 
     p = data_sub.add_parser("which", help="show which directory or archive provides a file")
     p.add_argument("names", nargs="+", help="paths like textures\\tx_rock_01.dds")
-    _add_load_order_args(p)
-    p.add_argument(
-        "--archive",
-        action="append",
-        metavar="BSA",
-        help="BSA to include (repeatable; later wins; loose files still win)",
-    )
+    _add_game_args(p)
     p.set_defaults(func=cmd_data_which)
+
+    p = data_sub.add_parser("uses", help="list the objects and cells that use a model")
+    p.add_argument("model", help="a model like x\\ex_common_trellis_withvine.nif")
+    p.add_argument("--limit", type=int, default=20, metavar="N", help="cells to list (default 20)")
+    _add_game_args(p)
+    p.set_defaults(func=cmd_data_uses)
+
+    p = data_sub.add_parser("find", help="show where Morrowind is installed")
+    p.set_defaults(func=cmd_data_find)
+
+    p = sub.add_parser("ini", help="the Morrowind.ini values a build uses (weather, light, ...)")
+    p.add_argument("match", nargs="?", help="only show values whose name contains this")
+    p.add_argument("--all", action="store_true", help="show every value")
+    p.add_argument("--data", metavar="DIR", help="Morrowind's Data Files folder")
+    p.set_defaults(func=cmd_ini_show)
+
+    pk = sub.add_parser("pack", help="build the pack file the Wii reads (guar.pak)")
+    pk_sub = pk.add_subparsers(dest="pack_command", required=True)
+
+    p = pk_sub.add_parser("build", help="convert the game's models and their textures into a pack")
+    p.add_argument(
+        "--out",
+        default="converted/data/guar.pak",
+        help="the pack to write (default converted/data/guar.pak; make sddata copies it)",
+    )
+    p.add_argument("--models", nargs="+", metavar="MODEL", help="only these models (for tests)")
+    p.add_argument("--max-size", type=int, default=512, metavar="N", help="as for texture convert")
+    _add_game_args(p, writes=True)
+    p.set_defaults(func=cmd_pack_build)
+
+    mu = sub.add_parser("music", help="convert the game's music for the Wii (needs ffmpeg)")
+    mu_sub = mu.add_subparsers(dest="music_command", required=True)
+    p = mu_sub.add_parser("build", help="convert every track to IMA ADPCM, in converted/data/music")
+    p.add_argument(
+        "--out",
+        default="converted/data",
+        help="the data folder to write music/ into (default converted/data; make sddata copies it)",
+    )
+    p.add_argument("--ffmpeg", metavar="PATH", help="the ffmpeg program (default: found on PATH)")
+    _add_game_args(p, writes=True)
+    p.set_defaults(func=cmd_music_build)
+
+    p = pk_sub.add_parser("info", help="what built a pack, and its contents by kind")
+    p.add_argument("file")
+    p.set_defaults(func=cmd_pack_info)
+
+    p = pk_sub.add_parser("list", help="list the files in a pack")
+    p.add_argument("file")
+    p.add_argument("match", nargs="?", help="only names containing this")
+    p.set_defaults(func=cmd_pack_list)
+
+    p = sub.add_parser("budget", help="what each cell costs the Wii: memory, draw calls, triangles")
+    p.add_argument(
+        "--pack", default="converted/data/guar.pak", help="the pack (pack build) to measure"
+    )
+    p.add_argument(
+        "--top", type=int, default=10, metavar="N", help="cells to list per table (default 10)"
+    )
+    p.add_argument(
+        "--budget-mb", type=float, metavar="MB", help="flag cells needing more than this"
+    )
+    p.add_argument(
+        "--cell",
+        nargs="+",
+        metavar="X Y | NAME",
+        help="instead: the models that make up a place's triangles, the most first "
+        '(an exterior\'s 3x3, "--cell -25 19", or an interior by name)',
+    )
+    p.add_argument(
+        "--alpha",
+        action="store_true",
+        help="with --cell: also its models' see-through parts, how the Wii draws them, and "
+        "their textures level by level",
+    )
+    _add_game_args(p)
+    p.set_defaults(func=cmd_budget)
+
+    prof = sub.add_parser("profile", help="choose which game files and mods a build uses")
+    prof_sub = prof.add_subparsers(dest="profile_command", required=True)
+
+    p = prof_sub.add_parser("list", help="list profiles")
+    p.set_defaults(func=cmd_profile_list)
+
+    p = prof_sub.add_parser("show", help="show the files a profile uses, found on this computer")
+    p.add_argument("name", nargs="?", default="vanilla")
+    p.add_argument("--data", metavar="DIR", help="Morrowind's Data Files folder")
+    p.set_defaults(func=cmd_profile_show)
+
+    p = prof_sub.add_parser("new", help="make a profile file to edit")
+    p.add_argument("name")
+    p.set_defaults(func=cmd_profile_new)
 
     tex = sub.add_parser("texture", help="convert textures to the Wii's formats")
     tex_sub = tex.add_subparsers(dest="texture_command", required=True)
@@ -595,7 +1747,7 @@ def build_parser() -> argparse.ArgumentParser:
         help="a .dds file, or with --data a path in the game data like textures\\tx_rock_01.dds",
     )
     p.add_argument("output", help="the .gtx file to write")
-    _add_load_order_args(p)
+    _add_game_args(p)
     p.add_argument(
         "--max-size",
         type=int,
@@ -608,7 +1760,7 @@ def build_parser() -> argparse.ArgumentParser:
     p = tex_sub.add_parser(
         "check", help="convert every texture in the game data in memory and report totals"
     )
-    _add_load_order_args(p)
+    _add_game_args(p)
     p.add_argument("--max-size", type=int, default=512, metavar="N", help="as for convert")
     p.set_defaults(func=cmd_texture_check)
 
@@ -622,6 +1774,44 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--level", type=int, default=0, help="mipmap level (default 0, the largest)")
     p.set_defaults(func=cmd_texture_preview)
 
+    mesh = sub.add_parser("mesh", help="read models and animations (.nif, .kf)")
+    mesh_sub = mesh.add_subparsers(dest="mesh_command", required=True)
+
+    p = mesh_sub.add_parser(
+        "check", help="read every model in the game data in memory and report totals"
+    )
+    _add_game_args(p)
+    p.set_defaults(func=cmd_mesh_check)
+
+    p = mesh_sub.add_parser(
+        "convert", help="convert models and their textures for the Wii (.gmd and .gtx)"
+    )
+    p.add_argument(
+        "models", nargs="+", help="models in the game data, like o\\contain_barrel_01.nif"
+    )
+    p.add_argument(
+        "--out", required=True, help="output folder (copy it to guar/data on the SD card)"
+    )
+    _add_game_args(p, writes=True)
+    p.add_argument("--max-size", type=int, default=512, metavar="N", help="as for texture convert")
+    p.set_defaults(func=cmd_mesh_convert)
+
+    p = mesh_sub.add_parser("preview", help="render a .gmd file to a PNG, from its Wii data")
+    p.add_argument("input")
+    p.add_argument("output", help="the .png file to write")
+    p.add_argument("--root", help="folder the textures are in (default: the one above meshes/)")
+    p.add_argument("--width", type=int, default=480)
+    p.add_argument("--height", type=int, default=360)
+    p.set_defaults(func=cmd_mesh_preview)
+
+    p = mesh_sub.add_parser("info", help="show a model's scene graph, shapes, and textures")
+    p.add_argument(
+        "input",
+        help="a .nif file, or with --data a path in the game data like o\\contain_barrel_01.nif",
+    )
+    _add_game_args(p)
+    p.set_defaults(func=cmd_mesh_info)
+
     return parser
 
 
@@ -634,7 +1824,18 @@ def main(argv: list[str] | None = None) -> int:
         # at nothing so Python doesn't complain while exiting.
         os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stdout.fileno())
         return 0
-    except (BsaError, EsmError, LoadOrderError, TextureError, OSError) as e:
+    except (
+        BsaError,
+        EsmError,
+        InstallError,
+        LoadOrderError,
+        MeshError,
+        NifError,
+        PackError,
+        ProfileError,
+        TextureError,
+        OSError,
+    ) as e:
         print(f"error: {e}", file=sys.stderr)
         return 1
 

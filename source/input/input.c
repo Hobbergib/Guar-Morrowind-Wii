@@ -3,14 +3,17 @@
 #include <gccore.h>
 #include <wiiuse/wpad.h>
 
+#include "core/settings.h"
 #include "input/input.h"
 #include "input/pointer.h"
 #include "gfx/video.h"
 
-#define STICK_DEADZONE 0.20f
 #define GC_STICK_RANGE 80.0f /* typical usable range of PAD_StickX/Y */
-#define LOOK_BOX       0.55f /* pointer look: inner fraction of the screen that doesn't turn */
-#define CHARGE_FRAMES  60    /* button attack: frames of holding for a full-strength swing */
+#define CHARGE_SECONDS 1.0f  /* button attack: holding this long gives a full-strength swing */
+
+/* Tunable from the console; registered in register_settings(). */
+static float s_stick_deadzone = 0.20f;
+static float s_look_box = 0.55f; /* pointer look: inner fraction of the screen that doesn't turn */
 
 /*
  * Button bindings, one table per device. A binding fires when ALL of its bits
@@ -22,12 +25,19 @@
  */
 /* clang-format off: the tables read best as aligned columns */
 static const u32 k_gamecube_map[ACTION_COUNT] = {
-    [ACTION_ACTIVATE] = PAD_BUTTON_A,   [ACTION_BACK] = PAD_BUTTON_B,
-    [ACTION_MENU] = PAD_BUTTON_START,   [ACTION_JUMP] = PAD_BUTTON_Y,
-    [ACTION_TAB_PREV] = PAD_TRIGGER_L,  [ACTION_TAB_NEXT] = PAD_TRIGGER_R,
-    [ACTION_UI_UP] = PAD_BUTTON_UP,     [ACTION_UI_DOWN] = PAD_BUTTON_DOWN,
-    [ACTION_UI_LEFT] = PAD_BUTTON_LEFT, [ACTION_UI_RIGHT] = PAD_BUTTON_RIGHT,
-    [ACTION_ATTACK] = PAD_TRIGGER_R,    [ACTION_SYSTEM_EXIT] = PAD_BUTTON_START | PAD_TRIGGER_Z,
+    [ACTION_ACTIVATE] = PAD_BUTTON_A,
+    [ACTION_BACK] = PAD_BUTTON_B,
+    [ACTION_MENU] = PAD_BUTTON_START,
+    [ACTION_JUMP] = PAD_BUTTON_Y,
+    [ACTION_TAB_PREV] = PAD_TRIGGER_L,
+    [ACTION_TAB_NEXT] = PAD_TRIGGER_R,
+    [ACTION_UI_UP] = PAD_BUTTON_UP,
+    [ACTION_UI_DOWN] = PAD_BUTTON_DOWN,
+    [ACTION_UI_LEFT] = PAD_BUTTON_LEFT,
+    [ACTION_UI_RIGHT] = PAD_BUTTON_RIGHT,
+    [ACTION_ATTACK] = PAD_TRIGGER_R,
+    [ACTION_SYSTEM_EXIT] = PAD_BUTTON_START | PAD_TRIGGER_Z,
+    [ACTION_DEBUG_OVERLAY] = PAD_TRIGGER_Z | PAD_BUTTON_DOWN,
 };
 
 static const u32 k_wiimote_map[ACTION_COUNT] = {
@@ -37,7 +47,7 @@ static const u32 k_wiimote_map[ACTION_COUNT] = {
     [ACTION_UI_UP] = WPAD_BUTTON_UP,         [ACTION_UI_DOWN] = WPAD_BUTTON_DOWN,
     [ACTION_UI_LEFT] = WPAD_BUTTON_LEFT,     [ACTION_UI_RIGHT] = WPAD_BUTTON_RIGHT,
     [ACTION_ATTACK] = WPAD_BUTTON_B, /* for players who turn motion attacks off */
-    [ACTION_SYSTEM_EXIT] = WPAD_BUTTON_HOME,
+    [ACTION_SYSTEM_EXIT] = WPAD_BUTTON_HOME, [ACTION_DEBUG_OVERLAY] = WPAD_BUTTON_1 | WPAD_BUTTON_2,
 };
 
 static const u32 k_nunchuk_map[ACTION_COUNT] = {
@@ -47,18 +57,30 @@ static const u32 k_nunchuk_map[ACTION_COUNT] = {
     [ACTION_UI_UP] = WPAD_BUTTON_UP,         [ACTION_UI_DOWN] = WPAD_BUTTON_DOWN,
     [ACTION_UI_LEFT] = WPAD_BUTTON_LEFT,     [ACTION_UI_RIGHT] = WPAD_BUTTON_RIGHT,
     [ACTION_ATTACK] = WPAD_BUTTON_B, /* for players who turn motion attacks off */
-    [ACTION_SYSTEM_EXIT] = WPAD_BUTTON_HOME,
+    [ACTION_SYSTEM_EXIT] = WPAD_BUTTON_HOME, [ACTION_DEBUG_OVERLAY] = WPAD_BUTTON_1 | WPAD_BUTTON_2,
 };
 
 static const u32 k_classic_map[ACTION_COUNT] = {
-    [ACTION_ACTIVATE] = WPAD_CLASSIC_BUTTON_A,    [ACTION_BACK] = WPAD_CLASSIC_BUTTON_B,
-    [ACTION_MENU] = WPAD_CLASSIC_BUTTON_PLUS,     [ACTION_JUMP] = WPAD_CLASSIC_BUTTON_X,
-    [ACTION_TAB_PREV] = WPAD_CLASSIC_BUTTON_ZL,   [ACTION_TAB_NEXT] = WPAD_CLASSIC_BUTTON_ZR,
-    [ACTION_UI_UP] = WPAD_CLASSIC_BUTTON_UP,      [ACTION_UI_DOWN] = WPAD_CLASSIC_BUTTON_DOWN,
-    [ACTION_UI_LEFT] = WPAD_CLASSIC_BUTTON_LEFT,  [ACTION_UI_RIGHT] = WPAD_CLASSIC_BUTTON_RIGHT,
-    [ACTION_ATTACK] = WPAD_CLASSIC_BUTTON_FULL_R, [ACTION_SYSTEM_EXIT] = WPAD_CLASSIC_BUTTON_HOME,
+    [ACTION_ACTIVATE] = WPAD_CLASSIC_BUTTON_A,
+    [ACTION_BACK] = WPAD_CLASSIC_BUTTON_B,
+    [ACTION_MENU] = WPAD_CLASSIC_BUTTON_PLUS,
+    [ACTION_JUMP] = WPAD_CLASSIC_BUTTON_X,
+    [ACTION_TAB_PREV] = WPAD_CLASSIC_BUTTON_ZL,
+    [ACTION_TAB_NEXT] = WPAD_CLASSIC_BUTTON_ZR,
+    [ACTION_UI_UP] = WPAD_CLASSIC_BUTTON_UP,
+    [ACTION_UI_DOWN] = WPAD_CLASSIC_BUTTON_DOWN,
+    [ACTION_UI_LEFT] = WPAD_CLASSIC_BUTTON_LEFT,
+    [ACTION_UI_RIGHT] = WPAD_CLASSIC_BUTTON_RIGHT,
+    [ACTION_ATTACK] = WPAD_CLASSIC_BUTTON_FULL_R,
+    [ACTION_SYSTEM_EXIT] = WPAD_CLASSIC_BUTTON_HOME,
+    [ACTION_DEBUG_OVERLAY] = WPAD_CLASSIC_BUTTON_ZL | WPAD_CLASSIC_BUTTON_ZR,
 };
 /* clang-format on */
+
+/* How long a newly connected Wii Remote gets to finish setting up its
+ * Nunchuk or Classic Controller before the accelerometer and IR camera are
+ * turned on (one second at 60 Hz). */
+#define WIIMOTE_SETUP_FRAMES 60
 
 static u32 s_actions_now;
 static u32 s_actions_prev;
@@ -67,6 +89,10 @@ static u32 s_gamecube_ports; /* bit n set: a controller is in port n + 1 */
 static int s_gamecube_port;  /* the port used most recently, 0-3 */
 static InputDevice s_wiimote_kind = INPUT_DEVICE_NONE; /* what's on Wii Remote channel 1 */
 static PointerState s_pointer;
+static int s_wiimote_frames; /* frames since Wii Remote 1 connected */
+
+/* Wii Remote reports counted over a one-second window. */
+static int s_report_count, s_report_frames, s_reports_per_second;
 static f32 s_move_x, s_move_y;
 static f32 s_look_x, s_look_y;
 
@@ -76,18 +102,20 @@ static f32 s_wii_x, s_wii_y, s_wii_lx, s_wii_ly;
 
 /* Attacks: Wii Remote swings, and button attacks charged by holding. */
 static SwingDetector s_swing;
-static bool s_motion_attacks = true;
-static int s_attack_hold;
+/* Off by default: the maintainer wants the Wii Remote for aiming, and
+ * swing attacks maybe later as an option, with MotionPlus. */
+static bool s_motion_attacks = false;
+static f32 s_attack_hold; /* seconds the attack button has been held */
 static bool s_attack_ready;
 static SwingEvent s_attack_event;
 
 static f32 apply_deadzone(f32 v)
 {
-    if (fabsf(v) < STICK_DEADZONE)
+    if (fabsf(v) < s_stick_deadzone)
         return 0.0f;
     /* Rescale so movement starts at 0 just outside the deadzone. */
     f32 sign = v < 0.0f ? -1.0f : 1.0f;
-    f32 out = (fabsf(v) - STICK_DEADZONE) / (1.0f - STICK_DEADZONE);
+    f32 out = (fabsf(v) - s_stick_deadzone) / (1.0f - s_stick_deadzone);
     return sign * (out > 1.0f ? 1.0f : out);
 }
 
@@ -120,14 +148,51 @@ static u32 actions_from(const u32 map[ACTION_COUNT], u32 held)
     return bits;
 }
 
+static void register_settings(void)
+{
+    SwingTuning *swing = swing_tuning();
+    settings_add_float("swing.start_g", &swing->start_g, 0.5f, 4.0f,
+                       "acceleration (g) that starts a swing");
+    settings_add_float("swing.full_g", &swing->full_g, 1.0f, 6.0f,
+                       "acceleration (g) for a full-strength swing");
+    settings_add_float("swing.track_ms", &swing->track_ms, 10.0f, 250.0f,
+                       "ms of motion that pick the direction");
+    settings_add_float("swing.calm_g", &swing->calm_g, 0.1f, 2.0f,
+                       "below this (g) the remote counts as still");
+    settings_add_float("swing.quiet_ms", &swing->quiet_ms, 0.0f, 1000.0f,
+                       "ms the remote must stay still to end a swing");
+    settings_add_float("swing.cooldown_min_ms", &swing->min_cooldown, 0.0f, 2000.0f,
+                       "ms before another swing can start");
+    settings_add_float("swing.cooldown_max_ms", &swing->max_cooldown, 10.0f, 4000.0f,
+                       "longest wait (ms) for the remote to settle");
+    settings_add_float("swing.pointer_hold_ms", &swing->pointer_hold, 0.0f, 1000.0f,
+                       "ms the cursor stays still after a swing");
+
+    PointerTuning *pointer = pointer_tuning();
+    settings_add_float("pointer.smoothing", &pointer->smoothing, 0.05f, 1.0f,
+                       "how fast the cursor follows (1 = no smoothing)");
+    settings_add_float("pointer.deadzone", &pointer->deadzone, 0.0f, 10.0f,
+                       "ignore aim jitter smaller than this (pixels)");
+    settings_add_float("pointer.grace_ms", &pointer->grace, 0.0f, 2000.0f,
+                       "ms to hold the cursor when tracking drops");
+
+    settings_add_float("look.box", &s_look_box, 0.0f, 0.95f,
+                       "middle part of the screen where pointing doesn't turn");
+    settings_add_float("input.stick_deadzone", &s_stick_deadzone, 0.0f, 0.6f,
+                       "ignore stick movement smaller than this");
+    settings_add_bool("input.motion_attacks", &s_motion_attacks,
+                      "Wii Remote swings attack (off, the default: B button only)");
+}
+
 void input_init(void)
 {
     PAD_Init();
     WPAD_Init();
-    WPAD_SetDataFormat(WPAD_CHAN_0, WPAD_FMT_BTNS_ACC_IR);
-    WPAD_SetVRes(WPAD_CHAN_0, 640, 480);
+    /* The accelerometer and IR camera are turned on in update_wiimote_setup(),
+     * once the remote has connected. */
     swing_init(&s_swing);
     pointer_init(&s_pointer);
+    register_settings();
 }
 
 /* Width of the extra canvas on each side in widescreen (see draw2d.h). */
@@ -156,11 +221,17 @@ static void ir_to_canvas(const struct ir_t *ir, f32 *x, f32 *y)
     *y = screen_y;
 }
 
+/* The pointer is held still after a swing only when swings attack. */
+static bool swing_holds(const SwingDetector *s)
+{
+    return s_motion_attacks && swing_holds_pointer(s);
+}
+
 static void update_pointer(const WPADData *wd)
 {
-    /* Swinging the remote throws the IR camera around; hold the cursor
-     * where it was until the swing settles. */
-    if (swing_active(&s_swing))
+    /* Swinging the remote throws the IR camera around; with swing attacks
+     * on, hold the cursor where it was until the swing settles. */
+    if (swing_holds(&s_swing))
         return;
 
     bool tracking = wd && wd->ir.smooth_valid;
@@ -168,7 +239,8 @@ static void update_pointer(const WPADData *wd)
     if (tracking)
         ir_to_canvas(&wd->ir, &x, &y);
     f32 extra = canvas_extra_x();
-    pointer_update(&s_pointer, tracking, x, y, -extra, 640.0f + extra, 0.0f, 480.0f);
+    pointer_update(&s_pointer, tracking, x, y, -extra, 640.0f + extra, 0.0f, 480.0f,
+                   video_frame_seconds());
 }
 
 /* Pointer look: past the dead box in the middle of the screen, turn faster
@@ -177,10 +249,10 @@ static f32 edge_turn(f32 pos, f32 lo, f32 hi)
 {
     f32 half = (hi - lo) * 0.5f;
     f32 n = clamp1((pos - (lo + half)) / half);
-    if (fabsf(n) <= LOOK_BOX)
+    if (fabsf(n) <= s_look_box)
         return 0.0f;
     f32 sign = n < 0.0f ? -1.0f : 1.0f;
-    return sign * (fabsf(n) - LOOK_BOX) / (1.0f - LOOK_BOX);
+    return sign * (fabsf(n) - s_look_box) / (1.0f - s_look_box);
 }
 
 static void update_look(void)
@@ -198,7 +270,7 @@ static void update_look(void)
         break;
     case INPUT_DEVICE_WIIMOTE:
     case INPUT_DEVICE_WIIMOTE_NUNCHUK:
-        if (s_pointer.valid && !swing_active(&s_swing)) {
+        if (s_pointer.valid && !swing_holds(&s_swing)) {
             f32 extra = canvas_extra_x();
             s_look_x = edge_turn(s_pointer.x, -extra, 640.0f + extra);
             s_look_y = -edge_turn(s_pointer.y, 0.0f, 480.0f); /* screen y grows downward */
@@ -211,18 +283,40 @@ static void update_look(void)
 static void update_button_attack(void)
 {
     if (input_held(ACTION_ATTACK)) {
-        s_attack_hold++;
+        s_attack_hold += video_frame_seconds();
         return;
     }
     if (s_attack_hold > 0 && !s_attack_ready) {
         s_attack_event = (SwingEvent){ 0 };
         s_attack_event.type = attack_type_from_movement(s_move_x, s_move_y);
         s_attack_event.strength =
-            s_attack_hold >= CHARGE_FRAMES ? 1.0f : (f32)s_attack_hold / CHARGE_FRAMES;
+            s_attack_hold >= CHARGE_SECONDS ? 1.0f : s_attack_hold / CHARGE_SECONDS;
         s_attack_event.side = 0;
         s_attack_ready = true;
     }
-    s_attack_hold = 0;
+    s_attack_hold = 0.0f;
+}
+
+/*
+ * libogc turns on the data format the moment a Wii Remote connects, which is
+ * also when it sets up a Nunchuk or Classic Controller. Doing both at once
+ * can leave the attachment unrecognized (seen in Dolphin: the handshake
+ * stops after its first step) or the pointer dead. So the remote starts with
+ * buttons only, and the accelerometer and IR camera come on once the
+ * attachment has had time to set up.
+ */
+static void update_wiimote_setup(bool connected)
+{
+    if (!connected) {
+        if (s_wiimote_frames > 0) /* make the next connection start with buttons only */
+            WPAD_SetDataFormat(WPAD_CHAN_0, WPAD_FMT_BTNS);
+        s_wiimote_frames = 0;
+        return;
+    }
+    if (++s_wiimote_frames == WIIMOTE_SETUP_FRAMES) {
+        WPAD_SetDataFormat(WPAD_CHAN_0, WPAD_FMT_BTNS_ACC_IR);
+        WPAD_SetVRes(WPAD_CHAN_0, 640, 480);
+    }
 }
 
 void input_update(void)
@@ -260,9 +354,14 @@ void input_update(void)
     }
 
     /* ---- Wii Remote, channel 1, plus whatever is plugged into it ---- */
-    WPAD_ScanPads();
+    s_report_count += WPAD_ScanPads();
+    if (++s_report_frames >= (int)(1.0f / video_frame_seconds() + 0.5f)) {
+        s_reports_per_second = s_report_count;
+        s_report_count = s_report_frames = 0;
+    }
     u32 exp_type = WPAD_EXP_NONE;
     bool wii_connected = (WPAD_Probe(WPAD_CHAN_0, &exp_type) == WPAD_ERR_NONE);
+    update_wiimote_setup(wii_connected);
     s_wiimote_kind = INPUT_DEVICE_NONE;
 
     if (wii_connected) {
@@ -295,8 +394,12 @@ void input_update(void)
          * gravity, but ignore swings while a Classic Controller is in use
          * (the remote is just hanging off the player's wrist). */
         const float accel[3] = { wd->gforce.x, wd->gforce.y, wd->gforce.z };
+        bool have_accel = (wd->data_present & WPAD_DATA_ACCEL) != 0;
+        if (!have_accel)
+            swing_init(&s_swing); /* still setting up: see update_wiimote_setup() */
         SwingEvent swing;
-        if (swing_update(&s_swing, accel, &swing) && kind != INPUT_DEVICE_CLASSIC) {
+        if (have_accel && swing_update(&s_swing, accel, video_frame_seconds(), &swing) &&
+            kind != INPUT_DEVICE_CLASSIC) {
             s_last_device = kind;
             if (s_motion_attacks) {
                 s_attack_event = swing;
@@ -373,7 +476,7 @@ void input_motion(f32 out[3])
 
 f32 input_attack_charge(void)
 {
-    return s_attack_hold >= CHARGE_FRAMES ? 1.0f : (f32)s_attack_hold / CHARGE_FRAMES;
+    return s_attack_hold >= CHARGE_SECONDS ? 1.0f : s_attack_hold / CHARGE_SECONDS;
 }
 
 void input_set_motion_attacks(bool enabled)
@@ -391,6 +494,11 @@ InputDevice input_last_device(void)
     return s_last_device;
 }
 
+int input_wiimote_reports_per_second(void)
+{
+    return s_reports_per_second;
+}
+
 InputPointer input_pointer(void)
 {
     /* Only show the cursor while a Wii Remote is the active device. Past the
@@ -401,6 +509,7 @@ InputPointer input_pointer(void)
     f32 extra = canvas_extra_x();
     p.valid = s_pointer.valid;
     p.on_screen = s_pointer.on_screen;
+    p.held = swing_holds(&s_swing);
     p.x = clamp_range(s_pointer.x, -extra, 640.0f + extra);
     p.y = clamp_range(s_pointer.y, 0.0f, 480.0f);
     return p;
@@ -424,12 +533,19 @@ InputDevice input_wiimote_kind(void)
 const char *input_action_name(InputAction action)
 {
     static const char *const k_names[ACTION_COUNT] = {
-        [ACTION_ACTIVATE] = "Activate", [ACTION_BACK] = "Back",
-        [ACTION_MENU] = "Menu",         [ACTION_JUMP] = "Jump",
-        [ACTION_TAB_PREV] = "TabPrev",  [ACTION_TAB_NEXT] = "TabNext",
-        [ACTION_UI_UP] = "Up",          [ACTION_UI_DOWN] = "Down",
-        [ACTION_UI_LEFT] = "Left",      [ACTION_UI_RIGHT] = "Right",
-        [ACTION_ATTACK] = "Attack",     [ACTION_SYSTEM_EXIT] = "Exit",
+        [ACTION_ACTIVATE] = "Activate",
+        [ACTION_BACK] = "Back",
+        [ACTION_MENU] = "Menu",
+        [ACTION_JUMP] = "Jump",
+        [ACTION_TAB_PREV] = "TabPrev",
+        [ACTION_TAB_NEXT] = "TabNext",
+        [ACTION_UI_UP] = "Up",
+        [ACTION_UI_DOWN] = "Down",
+        [ACTION_UI_LEFT] = "Left",
+        [ACTION_UI_RIGHT] = "Right",
+        [ACTION_ATTACK] = "Attack",
+        [ACTION_SYSTEM_EXIT] = "Exit",
+        [ACTION_DEBUG_OVERLAY] = "Overlay",
     };
     return (action >= 0 && action < ACTION_COUNT) ? k_names[action] : "?";
 }

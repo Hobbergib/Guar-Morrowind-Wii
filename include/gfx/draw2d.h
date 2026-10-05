@@ -21,6 +21,10 @@
 
 void draw2d_begin(void);
 
+/* Draw calls (GX_Begin) issued during the previous frame, for the debug
+ * overlay. Every rectangle and text glyph is one. */
+u32 draw2d_draw_calls(void);
+
 f32 draw2d_left(void);
 f32 draw2d_right(void);
 
@@ -33,5 +37,20 @@ void draw2d_rect_outline(f32 x, f32 y, f32 w, f32 h, f32 thickness, GXColor colo
 void draw2d_bind_texture(GXTexObj *texture);
 void draw2d_textured_rect(f32 x, f32 y, f32 w, f32 h, f32 u0, f32 v0, f32 u1, f32 v1,
                           GXColor color);
+
+/* Many textured quads in one draw call, which is much cheaper than one
+ * draw2d_textured_rect() each: draw2d_textured_begin(count), then exactly
+ * count draw2d_textured_quad() calls, then draw2d_textured_end(). begin
+ * returns false (draw nothing) when no texture is bound or count is 0. */
+bool draw2d_textured_begin(int count);
+void draw2d_textured_quad(f32 x, f32 y, f32 w, f32 h, f32 u0, f32 v0, f32 u1, f32 v1, GXColor c);
+void draw2d_textured_end(void);
+
+/* The same in a compact vertex format, for text: whole-pixel positions and
+ * texture coordinates in 128ths (0-128, so a texture at most 128 texels on
+ * a side maps exactly when it's 128 wide). Bind with draw2d_bind_compact(). */
+void draw2d_bind_compact(GXTexObj *texture);
+bool draw2d_compact_begin(int count);
+void draw2d_compact_quad(s16 x, s16 y, s16 w, s16 h, u8 u0, u8 v0, u8 u1, u8 v1, GXColor c);
 
 #endif

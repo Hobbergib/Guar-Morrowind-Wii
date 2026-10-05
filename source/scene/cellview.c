@@ -1,0 +1,947 @@
+#include <math.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <strings.h>
+
+#include "core/console.h"
+#include "core/gamedata.h"
+#include "core/log.h"
+#include "core/pack.h"
+#include "core/settings.h"
+#include "gfx/debugtext.h"
+#include "gfx/draw2d.h"
+#include "gfx/video.h"
+#include "input/input.h"
+#include "scene/cell.h"
+#include "scene/cellview.h"
+#include "scene/model.h"
+#include "scene/terrain.h"
+#include "world/cellslots.h"
+
+#define CELLS_LIST   "pack/cells.txt"
+#define DEFAULT_CELL "Seyda Neen, Census and Excise Office"
+#define CELL_SIZE    8192.0f /* an exterior cell, in game units */
+
+/* Camera, in Morrowind units (about 1.4 cm) and radians per second. */
+#define MOVE_SPEED    400.0f
+#define FAST_FACTOR   4.0f
+#define TURN_SPEED    2.2f
+#define MAX_PITCH     1.5f
+#define EYE_HEIGHT    110.0f /* above a door's destination, which is at the feet */
+#define FIELD_OF_VIEW 60.0f  /* vertical, degrees: OpenMW's default */
+#define NEAR_PLANE    5.0f
+
+/* The projection's far plane goes past everything that can be drawn: an
+ * object is culled only once it's wholly past the view distance, so it
+ * reaches at most twice its radius further. The GPU's clipping at the far
+ * plane costs a lot on the Wii (Vivec: 4-5 ms a frame of triangles
+ * crossing it, against 0.1-0.2 ms at the near plane), so nothing should
+ * cross it. Fog ends at the view distance, so what's beyond is fog-colored
+ * anyway. */
+#define FAR_SLACK 64.0f
+
+/* Outside, the 3x3 around the camera is checked when the camera enters
+ * another cell, and every this many frames (a slot may have come free). The
+ * camera must be this far into another cell before the 3x3 moves, so
+ * hovering at a border doesn't unload and reload a row; under the 2048
+ * units the 3x3 has to spare at the default view distance (8192 - 6144). */
+#define STREAM_EVERY  15
+#define BORDER_MARGIN 512.0f
+
+/* Loading ahead: when the camera, at its speed, will move the 3x3 past a
+ * side within PRELOAD_LEAD times how long a row takes to load (three cells
+ * at cellslots_load_ms(), so a slow drive starts earlier) plus
+ * PRELOAD_SLACK seconds, the row past that side is loaded into spare
+ * slots; heading for two sides at once (diagonally), the row past the
+ * sooner one, the corner, and the other row's two cells by the corner, so
+ * the 3x3 finds its new cells loaded whether it moves straight or
+ * diagonally. Below PRELOAD_MIN_SPEED (units a second) the camera counts
+ * as still. A side already chosen stays chosen until it's PRELOAD_KEEP
+ * times the lead away, and which of two sides comes first only changes
+ * when it's sooner by PRELOAD_SWITCH seconds, so a wavering heading doesn't
+ * flip them back and forth. */
+#define PRELOAD_LEAD      2.0f
+#define PRELOAD_SLACK     1.0f
+#define PRELOAD_MIN_SPEED 50.0f
+#define PRELOAD_KEEP      1.5f
+#define PRELOAD_SWITCH    0.5f
+#define AHEAD_MAX         (CELLSLOTS_SLOTS - 9)
+
+/* How far the camera sees: the far plane and where fog ends. A little
+ * under OpenMW's default viewing distance (7168), to be tuned with terrain
+ * in Phase 4 ("set view.distance"). Exteriors have no weather yet, so
+ * their fog is a plain grey-blue from halfway out. */
+static float s_view_distance = 6144.0f;
+
+/* Heavy places (the 3x3's placed objects over view.heavy_triangles: Raven
+ * Rock) and snowy regions (foggy in the game) see less far: while one is
+ * in the 3x3, the view distance eases to view.short_distance over a couple
+ * of seconds, so the fog doesn't jump at a border. */
+static float s_short_distance = 3072.0f;
+static int s_heavy_triangles = 500000;
+static f32 s_short; /* 0 to 1: how far the short distance has taken over */
+#define SHORT_FADE_SECONDS 2.0f
+
+/* Debug: the share of the screen's width and height the 3D view fills, to
+ * time the GPU's pixel work apart from its vertices (perf). */
+static float s_viewport = 1.0f;
+static const GXColor k_exterior_fog = { 0x84, 0x94, 0xa4, 0xff };
+
+static const GXColor k_text = { 0xf0, 0xe6, 0xd2, 0xff };
+static const GXColor k_text_dim = { 0xb0, 0xa0, 0x88, 0xff };
+static const GXColor k_warn = { 0xff, 0x90, 0x70, 0xff };
+
+typedef enum Mode { MODE_NONE, MODE_INTERIOR, MODE_EXTERIOR } Mode;
+
+static bool s_has_cells;
+static Mode s_mode;
+static char s_label[128];      /* the interior's name, or the exterior cell the camera is in */
+static char s_interior[256];   /* the interior's pack name */
+static bool s_interior_queued; /* false: waiting for the exteriors to unload */
+static bool s_place_camera;    /* at the interior's door, or on the ground outside */
+static int s_center_x, s_center_y;
+static bool s_center_known;
+static int s_stream_timer;
+/* The camera's velocity (units a second, smoothed) and the cells being
+ * loaded ahead of it, if any: s_ahead_sx and s_ahead_sy are the sides it's
+ * heading for (+1 east or north, -1 west or south, 0 neither), s_ahead_x_first whether it
+ * meets the east or west one first. */
+static f32 s_vel_x, s_vel_y;
+static guVector s_last_eye;
+static int s_ahead_n;
+static int s_ahead_x[AHEAD_MAX], s_ahead_y[AHEAD_MAX];
+static int s_ahead_sx, s_ahead_sy;
+static bool s_ahead_x_first;
+static CellDrawStats s_stats;
+static bool s_draw_land = true;
+static bool s_draw_objects = true;
+static bool s_slot_map = true; /* cell.slot_map: the slots around the camera */
+static bool s_hold_camera;     /* scene/perfprobe.h measures a still view */
+
+static guVector s_eye;
+static f32 s_yaw, s_pitch;
+
+static bool find_interior(const char *text, char *pack_name, size_t pack_size, char *label,
+                          size_t label_size);
+static void cmd_coc(int argc, char **argv);
+static void cmd_coe(int argc, char **argv);
+static void cmd_cells(int argc, char **argv);
+
+static void go_interior(const char *pack_name, const char *label)
+{
+    s_mode = MODE_INTERIOR;
+    snprintf(s_interior, sizeof s_interior, "%s", pack_name);
+    snprintf(s_label, sizeof s_label, "%s", label);
+    s_interior_queued = false;
+    s_place_camera = true;
+    cellslots_unload_all();
+}
+
+static void go_exterior(int x, int y)
+{
+    if (s_mode != MODE_EXTERIOR)
+        cellslots_unload_all();
+    s_mode = MODE_EXTERIOR;
+    /* coe puts you in the middle of the cell, on the ground once it's in. */
+    s_eye.x = ((f32)x + 0.5f) * CELL_SIZE;
+    s_eye.y = ((f32)y + 0.5f) * CELL_SIZE;
+    s_eye.z = EYE_HEIGHT;
+    s_yaw = s_pitch = 0.0f;
+    s_place_camera = true;
+    s_center_known = false;
+    s_ahead_n = 0;
+    s_vel_x = s_vel_y = 0.0f;
+    s_last_eye = s_eye;
+}
+
+void cellview_init(void)
+{
+    settings_add_float("view.distance", &s_view_distance, 1024.0f, 16384.0f,
+                       "how far the camera sees, in game units (fog ends there)");
+    settings_add_float("view.short_distance", &s_short_distance, 1024.0f, 16384.0f,
+                       "how far the camera sees at most near heavy places and snowy regions");
+    settings_add_int("view.heavy_triangles", &s_heavy_triangles, 0, 10000000,
+                     "a 3x3 with more objects' triangles than this sees view.short_distance");
+    settings_add_float("render.viewport", &s_viewport, 0.25f, 1.0f,
+                       "share of the screen's width and height the 3D view fills (timing)");
+    settings_add_bool("render.terrain", &s_draw_land, "draw the land");
+    settings_add_bool("render.objects", &s_draw_objects, "draw placed objects");
+    settings_add_bool("cell.slot_map", &s_slot_map,
+                      "show the cells around the camera and their slots' state (cell page)");
+    cellslots_init();
+
+    console_add_command("coc", "coc \"<name>\"      go to an interior cell", cmd_coc);
+    console_add_command("coe", "coe <x> <y>       go to an exterior cell", cmd_coe);
+    console_add_command("cells", "cells <text>      list interiors whose names contain text",
+                        cmd_cells);
+
+    s_has_cells = pack_is_open() && pack_find(CELLS_LIST) != NULL;
+    if (!s_has_cells) {
+        log_info("cell", "no cells in the pack: build it again with guarconv pack build");
+        return;
+    }
+    /* Where the game starts, or else the first interior in the list. */
+    char pack_name[256], label[128];
+    if (find_interior(DEFAULT_CELL, pack_name, sizeof pack_name, label, sizeof label) ||
+        find_interior("", pack_name, sizeof pack_name, label, sizeof label))
+        go_interior(pack_name, label);
+}
+
+bool cellview_has_cells(void)
+{
+    return s_has_cells;
+}
+
+const Arena *cellview_arena(void)
+{
+    return cellslots_summary();
+}
+
+/* Finds an interior in pack/cells.txt: the one named exactly (ignoring
+ * case), or else the first whose name contains the text. Lines are
+ * "int|ext <tab> pack name <tab> name". */
+static bool find_interior(const char *text, char *pack_name, size_t pack_size, char *label,
+                          size_t label_size)
+{
+    char *list = gamedata_load_text(CELLS_LIST, NULL);
+    if (!list)
+        return false;
+    bool found = false;
+    size_t text_len = strlen(text);
+    for (int exact = 1; exact >= 0 && !found; exact--) {
+        for (char *line = list; line && *line && !found;) {
+            char *next = strchr(line, '\n');
+            if (next)
+                *next = '\0';
+            char *tab1 = strchr(line, '\t');
+            char *tab2 = tab1 ? strchr(tab1 + 1, '\t') : NULL;
+            if (tab1 && tab2 && strncmp(line, "int", 3) == 0) {
+                const char *name = tab2 + 1;
+                bool match = exact ? strcasecmp(name, text) == 0 : false;
+                for (const char *p = name; !exact && !match && *p; p++)
+                    match = strncasecmp(p, text, text_len) == 0;
+                if (match) {
+                    snprintf(pack_name, pack_size, "%.*s", (int)(tab2 - tab1 - 1), tab1 + 1);
+                    snprintf(label, label_size, "%s", name);
+                    found = true;
+                }
+            }
+            if (next)
+                *next = '\n';
+            line = next ? next + 1 : NULL;
+        }
+    }
+    free(list);
+    return found;
+}
+
+static void cmd_coc(int argc, char **argv)
+{
+    if (argc < 2) {
+        console_print("coc \"<cell name>\", e.g. coc \"Seyda Neen, Census and Excise Office\"");
+        return;
+    }
+    /* Words without quotes count too: coc seyda neen, census */
+    char text[128] = "";
+    for (int i = 1; i < argc; i++) {
+        size_t len = strlen(text);
+        snprintf(text + len, sizeof text - len, "%s%s", i > 1 ? " " : "", argv[i]);
+    }
+    char pack_name[256], label[128];
+    if (!find_interior(text, pack_name, sizeof pack_name, label, sizeof label)) {
+        console_printf("no interior cell named \"%s\" in the pack (try cells %s)", text, text);
+        return;
+    }
+    go_interior(pack_name, label);
+    console_printf("going to %s", label);
+}
+
+/* Whether the pack has anything for exterior (x, y): land or objects. */
+static bool exterior_exists(int x, int y)
+{
+    char name[64];
+    snprintf(name, sizeof name, "terrain/%d,%d.gtr", x, y);
+    if (pack_find(name))
+        return true;
+    snprintf(name, sizeof name, "cells/ext/%d,%d.gcl", x, y);
+    return pack_find(name) != NULL;
+}
+
+static void cmd_coe(int argc, char **argv)
+{
+    if (argc < 3) {
+        console_print("coe <x> <y>, e.g. coe -2 -9 (Seyda Neen)");
+        return;
+    }
+    int x = atoi(argv[1]), y = atoi(argv[2]);
+    if (!exterior_exists(x, y)) {
+        console_printf("exterior %d, %d has no land or objects in the pack", x, y);
+        return;
+    }
+    go_exterior(x, y);
+    console_printf("going to exterior %d, %d", x, y);
+}
+
+static void cmd_cells(int argc, char **argv)
+{
+    const char *text = argc > 1 ? argv[1] : "";
+    char *list = gamedata_load_text(CELLS_LIST, NULL);
+    if (!list) {
+        console_print("no cells in the pack");
+        return;
+    }
+    int shown = 0, total = 0;
+    for (char *line = strtok(list, "\n"); line; line = strtok(NULL, "\n")) {
+        char *tab2 = strchr(line, '\t') ? strchr(strchr(line, '\t') + 1, '\t') : NULL;
+        if (!tab2 || strncmp(line, "int", 3) != 0)
+            continue;
+        const char *name = tab2 + 1;
+        bool match = !*text;
+        for (const char *p = name; !match && *p; p++)
+            match = strncasecmp(p, text, strlen(text)) == 0;
+        if (!match)
+            continue;
+        if (shown < 20) {
+            console_print(name);
+            shown++;
+        }
+        total++;
+    }
+    free(list);
+    if (total > shown)
+        console_printf("...and %d more", total - shown);
+    else if (total == 0)
+        console_printf("no interior's name contains \"%s\"", text);
+}
+
+/* The loaded interior, if it's shown. */
+static CellSlot *shown_interior(void)
+{
+    for (int i = 0; i < cellslots_count(); i++) {
+        CellSlot *s = cellslots_slot(i);
+        if (s->interior && s->state == SLOT_SHOWN)
+            return s;
+    }
+    return NULL;
+}
+
+/* How far a point is outside cell (cx, cy), along x or y, whichever is more. */
+static f32 outside_cell(int cx, int cy, f32 x, f32 y)
+{
+    f32 dx = fmaxf((f32)cx * CELL_SIZE - x, x - (f32)(cx + 1) * CELL_SIZE);
+    f32 dy = fmaxf((f32)cy * CELL_SIZE - y, y - (f32)(cy + 1) * CELL_SIZE);
+    return fmaxf(fmaxf(dx, dy), 0.0f);
+}
+
+/* Whether a slot is in the 3x3 around the camera (an interior counts): the
+ * row loaded ahead is past the view distance, so it isn't drawn. */
+static bool in_3x3(const CellSlot *s)
+{
+    return s->interior || (abs(s->x - s_center_x) <= 1 && abs(s->y - s_center_y) <= 1);
+}
+
+static bool in_ahead(int x, int y)
+{
+    for (int i = 0; i < s_ahead_n; i++)
+        if (s_ahead_x[i] == x && s_ahead_y[i] == y)
+            return true;
+    return false;
+}
+
+static void add_ahead(int x, int y)
+{
+    if (s_ahead_n < AHEAD_MAX) {
+        s_ahead_x[s_ahead_n] = x;
+        s_ahead_y[s_ahead_n] = y;
+        s_ahead_n++;
+    }
+}
+
+/* How long until the camera, at its velocity along one axis, is far enough
+ * past the side of its cell c it's heading for to move the 3x3 on, and
+ * which side (*side: +1 or -1); negative while it's still along the axis. */
+static f32 time_to_side(f32 eye, f32 vel, int c, int *side)
+{
+    if (fabsf(vel) <= PRELOAD_MIN_SPEED)
+        return -1.0f;
+    *side = vel > 0.0f ? 1 : -1;
+    f32 edge =
+        vel > 0.0f ? (f32)(c + 1) * CELL_SIZE + BORDER_MARGIN : (f32)c * CELL_SIZE - BORDER_MARGIN;
+    return fmaxf((edge - eye) / vel, 0.0f);
+}
+
+static const char *side_name(int sx, int sy)
+{
+    return sx > 0 ? "east" : sx < 0 ? "west" : sy > 0 ? "north" : "south";
+}
+
+/* Picks the cells to load ahead from the camera's velocity (see
+ * PRELOAD_LEAD). What's chosen stays until something else is, or the 3x3
+ * moves, so stopping for a moment doesn't throw it away. */
+static void choose_ahead(int cx, int cy)
+{
+    f32 lead = PRELOAD_LEAD * 3.0f * cellslots_load_ms() / 1000.0f + PRELOAD_SLACK;
+    int sx = 0, sy = 0;
+    f32 tx = time_to_side(s_eye.x, s_vel_x, cx, &sx);
+    f32 ty = time_to_side(s_eye.y, s_vel_y, cy, &sy);
+    f32 keep = lead * PRELOAD_KEEP;
+    bool x_soon = tx >= 0.0f && tx < (s_ahead_n && sx == s_ahead_sx ? keep : lead);
+    bool y_soon = ty >= 0.0f && ty < (s_ahead_n && sy == s_ahead_sy ? keep : lead);
+    if (!x_soon && !y_soon)
+        return;
+    if (!x_soon)
+        sx = 0;
+    if (!y_soon)
+        sy = 0;
+    bool x_first = x_soon && (!y_soon || tx <= ty);
+    if (x_soon && y_soon && s_ahead_n && s_ahead_sx == sx && s_ahead_sy == sy &&
+        fabsf(tx - ty) < PRELOAD_SWITCH)
+        x_first = s_ahead_x_first; /* about the same: keep the order */
+    if (s_ahead_n && s_ahead_sx == sx && s_ahead_sy == sy && s_ahead_x_first == x_first)
+        return; /* already these */
+
+    s_ahead_sx = sx;
+    s_ahead_sy = sy;
+    s_ahead_x_first = x_first;
+    s_ahead_n = 0;
+    int ax = cx + 2 * sx, ay = cy + 2 * sy;
+    for (int i = -1; i <= 1; i++) {
+        if (x_first)
+            add_ahead(ax, cy + i);
+        else
+            add_ahead(cx + i, ay);
+    }
+    if (sx && sy) {
+        add_ahead(ax, ay);
+        if (x_first) {
+            add_ahead(cx + sx, ay);
+            add_ahead(cx, ay);
+        } else {
+            add_ahead(ax, cy + sy);
+            add_ahead(ax, cy);
+        }
+    }
+    int exist = 0;
+    for (int i = 0; i < s_ahead_n; i++)
+        exist += exterior_exists(s_ahead_x[i], s_ahead_y[i]);
+    if (!exist)
+        return;
+    f32 first = x_first ? tx : ty;
+    if (sx && sy)
+        log_info("cell", "loading ahead: %s in about %.1f s, then %s in %.1f s",
+                 x_first ? side_name(sx, 0) : side_name(0, sy), first,
+                 x_first ? side_name(0, sy) : side_name(sx, 0), x_first ? ty : tx);
+    else
+        log_info("cell", "loading ahead: %s in about %.1f s", side_name(sx, sy), first);
+}
+
+/* Frees slots for `wanted` more cells: cells loaded ahead for a way the
+ * camera didn't go stay while their slots aren't needed (it may turn back),
+ * then give them up, the farthest from the camera first. */
+static void make_room(int wanted)
+{
+    int free_slots = 0; /* or free once the loader lets go */
+    for (int i = 0; i < cellslots_count(); i++) {
+        const CellSlot *s = cellslots_slot(i);
+        free_slots +=
+            !s->interior && (s->state == SLOT_FREE || (s->state == SLOT_LOADING && s->cancel));
+    }
+    for (int need = wanted - free_slots; need > 0; need--) {
+        CellSlot *farthest = NULL;
+        f32 far_d = -1.0f;
+        for (int i = 0; i < cellslots_count(); i++) {
+            CellSlot *s = cellslots_slot(i);
+            if (s->interior || s->state == SLOT_FREE || s->cancel || in_3x3(s) ||
+                in_ahead(s->x, s->y))
+                continue;
+            f32 dx = ((f32)s->x + 0.5f) * CELL_SIZE - s_eye.x;
+            f32 dy = ((f32)s->y + 0.5f) * CELL_SIZE - s_eye.y;
+            f32 d = dx * dx + dy * dy;
+            if (d > far_d) {
+                far_d = d;
+                farthest = s;
+            }
+        }
+        if (!farthest)
+            return;
+        cellslots_unload(farthest); /* free now, or once the loader lets go */
+    }
+}
+
+/* When the 3x3 moves on: how many of the cells it takes in were already
+ * loaded (by loading ahead), so the log shows whether that keeps up. */
+static void log_crossing(int old_x, int old_y, int cx, int cy)
+{
+    int new_cells = 0, ready = 0;
+    for (int dy = -1; dy <= 1; dy++)
+        for (int dx = -1; dx <= 1; dx++) {
+            int x = cx + dx, y = cy + dy;
+            if ((abs(x - old_x) <= 1 && abs(y - old_y) <= 1) || !exterior_exists(x, y))
+                continue;
+            new_cells++;
+            const CellSlot *s = cellslots_find_exterior(x, y);
+            ready += s && s->state == SLOT_SHOWN;
+        }
+    if (abs(cx - old_x) <= 1 && abs(cy - old_y) <= 1 && new_cells)
+        log_info("cell", "into %d, %d: %d of %d new cells already loaded", cx, cy, ready,
+                 new_cells);
+}
+
+/* Outside: keeps the 3x3 around the camera loaded, the middle first, and
+ * the row ahead after it. */
+static void stream_exteriors(void)
+{
+    int cx = (int)floorf(s_eye.x / CELL_SIZE), cy = (int)floorf(s_eye.y / CELL_SIZE);
+    if (s_center_known && (cx != s_center_x || cy != s_center_y) &&
+        outside_cell(s_center_x, s_center_y, s_eye.x, s_eye.y) < BORDER_MARGIN) {
+        cx = s_center_x; /* not far enough past the border yet */
+        cy = s_center_y;
+    }
+    bool moved = !s_center_known || cx != s_center_x || cy != s_center_y;
+    if (!moved && --s_stream_timer > 0)
+        return;
+    s_stream_timer = STREAM_EVERY;
+    if (moved && s_center_known)
+        log_crossing(s_center_x, s_center_y, cx, cy);
+    s_center_x = cx;
+    s_center_y = cy;
+    s_center_known = true;
+    snprintf(s_label, sizeof s_label, "Exterior %d, %d", cx, cy);
+    if (moved)
+        s_ahead_n = 0; /* chosen for the old 3x3 */
+    choose_ahead(cx, cy);
+
+    /* Unload an interior and what's left the 5x5 around the camera. */
+    for (int i = 0; i < cellslots_count(); i++) {
+        CellSlot *s = cellslots_slot(i);
+        if (s->state != SLOT_FREE && (s->interior || abs(s->x - cx) > 2 || abs(s->y - cy) > 2))
+            cellslots_unload(s);
+    }
+    /* The middle, then the four sides, then the corners, then the cells
+     * ahead, in the order they'll be needed. */
+    static const int k_order[9][2] = { { 0, 0 }, { 0, 1 },  { 1, 0 },   { 0, -1 }, { -1, 0 },
+                                       { 1, 1 }, { 1, -1 }, { -1, -1 }, { -1, 1 } };
+    int wanted = 0;
+    for (int pass = 0; pass < 2; pass++) {
+        for (int k = 0; k < 9 + s_ahead_n; k++) {
+            int x = k < 9 ? cx + k_order[k][0] : s_ahead_x[k - 9];
+            int y = k < 9 ? cy + k_order[k][1] : s_ahead_y[k - 9];
+            CellSlot *s = cellslots_find_exterior(x, y);
+            if (pass == 0)
+                wanted += !s && exterior_exists(x, y);
+            else if (s)
+                cellslots_keep(s); /* wanted again before it finished loading */
+            else if (exterior_exists(x, y))
+                cellslots_queue_exterior(x, y, k == 0 ? 0 : k < 5 ? 1 : k < 9 ? 2 : 3);
+        }
+        if (pass == 0)
+            make_room(wanted);
+    }
+}
+
+static void place_camera(void)
+{
+    if (s_mode == MODE_INTERIOR) {
+        CellSlot *in = shown_interior();
+        if (!in)
+            return;
+        if (in->cell_ok) {
+            cell_start(&in->cell, &s_eye, &s_yaw);
+            s_pitch = 0.0f;
+            s_eye.z += EYE_HEIGHT;
+        }
+        s_place_camera = false;
+        return;
+    }
+    CellSlot *center = cellslots_find_exterior(s_center_x, s_center_y);
+    if (!s_center_known || !center || center->state != SLOT_SHOWN)
+        return;
+    f32 ground;
+    if (center->terrain_ok && terrain_height(&center->terrain, s_eye.x, s_eye.y, &ground))
+        s_eye.z = ground + EYE_HEIGHT;
+    s_place_camera = false;
+}
+
+/* Eases toward the short view distance while the 3x3 is heavy or a snowy
+ * cell is in it (a coast next to Solstheim's snow counts too), or switches
+ * at once while the camera waits to be placed (after coe). */
+static void update_short_view(f32 dt)
+{
+    u32 triangles = 0;
+    bool snowy = false;
+    for (int i = 0; s_mode == MODE_EXTERIOR && i < cellslots_count(); i++) {
+        CellSlot *s = cellslots_slot(i);
+        if (s->state != SLOT_SHOWN || !s->cell_ok || !in_3x3(s))
+            continue;
+        triangles += cell_triangles(&s->cell);
+        snowy |= cell_snowy(&s->cell);
+    }
+    bool heavy = triangles > (u32)s_heavy_triangles;
+    f32 target = heavy || snowy ? 1.0f : 0.0f;
+    static f32 s_last_target;
+    if (target != s_last_target) {
+        if (target > 0.0f)
+            log_info("view", "%s (%u triangles in the 3x3): seeing %.0f",
+                     heavy ? "a heavy place" : "a snowy region", (unsigned)triangles,
+                     fminf(s_view_distance, s_short_distance));
+        else
+            log_info("view", "nothing heavy or snowy near (%u triangles): seeing %.0f",
+                     (unsigned)triangles, s_view_distance);
+        s_last_target = target;
+    }
+    if (s_place_camera) {
+        s_short = target;
+        return;
+    }
+    f32 step = dt / SHORT_FADE_SECONDS;
+    s_short = target > s_short ? fminf(s_short + step, target) : fmaxf(s_short - step, target);
+}
+
+/* How far the camera sees now. */
+static f32 view_distance(void)
+{
+    if (s_mode != MODE_EXTERIOR)
+        return s_view_distance;
+    f32 near = fminf(s_view_distance, s_short_distance);
+    return s_view_distance + (near - s_view_distance) * s_short;
+}
+
+static void forward_vector(guVector *forward, f32 yaw, f32 pitch)
+{
+    /* Yaw 0 looks along +Y (north) and turns clockwise, as Morrowind's does. */
+    forward->x = sinf(yaw) * cosf(pitch);
+    forward->y = cosf(yaw) * cosf(pitch);
+    forward->z = sinf(pitch);
+}
+
+/* The camera's velocity from last frame's move, smoothed over a few frames. */
+static void track_velocity(f32 dt)
+{
+    if (dt > 0.0f) {
+        s_vel_x += ((s_eye.x - s_last_eye.x) / dt - s_vel_x) * 0.2f;
+        s_vel_y += ((s_eye.y - s_last_eye.y) / dt - s_vel_y) * 0.2f;
+    }
+    s_last_eye = s_eye;
+}
+
+void cellview_update(void)
+{
+    track_velocity(video_frame_seconds());
+    cellslots_update();
+    if (s_mode == MODE_INTERIOR && !s_interior_queued)
+        s_interior_queued = cellslots_queue_interior(s_interior, s_label);
+    if (s_mode == MODE_EXTERIOR)
+        stream_exteriors();
+    if (s_place_camera)
+        place_camera();
+    f32 dt = video_frame_seconds();
+    update_short_view(dt);
+    if (s_mode == MODE_NONE || s_hold_camera)
+        return;
+
+    s_yaw += input_look_x() * TURN_SPEED * dt;
+    s_pitch += input_look_y() * TURN_SPEED * dt;
+    if (s_pitch > MAX_PITCH)
+        s_pitch = MAX_PITCH;
+    if (s_pitch < -MAX_PITCH)
+        s_pitch = -MAX_PITCH;
+
+    /* The stick, or the D-pad for a Wii Remote on its own. */
+    f32 forward_amount =
+        input_move_y() + (f32)(input_held(ACTION_UI_UP) - input_held(ACTION_UI_DOWN));
+    f32 side_amount =
+        input_move_x() + (f32)(input_held(ACTION_UI_RIGHT) - input_held(ACTION_UI_LEFT));
+    f32 up_amount = (f32)(input_held(ACTION_TAB_NEXT) - input_held(ACTION_TAB_PREV));
+    f32 speed = MOVE_SPEED * dt * (input_held(ACTION_ACTIVATE) ? FAST_FACTOR : 1.0f);
+
+    guVector forward;
+    forward_vector(&forward, s_yaw, s_pitch);
+    guVector right = { cosf(s_yaw), -sinf(s_yaw), 0.0f };
+    s_eye.x += (forward.x * forward_amount + right.x * side_amount) * speed;
+    s_eye.y += (forward.y * forward_amount + right.y * side_amount) * speed;
+    s_eye.z += (forward.z * forward_amount + up_amount) * speed;
+}
+
+/* The biggest bounding sphere among the shown cells' objects and land. */
+static f32 shown_max_radius(void)
+{
+    f32 radius = 0.0f;
+    for (int i = 0; i < cellslots_count(); i++) {
+        const CellSlot *s = cellslots_slot(i);
+        if (s->state != SLOT_SHOWN || !in_3x3(s))
+            continue;
+        if (s->cell_ok && s->cell.max_radius > radius)
+            radius = s->cell.max_radius;
+        if (s->terrain_ok && s->terrain.max_radius > radius)
+            radius = s->terrain.max_radius;
+    }
+    return radius;
+}
+
+void cellview_draw_3d(void)
+{
+    if (s_mode == MODE_NONE)
+        return;
+    guVector forward, target, up = { 0.0f, 0.0f, 1.0f };
+    forward_vector(&forward, s_yaw, s_pitch);
+    target.x = s_eye.x + forward.x;
+    target.y = s_eye.y + forward.y;
+    target.z = s_eye.z + forward.z;
+    Mtx view;
+    guLookAt(view, &s_eye, &up, &target);
+
+    f32 distance = view_distance();
+    f32 aspect = video_is_widescreen() ? 16.0f / 9.0f : 4.0f / 3.0f;
+    Mtx44 projection;
+    f32 clip_far = distance + 2.0f * shown_max_radius() + FAR_SLACK;
+    guPerspective(projection, FIELD_OF_VIEW, aspect, NEAR_PLANE, clip_far);
+    Frustum frustum;
+    frustum.tan_half_y = tanf(FIELD_OF_VIEW * 0.5f * (f32)M_PI / 180.0f);
+    frustum.tan_half_x = frustum.tan_half_y * aspect;
+    frustum.near = NEAR_PLANE;
+    frustum.far = distance;
+    frustum.clip_far = clip_far;
+
+    /* Interiors: OpenMW's fog without distant land, from view distance x
+     * (1 - the cell's fog density) to the view distance; no fog at density
+     * 0. The background is the fog color, as in OpenMW. */
+    CellSlot *in = s_mode == MODE_INTERIOR ? shown_interior() : NULL;
+    GXColor fog = k_exterior_fog;
+    f32 density;
+    if (in && cell_fog(&in->cell, &fog, &density)) {
+        if (density > 0.0f)
+            model_set_fog(distance * (1.0f - density), distance, NEAR_PLANE, clip_far, fog);
+        else
+            model_clear_fog();
+    } else {
+        fog = s_mode == MODE_INTERIOR ? (GXColor){ 0, 0, 0, 0xff } : k_exterior_fog;
+        model_set_fog(distance * 0.5f, distance, NEAR_PLANE, clip_far, fog);
+    }
+    video_set_clear_color(fog);
+
+    GXColor ambient, light;
+    guVector toward_light;
+    if (in && cell_lighting(&in->cell, &ambient, &light, &toward_light))
+        model_set_lighting(ambient, light, toward_light);
+    else
+        model_reset_lighting();
+    memset(&s_stats, 0, sizeof s_stats);
+    const GXRModeObj *mode = video_mode();
+    if (s_viewport < 1.0f)
+        GX_SetViewport(0, 0, mode->fbWidth * s_viewport, mode->efbHeight * s_viewport, 0, 1);
+    model_begin(projection, view);
+    cell_begin_frame();
+    /* The land, then every cell's solid objects, then every cell's blended
+     * ones, farthest first, so blending goes over all of them. */
+    for (int i = 0; s_draw_land && i < cellslots_count(); i++) {
+        CellSlot *s = cellslots_slot(i);
+        if (s->state == SLOT_SHOWN && s->terrain_ok && in_3x3(s))
+            terrain_draw(&s->terrain, view, &frustum, &s_stats);
+    }
+    for (int i = 0; s_draw_objects && i < cellslots_count(); i++) {
+        CellSlot *s = cellslots_slot(i);
+        if (s->state == SLOT_SHOWN && s->cell_ok && in_3x3(s))
+            cell_draw(&s->cell, view, &frustum, &s_stats);
+    }
+    if (s_draw_objects)
+        cell_draw_blended(view, &s_stats);
+    model_end();
+    if (s_viewport < 1.0f)
+        GX_SetViewport(0, 0, mode->fbWidth, mode->efbHeight, 0, 1);
+}
+
+const CellDrawStats *cellview_draw_stats(void)
+{
+    return &s_stats;
+}
+
+void cellview_hold_camera(bool hold)
+{
+    s_hold_camera = hold;
+}
+
+static u32 percent(u32 part, u32 whole)
+{
+    return whole ? (u32)((u64)part * 100u / whole) : 0;
+}
+
+/* Point lights on the average drawn triangle (land counts, with none). */
+static f32 lights_per_triangle(const CellDrawStats *s)
+{
+    return s->triangles ? (f32)s->lit_triangles / (f32)s->triangles : 0.0f;
+}
+
+static f32 heading_degrees(void)
+{
+    f32 heading = fmodf(s_yaw * 180.0f / (f32)M_PI, 360.0f);
+    return heading < 0.0f ? heading + 360.0f : heading;
+}
+
+/* Which way the camera faces, to the nearest of eight. */
+static const char *compass(void)
+{
+    static const char *const k_names[8] = { "north", "north-east", "east", "south-east",
+                                            "south", "south-west", "west", "north-west" };
+    return k_names[(int)((heading_degrees() + 22.5f) / 45.0f) % 8];
+}
+
+void cellview_where(char *out, size_t size)
+{
+    snprintf(out, size, "%s at %.0f %.0f %.0f, facing %.0f degrees", s_label, s_eye.x, s_eye.y,
+             s_eye.z, heading_degrees());
+}
+
+/* What the shown cells add up to. */
+typedef struct Totals {
+    int cells;
+    u32 objects, lights, terrain_triangles, kb;
+    int models, models_failed, missing_textures, terrain_batches;
+    f32 load_ms;
+} Totals;
+
+static Totals totals(void)
+{
+    Totals t = { 0 };
+    for (int i = 0; i < cellslots_count(); i++) {
+        CellSlot *s = cellslots_slot(i);
+        if (s->state != SLOT_SHOWN)
+            continue;
+        t.cells++;
+        t.objects += s->cell.ref_count;
+        t.models += s->cell.model_count;
+        t.lights += s->cell.light_count;
+        t.models_failed += s->cell.models_failed;
+        t.missing_textures += s->cell.missing_textures + s->terrain.missing_textures;
+        t.terrain_triangles += s->terrain.triangles;
+        t.terrain_batches += s->terrain.batch_count;
+        t.kb += (u32)(s->arena.used / 1024);
+        t.load_ms = s->load_ms;
+    }
+    return t;
+}
+
+/* The slot map (cell.slot_map): the 5 x 5 cells around the camera, north
+ * up, each colored by its slot: shown in the 3x3 green, loaded ahead blue,
+ * kept from before (loaded ahead for a way the camera didn't go) dark blue,
+ * loading yellow, queued grey; the camera's cell outlined. */
+#define MAP_CELL 12.0f
+
+static void draw_slot_map(f32 left, f32 top)
+{
+    static const GXColor k_shown = { 0x50, 0xb0, 0x50, 0xe0 };
+    static const GXColor k_ahead = { 0x50, 0x80, 0xd0, 0xe0 };
+    static const GXColor k_kept = { 0x30, 0x40, 0x70, 0xe0 };
+    static const GXColor k_loading = { 0xe0, 0xc0, 0x40, 0xe0 };
+    static const GXColor k_queued = { 0x80, 0x80, 0x80, 0xc0 };
+    static const GXColor k_empty = { 0x20, 0x20, 0x20, 0x80 };
+    static const GXColor k_here = { 0xff, 0xff, 0xff, 0xff };
+    for (int dy = 2; dy >= -2; dy--)
+        for (int dx = -2; dx <= 2; dx++) {
+            const CellSlot *s = cellslots_find_exterior(s_center_x + dx, s_center_y + dy);
+            GXColor c = k_empty;
+            if (s && s->state == SLOT_SHOWN)
+                c = in_3x3(s) ? k_shown : in_ahead(s->x, s->y) ? k_ahead : k_kept;
+            else if (s && (s->state == SLOT_LOADING || s->state == SLOT_LOADED))
+                c = k_loading;
+            else if (s && s->state == SLOT_QUEUED)
+                c = k_queued;
+            f32 px = left + (f32)(dx + 2) * MAP_CELL, py = top + (f32)(2 - dy) * MAP_CELL;
+            draw2d_rect(px + 1.0f, py + 1.0f, MAP_CELL - 2.0f, MAP_CELL - 2.0f, c);
+        }
+    draw2d_rect_outline(left + 2.0f * MAP_CELL, top + 2.0f * MAP_CELL, MAP_CELL, MAP_CELL, 1.0f,
+                        k_here);
+    debugtext_printf(left - 16.0f, top + 5.0f * MAP_CELL + 4.0f, 1, k_text_dim, "loads %4.0f ms",
+                     cellslots_load_ms());
+}
+
+void cellview_draw_2d(f32 x, f32 y)
+{
+    if (!s_has_cells) {
+        debugtext_draw(x, y, 2, k_text, "No cells to show");
+        debugtext_draw(x, y + 24.0f, 1, k_text_dim,
+                       "Build the pack again with guarconv pack build and copy it to guar/data");
+        return;
+    }
+    if (s_mode == MODE_EXTERIOR)
+        debugtext_printf(x, y, 2, k_text, "%s, facing %s", s_label, compass());
+    else
+        debugtext_draw(x, y, 2, k_text, s_label);
+    Totals t = totals();
+    int pending = cellslots_pending();
+    if (s_mode == MODE_INTERIOR) {
+        CellSlot *in = shown_interior();
+        if (!in)
+            debugtext_draw(x, y + 20.0f, 1, k_text_dim, "Loading...");
+        else if (!in->cell_ok)
+            debugtext_draw(x, y + 20.0f, 1, k_warn, "Couldn't load it; the log says why");
+        else
+            debugtext_printf(x, y + 20.0f, 1, k_text,
+                             "%u objects, %d models, %u KB, loaded in %.0f ms", (unsigned)t.objects,
+                             t.models, (unsigned)t.kb, t.load_ms);
+    } else {
+        debugtext_printf(x, y + 20.0f, 1, pending ? k_text_dim : k_text,
+                         "%d cells loaded, %d loading; %u objects, %d models, %u KB", t.cells,
+                         pending, (unsigned)t.objects, t.models, (unsigned)t.kb);
+    }
+    debugtext_printf(x, y + 32.0f, 1, k_text,
+                     "Drawn %u, culled %u, %u triangles; %u lights (%.1f each), %u loads",
+                     (unsigned)s_stats.drawn, (unsigned)s_stats.culled, (unsigned)s_stats.triangles,
+                     (unsigned)t.lights, lights_per_triangle(&s_stats),
+                     (unsigned)s_stats.light_loads);
+    if (t.models_failed || t.missing_textures)
+        debugtext_printf(x, y + 44.0f, 1, k_warn, "%d models failed to load, %d textures missing",
+                         t.models_failed, t.missing_textures);
+    else if (t.terrain_triangles)
+        debugtext_printf(x, y + 44.0f, 1, k_text,
+                         "Terrain: %u triangles, %u of %d batches drawn   Clipped %u%% (near %u, "
+                         "far %u)",
+                         (unsigned)t.terrain_triangles, (unsigned)s_stats.terrain_batches,
+                         t.terrain_batches,
+                         (unsigned)percent(s_stats.clipped_triangles, s_stats.triangles),
+                         (unsigned)percent(s_stats.near_triangles, s_stats.triangles),
+                         (unsigned)percent(s_stats.far_triangles, s_stats.triangles));
+    debugtext_printf(x, y + 56.0f, 1, k_text_dim,
+                     "At %.0f %.0f %.0f, facing %.0f degrees, seeing %.0f", s_eye.x, s_eye.y,
+                     s_eye.z, heading_degrees(), view_distance());
+    debugtext_draw(x, y + 70.0f, 1, k_text_dim,
+                   "Move: stick or D-pad   Look: C-stick or point at the edges");
+    debugtext_draw(x, y + 82.0f, 1, k_text_dim,
+                   "Up/down: R/L or 2/1   Hold A: faster   Console: coc, coe, cells");
+    if (s_slot_map && s_mode == MODE_EXTERIOR && s_center_known)
+        draw_slot_map(draw2d_right() - UI_SAFE_X - 5 * MAP_CELL, y + 96.0f);
+}
+
+static void memcheck_slot(CellSlot *s)
+{
+    bool cell_ok = cell_intact(&s->cell);
+    bool land_ok = terrain_intact(&s->terrain);
+    if (cell_ok && land_ok) {
+        console_printf("%s: unchanged since it loaded", s->label);
+        log_info("memcheck", "%s: unchanged", s->label);
+        return;
+    }
+    log_warn("memcheck", "%s: %s%s changed in memory", s->label, !cell_ok ? "its cell file " : "",
+             !land_ok ? "its land" : "");
+    console_printf("%s: CHANGED in memory: %s%s", s->label, !cell_ok ? "the cell file " : "",
+                   !land_ok ? "land" : "");
+}
+
+void cellview_shutdown(void)
+{
+    cellslots_shutdown();
+}
+
+void cellview_memcheck(void)
+{
+    int checked = 0;
+    for (int i = 0; i < cellslots_count(); i++) {
+        CellSlot *s = cellslots_slot(i);
+        if (s->state == SLOT_SHOWN) {
+            memcheck_slot(s);
+            checked++;
+        }
+    }
+    if (!checked)
+        console_print("cell: nothing loaded");
+}

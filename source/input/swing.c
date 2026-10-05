@@ -9,22 +9,27 @@
  * +Z comes out of the button face, X runs across it. At rest the sensor
  * reads about 1 g pointing up, which is how gravity is estimated.
  *
- * Tuning values are in g and in frames (60 per second). They are first
- * guesses: tune them on hardware and in Dolphin (emulated "Swing" input).
+ * Swings are read in the plane facing the screen: sideways is a slash, down
+ * is a chop, up is a thrust. Pushes toward or away from the screen are
+ * ignored. A forward thrust was tried first, but without MotionPlus a
+ * pull-back, the push that stops it, and the forward part of a hard slash
+ * all looked like thrusts on hardware.
+ *
+ * Tuning values are in g and milliseconds, and can be changed from the console
+ * ("get swing"). Tune them on hardware and in Dolphin (emulated "Swing"
+ * input).
  */
-#define START_G 1.3f /* dynamic acceleration that starts a swing */
-#define FULL_G  3.0f /* dynamic acceleration that counts as full strength */
-/* A thrust is a straight push without the wrist whip that makes slashes and
- * chops spike, so a forward push starts a swing at a lower level. Tuned on
- * hardware: thrusts needed a forceful push with only START_G. */
-#define THRUST_START_G  0.9f  /* forward acceleration that starts a swing */
-#define THRUST_FULL_G   2.0f  /* forward push that counts as full strength */
-#define TRACK_FRAMES    4     /* frames of motion used to pick the direction */
-#define WINDUP_FRAMES   30    /* how long a pull-back waits for its thrust */
-#define CALM_G          0.5f  /* below this the remote counts as settled */
-#define QUIET_FRAMES    6     /* settled frames needed to end the cooldown */
-#define MIN_COOLDOWN    12    /* never accept a new swing sooner than this */
-#define MAX_COOLDOWN    60    /* give up waiting for the remote to settle */
+static SwingTuning s_tuning = {
+    .start_g = 1.3f,
+    .full_g = 3.0f,
+    .track_ms = 60.0f,
+    .calm_g = 0.5f,
+    .quiet_ms = 90.0f,
+    .min_cooldown = 190.0f,
+    .max_cooldown = 990.0f,
+    .pointer_hold = 160.0f,
+};
+
 #define GRAVITY_ALPHA   0.08f /* low-pass rate for the gravity estimate */
 #define STILL_TOLERANCE 0.12f /* |reading| within 1 g +- this means "not moving" */
 
@@ -116,74 +121,55 @@ static void room_axes(const SwingDetector *s, float up[3], float fwd[3], float s
     cross3(fwd, up, side);
 }
 
+SwingTuning *swing_tuning(void)
+{
+    return &s_tuning;
+}
+
 static float clamp01(float v)
 {
     return v < 0.0f ? 0.0f : (v > 1.0f ? 1.0f : v);
 }
 
-/* The tracked push's average acceleration, split into room directions. */
-static void push_components(const SwingDetector *s, float *vertical, float *forward, float *side)
+/* Acceleration across the screen: up/down and sideways, not toward it. */
+static float across(float up, float side)
 {
-    float up[3], fwd[3], side_axis[3];
-    room_axes(s, up, fwd, side_axis);
-    float n = s->samples > 0 ? (float)s->samples : 1.0f;
-    *vertical = dot3(s->sum, up) / n;
-    *forward = dot3(s->sum, fwd) / n;
-    *side = dot3(s->sum, side_axis) / n;
-}
-
-/* Pulling the remote back toward yourself is how people wind up a strong
- * thrust. It isn't an attack itself: the thrust comes right after it. */
-static bool is_windup(const SwingDetector *s)
-{
-    float vertical, forward, side;
-    push_components(s, &vertical, &forward, &side);
-    return forward < 0.0f && -forward > fabsf(vertical) && -forward > fabsf(side);
+    return sqrtf(up * up + side * side);
 }
 
 static void classify(const SwingDetector *s, SwingEvent *out)
 {
-    float vertical, forward, side;
-    push_components(s, &vertical, &forward, &side);
-    out->swung = true;
-    out->up = vertical;
-    out->forward = forward;
-    out->sideways = side * SIDE_SIGN;
+    float n = s->samples > 0 ? (float)s->samples : 1.0f;
+    float up = s->sum[0] / n;
+    float side = s->sum[2] / n;
 
-    /* A swinging arc pulls the remote back toward the wrist (centripetal
-     * acceleration), so only a clearly forward push counts as a thrust. */
-    if (forward > 0.0f && forward > fabsf(vertical) && forward > fabsf(side)) {
-        out->type = ATTACK_THRUST;
-        out->side = 0;
-        out->strength = clamp01((forward - THRUST_START_G) / (THRUST_FULL_G - THRUST_START_G));
-        return;
-    }
-    if (fabsf(vertical) >= fabsf(side)) {
-        out->type = ATTACK_CHOP;
+    out->swung = true;
+    out->up = up;
+    out->forward = s->sum[1] / n;
+    out->sideways = side;
+    float range = s_tuning.full_g - s_tuning.start_g;
+    out->strength = range > 0.01f ? clamp01((s->peak - s_tuning.start_g) / range) : 1.0f;
+
+    if (fabsf(up) >= fabsf(side)) {
+        out->type = up > 0.0f ? ATTACK_THRUST : ATTACK_CHOP;
         out->side = 0;
     } else {
         out->type = ATTACK_SLASH;
-        out->side = (side > 0.0f ? 1 : -1) * SIDE_SIGN;
+        out->side = side > 0.0f ? 1 : -1;
     }
-    out->strength = clamp01((s->peak - START_G) / (FULL_G - START_G));
 }
 
-static bool starts_swing(const SwingDetector *s, float dyn_mag)
-{
-    return dyn_mag >= START_G || s->motion[1] >= THRUST_START_G;
-}
-
-static void start_tracking(SwingDetector *s, const float dyn[3], float dyn_mag)
+static void start_tracking(SwingDetector *s, float strength, float ms)
 {
     s->state = SWING_TRACKING;
-    s->frames = 1;
+    s->ms = ms;
     s->samples = 1;
-    s->peak = dyn_mag;
+    s->peak = strength;
     for (int i = 0; i < 3; i++)
-        s->sum[i] = dyn[i];
+        s->sum[i] = s->motion[i];
 }
 
-bool swing_update(SwingDetector *s, const float accel[3], SwingEvent *out)
+bool swing_update(SwingDetector *s, const float accel[3], float dt, SwingEvent *out)
 {
     if (s->state == SWING_IDLE)
         update_gravity(s, accel);
@@ -191,65 +177,50 @@ bool swing_update(SwingDetector *s, const float accel[3], SwingEvent *out)
     float dyn[3];
     for (int i = 0; i < 3; i++)
         dyn[i] = accel[i] - s->grav[i];
-    float dyn_mag = len3(dyn);
 
-    float up[3], fwd[3], side_axis[3];
-    room_axes(s, up, fwd, side_axis);
-    s->motion[0] = dot3(dyn, up);
-    s->motion[1] = dot3(dyn, fwd);
+    float up_axis[3], fwd_axis[3], side_axis[3];
+    room_axes(s, up_axis, fwd_axis, side_axis);
+    s->motion[0] = dot3(dyn, up_axis);
+    s->motion[1] = dot3(dyn, fwd_axis);
     s->motion[2] = dot3(dyn, side_axis) * SIDE_SIGN;
+    float strength = across(s->motion[0], s->motion[2]);
 
-    s->frames++;
+    float ms = dt * 1000.0f;
+    s->ms += ms;
 
     switch (s->state) {
     case SWING_IDLE:
-        if (starts_swing(s, dyn_mag))
-            start_tracking(s, dyn, dyn_mag);
+        if (strength >= s_tuning.start_g)
+            start_tracking(s, strength, ms);
         return false;
 
     case SWING_TRACKING:
-        if (dyn_mag > s->peak)
-            s->peak = dyn_mag;
+        if (strength > s->peak)
+            s->peak = strength;
         /* Only the push phase says where the swing is going. It ends when
          * the acceleration fades or turns against the push: the rest is
          * braking in the other direction. */
-        bool braking = dot3(dyn, s->sum) < 0.0f;
-        if (dyn_mag >= CALM_G && !braking) {
+        bool braking = s->motion[0] * s->sum[0] + s->motion[2] * s->sum[2] < 0.0f;
+        if (strength >= s_tuning.calm_g && !braking) {
             for (int i = 0; i < 3; i++)
-                s->sum[i] += dyn[i];
+                s->sum[i] += s->motion[i];
             s->samples++;
         }
-        if (s->frames >= TRACK_FRAMES || dyn_mag < CALM_G || braking) {
-            if (is_windup(s)) {
-                /* The forward push that ends a pull-back is often the thrust
-                 * itself, so look at this frame again as a possible start. */
-                s->state = SWING_WINDUP;
-                s->frames = 0;
-                if (starts_swing(s, dyn_mag) && s->motion[1] > 0.0f)
-                    start_tracking(s, dyn, dyn_mag);
-                return false;
-            }
+        if (s->ms >= s_tuning.track_ms || strength < s_tuning.calm_g || braking) {
             classify(s, out);
             s->state = SWING_COOLDOWN;
-            s->frames = 0;
-            s->quiet_frames = 0;
+            s->ms = 0.0f;
+            s->quiet_ms = 0.0f;
             return true;
         }
         return false;
 
-    case SWING_WINDUP:
-        if (starts_swing(s, dyn_mag))
-            start_tracking(s, dyn, dyn_mag);
-        else if (s->frames >= WINDUP_FRAMES)
-            s->state = SWING_IDLE; /* pulled back, but no thrust followed */
-        return false;
-
     case SWING_COOLDOWN:
-        s->quiet_frames = (dyn_mag < CALM_G) ? s->quiet_frames + 1 : 0;
-        if ((s->frames >= MIN_COOLDOWN && s->quiet_frames >= QUIET_FRAMES) ||
-            s->frames >= MAX_COOLDOWN) {
+        s->quiet_ms = (len3(dyn) < s_tuning.calm_g) ? s->quiet_ms + ms : 0.0f;
+        if ((s->ms >= s_tuning.min_cooldown && s->quiet_ms >= s_tuning.quiet_ms) ||
+            s->ms >= s_tuning.max_cooldown) {
             s->state = SWING_IDLE;
-            s->frames = 0;
+            s->ms = 0.0f;
         }
         return false;
     }
@@ -257,9 +228,10 @@ bool swing_update(SwingDetector *s, const float accel[3], SwingEvent *out)
     return false;
 }
 
-bool swing_active(const SwingDetector *s)
+bool swing_holds_pointer(const SwingDetector *s)
 {
-    return s->state != SWING_IDLE;
+    return s->state == SWING_TRACKING ||
+           (s->state == SWING_COOLDOWN && s->ms < s_tuning.pointer_hold);
 }
 
 AttackType attack_type_from_movement(float move_x, float move_y)

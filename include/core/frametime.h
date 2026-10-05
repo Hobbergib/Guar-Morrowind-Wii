@@ -32,6 +32,9 @@ typedef struct FrameTimes {
 /* refresh_hz: the TV's refresh rate (see video_refresh_hz()). */
 void frametime_init(f32 refresh_hz);
 
+/* How many refreshes a frame is meant to last (2 for 30 fps at 60 Hz). */
+void frametime_set_refreshes(int refreshes);
+
 void frametime_begin(void);    /* start of a frame, right after the vertical refresh */
 void frametime_cpu_done(void); /* CPU work issued; about to wait for the GPU */
 void frametime_gpu_done(void); /* GPU finished drawing */

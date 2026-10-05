@@ -1,0 +1,178 @@
+/*
+ * test_log.c - the log buffer: levels, flushing, and the console mirror.
+ */
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "core/console.h"
+#include "core/log.h"
+#include "core/settings.h"
+
+static int s_failures;
+
+#define CHECK(cond, ...)                                  \
+    do {                                                  \
+        if (!(cond)) {                                    \
+            s_failures++;                                 \
+            printf("  FAIL %s:%d: ", __FILE__, __LINE__); \
+            printf(__VA_ARGS__);                          \
+            printf("\n");                                 \
+        }                                                 \
+    } while (0)
+
+static char s_file[64 * 1024];
+static size_t s_file_len;
+static int s_writes;
+
+static bool fake_writer(const char *text, size_t len)
+{
+    if (s_file_len + len < sizeof s_file) {
+        memcpy(s_file + s_file_len, text, len);
+        s_file_len += len;
+        s_file[s_file_len] = '\0';
+    }
+    s_writes++;
+    return true;
+}
+
+static double fake_clock(void)
+{
+    return 12.5;
+}
+
+static void setup(void)
+{
+    settings_clear();
+    console_reset();
+    log_init(fake_clock, false);
+    s_file_len = 0;
+    s_file[0] = '\0';
+    s_writes = 0;
+}
+
+static void test_buffering_and_flush(void)
+{
+    setup();
+    log_set_writer(fake_writer);
+    log_info("test", "hello %d", 42);
+    CHECK(s_writes == 0, "info lines wait in the buffer");
+    log_flush();
+    CHECK(s_writes == 1, "flush writes once (%d)", s_writes);
+    CHECK(strcmp(s_file, "   12.500 info  test: hello 42\n") == 0, "line format: [%s]", s_file);
+    log_flush();
+    CHECK(s_writes == 1, "an empty flush writes nothing");
+
+    log_warn("test", "careful");
+    CHECK(s_writes == 2 && strstr(s_file, "warn  test: careful"), "warnings flush at once");
+    CHECK(strcmp(console_output_line(console_output_count() - 1), "warn test: careful") == 0,
+          "mirrored to the console: %s", console_output_line(console_output_count() - 1));
+}
+
+static void test_levels(void)
+{
+    setup();
+    log_set_writer(fake_writer);
+    log_debug("test", "hidden");
+    log_flush();
+    CHECK(s_file_len == 0, "debug is off by default");
+    console_run("set log.level 3");
+    log_debug("test", "shown");
+    log_flush();
+    CHECK(strstr(s_file, "debug test: shown") != NULL, "debug after raising the level");
+    console_run("set log.level 0");
+    log_warn("test", "quiet");
+    CHECK(strstr(s_file, "quiet") == NULL, "warnings hidden at level 0");
+}
+
+static void test_before_writer_and_overflow(void)
+{
+    setup();
+    log_info("test", "early");
+    log_set_writer(fake_writer);
+    log_flush();
+    CHECK(strstr(s_file, "early") != NULL, "lines from before the writer are kept");
+
+    setup(); /* no writer: the buffer fills, then drops */
+    for (int i = 0; i < 2000; i++)
+        log_info("test", "line %d with some padding to fill the buffer", i);
+    CHECK(log_dropped() > 0, "a full buffer with no writer drops text");
+
+    setup();
+    log_set_writer(fake_writer);
+    for (int i = 0; i < 2000; i++)
+        log_info("test", "line %d with some padding to fill the buffer", i);
+    log_flush();
+    CHECK(log_dropped() == 0, "with a writer nothing is dropped (%zu)", log_dropped());
+    CHECK(s_writes > 1, "a filling buffer flushes on its own (%d writes)", s_writes);
+    CHECK(strstr(s_file, "line 1999 ") != NULL, "last line written");
+}
+
+static bool s_main_thread = true;
+static int s_locks;
+
+static bool fake_on_main_thread(void)
+{
+    return s_main_thread;
+}
+
+static void fake_lock(void)
+{
+    s_locks++;
+}
+
+static void fake_unlock(void)
+{
+    s_locks--;
+}
+
+static void test_other_threads(void)
+{
+    setup();
+    log_set_writer(fake_writer);
+    LogThreads threads = { fake_on_main_thread, fake_lock, fake_unlock };
+    log_set_threads(&threads);
+
+    s_main_thread = false;
+    log_warn("loader", "cell %d failed", 7);
+    CHECK(s_file_len == 0 && s_writes == 0, "another thread's warning waits for log_drain");
+    CHECK(s_locks == 0, "lock and unlock pair up");
+    s_main_thread = true;
+    log_drain();
+    CHECK(strstr(s_file, "12.500 warn  loader: cell 7 failed\n") != NULL,
+          "drained with its own time and level, got: %s", s_file);
+
+    s_main_thread = false;
+    for (int i = 0; i < 20; i++)
+        log_info("loader", "line %d", i);
+    s_main_thread = true;
+    log_drain();
+    log_flush();
+    CHECK(strstr(s_file, "loader: line 0\n") && strstr(s_file, "loader: line 15\n"),
+          "the first 16 lines arrive in order");
+    CHECK(!strstr(s_file, "loader: line 16\n"), "the rest don't fit");
+    CHECK(strstr(s_file, "4 lines from other threads were lost") != NULL,
+          "the lost lines are reported, got: %s", s_file);
+
+    log_set_threads(NULL);
+    s_main_thread = false; /* ignored without threads */
+    log_info("loader", "direct");
+    log_flush();
+    CHECK(strstr(s_file, "loader: direct\n") != NULL, "without threads every call writes");
+    s_main_thread = true;
+}
+
+int main(void)
+{
+    test_buffering_and_flush();
+    test_levels();
+    test_before_writer_and_overflow();
+    test_other_threads();
+
+    if (s_failures) {
+        printf("%d check(s) failed\n", s_failures);
+        return EXIT_FAILURE;
+    }
+    printf("all log tests passed\n");
+    return EXIT_SUCCESS;
+}

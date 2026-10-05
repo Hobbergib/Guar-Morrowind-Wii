@@ -11,6 +11,10 @@ jobs:
     container: devkitpro/devkitppc:latest
     steps:
       - uses: actions/checkout@v4
+      # The checkout belongs to another user inside the container; let git
+      # read it so the build can show its version.
+      - name: Allow git in the container
+        run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
       - name: Build guar.dol
         run: make -j"$(nproc)" package
       - uses: actions/upload-artifact@v4
@@ -30,3 +34,21 @@ jobs:
         run: make test
       - name: Formatting and lint
         run: make format-check
+
+  converter:
+    # The converter runs on the player's PC, so check it on every OS.
+    name: Converter (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      # The oldest supported Python (3.9) is tested on Linux above; here the
+      # point is the OS, so use a current one.
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.x"
+      - name: Converter tests
+        run: python -m unittest discover -s tools/converter/tests

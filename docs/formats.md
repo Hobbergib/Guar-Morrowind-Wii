@@ -29,3 +29,200 @@ The texel data is exactly what GX reads:
 - **RGB5A3 texels:** if the top bit is set, the rest is opaque 5:5:5 RGB; otherwise it's 3-bit alpha followed by 4:4:4 RGB.
 
 To use one on the Wii: `GX_InitTexObj(&obj, data, width, height, format, wrap_s, wrap_t, levels > 1)`, then `GX_InitTexObjLOD` with a maximum LOD of `levels - 1`.
+
+## `.gmd`: model
+
+Written by `guarconv mesh convert` (`tools/converter/mesh.py`). One model, flattened: the NIF's node tree is gone, every shape is in the model's own space, and shapes sharing a material are merged into one **batch** with one GX display list. Morrowind is Z-up; so are models.
+
+The file is meant to be loaded whole into one 32-byte-aligned buffer (then `DCFlushRange`): every array and display list starts on a 32-byte boundary, and all offsets count from the start of the file.
+
+### Header (64 bytes)
+
+| Offset | Size | Field |
+|---|---|---|
+| 0 | 4 | Magic `GMDL` |
+| 4 | 2 | Version: 1 |
+| 6 | 2 | Number of batches |
+| 8 | 2 | Number of textures |
+| 10 | 1 | Fractional bits of texture coordinates (`frac` for `GX_VA_TEX0`) |
+| 11 | 1 | Reserved, zero |
+| 12 | 4 | Position scale (f32): model units per position step |
+| 16 | 12 | Position center (3 × f32) |
+| 28 | 4 | Bounding sphere radius (f32), around the center |
+| 32 | 8 | Positions: offset (u32), count (u32) |
+| 40 | 8 | Normals: offset, count |
+| 48 | 8 | Colors: offset, count |
+| 56 | 8 | Texture coordinates: offset, count |
+
+An array with a count of 0 has offset 0. The batch table follows the header at offset 64.
+
+### Batch table (32 bytes per batch)
+
+| Offset | Size | Field |
+|---|---|---|
+| 0 | 4 | Display list offset |
+| 4 | 4 | Display list size in bytes (a multiple of 32) |
+| 8 | 2 | Texture index, or 0xFFFF for none |
+| 10 | 2 | Triangle count (capped at 65535; for statistics) |
+| 12 | 1 | Vertex attributes: bit 0 normal, bit 1 color, bit 2 texture coordinate. Position is always present |
+| 13 | 1 | Vertex colors: 0 unused, 1 emissive, 2 ambient and diffuse (NiVertexColorProperty, resolved as OpenMW does) |
+| 14 | 2 | Alpha flags, as NiAlphaProperty: bit 0 blending, bits 1–4 source factor, bits 5–8 destination factor, bit 9 alpha test, bits 10–12 test function, bit 13 no sorting. 0 = opaque |
+| 16 | 1 | Alpha test threshold (0–255) |
+| 17 | 1 | Render flags: bit 0 two-sided (no culling), bit 1 no depth test, bit 2 no depth write |
+| 18 | 1 | Texture wrap, as NiTexturingProperty: 0 clamp both, 1 clamp S and wrap T, 2 wrap S and clamp T, 3 wrap both |
+| 19 | 4 | Diffuse color and alpha (RGBA8) |
+| 23 | 3 | Ambient color (RGB8) |
+| 26 | 3 | Emissive color (RGB8) |
+| 29 | 3 | Reserved, zero |
+
+Batches are sorted: opaque first, then alpha-tested, then blended, so drawing them in order is correct within one model.
+
+### Texture names
+
+After the batch table, padded to 32 bytes: one entry per texture, a length byte and that many bytes of path, relative to the data folder, like `textures/tx_wood_brown_posts_02.gtx`. Padded to 32 bytes at the end.
+
+### Vertex arrays
+
+For `GX_SetArray`, each with the stride shown:
+
+| Array | Element | Stride | GX format |
+|---|---|---|---|
+| Positions | 3 × s16 | 6 | `GX_VA_POS`, `GX_POS_XYZ`, `GX_S16`, frac 0 |
+| Normals | 3 × s8, 64 = 1.0 | 3 | `GX_VA_NRM`, `GX_NRM_XYZ`, `GX_S8` (GX fixes the frac at 6) |
+| Colors | RGBA8 | 4 | `GX_VA_CLR0`, `GX_CLR_RGBA`, `GX_RGBA8` |
+| Texture coordinates | 2 × s16 | 4 | `GX_VA_TEX0`, `GX_TEX_ST`, `GX_S16`, frac from the header |
+
+A position's model-space value is `center + scale × p`, so the engine puts `translate(center) × scale(scale)` in the model matrix rather than in the vertex format. Every model then uses the full 16-bit range, and one vertex format fits all models. Normals are already in model space; the scale is uniform, so the normal matrix is just the model's rotation.
+
+### Display lists
+
+Each batch's list is a series of `GX_TRIANGLESTRIP` commands (byte `0x9A`: strip, vertex format 2), then `GX_TRIANGLES` commands (`0x92`) for the triangles no strip took, each followed by a u16 vertex count (at most 65,535), padded with `GX_NOP` (0x00) to a multiple of 32 bytes. Strips follow GX's order: triangle k is vertices k, k+1, k+2, with every odd triangle's winding flipped, so all keep the original front face. The converter joins triangles into strips because GX transforms every vertex it's sent; a strip of n triangles sends n + 2 vertices instead of 3n. Files written before strips (lists only) are still valid. Every vertex is a run of u16 indices (`GX_INDEX16`) in GX's attribute order: position, then normal, color, and texture coordinate if the batch has them. Front faces are counterclockwise, as in the NIF files.
+
+Before `GX_CallDispList`, set the vertex descriptor to match the batch (`GX_SetVtxDesc(GX_VA_POS, GX_INDEX16)` and so on; `GX_NONE` for attributes the batch lacks), the arrays with `GX_SetArray`, and `GX_VTXFMT2`'s attribute formats.
+
+## `.gcl`: cell
+
+Written by `guarconv pack build` (`tools/converter/cells.py`); read by `scene/cell.c`. One cell's placed objects, ready to draw: every object whose model is in the pack, with its world matrix and bounding sphere worked out by the converter, grouped by model. Big-endian; offsets count from the start of the file. In the pack as `cells/int/<name>.gcl` (the name as in the game, lowercased) and `cells/ext/<x>,<y>.gcl`; cells with nothing to draw aren't written.
+
+### Header (96 bytes)
+
+| Offset | Size | Field |
+|---|---|---|
+| 0 | 4 | Magic `GCEL` |
+| 4 | 2 | Version: 2 (1 had no lights; the engine needs a rebuilt pack) |
+| 6 | 2 | Flags: 1 interior, 2 the start is a door's destination, 4 has its own lighting, 8 an exterior in a snowy region (its region's weather has snow or blizzards: Solstheim's), where the engine sees less far |
+| 8 | 4 | Number of models |
+| 12 | 4 | Number of placed objects |
+| 16 | 4 | Model table offset (96: right after the header) |
+| 20 | 4 | Placed objects' offset (a multiple of 32) |
+| 24 | 4 | Ambient light, RGBA8 (from AMBI; dark interiors brightened to OpenMW's minimum interior brightness, 0.08) |
+| 28 | 4 | Sunlight (directional light), RGBA8 |
+| 32 | 4 | Fog color, RGBA8 |
+| 36 | 4 | Fog density, f32 |
+| 40 | 12 | Bounds of all the objects' spheres: minimum x, y, z (f32) |
+| 52 | 12 | Maximum x, y, z |
+| 64 | 12 | Start position (f32): where a door into this interior puts the player (their feet), else the middle of the bounds |
+| 76 | 4 | Start direction: rotation about Z in radians (0 faces +Y, clockwise) |
+| 80 | 4 | Number of lights |
+| 84 | 4 | Lights' offset |
+| 88 | 8 | Reserved, zero |
+
+### Model table (16 bytes per model)
+
+The offset of the model's pack name (NUL-terminated, after the table, like `meshes/o/contain_barrel_01.gmd`), the index of its first placed object, how many it has, and a reserved u32. A model's objects are consecutive, so the engine draws each model's copies in a row.
+
+### Placed objects (80 bytes each)
+
+| Offset | Size | Field |
+|---|---|---|
+| 0 | 48 | World matrix: 3 rows of 4 f32, a GX `Mtx` (rotation × scale in the first three columns, translation in the fourth) |
+| 48 | 12 | Bounding sphere center, world space (f32) |
+| 60 | 4 | Bounding sphere radius (f32) |
+| 64 | 16 | Its point lights: 8 u16, the cell light (an index into the lights) for each GX light slot, or `0xFFFF`; slot 7 is always empty (it's the sun's) |
+
+The rotation is OpenMW's (`Misc::Convert::makeOsgQuat`): about Z, then Y, then X, each by the negated angle from the reference's `DATA`; creatures and NPCs only turn about Z. The scale is the reference's `XSCL`. The engine puts this matrix between the view and the model's own center-and-scale matrix, and divides the scale out for the normal matrix.
+
+### Lights (48 bytes each)
+
+| Offset | Size | Field |
+|---|---|---|
+| 0 | 12 | Position, world space (f32): the placed light's `AttachLight` node, or its origin |
+| 12 | 4 | Reach (f32): the light's radius × 1.75 (OpenMW's light radius multiplier); objects farther away don't get it |
+| 16 | 12 | Attenuation: constant, linear, quadratic (f32), as OpenMW's `configureLight` works them out from Morrowind.ini's `[LightAttenuation]` |
+| 28 | 4 | Color, RGBA8 |
+| 32 | 2 | LHDT flags (flicker, pulse, fire, ...) |
+| 34 | 1 | GX light slot, 0-6 |
+| 35 | 13 | Reserved, zero |
+
+The converter picks each object's lights (those that reach its sphere, strongest first, at most seven) and colours the lights so that two lights an object needs never share a slot. Negative lights and lights that start off aren't written.
+
+**`pack/cells.txt`** lists the cells: one per line, `int` or `ext`, a tab, the pack name, a tab, and the cell's name (interiors, as the console's `coc` takes it) or `x,y`. Names keep the game's bytes (Windows-1252).
+
+## `.gtr`: terrain
+
+Written by `guarconv pack build` (`tools/converter/terrain.py`); read by `scene/terrain.c`. One exterior cell's land, compact: the Wii builds the mesh (a regular grid) when it loads the cell. In the pack as `terrain/<x>,<y>.gtr`. Big-endian.
+
+| Offset | Size | Field |
+|---|---|---|
+| 0 | 4 | Magic `GTER` |
+| 4 | 2 | Version: 1 |
+| 6 | 2 | Flags: 1 has vertex colors |
+| 8 | 8 | Cell x, y (s32) |
+| 16 | 2 | Number of textures |
+| 18 | 2 | Reserved |
+| 20 | 20 | Offsets of the heights, normals, colors (0 if none), quad textures, and texture names |
+| 40 | 8 | Lowest and highest height (f32, world units) |
+| 48 | 16 | Reserved |
+
+- **Heights:** 65 × 65 s16, row by row from the cell's south-west corner (y, then x): the height / 8 (Morrowind's heights are multiples of 8). Vertex (x, y) is at (cell x × 8192 + 128x, cell y × 8192 + 128y).
+- **Normals:** 65 × 65 × 3 s8, 64 = 1.0. The last row and column are the next cell's first, and corners average their neighbors, as OpenMW does.
+- **Colors:** 65 × 65 RGB8, the same way.
+- **Quad textures:** 66 × 66 u8, an index into the texture names for every quad from −1 to 64 (the ring belongs to the neighboring cells). The texture grid (16 × 16 per cell, from VTEX) is placed as OpenMW places it: texture cell (r, c) covers quads 4r + 1 to 4r + 4 in x and 4c − 1 to 4c + 2 in y.
+- **Texture names:** a length byte and the pack name of each `.gtx`, as in `.gmd`.
+
+The Wii weighs each vertex's textures by the four quads around it, so textures blend over two quads where they meet (like OpenMW's blend map), and a quad's blend uses at most four textures. Each of the 4 × 4 chunks draws its quads grouped by their four textures in one pass; ground textures repeat once per four quads.
+
+## `.gmu`: music
+
+Written by `guarconv music build` (`tools/converter/music.py`, with ffmpeg); read by `audio/music.c`. One track as IMA ADPCM, 4 bits a sample: ffmpeg decodes the game's MP3 and encodes it (`-c:a adpcm_ima_wav -block_size 1024`, 48 kHz stereo: the rate ASND mixes at, so it plays without resampling), and the converter keeps its blocks. Loose files, not in the pack: `guar/data/music/<kind>/<name>.gmu`, listed in `music/music.txt` (kind, path, and seconds per line, tab-separated; kind is the game's folder: explore, battle, special).
+
+Header (32 bytes, big-endian): magic `GMUS`, version u16 (1), channels u16 (2), sample rate u32 (48000; the engine refuses other rates), block size u32 (1024), frames per block u32 (1017), block count u32, frames u32 (the track's length), 4 reserved bytes. Then the blocks, as in Microsoft's IMA ADPCM WAV: per channel a 4-byte header (the first sample, s16 little-endian, then the step index), then 4-byte groups of 8 samples (low nibble first), the channels taking turns. The engine decodes with ffmpeg's exact step formula, `((2 × delta + 1) × step) >> 3`, and matches ffmpeg's decoding sample for sample (`tests/host/test_ima.c`).
+
+## `.pak`: pack
+
+Written by `guarconv pack build` (`tools/converter/pack.py`); read by `core/pack.c`. Every converted file in one file, so the Wii doesn't search FAT folders or make many small reads. The engine reads the header and index once, then finds any file with a binary search and reads it with one seek.
+
+| Offset | Size | Field |
+|---|---|---|
+| 0 | 4 | Magic `GPAK` |
+| 4 | 2 | Version: 1 |
+| 6 | 2 | Reserved, zero |
+| 8 | 4 | Number of files |
+| 12 | 4 | Index offset (32: right after the header) |
+| 16 | 4 | Names offset |
+| 20 | 4 | Names size |
+| 24 | 4 | Offset of the first file's data |
+| 28 | 4 | Reserved, zero |
+
+**Index:** one 16-byte entry per file, sorted by hash: the 64-bit hash of the name (u64), the file's offset (u32), and its size (u32).
+
+**Names:** the files' names in index order, each followed by a NUL. The engine doesn't need them; they're for listing (`guarconv pack list`) and debugging.
+
+**Data:** each file starts on a 32-byte boundary, so textures and display lists can be used where they're loaded. A pack is at most 2 GB, since the Wii's `fseek` takes a 32-bit signed offset.
+
+**Names and the hash:** files are named like paths in the data folder: `meshes/o/contain_barrel_01.gmd`, `textures/tx_wood_brown_posts_02.gtx`. Before hashing, `\` becomes `/`, ASCII letters are lowercased, and leading slashes are dropped. The hash is 64-bit FNV-1a over the name's bytes (offset basis `0xcbf29ce484222325`, prime `0x100000001b3`). The converter refuses to write two names with the same hash.
+
+**Special files:**
+
+- `pack/info.txt`: what built the pack: date, converter version, profile, content files, archives, and counts. The console command `pack` shows it.
+- `pack/models.txt`: every model in the pack, one per line, for the model viewer.
+- `pack/cells.txt`: every cell in the pack (see `.gcl` above).
+- `terrain/<x>,<y>.gtr`: each exterior cell's land (see `.gtr` above).
+
+The converter writes `<name>.tmp` and renames it only when the pack is complete, so a failed build leaves no half-written pack.
+
+## `.gsh`: screenshot
+
+Written by `gfx/screenshot.c` on the Wii; read by `tools/converter/shots.py`, which `make sdlog` runs to turn them into PNGs. Header (16 bytes, big-endian): magic `GSHT`, width u16, height u16, flags u16 (1: widescreen, so the PC stretches it to 16:9), label length u16, byte count u32 (width × height × 2). Then the external framebuffer's rows as they are: YUV 4:2:2, each pair of pixels as Y0, Cb, Y1, Cr (BT.601, video range). Then the label: why it was taken (`shot`, `F12`, or where `perf` measured), not NUL-terminated.
+
+They go into `logs/shots.bin`: slots of 768 KB (`SLOT_BYTES`), each empty (no `GSHT` at its start) or holding one screenshot. `make sdlog` makes it, 16 slots of zeros, so the Wii only ever overwrites it in place; it converts the full slots, oldest first, and zeroes their headers. Without `shots.bin`, each screenshot is a file of its own, `logs/shot-NNN.gsh`.

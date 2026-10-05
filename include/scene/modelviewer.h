@@ -1,0 +1,43 @@
+/*
+ * modelviewer.h - a page for looking at converted models.
+ *
+ * Lists the models in the pack (guarconv pack build), or in data/models.txt
+ * for loose files (guarconv mesh convert), and shows one at a time, lit,
+ * with an orbiting camera:
+ *   stick (or pointing at the screen edges)  turn around the model
+ *   D-pad up / down                          closer / farther
+ *   D-pad left / right                       previous / next model (hold to
+ *                                            keep going)
+ * The console command "view" lists models near the current one; "view <n>"
+ * shows one, and "view <text>" the next one whose name contains the text.
+ * "grid <n>" draws the model n x n times, to measure what a draw call costs.
+ *
+ * Models load in the background, through the shared asset cache.
+ *
+ * Memory: the model and its textures live in the asset cache
+ * (scene/assets.h), referenced while they're shown. The model list is read
+ * into the heap once at start-up (about 250 KB for the whole game) and
+ * kept.
+ */
+#ifndef GUAR_SCENE_MODELVIEWER_H
+#define GUAR_SCENE_MODELVIEWER_H
+
+#include <gctypes.h>
+
+/* Reads the model list and shows the first model. Call after storage_init(). */
+void modelviewer_init(void);
+
+/* True when the pack or data/models.txt listed at least one model. */
+bool modelviewer_has_models(void);
+
+/* Handles input; call once per frame while the page is shown, before
+ * drawing. */
+void modelviewer_update(void);
+
+/* Draws the model; call before draw2d_begin(). */
+void modelviewer_draw_3d(void);
+
+/* Draws the model's name, statistics, and the controls. */
+void modelviewer_draw_2d(f32 x, f32 y);
+
+#endif

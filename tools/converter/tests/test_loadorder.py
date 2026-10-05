@@ -390,9 +390,15 @@ class OpenMwCfgTests(TempFiles):
             "content=MyMod.esp\n"
         )
         dirs, content, archives = guarconv.parse_openmw_cfg(cfg)
+        # Compared as Paths so the test also passes on Windows, where Path()
+        # writes these with backslashes.
         self.assertEqual(
-            [str(d) for d in dirs],
-            ["/games/Morrowind/Data Files", '/mods/Rock & Roll/"quoted"', "/home/me/local"],
+            dirs,
+            [
+                Path("/games/Morrowind/Data Files"),
+                Path('/mods/Rock & Roll/"quoted"'),
+                Path("/home/me/local"),
+            ],
         )
         self.assertEqual(content, ["Morrowind.esm", "MyMod.esp"])
         self.assertEqual(archives, ["Morrowind.bsa"])
@@ -400,6 +406,7 @@ class OpenMwCfgTests(TempFiles):
     def test_data_which_command(self):
         data = self.dir / "Data Files"
         (data / "textures").mkdir(parents=True)
+        (data / "Morrowind.esm").write_bytes(b"")  # marks the install
         (data / "textures" / "loose.dds").write_bytes(b"x")
         write_bsa(data / "Morrowind.bsa", {"textures\\packed.dds": b"y"})
         report = io.StringIO()
@@ -428,6 +435,7 @@ class OpenMwCfgTests(TempFiles):
     def test_merge_command_end_to_end(self):
         data = self.dir / "Data Files"
         data.mkdir()
+        (data / "Morrowind.esm").write_bytes(b"")  # marks the install
         write_content_file(data / "Morrowind.esm", Header(), [weapon("iron sword", 5)])
         write_content_file(
             data / "MyMod.esp", Header(masters=[("Morrowind.esm", 0)]), [weapon("iron sword", 9)]
@@ -450,6 +458,44 @@ class OpenMwCfgTests(TempFiles):
         self.assertEqual(status, 0)
         self.assertIn("MyMod.esp", report.getvalue())
         self.assertTrue(out.exists())
+
+
+class DataUsesTests(TempFiles):
+    def test_lists_objects_and_cells(self):
+        data = self.dir / "Data Files"
+        data.mkdir()
+        records = [
+            named("STAT", "ex_trellis_vine", sub("MODL", zstring("x\\EX_Trellis_Vine.nif"))),
+            named("STAT", "ex_other", sub("MODL", zstring("x\\other.nif"))),
+            interior("Pelagiad, Shop", ref(1, "ex_trellis_vine"), ref(2, "ex_other")),
+            exterior(2, -7, ref(3, "EX_TRELLIS_VINE"), ref(4, "ex_trellis_vine")),
+            # Keyed by grid position (three parts), with no model.
+            Record("LAND", 0, [sub("INTV", struct.pack("<ii", 2, -7))]),
+        ]
+        write_content_file(data / "Morrowind.esm", Header(), records)
+        report = io.StringIO()
+        with contextlib.redirect_stdout(report):
+            status = guarconv.main(
+                ["data", "uses", "--data", str(data), "meshes/x/ex_trellis_vine.nif"]
+            )
+        text = report.getvalue()
+        self.assertEqual(status, 0)
+        self.assertIn("used by: STAT ex_trellis_vine", text)
+        self.assertIn("Placed 3 times in 2 cells", text)
+        self.assertIn("coe 2 -7", text)
+        self.assertIn('coc "Pelagiad, Shop"', text)
+        # The exterior has two, so it's listed first.
+        self.assertLess(text.index("coe 2 -7"), text.index("coc"))
+
+        with contextlib.redirect_stdout(io.StringIO()) as report:
+            self.assertEqual(
+                guarconv.main(["data", "uses", "--data", str(data), "x\\ex_trellis_vin.nif"]),
+                1,
+            )
+        self.assertIn("never places it", report.getvalue())
+        self.assertIn(
+            "similar names that objects do use: x\\ex_trellis_vine.nif", report.getvalue()
+        )
 
 
 if __name__ == "__main__":

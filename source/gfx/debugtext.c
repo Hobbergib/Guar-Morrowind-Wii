@@ -1,4 +1,5 @@
 #include <malloc.h>
+#include <math.h>
 #include <stdarg.h>
 #include <stdio.h>
 #include <string.h>
@@ -7,77 +8,130 @@
 #include "gfx/draw2d.h"
 
 /*
- * The font texture uses the I4 format (4-bit intensity). GX stores I4
- * textures as 8x8-texel blocks of 32 bytes, so each glyph is exactly one
- * block. The atlas is 16 glyphs wide and 6 tall.
+ * The font texture is IA4 (4-bit intensity, 4-bit alpha), 128 x 64 texels:
+ * 16 x 8 cells of 8 x 8, 95 glyphs. Each glyph carries its own shadow, one
+ * texel right and down, as black (intensity 0) at three-quarters alpha, so
+ * text is one pass. Texture coordinates are in 128ths of the width (the
+ * compact vertex format), so a cell is 8 across and 16 down.
  */
 #define ATLAS_COLUMNS 16
-#define ATLAS_ROWS    6
+#define ATLAS_ROWS    8
 #define ATLAS_WIDTH   (ATLAS_COLUMNS * 8)
 #define ATLAS_HEIGHT  (ATLAS_ROWS * 8)
-#define BLOCK_BYTES   32
+#define TEXEL_LIT     0xff /* alpha 15, intensity 15 */
+#define TEXEL_SHADOW  0xc0 /* alpha 12, intensity 0 */
+#define CELL_U        8    /* a cell in 128ths of the width */
+#define CELL_V        16   /* ...and of the height in the same units (64 tall) */
 
 static GXTexObj s_texture;
-static const GXColor k_shadow = { 0x00, 0x00, 0x00, 0xc0 };
+static GXTexObj s_console_texture;
+
+static bool lit(int glyph, int x, int y)
+{
+    return x >= 0 && y >= 0 && x < 8 && y < 8 && (k_debugfont[glyph][y] >> x) & 1;
+}
+
+/* Where texel (x, y) goes: GX's IA4 is tiled in 8 x 4 blocks of 32 bytes,
+ * left to right, then down. */
+static size_t tiled(int x, int y)
+{
+    return (size_t)(((y / 4) * (ATLAS_WIDTH / 8) + x / 8) * 32 + (y % 4) * 8 + x % 8);
+}
 
 void debugtext_init(void)
 {
-    const size_t size = ATLAS_COLUMNS * ATLAS_ROWS * BLOCK_BYTES;
+    const size_t size = ATLAS_WIDTH * ATLAS_HEIGHT;
     u8 *data = memalign(32, size);
     memset(data, 0, size);
-
     for (int glyph = 0; glyph < DEBUGFONT_GLYPHS; glyph++) {
-        u8 *block = data + glyph * BLOCK_BYTES;
-        for (int row = 0; row < 8; row++) {
-            u8 bits = k_debugfont[glyph][row];
-            for (int px = 0; px < 8; px += 2) {
-                /* Two texels per byte, left texel in the high nibble. Lit
-                 * pixels are full intensity; I4 also uses intensity as
-                 * alpha, so unlit pixels are transparent. */
-                u8 left = (bits >> px) & 1 ? 0xf0 : 0x00;
-                u8 right = (bits >> (px + 1)) & 1 ? 0x0f : 0x00;
-                block[row * 4 + px / 2] = left | right;
-            }
-        }
+        int cx = (glyph % ATLAS_COLUMNS) * 8, cy = (glyph / ATLAS_COLUMNS) * 8;
+        for (int y = 0; y < 8; y++)
+            for (int x = 0; x < 8; x++)
+                data[tiled(cx + x, cy + y)] = lit(glyph, x, y)           ? TEXEL_LIT
+                                              : lit(glyph, x - 1, y - 1) ? TEXEL_SHADOW
+                                                                         : 0;
     }
 
     DCFlushRange(data, size);
-    GX_InitTexObj(&s_texture, data, ATLAS_WIDTH, ATLAS_HEIGHT, GX_TF_I4, GX_CLAMP, GX_CLAMP,
+    GX_InitTexObj(&s_texture, data, ATLAS_WIDTH, ATLAS_HEIGHT, GX_TF_IA4, GX_CLAMP, GX_CLAMP,
                   GX_FALSE);
     GX_InitTexObjFilterMode(&s_texture, GX_NEAR, GX_NEAR); /* crisp pixels when scaled */
+
+    /* The console's font is baked offline, already in GX's layout. */
+    DCFlushRange((void *)k_consolefont, sizeof k_consolefont);
+    GX_InitTexObj(&s_console_texture, (void *)k_consolefont, 128, 128, GX_TF_IA4, GX_CLAMP,
+                  GX_CLAMP, GX_FALSE);
+    GX_InitTexObjFilterMode(&s_console_texture, GX_NEAR, GX_NEAR);
     GX_InvalidateTexAll();
 }
 
-static void draw_glyphs(f32 x, f32 y, f32 size, GXColor color, const char *text)
+static int glyph_index(char ch)
 {
-    const f32 du = 8.0f / ATLAS_WIDTH, dv = 8.0f / ATLAS_HEIGHT;
-    f32 cx = x;
+    int c = (unsigned char)ch;
+    if (c < DEBUGFONT_FIRST || c >= DEBUGFONT_FIRST + DEBUGFONT_GLYPHS)
+        c = '?';
+    return c - DEBUGFONT_FIRST;
+}
 
+/* A font texture: cells of the same size, 16 to a row, from ' '. */
+typedef struct Font {
+    GXTexObj *texture;
+    u8 cell_u, cell_v; /* a cell in the compact format's 128ths of the width */
+} Font;
+
+static const Font k_small = { &s_texture, CELL_U, CELL_V };
+static const Font k_console = { &s_console_texture, 8, 16 }; /* 128 x 128 texels */
+
+static void draw(const Font *font, f32 x, f32 y, int width, int height, GXColor color,
+                 const char *text)
+{
+    /* One draw call per string: count the visible glyphs, then send them. */
+    int visible = 0;
+    for (const char *p = text; *p; p++) {
+        if (*p != ' ' && *p != '\n')
+            visible++;
+    }
+    draw2d_bind_compact(font->texture);
+    if (!draw2d_compact_begin(visible))
+        return;
+    s16 left = (s16)floorf(x + 0.5f);
+    s16 cx = left, cy = (s16)floorf(y + 0.5f);
     for (const char *p = text; *p; p++) {
         if (*p == '\n') {
-            cx = x;
-            y += size;
+            cx = left;
+            cy += (s16)height;
             continue;
         }
-        int c = (unsigned char)*p;
-        if (c < DEBUGFONT_FIRST || c >= DEBUGFONT_FIRST + DEBUGFONT_GLYPHS)
-            c = '?';
-        int glyph = c - DEBUGFONT_FIRST;
-        if (c != ' ') {
-            f32 u = (glyph % ATLAS_COLUMNS) * du;
-            f32 v = (glyph / ATLAS_COLUMNS) * dv;
-            draw2d_textured_rect(cx, y, size, size, u, v, u + du, v + dv, color);
+        if (*p != ' ') {
+            int glyph = glyph_index(*p);
+            u8 u = (u8)((glyph % ATLAS_COLUMNS) * font->cell_u);
+            u8 v = (u8)((glyph / ATLAS_COLUMNS) * font->cell_v);
+            draw2d_compact_quad(cx, cy, (s16)width, (s16)height, u, v, (u8)(u + font->cell_u),
+                                (u8)(v + font->cell_v), color);
         }
-        cx += size;
+        cx += (s16)width;
     }
+    GX_End();
+}
+
+void debugtext_draw_console(f32 x, f32 y, GXColor color, const char *text)
+{
+    draw(&k_console, x, y, 8, 16, color, text);
+}
+
+void debugtext_printf_console(f32 x, f32 y, GXColor color, const char *format, ...)
+{
+    char buffer[256];
+    va_list args;
+    va_start(args, format);
+    vsnprintf(buffer, sizeof buffer, format, args);
+    va_end(args);
+    debugtext_draw_console(x, y, color, buffer);
 }
 
 void debugtext_draw(f32 x, f32 y, int scale, GXColor color, const char *text)
 {
-    const f32 size = 8.0f * scale;
-    draw2d_bind_texture(&s_texture);
-    draw_glyphs(x + scale, y + scale, size, k_shadow, text);
-    draw_glyphs(x, y, size, color, text);
+    draw(&k_small, x, y, 8 * scale, 8 * scale, color, text);
 }
 
 void debugtext_printf(f32 x, f32 y, int scale, GXColor color, const char *format, ...)

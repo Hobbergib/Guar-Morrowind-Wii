@@ -3,7 +3,11 @@
 
 #include <gccore.h>
 
+#include "core/framepace.h"
 #include "core/frametime.h"
+#include "core/log.h"
+#include "core/settings.h"
+#include "gfx/screenshot.h"
 #include "gfx/video.h"
 
 #define GP_FIFO_SIZE (256 * 1024)
@@ -15,6 +19,23 @@ static void *s_gp_fifo;
 static bool s_first_frame = true;
 static bool s_widescreen;
 static bool s_sharp_copy;
+static void (*s_gpu_done_hook)(void);
+
+/* The world (the cell page) runs at video.world_fps, a whole number of
+ * refreshes a frame, so frames come at an even pace; menus and the other
+ * pages at the TV's rate. */
+static int s_world_fps = 60;
+/* The fail-safe: 60 fps that keeps missing drops to 30 (core/framepace.h). */
+static bool s_fallback = true;
+static FramePace s_pace;
+static bool s_in_world;
+static volatile u32 s_retraces; /* counted in the retrace interrupt */
+static u32 s_last_shown;        /* s_retraces when the last frame was shown */
+
+static void count_retrace(u32 count)
+{
+    s_retraces = count;
+}
 
 static void apply_copy_filter(void)
 {
@@ -33,6 +54,12 @@ void video_init(void)
     s_xfb[0] = MEM_K0_TO_K1(SYS_AllocateFramebuffer(s_rmode));
     s_xfb[1] = MEM_K0_TO_K1(SYS_AllocateFramebuffer(s_rmode));
 
+    settings_add_int("video.world_fps", &s_world_fps, 20, 60,
+                     "frames a second in the world (30: an even pace where 60 misses)");
+    settings_add_bool("video.fallback_30", &s_fallback,
+                      "drop to 30 fps while 60 keeps missing, back when there's room");
+    framepace_init(&s_pace);
+    VIDEO_SetPostRetraceCallback(count_retrace);
     VIDEO_Configure(s_rmode);
     VIDEO_SetNextFramebuffer(s_xfb[0]);
     VIDEO_SetBlack(TRUE); /* hide garbage until the first real frame */
@@ -46,9 +73,17 @@ void video_init(void)
     memset(s_gp_fifo, 0, GP_FIFO_SIZE);
     GX_Init(s_gp_fifo, GP_FIFO_SIZE);
 
-    GXColor clear = { 0x1c, 0x16, 0x12, 0xff };
-    GX_SetCopyClear(clear, GX_MAX_Z24);
+    video_reset_clear_color();
 
+    /* Default to sharp in progressive modes, filtered when interlaced. */
+    s_sharp_copy = (s_rmode->viTVMode & VI_NON_INTERLACE) != 0;
+    video_restore_state();
+
+    GX_CopyDisp(s_xfb[s_current_fb], GX_TRUE);
+}
+
+void video_restore_state(void)
+{
     f32 yscale = GX_GetYScaleFactor(s_rmode->efbHeight, s_rmode->xfbHeight);
     u32 xfb_height = GX_SetDispCopyYScale(yscale);
 
@@ -56,9 +91,6 @@ void video_init(void)
     GX_SetScissor(0, 0, s_rmode->fbWidth, s_rmode->efbHeight);
     GX_SetDispCopySrc(0, 0, s_rmode->fbWidth, s_rmode->efbHeight);
     GX_SetDispCopyDst(s_rmode->fbWidth, xfb_height);
-
-    /* Default to sharp in progressive modes, filtered when interlaced. */
-    s_sharp_copy = (s_rmode->viTVMode & VI_NON_INTERLACE) != 0;
     apply_copy_filter();
 
     GX_SetFieldMode(s_rmode->field_rendering,
@@ -72,7 +104,34 @@ void video_init(void)
     GX_SetCullMode(GX_CULL_BACK);
     GX_SetDispCopyGamma(GX_GM_1_0);
 
-    GX_CopyDisp(s_xfb[s_current_fb], GX_TRUE);
+    /* GX_Init()'s values for state nothing else sets: a stray command could
+     * change it, and it would stay changed. */
+    GX_SetClipMode(GX_CLIP_ENABLE);
+    GX_SetCoPlanar(GX_DISABLE);
+    GX_SetScissorBoxOffset(0, 0);
+    GX_SetZTexture(GX_ZT_DISABLE, GX_TF_Z8, 0);
+    GX_SetFieldMask(GX_ENABLE, GX_ENABLE);
+    GX_SetDither(GX_ENABLE);
+    GX_SetAlphaUpdate(GX_ENABLE);
+    GX_SetDstAlpha(GX_DISABLE, 0);
+    GX_SetNumIndStages(0);
+    for (int stage = 0; stage < GX_MAX_TEVSTAGE; stage++)
+        GX_SetTevDirect((u8)stage);
+    GX_InvVtxCache();
+    GX_InvalidateTexAll();
+}
+
+static const GXColor k_default_clear = { 0x1c, 0x16, 0x12, 0xff };
+
+void video_set_clear_color(GXColor color)
+{
+    color.a = 0xff;
+    GX_SetCopyClear(color, GX_MAX_Z24);
+}
+
+void video_reset_clear_color(void)
+{
+    video_set_clear_color(k_default_clear);
 }
 
 void video_begin_frame(void)
@@ -90,6 +149,9 @@ void video_end_frame(void)
     GX_DrawDone();
 
     frametime_gpu_done();
+    if (s_gpu_done_hook)
+        s_gpu_done_hook();
+    screenshot_frame_done(s_xfb[s_current_fb], s_rmode->fbWidth, s_rmode->xfbHeight, s_widescreen);
 
     VIDEO_SetNextFramebuffer(s_xfb[s_current_fb]);
     if (s_first_frame) {
@@ -97,9 +159,68 @@ void video_end_frame(void)
         s_first_frame = false;
     }
     VIDEO_Flush();
-    VIDEO_WaitVSync();
+    /* At least one refresh, and as many as the frame rate asks. */
+    int refreshes = video_refreshes_per_frame();
+    do
+        VIDEO_WaitVSync();
+    while ((u32)(s_retraces - s_last_shown) < (u32)refreshes);
+    s_last_shown = s_retraces;
 
     s_current_fb ^= 1;
+}
+
+void video_set_in_world(bool in_world)
+{
+    s_in_world = in_world;
+}
+
+/* Refreshes a frame as video.world_fps asks, before the fail-safe. */
+static int wanted_refreshes(void)
+{
+    int n = (int)(video_refresh_hz() / (f32)s_world_fps + 0.5f);
+    return n < 1 ? 1 : n;
+}
+
+int video_refreshes_per_frame(void)
+{
+    if (!s_in_world)
+        return 1;
+    int n = wanted_refreshes();
+    return n == 1 && s_pace.fallen_back ? 2 : n;
+}
+
+void video_pace(f32 busy_ms, f32 frame_ms)
+{
+    /* Only for 60 (or 50) fps in the world; anything else starts afresh. */
+    if (!s_in_world || !s_fallback || wanted_refreshes() != 1 || frame_ms <= 0.0f) {
+        framepace_init(&s_pace);
+        return;
+    }
+    f32 refresh_ms = 1000.0f / video_refresh_hz();
+    if (!framepace_update(&s_pace, busy_ms, refresh_ms, frame_ms / 1000.0f))
+        return;
+    if (s_pace.fallen_back)
+        log_info("video",
+                 "%.0f fps keeps missing: %.0f fps until there's room "
+                 "(video.fallback_30)",
+                 video_refresh_hz(), video_refresh_hz() / 2.0f);
+    else
+        log_info("video", "back to %.0f fps", video_refresh_hz());
+}
+
+bool video_fallen_back(void)
+{
+    return s_in_world && s_pace.fallen_back && wanted_refreshes() == 1;
+}
+
+f32 video_frame_seconds(void)
+{
+    return (f32)video_refreshes_per_frame() / video_refresh_hz();
+}
+
+void video_set_gpu_done_hook(void (*hook)(void))
+{
+    s_gpu_done_hook = hook;
 }
 
 f32 video_refresh_hz(void)

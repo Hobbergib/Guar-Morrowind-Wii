@@ -32,7 +32,7 @@ These decisions affect data formats. Account for them from the phase listed, eve
 |---|---|---|
 | **Plugins and patches are merged offline by the converter**, using a load order: Morrowind.esm, then Tribunal and Bloodmoon, then `.esp` files and patches (such as an expansion delay patch). Changing plugins or patches means re-running the converter. *(Done: `loadorder.py` merges any load order.)* | Phase 2 | Phase 11 |
 | **Vanilla by default; mods only on purpose.** See "Content policy" below. The converter never picks up extra content on its own. | Phase 2 | Phase 11 |
-| **The converter is cross-platform from the first line.** It must run on Linux, Windows, and macOS: `pathlib` for all paths, no shell-specific commands, and case-insensitive file lookups. Morrowind's data assumes Windows-style case-insensitivity, but Linux and macOS filesystems may be case-sensitive. *(The code follows this; CI only tests Linux so far.)* | Phase 1 (CI) | Phase 5b |
+| **The converter is cross-platform from the first line.** It must run on Linux, Windows, and macOS: `pathlib` for all paths, no shell-specific commands, and case-insensitive file lookups. Morrowind's data assumes Windows-style case-insensitivity, but Linux and macOS filesystems may be case-sensitive. *(CI tests it on all three.)* | Phase 1 (CI) | Phase 5b |
 | **Saves store stable IDs, not pack indices.** Pack indices change whenever the load order or converter changes. Saves reference records by their original string ID (or a stable hash of it) and resolve it on load. Placed objects are identified by (content file, reference number), as the load-order merge already does. Saves also record the load order and warn if it no longer matches. | Phase 4 (world-state pool) | Phase 10 |
 | **One settings registry.** Every tunable (graphics, quality of life, debug, controls) is registered in one place with its key, type, range, default, category, and whether it needs a restart. The menu and the settings file are both generated from it. | Phase 1 | Phase 6 |
 | **Behavior follows OpenMW, not vanilla.** See "Behavior baseline" below. When vanilla and OpenMW differ, OpenMW's behavior is the default and the reference implementation. | Phase 2 onward | Every phase |
@@ -76,7 +76,7 @@ Many OpenMW users have lots of mods installed, and many of those (landmass expan
 
 The user's selections are saved as a new profile.
 
-*Today's converter predates this policy and doesn't follow it yet. `plugins merge --openmw-cfg` uses the file's load order directly, and data lookups use every `.bsa` in the data folders. Both are fine for development tools, and get replaced by profiles in Phase 2 (see [status.md](status.md), Deviations).*
+*Rules 1–5 are implemented (`tools/converter/profiles.py`, `install.py`): the vanilla profile, saved profiles that name each extra file, and confirmation before using one. Rule 6 comes with the pack writer, and importing from OpenMW in Phase 11.*
 
 ---
 
@@ -89,50 +89,65 @@ The user's selections are saved as a new profile.
 - [x] Converter skeleton with the BSA reader
 - [x] Extras built early: Wii Remote swing attacks with button fallback, pointer look
 
-**Done when:** the input test runs in Dolphin and on hardware with all controller types. *Tested on a PAL Wii with a Wii Remote and a GameCube controller; the Nunchuk and Classic Controller are still to test on hardware.*
+**Done when:** the input test runs in Dolphin and on hardware with all controller types. *Tested on a PAL Wii with a Wii Remote and GameCube controllers in all four ports. The Nunchuk and Classic Controller work in Dolphin; the Nunchuk is still to test on hardware.*
 
 ---
 
-## Phase 1: Developer tooling (M) ← next
+## Phase 1: Developer tooling (M) ← nearly done
 
 Everything here speeds up every later phase.
 
-- [ ] **Logging.**
-  - Levels (error, warn, info, debug) and categories (gfx, io, script…).
-  - Writes to `guar/logs/guar.log` on whichever device holds the data, and keeps the previous run as `guar.prev.log`.
-  - Buffered in memory, since per-line writes are slow on SD. Flushed periodically, on errors, and on exit, and if possible from the crash handler.
-  - Mirrored to stdout, so it shows in Dolphin's log.
+- [x] **Logging** (`core/log.c`, `core/logfile.c`).
+  - [x] Levels (error, warn, info, debug; `log.level` setting) and categories (free-form: "storage", "settings", …).
+  - [x] Writes to `guar/logs/guar.log` on whichever device holds the data, and keeps the previous run as `guar.prev.log`.
+  - [x] Buffered in memory (16 KB), since per-line writes are slow on SD. Flushed on warnings and errors, when three-quarters full, after start-up, and on exit. Not on a timer, so a quiet game never pauses to write.
+  - [ ] Flush from a crash handler.
+  - [x] Mirrored to stdout (Dolphin's log, category OSReport) and to the debug console.
 - [x] **Debug text.** A tiny built-in bitmap font (public-domain font8x8, embedded in the binary). The real font system comes in Phase 6.
-- [ ] **Debug overlay.**
+- [x] **Debug overlay** (`gfx/debugoverlay.c`).
   - [x] Frame time (CPU, GPU wait, worst frame, missed refreshes) as text and a bar.
-  - [ ] Arena usage and high-water marks, draw call count, current cell, and active storage device.
-  - [ ] Toggled with a button combo instead of always on.
+  - [x] Arena usage and high-water marks, draw call count, and active storage device. (Current cell comes with cells, Phase 4.)
+  - [x] Toggled with a button combo (Z + D-pad Down, 1 + 2, ZL + ZR) or `debug.overlay`, remembered in settings.cfg.
 - [ ] **Settings registry and file.** The registry described above, saved as a plain-text INI-style `settings.cfg` that can be edited on a PC. No menu yet; debug toggles can be flipped from the file or a button combo.
-- [ ] **Storage abstraction.** A Day one item from `optimizations.md`:
-  - mount SD and USB, and find the data folder on either
-  - prefer USB, with a setting to override
-  - read on a loader thread
+  - [x] Registry (`core/settings.c`): swing, pointer, look, and stick settings registered.
+  - [x] Saving and loading `settings.cfg` (`core/settingsfile.c`): only changed settings are written; saved after every change from the console, through a temporary file.
+- [x] **Debug console with a USB keyboard** (pulled forward from Phase 7 at the maintainer's request). Engine commands: `help`, `get`, `set`, `reset`, `clear`, so swing and pointer values can be tuned live on a Wii. Log level and overlay toggles come with those features. Phase 7 adds MWScript commands to the same console.
+- [ ] **Storage abstraction** (`core/storage.c`). A Day one item from `optimizations.md`:
+  - [x] mount SD and USB, and find the data folder on either
+  - [x] prefer USB
+  - [ ] a setting to override the preference (it has to be readable before the data folder is chosen; decide where it lives when the game data needs it)
+  - [ ] read on a loader thread (comes with the first streamed data, Phase 3)
+  - [x] safe saves: write a temporary file, then swap it in
 - [ ] **Continuous integration.**
   - [x] Builds the Wii engine with devkitPro's Docker image.
   - [x] Runs the converter tests and PC-side engine tests on Linux, and checks formatting.
-  - [ ] Runs the converter tests on Windows and macOS too.
+  - [x] Runs the converter tests on Windows and macOS too.
 
-**Done when:** a run produces a readable log file on both SD and USB, and the overlay shows live stats.
+**Done when:** a run produces a readable log file on both SD and USB, and the overlay shows live stats. *Met on a PAL Wii (SD card, then a FAT32 USB stick).*
 
 ---
 
 ## Phase 2: Converter core (L)
 
 - [x] ESM/ESP reader with **load-order merging** from the start. Checked byte for byte against the real Morrowind.esm, Tribunal.esm, and Bloodmoon.esm.
-- [ ] **Profiles** as described in "Content policy": vanilla by default, with extra files only when named explicitly. Profile files use OpenMW-style `data=` and `content=` lines, so they're familiar to OpenMW users. Patches are just more `content=` entries. Importing from an existing `openmw.cfg` comes in Phase 11.
-- [ ] **Auto-detect the Morrowind install** in common Steam and GOG locations on each OS, with a manual path as the fallback.
-- [ ] **Morrowind.ini fallback import**, matching what OpenMW does.
+- [x] **Profiles** as described in "Content policy": vanilla by default, with extra files only when named explicitly. Profile files use OpenMW-style `data=` and `content=` lines, so they're familiar to OpenMW users. Patches are just more `content=` entries. Importing from an existing `openmw.cfg` comes in Phase 11. *(`guarconv profile new/show/list`, `--profile`; the pack will record the profile.)*
+- [x] **Auto-detect the Morrowind install** in common Steam and GOG locations on each OS, with a manual path as the fallback. *(`guarconv data find`; Steam libraries, Flatpak and Snap, the Windows registry, GOG through Heroic, Lutris, and Wine, and openmw.cfg's data folders; `--data` overrides.)*
+- [x] **Morrowind.ini fallback import**, matching what OpenMW does. *(`ini.py`, `guarconv ini`: the 573 keys OpenMW's importer copies, typed as OpenMW types them, over OpenMW's defaults. Stored in the pack once it exists.)*
 - [ ] Resolve all record references to indices offline.
 - [ ] **NIF reader** → flattened, quantized display lists (16-bit fixed-point positions, 8-bit normals, one display list per material).
+  - [x] Reader for every record type Morrowind uses (`nif.py`, ported from OpenMW), with `mesh check` and `mesh info`.
+  - [x] All of the game's models read to the last byte (`mesh check` on real data: 7,481 files, 0 failures).
+  - [x] Flatten the scene graph and write display lists (`mesh.py`, `.gmd` files): static shapes, with materials, as triangle strips, in `mesh convert` and `mesh check`.
+  - [ ] Skinned meshes (in batches of up to 10 bones), particles, billboards, and animated nodes.
 - [x] **DDS → Wii textures** with mipmaps and a size cap: CMPR for opaque textures and cut-outs, RGB5A3 for smooth alpha. All 6,245 of the game's textures convert.
 - [ ] **Pack file writer** with an index. The pack records the load order it was built from. Today's per-texture `.gtx` files become entries in it.
+  - [x] Writer and engine reader (`pack.py`, `core/pack.c`): hashed, sorted index; 32-byte-aligned files; records the profile and files; never half-written. `guarconv pack build` packs every static model and its textures; the viewer reads it.
+  - [x] Cells (`cells.py`, `.gcl`): every cell's placed objects with precomputed matrices and bounding spheres, interior lighting, and door entrances, plus `pack/cells.txt`.
+  - [ ] The merged world records and the Morrowind.ini values go in as the engine needs them.
 - [ ] **Budget report:** per-cell memory sizes, flagging anything over budget.
-- [ ] **Debug pack option:** also emit line-list versions of meshes for wireframe mode (see Phase 3).
+  - [x] Measuring (`guarconv budget`): per cell, the memory of its models and textures (and for exteriors the 3x3 around it), draw calls, and triangles, from the pack; heaviest cells, and `--budget-mb` to flag cells over a limit.
+  - [ ] Budgets set from those numbers, and terrain and actors counted once they convert.
+- [x] ~~**Debug pack option:** also emit line-list versions of meshes for wireframe mode (see Phase 3).~~ *Not needed: the engine builds wireframes from the display lists when asked.*
 
 **Done when:** the converter turns a real Morrowind install into a pack file and prints a budget report.
 
@@ -140,12 +155,13 @@ Everything here speeds up every later phase.
 
 ## Phase 3: First rendered cell (M)
 
-A good first step inside this phase: draw **one static model** (for example a barrel) with its texture and a fly camera, before a whole cell.
+A good first step inside this phase: draw **one static model** (for example a barrel) with its texture and a fly camera, before a whole cell. *Started early, in Phase 2, as a model viewer page (`scene/modelviewer.c`), to check the `.gmd` format on GX. The barrel draws on a real Wii, with an orbit camera rather than a fly camera.*
 
-- [ ] Load and draw one interior cell (the Census and Excise Office in Seyda Neen) with a free-fly camera.
-- [ ] Basic TEV material setups, vertex lighting, fog.
+- [x] Load and draw one interior cell (the Census and Excise Office in Seyda Neen) with a free-fly camera. *`scene/cell.c`, `scene/cellview.c`, with `coc`/`coe`; flies on a real Wii at about 1 ms CPU and 2.6 ms GPU.*
+- [x] Basic TEV material setups, vertex lighting, fog. *The cell's ambient and sunlight, point lights (up to seven per object, in hardware), and hardware fog with range adjustment (interiors as OpenMW; exteriors a plain fog until weather). Flickering and pulsing lights are left for later.*
+- [x] View-frustum culling per object, using each model's bounding sphere (in the `.gmd` header; the converter puts each placed object's sphere in the `.gcl`). The grid test showed the GPU's cost follows the vertices drawn, and a 3x3 exterior holds about 262,000 triangles (median), of which a camera sees roughly a third.
 - [ ] GPU-safe arena resets and cache flushing (Day one items).
-- [ ] **First debug render toggles:**
+- [x] **First debug render toggles:** *settings `render.textures`, `render.lighting`, `render.fog`, and `render.wireframe`. Wireframe needs no debug pack: the engine makes line lists from a model's display lists the first time they're wanted, into the cell arena.*
   - **Textures off:** set TEV to pass vertex color only. Easy.
   - **Wireframe:** GX has line primitives but no "draw triangles as lines" mode, so wireframe needs separate line data. Use the debug pack's line lists, or generate lines from the index data into a debug arena at load time. Only available with debug packs.
   - **Lighting off, fog off.**
@@ -156,11 +172,12 @@ A good first step inside this phase: draw **one static model** (for example a ba
 
 ## Phase 4: Exterior and streaming (L)
 
-- [ ] Terrain rendering.
-- [ ] 3×3 exterior cell streaming with per-cell arenas and the loader thread.
-- [ ] Startup storage benchmark; scale how aggressively cells preload to it.
+- [x] Terrain rendering. *`terrain.py` writes each cell's land compactly (`.gtr`); `scene/terrain.c` builds the mesh at load and blends up to four ground textures per quad in one TEV pass, as OpenMW places them. One cell at a time for now (`coe`); no distant land.*
+- [x] **Music** (pulled forward from Phase 12 at the maintainer's request, after terrain): `guarconv music build` converts the tracks with ffmpeg to IMA ADPCM (the homebrew sound libraries play only PCM, so the CPU decodes it, under 1%); the explore tracks play shuffled. Battle music and switching come with combat.
+- [x] 3×3 exterior cell streaming with per-cell arenas and the loader thread. *`world/cellslots.c`: a loader thread below the main loop's priority, cancelling, and logging through a queue. Smooth on the Wii (336 cell loads in 20 minutes of flying, build c0a262b). Since then: nine 1 MB slots in MEM2 hold each cell's own data (an interior uses all of them), and models and textures load once for the whole 3×3 into a shared 18 MB asset cache (`scene/assets.c`) with its own loader thread; the camera must be 512 units past a border before the 3×3 moves. Checked in Dolphin, including a stress run with the cache shrunk to fit one 3×3, and on the Wii (build 0868bad: 90% of wanted files found cached over 23 minutes of flying, most border crossings 30–80 ms a cell). Raven Rock was too heavy to fly smoothly; `perf` and `budget --cell` found why (clipping at the far plane, all the colony's stages drawn at once). Now the world runs at 60 fps on the Wii in Vivec, Raven Rock (with a shorter view there), Seyda Neen, Ebonheart and the Bitter Coast, with an even 30 as a fail-safe. Since then: the row ahead loads before the crossing (below).*
+- [x] Preloading, scaled to the drive. *The cells past the 3×3's sides the camera is heading for load into six spare slots (15 in all), early enough for the drive: twice a row's expected load time, from the measured load times, ahead of the crossing, plus a second. Heading diagonally, both sides and the corner load. Cells loaded for a way the camera didn't go stay until their slots are needed. A deviation from the plan: the measured load times replace a start-up benchmark, since they follow the drive, the pack's order and the cache as they are (`bench` still measures the drive on request). On the Wii (one row ahead, build 29bf31a): straight crossings 3 of 3 ready, diagonal ones 2 of 5, and the row flipped sides while the heading wavered. Since the fix, in Dolphin: 5 of 5 diagonally, with no flipping back and forth.*
 - [ ] World-state pool (the save hook: stable IDs, capped size).
-- [ ] Cell load/unload logging and overlay stats.
+- [x] Cell load/unload logging and overlay stats. *Loads (time, reads, KB) and unloads are logged, and each crossing says how many new cells were ready; the cell page shows cells loaded and loading, the overlay the slots' memory, and a slot map (`cell.slot_map`, on): the 5 × 5 cells around the camera colored by their slots' state (shown, loaded ahead, kept, loading, queued) with the recent load time. The title says which way the camera faces.*
 
 **Done when:** you can free-fly from Seyda Neen to Balmora with no crashes or leaks, on both SD and USB, and arena high-water marks stay within budget.
 
@@ -224,10 +241,11 @@ The packaging details (PyInstaller or something else, code signing, whether the 
   - **On the Wii**, linked into the engine and used only when a console command is entered. The Makefile already switches to C++ linking when `.cpp` files exist.
 - [ ] **Keep C++ contained.** Only the script module uses C++. On the Wii, route its memory allocations into a dedicated console arena that is reset after each command, so the standard library's allocations can never fragment the main heap.
 - [ ] **Interpreter** on the Wii, modeled on OpenMW's, running bytecode whose IDs the converter has already resolved to indices. Start with the functions the main quest's early scripts need.
+- [ ] **Objects that scripts hide.** Some placed objects (quest props, like the ones by the door of the Census and Excise Office) are disabled by their scripts until a quest needs them. Until scripts run, the cell page draws every placed object, so these show (seen on the Wii in Phase 4). Raven Rock is the big case: every stage of the Bloodmoon colony is placed at once and scripts show each as the quest builds it, so Guar draws all of them (a snowy tree through the finished outpost at -25, 19, where OpenMW at the start of the game shows only forest). Its triangle count, the heaviest in the game, is inflated by this: measure it again once scripts run.
 - [ ] **Measure** the compiler's code size and per-command memory use on hardware. Speed isn't a concern: it runs once per typed command, never per frame.
 - [ ] **Console**, ported from OpenMW's console and script extensions. Console output goes to the log as well.
 - [ ] **Console input on a Wii:**
-  - **USB keyboard:** libogc has a driver, and Dolphin can emulate one.
+  - **USB keyboard:** libogc has a driver. Dolphin can emulate one, but only its Windows version reads the keys.
   - **On-screen keyboard:** driven by the pointer or D-pad.
   - **Command history and favorites:** common commands (`coc`, `tgm`, `tcl`, `player->additem`) can be picked without typing.
 
@@ -301,7 +319,7 @@ Doing the console early pays for itself. `coc` jumps to any cell, `tcl` toggles 
   - blob shadows
 - [ ] Distant land (offline LOD).
 - [ ] Local map via EFB copy.
-- [ ] Audio: music and voice as DSP ADPCM.
+- [ ] Audio: voice as DSP ADPCM (music moved to Phase 4).
 
 ---
 
@@ -315,7 +333,15 @@ If needed, reach for these: main quest only, no spellmaking or enchanting, vanil
 
 New ideas go here with a one-line description. They move into a phase only when the current phase is done.
 
-- **Wii MotionPlus support (optional):** its gyroscope would tell slashes, chops, and thrusts apart much more reliably. It must stay optional, since most players don't have one.
+- **Wii MotionPlus support (optional):** its gyroscope would tell slashes, chops, and thrusts apart much more reliably. It must stay optional, since most players don't have one. First check whether libogc can read MotionPlus and a Nunchuk at the same time (see status.md). The maintainer has a Wii Remote with MotionPlus built in for testing.
+- **Drawing a bow:** like Wii Sports Resort's archery. Aim with the pointer, hold the attack button, and pull the Nunchuk back to draw; let go to shoot. Morrowind's bows already work this way (hold to draw, release to fire), so the draw length can set the shot's strength.
+- **Wii mode: the weapon follows the pointer.** With motion controls, the first-person hands and weapon turn toward where the Wii Remote points, as in Red Steel and other Wii shooters and sword games, and swings are timed by the player's motion. Only for motion controls: GameCube and Classic Controller play stays close to the original game. The maintainer's view (after trying Quake Wii GX, github.com/niuus/Quake-Wii-GX): pointer aiming should be the main motion-control feature, for spells, bows, and thrown weapons, with the hands and weapon tracking the pointer; swing gestures should be an option (`input.motion_attacks` already turns them off, leaving B with Morrowind's rule: the attack type follows the movement direction), and with MotionPlus, sword swinging becomes worth having. How Quake Wii GX does it: the crosshair follows the pointer, the view turns faster the farther the pointer is from the middle, and shots and the weapon model are turned toward the crosshair (up to about 100° across and 60° up and down). Guar's pointer look already has a middle box where pointing doesn't turn (`look.box`), as in Metroid Prime 3, which suits free aiming. Its code is GPL-2.0-or-later, so it may be used under Guar's GPL-3.0 if borrowing ever makes sense (credit it).
+- **Crossbows:** aim with the pointer and fire with B. That also works with the Wii Zapper, which is only a shell around a Wii Remote and Nunchuk.
 - **Nunchuk flick** to cast the readied spell.
 - **Shield-bash gesture.**
+- **USB mouse and keyboard controls:** mouselook and WASD with a mouse in one USB port and a keyboard in the other. libogc has a USB mouse driver (`ogc/usbmouse.h`: `MOUSE_Init`, `MOUSE_GetEvent` with relative x/y, wheel, and buttons) next to the keyboard driver the console already uses. Fits the input layer's actions (soul.md), so it's another control scheme rather than new game code; needs hardware testing (whether Dolphin can emulate a USB mouse is unchecked).
+- **Adaptive view distance:** move the fog and draw distance in and out to keep the frame time steady, like the PC mods that do this for Morrowind. Start with a fixed, conservative distance; consider this once fog and terrain are in and measured. *Measured since: half the distance halves Raven Rock's frame, and heavy places (Raven Rock) and snowy regions now see 3072 (Phase 4). The maintainer would like this as a fail-safe for places that stay slow, not for the spike of loading a heavy cell. A frame-rate fail-safe does that job now (`video.fallback_30`: an even 30 while 60 keeps missing), so this is only worth it if 30 isn't enough somewhere.*
+- **Screenshots for players:** the debug `shot` (F12) saves the TV picture to the drive and `make sdlog` turns it into PNGs. The maintainer would like it as a real feature: a button or menu entry, and PNGs a player can copy off without the PC tools (encoding PNG on the Wii, or a converter step).
 - **Repository name:** "Guar" is the codename; the repo is still called Morrowind-Wii. Revisit before any public release.
+- **A map before Phase 10, for testing:** the maintainer gets lost flying across the island (in the game they take the silt strider). The world map is in Phase 10 (menus) and the local map in Phase 12. A debug world map could come earlier: OpenMW draws its global map from the land's heights, which the converter already reads, so `pack build` could write one texture of the whole island and the cell page could show it with the camera's place. For now the cell page's title says which way the camera faces.
+- **Basic water:** a flat, tinted, blended surface at each cell's water level (sea level outside, the cell's own height inside), so coasts, harbors, and flooded interiors look right; the effects (wobble, refraction) are in Phase 12. Noticed missing in the first streaming test on the Wii.

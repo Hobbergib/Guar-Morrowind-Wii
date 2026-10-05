@@ -46,6 +46,7 @@ typedef struct Run {
     SwingEvent last;
     unsigned seed;
     float noise;
+    float dt; /* seconds a frame */
 } Run;
 
 static float jitter(Run *r)
@@ -66,7 +67,7 @@ static void feed(Run *r, int frames, float up, float fwd, float side)
                    jitter(r);
         }
         SwingEvent ev;
-        if (swing_update(&r->det, a, &ev)) {
+        if (swing_update(&r->det, a, r->dt, &ev)) {
             r->events++;
             r->last = ev;
         }
@@ -81,6 +82,7 @@ static void run_init(Run *r, float pitch)
     r->last.type = ATTACK_NONE;
     r->seed = 1;
     r->noise = 0.0f;
+    r->dt = 1.0f / 60.0f;
     feed(r, 30, 0, 0, 0); /* hold still so gravity is learned */
 }
 
@@ -98,10 +100,11 @@ static void chop(Run *r, float g)
     feed(r, 3, g, -0.2f * g, 0);
     feed(r, 40, 0, 0, 0);
 }
+/* A thrust is an upward swing (an uppercut), mirroring the chop. */
 static void thrust(Run *r, float g)
 {
-    feed(r, 3, 0, g, 0.1f * g);
-    feed(r, 3, 0, -g, 0);
+    feed(r, 3, g, 0.2f * g, 0.1f * g);
+    feed(r, 3, -g, -0.2f * g, 0);
     feed(r, 40, 0, 0, 0);
 }
 
@@ -188,51 +191,79 @@ static void test_pointer_hold(void)
 {
     Run r;
     run_init(&r, 0.0f);
-    CHECK(!swing_active(&r.det), "idle detector reports active");
+    CHECK(!swing_holds_pointer(&r.det), "idle detector holds the pointer");
     feed(&r, 2, 0, 0, 2.5f);
-    CHECK(swing_active(&r.det), "detector not active mid-swing");
+    CHECK(swing_holds_pointer(&r.det), "pointer not held mid-swing");
     feed(&r, 3, 0, 0, -2.5f);
     feed(&r, 60, 0, 0, 0);
-    CHECK(!swing_active(&r.det), "detector still active after settling");
+    CHECK(!swing_holds_pointer(&r.det), "pointer still held after settling");
+
+    /* Waving the remote around keeps the swing cooldown going, but the
+     * pointer is only held briefly after each swing. */
+    run_init(&r, 0.0f);
+    feed(&r, 2, 0, 0, 2.5f);
+    feed(&r, 3, 0, 0, -2.5f);
+    int held = 0;
+    for (int i = 0; i < 40; i++) {
+        feed(&r, 1, 0, 0, (i & 1) ? 0.8f : -0.8f); /* never calm enough to settle */
+        held += swing_holds_pointer(&r.det);
+    }
+    CHECK(held * 1000.0f / 60.0f <= swing_tuning()->pointer_hold + 1000.0f / 60.0f,
+          "pointer held %d of 40 frames while waving", held);
 }
 
-static void test_gentle_thrust_counts_but_gentle_swing_does_not(void)
+static void test_gentle_swings_do_not_count(void)
 {
-    /* A straight push starts at a lower level than a whipping swing. */
     Run r;
-    run_init(&r, 0.2f);
-    thrust(&r, 1.1f);
-    expect_one("gentle thrust", &r, ATTACK_THRUST);
-    CHECK(r.last.forward > 0.9f, "thrust should report its forward push (%.2f)", r.last.forward);
-
-    run_init(&r, 0.2f);
-    slash(&r, 1.1f);
-    CHECK(r.events == 0, "a gentle slash below the swing threshold gave %d events", r.events);
+    const char *names[] = { "slash", "chop", "thrust" };
+    void (*swings[])(Run *, float) = { slash, chop, thrust };
+    for (int i = 0; i < 3; i++) {
+        run_init(&r, 0.2f);
+        swings[i](&r, 1.1f);
+        CHECK(r.events == 0, "a gentle %s below the swing threshold gave %d events", names[i],
+              r.events);
+    }
 }
 
-static void test_windup_then_thrust(void)
+static void test_pushes_toward_the_screen_are_ignored(void)
 {
-    /* A strong thrust usually starts by pulling the remote back. That
-     * pull-back must not become the attack; the push after it is a thrust. */
+    /* Pulling back, stopping, and pushing forward look alike without
+     * MotionPlus, so none of them is an attack. */
+    const float pitches[] = { 0.0f, 0.5f, -0.5f };
+    for (unsigned i = 0; i < sizeof(pitches) / sizeof(pitches[0]); i++) {
+        Run r;
+        run_init(&r, pitches[i]);
+        r.noise = 0.1f;
+        feed(&r, 4, 0, -2.5f, 0.1f); /* pull back */
+        feed(&r, 4, 0, 2.5f, 0.0f);  /* stop just as hard */
+        feed(&r, 40, 0, 0, 0);
+        feed(&r, 4, 0, 3.0f, 0.2f);  /* push forward */
+        feed(&r, 4, 0, -3.0f, 0.0f); /* and stop */
+        feed(&r, 40, 0, 0, 0);
+        CHECK(r.events == 0, "pitch %.2f: pushes toward and away from the screen gave %d events",
+              pitches[i], r.events);
+    }
+}
+
+static void test_hard_slash_stays_a_slash(void)
+{
+    /* A forceful slash also moves the remote forward a lot. On hardware that
+     * came out as a thrust when forward pushes counted. */
     Run r;
     run_init(&r, 0.1f);
-    feed(&r, 4, 0, -2.0f, 0.2f); /* pull back */
-    feed(&r, 3, 0, 3.0f, 0.3f);  /* stop the pull-back and thrust */
-    feed(&r, 3, 0, -3.0f, 0.0f); /* brake at the end */
+    feed(&r, 3, 0.3f, 3.0f, 2.6f); /* more forward than sideways at first */
+    feed(&r, 3, 0, -1.5f, -3.0f);
     feed(&r, 40, 0, 0, 0);
-    expect_one("wind-up then thrust", &r, ATTACK_THRUST);
-    CHECK(r.last.strength > 0.8f, "a strong thrust should be strong (%.2f)", r.last.strength);
+    expect_one("hard slash", &r, ATTACK_SLASH);
 }
 
-static void test_pullback_alone_is_not_an_attack(void)
+static void test_thrust_reports_upward(void)
 {
     Run r;
     run_init(&r, 0.0f);
-    feed(&r, 4, 0, -2.0f, 0.0f); /* pull back */
-    feed(&r, 12, 0, 0.6f, 0.0f); /* ease to a stop */
-    feed(&r, 40, 0, 0, 0);
-    CHECK(r.events == 0, "pulling back gave %d events", r.events);
-    CHECK(!swing_active(&r.det), "detector should settle after a lone pull-back");
+    thrust(&r, 2.5f);
+    expect_one("upward thrust", &r, ATTACK_THRUST);
+    CHECK(r.last.up > 1.5f, "an upward thrust should report positive up (%.2f)", r.last.up);
 }
 
 static void test_event_reports_direction(void)
@@ -256,19 +287,46 @@ static void test_button_attack_direction(void)
     CHECK(attack_type_from_movement(-1.0f, 0.3f) == ATTACK_SLASH, "strafing should slash");
 }
 
+/* At 30 fps a swing is half as many samples, and the cooldown lasts as long
+ * in time: a second swing a quarter of a second after the first counts at
+ * either rate, one a tenth of a second after doesn't. */
+static void test_same_at_any_frame_rate(void)
+{
+    for (int rate = 60; rate >= 30; rate -= 30) {
+        Run r;
+        run_init(&r, 0.0f);
+        r.dt = 1.0f / (float)rate;
+        int frames = rate == 60 ? 2 : 1;
+        feed(&r, frames, 0, -1.0f, 2.5f);
+        feed(&r, frames, 0, -0.5f, -2.5f);
+        CHECK(r.events == 1 && r.last.type == ATTACK_SLASH, "%d fps: slash not seen", rate);
+        feed(&r, rate / 10, 0, 0, 0); /* a tenth of a second, still */
+        feed(&r, frames, 0, -1.0f, 2.5f);
+        feed(&r, frames, 0, -0.5f, -2.5f);
+        CHECK(r.events == 1, "%d fps: a swing during the cooldown counted", rate);
+        feed(&r, rate / 4, 0, 0, 0); /* a quarter of a second more */
+        feed(&r, frames, 0, -1.0f, 2.5f);
+        feed(&r, frames, 0, -0.5f, -2.5f);
+        CHECK(r.events == 2, "%d fps: the swing after the cooldown didn't count (%d)", rate,
+              r.events);
+    }
+}
+
 int main(void)
 {
     test_basic_swings();
+    test_same_at_any_frame_rate();
     test_slash_sides();
     test_ignores_jitter();
     test_repeated_swings();
     test_strength();
     test_pointer_hold();
     test_button_attack_direction();
-    test_gentle_thrust_counts_but_gentle_swing_does_not();
+    test_gentle_swings_do_not_count();
+    test_pushes_toward_the_screen_are_ignored();
+    test_hard_slash_stays_a_slash();
+    test_thrust_reports_upward();
     test_event_reports_direction();
-    test_windup_then_thrust();
-    test_pullback_alone_is_not_an_attack();
 
     if (s_failures) {
         printf("%d check(s) failed\n", s_failures);

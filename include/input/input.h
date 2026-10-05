@@ -34,8 +34,9 @@ typedef enum InputAction {
     ACTION_UI_DOWN,
     ACTION_UI_LEFT,
     ACTION_UI_RIGHT,
-    ACTION_ATTACK,      /* button attack: hold to charge, release to swing */
-    ACTION_SYSTEM_EXIT, /* development: return to the Homebrew Channel */
+    ACTION_ATTACK,        /* button attack: hold to charge, release to swing */
+    ACTION_DEBUG_OVERLAY, /* development: show or hide the debug overlay */
+    ACTION_SYSTEM_EXIT,   /* development: return to the Homebrew Channel */
     ACTION_COUNT
 } InputAction;
 
@@ -43,6 +44,7 @@ typedef struct InputPointer {
     bool valid;     /* false when no Wii Remote is aimed near the screen */
     bool on_screen; /* false while aiming past an edge (x, y then sit on that edge) */
     f32 x, y;       /* UI canvas coordinates */
+    bool held;      /* held still because a swing is in progress */
 } InputPointer;
 
 void input_init(void);
@@ -81,6 +83,12 @@ bool input_motion_attacks(void);
 
 InputDevice input_last_device(void);
 InputPointer input_pointer(void);
+
+/* Wii Remote reports received in the last second, for diagnostics. A real
+ * remote sends roughly 100 a second (Dolphin's emulated one about 200); a
+ * much lower number means its data is arriving late (Bluetooth trouble, a
+ * low battery, or interference). */
+int input_wiimote_reports_per_second(void);
 
 const char *input_device_name(InputDevice device);
 const char *input_action_name(InputAction action);

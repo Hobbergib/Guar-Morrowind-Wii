@@ -1,0 +1,140 @@
+/*
+ * cell.h - one cell's placed objects (.gcl, docs/formats.md), loaded and drawn.
+ *
+ * The converter groups a cell's objects by model and precomputes each one's
+ * world matrix and bounding sphere. Loading reads the cell file and asks
+ * the shared asset cache (scene/assets.h) for every model it uses; drawing
+ * skips objects outside the camera's view (frustum culling) and draws each
+ * model's copies in a row. Point lights: the converter picks up to seven for each
+ * object and gives every light one of GX's slots 0-6 (slot 7 is the sun),
+ * so drawing only loads a light when an object needs a different one in
+ * its slot, and GX does the lighting per vertex.
+ *
+ * Memory: the cell file and its tables live in the arena passed to
+ * cell_load(); the models and their textures in the asset cache, which the
+ * cell holds references to until cell_release(). Reset the arena after
+ * that, only while the GPU is idle (the start of a frame).
+ */
+#ifndef GUAR_SCENE_CELL_H
+#define GUAR_SCENE_CELL_H
+
+#include <gccore.h>
+
+#include "core/arena.h"
+#include "scene/model.h"
+
+typedef struct GclHeader GclHeader;
+typedef struct GclModel GclModel;
+typedef struct GclRef GclRef;
+typedef struct GclLight GclLight;
+
+typedef struct Cell {
+    u8 *file;
+    size_t file_size;
+    const GclHeader *header;
+    const GclModel *model_table;
+    const GclRef *refs;
+    AssetId *model_ids; /* one per model_table entry (ASSET_NONE: damaged) */
+    int model_count;
+    int models_failed; /* these two: cell_count_failures() */
+    int missing_textures;
+    u32 ref_count;
+    const GclLight *lights;
+    u32 light_count;
+    GXLightObj *light_objs; /* rebuilt each frame in view space */
+    u32 checksum;           /* of the file, when it loaded (cell_intact) */
+    f32 max_radius;         /* the biggest placed object's bounding sphere */
+} Cell;
+
+/* What the camera can see: a perspective view, in view space. */
+typedef struct Frustum {
+    f32 tan_half_x, tan_half_y; /* half the field of view, as tangents */
+    f32 near, far;              /* far: beyond it, things are culled */
+    f32 clip_far;               /* the projection's far plane (at least far) */
+} Frustum;
+
+typedef struct CellDrawStats {
+    u32 drawn, culled; /* placed objects */
+    u32 triangles;
+    u32 clipped_triangles; /* drawn with the GPU's clipping on */
+    u32 near_triangles;    /* ...in objects crossing the near plane */
+    u32 far_triangles;     /* ...in objects crossing the projection's far plane */
+    u32 lit_triangles;     /* triangles times the point lights on them */
+    u32 light_loads;       /* lights loaded into GX slots this frame */
+    u32 terrain_batches;   /* terrain chunks' texture batches drawn */
+} CellDrawStats;
+
+/* True if a sphere (world space) may be in view: it isn't wholly behind
+ * one of the four sides through the eye, the near plane, or the far one. */
+bool frustum_sees(const Frustum *frustum, Mtx view, const f32 center[3], f32 radius);
+
+/* What a sphere crosses of what the GPU clips against: the near plane,
+ * clip_far, the sides (CLIP_ bits; 0: wholly inside, so the GPU needn't
+ * clip it). */
+#define CLIP_NEAR  1u
+#define CLIP_FAR   2u
+#define CLIP_SIDES 4u
+u32 frustum_clip_planes(const Frustum *frustum, Mtx view, const f32 center[3], f32 radius);
+
+/* Adds triangles drawn with those clip planes to the stats. */
+void cell_count_clipped(CellDrawStats *stats, u32 planes, u32 triangles);
+
+/* Loads a cell ("cells/int/seyda neen, census and excise office.gcl") into
+ * the arena and asks the asset cache for its models, which load in the
+ * background. Returns false, logging why, if the cell file can't be used
+ * (then it holds no references). Touches no GX state, so the cell loader's
+ * thread calls it. Draw it once cell_assets_complete(); models that failed
+ * are logged and left out. */
+bool cell_load(Cell *cell, const char *pack_name, Arena *arena);
+bool cell_assets_complete(const Cell *cell);
+
+/* Counts the models that failed and the textures missing, once complete. */
+void cell_count_failures(Cell *cell);
+
+/* Lets go of the models, once nothing draws the cell (or before it's
+ * shown). */
+void cell_release(Cell *cell);
+
+bool cell_is_interior(const Cell *cell);
+
+/* Whether the cell's file is as it loaded (the memcheck console command;
+ * the asset cache checks the models). */
+bool cell_intact(const Cell *cell);
+
+/* Where to start: a door's destination for interiors, or the middle of
+ * the objects. yaw: radians, 0 looks along +Y, turning clockwise. */
+void cell_start(const Cell *cell, guVector *position, f32 *yaw);
+
+/* The cell's ambient and directional light, as OpenMW sets them for
+ * interiors. False when the cell has none of its own (exteriors). */
+bool cell_lighting(const Cell *cell, GXColor *ambient, GXColor *light, guVector *toward_light);
+
+/* True for an exterior in a region whose weather has snow or blizzards
+ * (Solstheim; the converter decides from the region's weather chances). */
+bool cell_snowy(const Cell *cell);
+
+/* Every placed object's triangles (all copies, before culling), counting
+ * models that are ready to draw. Main loop. */
+u32 cell_triangles(const Cell *cell);
+
+/* The cell's fog color and density (0-1), for interiors (AMBI). False for
+ * exteriors, whose fog comes from the weather. */
+bool cell_fog(const Cell *cell, GXColor *color, f32 *density);
+
+/* Call once a frame before drawing cells: forgets which lights GX holds
+ * (cell_draw() loads a light into a slot only when the slot holds another). */
+void cell_begin_frame(void);
+
+/* Draws the visible objects' solid batches, adding to stats (which the
+ * caller clears), and queues those with blended batches. Call for every
+ * shown cell, then cell_draw_blended() once, so that glass and other
+ * blended things go over every cell's solid ones, farthest first.
+ * Wireframe (a debug setting) draws everything here. Call between
+ * cell_begin_frame() and model_end(), after model_begin(). */
+void cell_draw(const Cell *cell, Mtx view, const Frustum *frustum, CellDrawStats *stats);
+
+/* Draws the queued blended objects of every cell, farthest first (by their
+ * bounding spheres' centers). Up to 2048 a frame (.bss, 32 KB). */
+void cell_draw_blended(Mtx view, CellDrawStats *stats);
+
+#endif

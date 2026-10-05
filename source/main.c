@@ -17,7 +17,13 @@
  *   - a charge bar in the status text while Attack is held
  *   - a look indicator in the bottom-right corner (C-stick, Classic right
  *     stick, or pointing the Wii Remote toward the screen edges)
- *   - a frame-time bar in the bottom-left corner (see gfx/perfbar.h)
+ *   - the debug overlay in the bottom-left corner (gfx/debugoverlay.h):
+ *     build, storage, arenas, draw calls, frame times, and the frame-time bar
+ *   - the debug console (core/console.h) over the top of the screen when
+ *     opened with ` or F1 on a USB keyboard
+ * Two more pages: a cell to fly through (scene/cellview.h), which opens
+ * first when the pack has cells, and the model viewer (scene/modelviewer.h).
+ * Start (GameCube) or + steps through the pages that have something to show.
  * Exit: HOME on a Wii Remote/Classic, or Start+Z on a GameCube controller.
  */
 #include <malloc.h>
@@ -26,14 +32,33 @@
 #include <string.h>
 
 #include <gccore.h>
+#include <ogc/lwp_watchdog.h>
 
 #include "core/arena.h"
+#include "core/buildinfo.h"
+#include "core/console.h"
+#include "core/diskbench.h"
 #include "core/frametime.h"
+#include "audio/music.h"
+#include "core/gamedata.h"
+#include "core/log.h"
+#include "core/logfile.h"
+#include "core/settingsfile.h"
+#include "core/storage.h"
+#include "gfx/consoleview.h"
+#include "gfx/debugoverlay.h"
 #include "gfx/debugtext.h"
 #include "gfx/draw2d.h"
-#include "gfx/perfbar.h"
+#include "gfx/screenshot.h"
 #include "gfx/video.h"
 #include "input/input.h"
+#include "input/keyboard.h"
+#include "scene/assets.h"
+#include "scene/cellview.h"
+#include "scene/model.h"
+#include "scene/modelviewer.h"
+#include "scene/perfprobe.h"
+#include "scene/wireframe.h"
 
 #define FRAME_ARENA_SIZE (256 * 1024)
 
@@ -56,6 +81,14 @@ static const GXColor k_text_dim = { 0xb0, 0xa0, 0x88, 0xff };
 #define PERFBAR_Y   (UI_HEIGHT - UI_SAFE_Y - 30.0f)
 
 #define ATTACK_FLASH_FRAMES 30
+
+static u64 s_start_ticks;
+
+/* The log's clock: seconds since start-up. */
+static double seconds_since_start(void)
+{
+    return ticks_to_microsecs(gettime() - s_start_ticks) / 1e6;
+}
 
 static void draw_device_tiles(void)
 {
@@ -151,6 +184,13 @@ static void draw_status(const SwingEvent *last_attack)
     debugtext_printf(TEXT_X, y, 2, k_text, "Wii Remote 1: %s",
                      remote == INPUT_DEVICE_NONE ? "-" : input_device_name(remote));
     y += LINE_HEIGHT;
+    if (!keyboard_available())
+        debugtext_draw(TEXT_X, y, 2, k_text, "Keyboard: no driver");
+    else if (keyboard_connected())
+        debugtext_draw(TEXT_X, y, 2, k_text, "Keyboard: ` opens the console");
+    else
+        debugtext_draw(TEXT_X, y, 2, k_text, "Keyboard: -");
+    y += LINE_HEIGHT;
     debugtext_printf(TEXT_X, y, 2, k_text, "Held: %s", held);
     y += LINE_HEIGHT;
     debugtext_printf(TEXT_X, y, 2, k_text, "Move %+.2f %+.2f  Look %+.2f %+.2f", input_move_x(),
@@ -158,7 +198,7 @@ static void draw_status(const SwingEvent *last_attack)
     y += LINE_HEIGHT;
     if (ptr.valid)
         debugtext_printf(TEXT_X, y, 2, k_text, "Pointer: %.0f, %.0f%s", ptr.x, ptr.y,
-                         ptr.on_screen ? "" : " (edge)");
+                         ptr.held ? " (held: swing)" : (ptr.on_screen ? "" : " (edge)"));
     else
         debugtext_draw(TEXT_X, y, 2, k_text, "Pointer: -");
     y += LINE_HEIGHT;
@@ -179,13 +219,6 @@ static void draw_status(const SwingEvent *last_attack)
                      s_motion_peak[0], s_motion_peak[2]);
     y += LINE_HEIGHT + 4.0f;
     draw_charge_bar(TEXT_X, y);
-
-    const FrameTimes *t = frametime_get();
-    debugtext_draw(TEXT_X, PERFBAR_Y - 30.0f, 1, k_text_dim,
-                   "Exit: HOME (Enter key in Dolphin) or Start+Z on GameCube");
-    debugtext_printf(TEXT_X, PERFBAR_Y - 16.0f, 1, k_text_dim,
-                     "CPU %.2f ms  GPU %.2f ms  worst %.2f ms  missed %d", t->cpu_ms, t->gpu_ms,
-                     t->worst_busy_ms, t->missed);
 }
 
 /* Shows the most recent attack, fading out over ATTACK_FLASH_FRAMES. */
@@ -220,6 +253,15 @@ static void draw_attack_flash(const SwingEvent *ev, int frames_left)
     }
 }
 
+static void draw_pointer(void)
+{
+    InputPointer ptr = input_pointer();
+    if (ptr.valid) {
+        draw2d_rect(ptr.x - 10, ptr.y - 2, 20, 4, k_cursor);
+        draw2d_rect(ptr.x - 2, ptr.y - 10, 4, 20, k_cursor);
+    }
+}
+
 static void draw_look_indicator(void)
 {
     const f32 box = 64.0f, dot = 10.0f;
@@ -232,6 +274,53 @@ static void draw_look_indicator(void)
     draw2d_rect(x + (box - dot) * 0.5f + dx, y + (box - dot) * 0.5f + dy, dot, dot, k_attack);
 }
 
+/* Diagnostics for drawing that goes wrong and stays wrong. */
+static void cmd_memcheck(int argc, char **argv)
+{
+    (void)argc;
+    (void)argv;
+    cellview_memcheck();
+    assets_memcheck();
+}
+
+static void cmd_gxreset(int argc, char **argv)
+{
+    (void)argc;
+    (void)argv;
+    video_restore_state();
+    log_info("guar", "gxreset: the GPU's start-up state is set again");
+    console_print("the GPU's start-up state is set again");
+}
+
+/* The pages Start or + steps through, skipping those with nothing to show. */
+typedef enum Page { PAGE_CELL, PAGE_VIEWER, PAGE_INPUT, PAGE_COUNT } Page;
+
+static bool page_available(Page page)
+{
+    switch (page) {
+    case PAGE_CELL: return cellview_has_cells();
+    case PAGE_VIEWER: return modelviewer_has_models();
+    default: return true;
+    }
+}
+
+static Page next_page(Page page)
+{
+    do
+        page = (Page)((page + 1) % PAGE_COUNT);
+    while (!page_available(page));
+    return page;
+}
+
+static const char *page_name(Page page)
+{
+    switch (page) {
+    case PAGE_CELL: return "cell";
+    case PAGE_VIEWER: return "model viewer";
+    default: return "input test page";
+    }
+}
+
 int main(int argc, char **argv)
 {
     (void)argc;
@@ -239,12 +328,46 @@ int main(int argc, char **argv)
 
     video_init();
     debugtext_init();
+    console_reset();
+    console_print("Guar debug console. Type help for commands; Esc or ` closes it.");
+
+    s_start_ticks = gettime();
+    SYS_STDIO_Report(true); /* stdout goes to Dolphin's log */
+    log_init(seconds_since_start, true);
+    logfile_init_threads(); /* before any other thread starts */
+    log_info("guar", "starting build %s (" __DATE__ " " __TIME__ ")", buildinfo_version());
+    storage_init();
+    diskbench_init();
+    logfile_start();
+    gamedata_init();
+
     input_init();
+    keyboard_init();
+    debugoverlay_init();
+    model_init();
+    assets_init();
+    modelviewer_init();
+    cellview_init();
+    perfprobe_init();
+    screenshot_init();
+    music_init();
+    console_add_command("memcheck", "memcheck          check that loaded models haven't changed",
+                        cmd_memcheck);
+    console_add_command("gxreset", "gxreset           set the GPU's start-up state again",
+                        cmd_gxreset);
+    settingsfile_load(); /* after every module has registered its settings */
+    log_flush();
     frametime_init(video_refresh_hz());
 
     /* Per-frame scratch memory, reset every frame. */
     Arena frame_arena;
     arena_init(&frame_arena, "frame", memalign(32, FRAME_ARENA_SIZE), FRAME_ARENA_SIZE);
+    debugoverlay_track_arena(&frame_arena);
+    debugoverlay_track_arena(assets_summary());
+    debugoverlay_track_arena(cellview_arena());
+    Page page = cellview_has_cells()       ? PAGE_CELL
+                : modelviewer_has_models() ? PAGE_VIEWER
+                                           : PAGE_INPUT;
 
     f32 px = UI_WIDTH * 0.5f, py = UI_HEIGHT * 0.5f;
     const f32 player_size = 40.0f, speed = 5.0f;
@@ -256,9 +379,28 @@ int main(int argc, char **argv)
         frametime_begin();
         arena_reset(&frame_arena);
         input_update();
+        keyboard_update();
+        music_update();
+        log_drain();       /* what other threads logged */
+        assets_maintain(); /* the GPU is idle: video_end_frame() waited for it */
+        wireframe_begin_frame();
+        debugoverlay_update();
 
         if (input_pressed(ACTION_SYSTEM_EXIT))
             break;
+        if (input_pressed(ACTION_MENU))
+            page = next_page(page);
+        video_set_in_world(page == PAGE_CELL);
+        video_pace(frametime_get()->busy_ms, frametime_get()->frame_ms);
+        frametime_set_refreshes(video_refreshes_per_frame());
+        if (page == PAGE_CELL)
+            perfprobe_frame(); /* before anything draws */
+        else
+            perfprobe_stop();
+        if (page == PAGE_VIEWER)
+            modelviewer_update();
+        if (page == PAGE_CELL)
+            cellview_update();
 
         update_motion_peak();
 
@@ -286,6 +428,26 @@ int main(int argc, char **argv)
             py = max_y;
 
         video_begin_frame();
+        if (page != PAGE_CELL)
+            video_reset_clear_color(); /* the cell page sets its fog color */
+        if (page != PAGE_INPUT) {
+            if (page == PAGE_CELL)
+                cellview_draw_3d();
+            else
+                modelviewer_draw_3d();
+            draw2d_begin();
+            if (page == PAGE_CELL)
+                cellview_draw_2d(TEXT_X, UI_SAFE_Y + 16.0f);
+            else
+                modelviewer_draw_2d(TEXT_X, UI_SAFE_Y + 16.0f);
+            f32 top = debugoverlay_draw(TEXT_X, PERFBAR_Y + 14.0f);
+            debugtext_printf(TEXT_X, top - 14.0f, 1, k_text_dim,
+                             "Start or +: %s   Exit: HOME or Start+Z", page_name(next_page(page)));
+            draw_pointer();
+            consoleview_draw();
+            video_end_frame();
+            continue;
+        }
         draw2d_begin();
 
         draw2d_rect(UI_SAFE_X, UI_SAFE_Y, UI_WIDTH - 2 * UI_SAFE_X, UI_HEIGHT - 2 * UI_SAFE_Y,
@@ -296,20 +458,29 @@ int main(int argc, char **argv)
         draw_device_tiles();
         draw_status(&last_attack);
         draw_look_indicator();
-        perfbar_draw(TEXT_X, PERFBAR_Y);
+        f32 overlay_top = debugoverlay_draw(TEXT_X, PERFBAR_Y + 14.0f);
+        debugtext_printf(TEXT_X, overlay_top - 14.0f, 1, k_text_dim,
+                         "Start or +: %s   Exit: HOME or Start+Z", page_name(next_page(page)));
         draw_attack_flash(&last_attack, attack_flash);
 
         draw2d_rect(px, py, player_size, player_size,
                     input_held(ACTION_ACTIVATE) ? k_player_on : k_player);
 
-        InputPointer ptr = input_pointer();
-        if (ptr.valid) {
-            draw2d_rect(ptr.x - 10, ptr.y - 2, 20, 4, k_cursor);
-            draw2d_rect(ptr.x - 2, ptr.y - 10, 4, 20, k_cursor);
-        }
+        draw_pointer();
+        consoleview_draw();
 
         video_end_frame();
     }
+
+    log_info("guar", "exiting");
+    log_flush();
+    keyboard_shutdown();
+    music_shutdown();
+    screenshot_shutdown();
+    cellview_shutdown(); /* the loaders read the pack; the cell loader waits on assets */
+    assets_shutdown();
+    gamedata_shutdown();
+    storage_shutdown();
 
     /* Returning from main goes back to the loader (e.g. the Homebrew Channel). */
     return 0;

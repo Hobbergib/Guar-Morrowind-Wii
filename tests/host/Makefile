@@ -5,7 +5,7 @@ CFLAGS  := -std=gnu11 -O1 -g -Wall -Wextra -Werror -iquote ../../include
 ROOT    := ../..
 OUT     := build
 
-TESTS   := test_swing test_pointer
+TESTS   := test_swing test_pointer test_framepace test_console test_log test_pack test_ima test_checksum test_blockalloc
 
 .PHONY: all clean
 all: $(addprefix $(OUT)/,$(TESTS))
@@ -19,5 +19,36 @@ $(OUT)/test_pointer: test_pointer.c $(ROOT)/source/input/pointer.c $(ROOT)/inclu
 	@mkdir -p $(OUT)
 	$(CC) $(CFLAGS) -o $@ test_pointer.c $(ROOT)/source/input/pointer.c -lm
 
+$(OUT)/test_framepace: test_framepace.c $(ROOT)/source/core/framepace.c $(ROOT)/include/core/framepace.h
+	@mkdir -p $(OUT)
+	$(CC) $(CFLAGS) -o $@ test_framepace.c $(ROOT)/source/core/framepace.c
+
+$(OUT)/test_console: test_console.c $(ROOT)/source/core/console.c $(ROOT)/source/core/settings.c \
+		$(ROOT)/include/core/console.h $(ROOT)/include/core/settings.h
+	@mkdir -p $(OUT)
+	$(CC) $(CFLAGS) -o $@ test_console.c $(ROOT)/source/core/console.c $(ROOT)/source/core/settings.c -lm
+
+$(OUT)/test_log: test_log.c $(ROOT)/source/core/log.c $(ROOT)/source/core/console.c \
+		$(ROOT)/source/core/settings.c $(ROOT)/include/core/log.h
+	@mkdir -p $(OUT)
+	$(CC) $(CFLAGS) -o $@ test_log.c $(ROOT)/source/core/log.c $(ROOT)/source/core/console.c \
+		$(ROOT)/source/core/settings.c -lm
+
+$(OUT)/test_pack: test_pack.c $(ROOT)/source/core/pack.c $(ROOT)/include/core/pack.h
+	@mkdir -p $(OUT)
+	$(CC) $(CFLAGS) -o $@ test_pack.c $(ROOT)/source/core/pack.c
+
 clean:
 	rm -rf $(OUT)
+
+$(OUT)/test_ima: test_ima.c ima_vectors.h $(ROOT)/source/audio/ima.c $(ROOT)/include/audio/ima.h
+	@mkdir -p $(OUT)
+	$(CC) $(CFLAGS) -o $@ test_ima.c $(ROOT)/source/audio/ima.c
+
+$(OUT)/test_checksum: test_checksum.c $(ROOT)/source/core/checksum.c $(ROOT)/include/core/checksum.h
+	@mkdir -p $(OUT)
+	$(CC) $(CFLAGS) -o $@ test_checksum.c $(ROOT)/source/core/checksum.c
+
+$(OUT)/test_blockalloc: test_blockalloc.c $(ROOT)/source/core/blockalloc.c $(ROOT)/include/core/blockalloc.h
+	@mkdir -p $(OUT)
+	$(CC) $(CFLAGS) -o $@ test_blockalloc.c $(ROOT)/source/core/blockalloc.c

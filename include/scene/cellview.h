@@ -1,0 +1,66 @@
+/*
+ * cellview.h - a page for flying through the world (Phases 3 and 4).
+ *
+ * Shows cells from the pack (guarconv pack build) with a free-fly camera:
+ *   stick, or the D-pad                         move (forward, back, sideways)
+ *   C-stick, right stick, or pointing at edges   look around
+ *   R / L (GameCube), 2 / 1 (Wii Remote)         up / down
+ *   hold A                                       move faster
+ * Outside, the 3x3 of exterior cells around the camera streams in and out
+ * as it moves (world/cellslots.h); inside, one interior is loaded.
+ * Console commands: coc "<cell name>" goes to an interior (the first whose
+ * name contains the text if none matches exactly), coe <x> <y> to an
+ * exterior cell, and cells <text> lists interiors. It starts in the Census
+ * and Excise Office in Seyda Neen.
+ *
+ * Debug settings: render.terrain and render.objects (on) draw the land and
+ * the placed objects.
+ *
+ * Memory: cells live in the cell slots (world/cellslots.h), their models
+ * and textures in the shared asset cache (scene/assets.h).
+ */
+#ifndef GUAR_SCENE_CELLVIEW_H
+#define GUAR_SCENE_CELLVIEW_H
+
+#include <stddef.h>
+
+#include <gctypes.h>
+
+#include "core/arena.h"
+#include "scene/cell.h"
+
+/* Call after gamedata_init() and logfile_init_threads(). */
+void cellview_init(void);
+
+/* True when the pack has cells. */
+bool cellview_has_cells(void);
+
+const Arena *cellview_arena(void);
+
+/* Handles input and loads the wanted cell; call once per frame while the
+ * page is shown, before drawing. */
+void cellview_update(void);
+
+/* Draws the cell; call before draw2d_begin(). */
+void cellview_draw_3d(void);
+
+/* Draws the cell's name, statistics, and the controls. */
+void cellview_draw_2d(f32 x, f32 y);
+
+/* What the last frame drew. */
+const CellDrawStats *cellview_draw_stats(void);
+
+/* Where the camera is, as "Exterior -25, 19 at x y z, facing d degrees". */
+void cellview_where(char *out, size_t size);
+
+/* While held, the camera ignores the controls (cells still stream). */
+void cellview_hold_camera(bool hold);
+
+/* Checks that the loaded cell's data hasn't changed in memory since it
+ * loaded, and says so in the console and the log (memcheck command). */
+void cellview_memcheck(void);
+
+/* Stops the cell loader. Call before closing the pack. */
+void cellview_shutdown(void);
+
+#endif
