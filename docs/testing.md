@@ -88,6 +88,8 @@ Open the console (` on the USB keyboard) and type one of these. `coe x y` goes t
 
 On the PC, `python3 tools/converter/guarconv.py budget` lists the heaviest places with their commands.
 
+Finding the way outside: the cell page's title shows the cell and which way you face ("Exterior -2, -9, facing north"). Going north raises the second number, going east the first; one cell is 8192 units. From Seyda Neen (-2, -9), Balmora (-3, -2) is 7 cells north and 1 west.
+
 ## Measuring a slow place
 
 When somewhere on the Wii is slow (the frame-time bar runs past its ticks, `missed` climbs):

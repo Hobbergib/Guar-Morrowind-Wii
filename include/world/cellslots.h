@@ -2,7 +2,7 @@
  * cellslots.h - cells loaded in the background into fixed memory slots.
  *
  * Exterior cells stream in a 3x3 around the player (docs/soul.md), plus
- * the row of three ahead when the camera is heading for it (cellview.c): each
+ * the cells ahead when the camera is heading past it (cellview.c): each
  * loaded cell has a slot, an arena of CELLSLOTS_SLOT_SIZE in one MEM2
  * region for its cell file, its land and the land's mesh, so a cell is
  * freed by resetting its arena and memory never fragments. Models and
@@ -36,7 +36,7 @@
 #include "scene/cell.h"
 #include "scene/terrain.h"
 
-#define CELLSLOTS_SLOTS     12 /* a 3x3 and the row ahead */
+#define CELLSLOTS_SLOTS     15 /* a 3x3 and up to six ahead */
 #define CELLSLOTS_SLOT_SIZE (1024 * 1024)
 
 typedef enum SlotState {
