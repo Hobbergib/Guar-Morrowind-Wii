@@ -29,6 +29,7 @@ static mutex_t s_lock = LWP_MUTEX_NULL;
 static lwp_t s_loader = LWP_THREAD_NULL;
 static u8 s_loader_stack[LOADER_STACK] ATTRIBUTE_ALIGN(32);
 static volatile bool s_quit;
+static f32 s_load_ms = 500.0f; /* cellslots_load_ms() */
 
 static void lock(void)
 {
@@ -289,6 +290,9 @@ int cellslots_update(void)
         /* Only the main loop moves a slot on from loaded, so no lock. */
         if (s->state == SLOT_LOADED) {
             log_load(s);
+            /* Up fast, down slowly: a slow uncached load matters more than
+             * the quick cached ones around it. */
+            s_load_ms += (s->load_ms - s_load_ms) * (s->load_ms > s_load_ms ? 0.5f : 0.1f);
             s->state = SLOT_SHOWN;
             shown++;
         }
@@ -310,6 +314,11 @@ int cellslots_pending(void)
     for (int i = 0; i < SLOT_TOTAL; i++)
         pending += s_slots[i].state == SLOT_QUEUED || s_slots[i].state == SLOT_LOADING;
     return pending;
+}
+
+f32 cellslots_load_ms(void)
+{
+    return s_load_ms;
 }
 
 int cellslots_count(void)

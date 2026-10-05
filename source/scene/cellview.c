@@ -48,6 +48,15 @@
 #define STREAM_EVERY  15
 #define BORDER_MARGIN 512.0f
 
+/* Loading ahead: when the camera, at its speed, will move the 3x3 on
+ * within PRELOAD_LEAD times how long the row ahead takes to load (three
+ * cells at cellslots_load_ms(), so a slow drive starts earlier) plus
+ * PRELOAD_SLACK seconds, that row is loaded into the three spare slots.
+ * Below PRELOAD_MIN_SPEED (units a second) the camera counts as still. */
+#define PRELOAD_LEAD      2.0f
+#define PRELOAD_SLACK     1.0f
+#define PRELOAD_MIN_SPEED 50.0f
+
 /* How far the camera sees: the far plane and where fog ends. A little
  * under OpenMW's default viewing distance (7168), to be tuned with terrain
  * in Phase 4 ("set view.distance"). Exteriors have no weather yet, so
@@ -83,6 +92,12 @@ static bool s_place_camera;    /* at the interior's door, or on the ground outsi
 static int s_center_x, s_center_y;
 static bool s_center_known;
 static int s_stream_timer;
+/* The camera's velocity (units a second, smoothed) and the row of three
+ * cells being loaded ahead of it, if any. */
+static f32 s_vel_x, s_vel_y;
+static guVector s_last_eye;
+static bool s_ahead;
+static int s_ahead_x[3], s_ahead_y[3];
 static CellDrawStats s_stats;
 static bool s_draw_land = true;
 static bool s_draw_objects = true;
@@ -119,6 +134,9 @@ static void go_exterior(int x, int y)
     s_yaw = s_pitch = 0.0f;
     s_place_camera = true;
     s_center_known = false;
+    s_ahead = false;
+    s_vel_x = s_vel_y = 0.0f;
+    s_last_eye = s_eye;
 }
 
 void cellview_init(void)
@@ -298,7 +316,101 @@ static f32 outside_cell(int cx, int cy, f32 x, f32 y)
     return fmaxf(fmaxf(dx, dy), 0.0f);
 }
 
-/* Outside: keeps the 3x3 around the camera loaded, the middle first. */
+/* Whether a slot is in the 3x3 around the camera (an interior counts): the
+ * row loaded ahead is past the view distance, so it isn't drawn. */
+static bool in_3x3(const CellSlot *s)
+{
+    return s->interior || (abs(s->x - s_center_x) <= 1 && abs(s->y - s_center_y) <= 1);
+}
+
+static bool in_ahead(int x, int y)
+{
+    for (int i = 0; s_ahead && i < 3; i++)
+        if (s_ahead_x[i] == x && s_ahead_y[i] == y)
+            return true;
+    return false;
+}
+
+/* Picks the row to load ahead from the camera's velocity: the side of the
+ * 3x3 it will move the 3x3 past soonest, if that's within the lead time. A
+ * row stays chosen until another is, or the 3x3 moves away from it, so
+ * stopping for a moment doesn't throw it away. */
+static void choose_ahead(int cx, int cy)
+{
+    if (s_ahead) {
+        for (int i = 0; i < 3; i++)
+            if (abs(s_ahead_x[i] - cx) > 2 || abs(s_ahead_y[i] - cy) > 2 ||
+                (abs(s_ahead_x[i] - cx) <= 1 && abs(s_ahead_y[i] - cy) <= 1))
+                s_ahead = false; /* behind now, or part of the 3x3 */
+    }
+    f32 lead = PRELOAD_LEAD * 3.0f * cellslots_load_ms() / 1000.0f + PRELOAD_SLACK;
+    f32 soonest = lead;
+    int dx = 0, dy = 0;
+    if (fabsf(s_vel_x) > PRELOAD_MIN_SPEED) {
+        int side = s_vel_x > 0.0f ? 1 : -1;
+        f32 edge = side > 0 ? (f32)(cx + 1) * CELL_SIZE + BORDER_MARGIN
+                            : (f32)cx * CELL_SIZE - BORDER_MARGIN;
+        f32 t = (edge - s_eye.x) / s_vel_x;
+        if (t >= 0.0f && t < soonest) {
+            soonest = t;
+            dx = side;
+            dy = 0;
+        }
+    }
+    if (fabsf(s_vel_y) > PRELOAD_MIN_SPEED) {
+        int side = s_vel_y > 0.0f ? 1 : -1;
+        f32 edge = side > 0 ? (f32)(cy + 1) * CELL_SIZE + BORDER_MARGIN
+                            : (f32)cy * CELL_SIZE - BORDER_MARGIN;
+        f32 t = (edge - s_eye.y) / s_vel_y;
+        if (t >= 0.0f && t < soonest) {
+            soonest = t;
+            dx = 0;
+            dy = side;
+        }
+    }
+    if (!dx && !dy)
+        return;
+    int ax = cx + 2 * dx, ay = cy + 2 * dy;
+    if (s_ahead && in_ahead(ax + dy, ay + dx) && in_ahead(ax - dy, ay - dx))
+        return; /* already this row */
+    for (int i = 0; i < 3; i++) {
+        s_ahead_x[i] = ax + (dy ? i - 1 : 0);
+        s_ahead_y[i] = ay + (dx ? i - 1 : 0);
+    }
+    s_ahead = true;
+    int exist = 0;
+    for (int i = 0; i < 3; i++)
+        exist += exterior_exists(s_ahead_x[i], s_ahead_y[i]);
+    if (exist)
+        log_info("cell", "loading ahead: %s, about %.1f s away",
+                 dx > 0   ? "east"
+                 : dx < 0 ? "west"
+                 : dy > 0 ? "north"
+                          : "south",
+                 soonest);
+}
+
+/* When the 3x3 moves on: how many of the cells it takes in were already
+ * loaded (by loading ahead), so the log shows whether that keeps up. */
+static void log_crossing(int old_x, int old_y, int cx, int cy)
+{
+    int new_cells = 0, ready = 0;
+    for (int dy = -1; dy <= 1; dy++)
+        for (int dx = -1; dx <= 1; dx++) {
+            int x = cx + dx, y = cy + dy;
+            if ((abs(x - old_x) <= 1 && abs(y - old_y) <= 1) || !exterior_exists(x, y))
+                continue;
+            new_cells++;
+            const CellSlot *s = cellslots_find_exterior(x, y);
+            ready += s && s->state == SLOT_SHOWN;
+        }
+    if (abs(cx - old_x) <= 1 && abs(cy - old_y) <= 1 && new_cells)
+        log_info("cell", "into %d, %d: %d of %d new cells already loaded", cx, cy, ready,
+                 new_cells);
+}
+
+/* Outside: keeps the 3x3 around the camera loaded, the middle first, and
+ * the row ahead after it. */
 static void stream_exteriors(void)
 {
     int cx = (int)floorf(s_eye.x / CELL_SIZE), cy = (int)floorf(s_eye.y / CELL_SIZE);
@@ -311,26 +423,32 @@ static void stream_exteriors(void)
     if (!moved && --s_stream_timer > 0)
         return;
     s_stream_timer = STREAM_EVERY;
+    if (moved && s_center_known)
+        log_crossing(s_center_x, s_center_y, cx, cy);
     s_center_x = cx;
     s_center_y = cy;
     s_center_known = true;
     snprintf(s_label, sizeof s_label, "Exterior %d, %d", cx, cy);
+    choose_ahead(cx, cy);
 
     for (int i = 0; i < cellslots_count(); i++) {
         CellSlot *s = cellslots_slot(i);
-        if (s->state != SLOT_FREE && (s->interior || abs(s->x - cx) > 1 || abs(s->y - cy) > 1))
+        if (s->state != SLOT_FREE && !in_3x3(s) && (s->interior || !in_ahead(s->x, s->y)))
             cellslots_unload(s);
     }
-    /* The middle, then the four sides, then the corners. */
+    /* The middle, then the four sides, then the corners, then the row ahead. */
     static const int k_order[9][2] = { { 0, 0 }, { 0, 1 },  { 1, 0 },   { 0, -1 }, { -1, 0 },
                                        { 1, 1 }, { 1, -1 }, { -1, -1 }, { -1, 1 } };
-    for (int k = 0; k < 9; k++) {
-        int x = cx + k_order[k][0], y = cy + k_order[k][1];
+    for (int k = 0; k < 9 + 3; k++) {
+        if (k >= 9 && !s_ahead)
+            break;
+        int x = k < 9 ? cx + k_order[k][0] : s_ahead_x[k - 9];
+        int y = k < 9 ? cy + k_order[k][1] : s_ahead_y[k - 9];
         CellSlot *s = cellslots_find_exterior(x, y);
         if (s)
             cellslots_keep(s); /* wanted again before it finished loading */
         else if (exterior_exists(x, y))
-            cellslots_queue_exterior(x, y, k == 0 ? 0 : k < 5 ? 1 : 2);
+            cellslots_queue_exterior(x, y, k == 0 ? 0 : k < 5 ? 1 : k < 9 ? 2 : 3);
     }
 }
 
@@ -366,7 +484,7 @@ static void update_short_view(f32 dt)
     bool snowy = false;
     for (int i = 0; s_mode == MODE_EXTERIOR && i < cellslots_count(); i++) {
         CellSlot *s = cellslots_slot(i);
-        if (s->state != SLOT_SHOWN || !s->cell_ok)
+        if (s->state != SLOT_SHOWN || !s->cell_ok || !in_3x3(s))
             continue;
         triangles += cell_triangles(&s->cell);
         snowy |= cell_snowy(&s->cell);
@@ -409,8 +527,19 @@ static void forward_vector(guVector *forward, f32 yaw, f32 pitch)
     forward->z = sinf(pitch);
 }
 
+/* The camera's velocity from last frame's move, smoothed over a few frames. */
+static void track_velocity(f32 dt)
+{
+    if (dt > 0.0f) {
+        s_vel_x += ((s_eye.x - s_last_eye.x) / dt - s_vel_x) * 0.2f;
+        s_vel_y += ((s_eye.y - s_last_eye.y) / dt - s_vel_y) * 0.2f;
+    }
+    s_last_eye = s_eye;
+}
+
 void cellview_update(void)
 {
+    track_velocity(video_frame_seconds());
     cellslots_update();
     if (s_mode == MODE_INTERIOR && !s_interior_queued)
         s_interior_queued = cellslots_queue_interior(s_interior, s_label);
@@ -452,7 +581,7 @@ static f32 shown_max_radius(void)
     f32 radius = 0.0f;
     for (int i = 0; i < cellslots_count(); i++) {
         const CellSlot *s = cellslots_slot(i);
-        if (s->state != SLOT_SHOWN)
+        if (s->state != SLOT_SHOWN || !in_3x3(s))
             continue;
         if (s->cell_ok && s->cell.max_radius > radius)
             radius = s->cell.max_radius;
@@ -519,12 +648,12 @@ void cellview_draw_3d(void)
      * ones, farthest first, so blending goes over all of them. */
     for (int i = 0; s_draw_land && i < cellslots_count(); i++) {
         CellSlot *s = cellslots_slot(i);
-        if (s->state == SLOT_SHOWN && s->terrain_ok)
+        if (s->state == SLOT_SHOWN && s->terrain_ok && in_3x3(s))
             terrain_draw(&s->terrain, view, &frustum, &s_stats);
     }
     for (int i = 0; s_draw_objects && i < cellslots_count(); i++) {
         CellSlot *s = cellslots_slot(i);
-        if (s->state == SLOT_SHOWN && s->cell_ok)
+        if (s->state == SLOT_SHOWN && s->cell_ok && in_3x3(s))
             cell_draw(&s->cell, view, &frustum, &s_stats);
     }
     if (s_draw_objects)

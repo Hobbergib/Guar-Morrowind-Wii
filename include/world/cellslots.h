@@ -1,7 +1,8 @@
 /*
  * cellslots.h - cells loaded in the background into fixed memory slots.
  *
- * Exterior cells stream in a 3x3 around the player (docs/soul.md): each
+ * Exterior cells stream in a 3x3 around the player (docs/soul.md), plus
+ * the row of three ahead when the camera is heading for it (cellview.c): each
  * loaded cell has a slot, an arena of CELLSLOTS_SLOT_SIZE in one MEM2
  * region for its cell file, its land and the land's mesh, so a cell is
  * freed by resetting its arena and memory never fragments. Models and
@@ -35,7 +36,7 @@
 #include "scene/cell.h"
 #include "scene/terrain.h"
 
-#define CELLSLOTS_SLOTS     9 /* a 3x3 */
+#define CELLSLOTS_SLOTS     12 /* a 3x3 and the row ahead */
 #define CELLSLOTS_SLOT_SIZE (1024 * 1024)
 
 typedef enum SlotState {
@@ -92,6 +93,12 @@ int cellslots_update(void);
 
 /* How many slots are queued or loading. */
 int cellslots_pending(void);
+
+/* How long a cell has taken to load lately, in ms: a running average of
+ * the loads shown that rises fast and falls slowly, so slow uncached loads
+ * count more than quick cached ones (500 before the first). How far ahead
+ * loading has to start on this drive. */
+f32 cellslots_load_ms(void);
 
 /* All slots, for drawing the shown ones: index 0 to cellslots_count() - 1. */
 int cellslots_count(void);
