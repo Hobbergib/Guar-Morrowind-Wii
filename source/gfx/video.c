@@ -102,6 +102,16 @@ void video_init(void)
     GX_CopyDisp(s_xfb[s_current_fb], GX_TRUE);
 }
 
+void video_log_mode(void)
+{
+    bool progressive = (s_rmode->viTVMode & VI_PROGRESSIVE) != 0;
+    log_info("video",
+             "%d lines %s at %.0f Hz, %s; component cable %s, 480p in the Wii's settings %s",
+             s_rmode->xfbHeight, progressive ? "progressive" : "interlaced", video_refresh_hz(),
+             s_widescreen ? "16:9" : "4:3", VIDEO_HaveComponentCable() ? "yes" : "no",
+             CONF_GetProgressiveScan() > 0 ? "on" : "off");
+}
+
 void video_restore_state(void)
 {
     f32 yscale = GX_GetYScaleFactor(s_rmode->efbHeight, s_rmode->xfbHeight);

@@ -337,6 +337,7 @@ int main(int argc, char **argv)
     log_init(seconds_since_start, true);
     logfile_init_threads(); /* before any other thread starts */
     log_info("guar", "starting build %s (" __DATE__ " " __TIME__ ")", buildinfo_version());
+    video_log_mode();
     storage_init();
     diskbench_init();
     logfile_start();
