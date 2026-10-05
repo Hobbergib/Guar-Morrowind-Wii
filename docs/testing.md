@@ -59,6 +59,28 @@ Use this every time there's a new build to try. The first-time setup (installing
    - the build version from the bottom of the screen
    - for problems on the Wii, the output of `make sdlog` (the log from the SD card)
 
+## Sending builds over Wi-Fi
+
+With the Wii on the same network as the PC, a new build can go over Wi-Fi instead of on the SD card. Only the build (`guar.dol`) goes this way. A rebuilt pack still goes on the card with `make sddata`, and so do the logs, read with `make sdlog`.
+
+1. Find the Wii's IP address in your router's list of connected devices (the Homebrew Channel may also show it along the bottom of its screen once its network is up). Giving the Wii a fixed address in the router's settings saves looking it up again. Then open the Homebrew Channel on the Wii.
+2. Once, on the PC, save the address (use your Wii's):
+
+   ```sh
+   echo 'export WIILOAD=tcp:192.168.1.50' >> ~/.bashrc
+   source ~/.bashrc
+   ```
+
+3. Each time, with the Homebrew Channel open:
+
+   ```sh
+   cd ~/Morrowind-Wii
+   git pull
+   make run
+   ```
+
+   It starts on the Wii straight away. The build sent this way isn't kept: next time the Homebrew Channel starts the copy on the card (`make sd` updates that).
+
 ## Places to go
 
 Open the console (` on the USB keyboard) and type one of these. `coe x y` goes to an exterior cell (you land in its middle); `coc "name"` goes to an interior (part of the name works too, and `cells <text>` lists the interiors that match).
@@ -89,6 +111,10 @@ Open the console (` on the USB keyboard) and type one of these. `coe x y` goes t
 On the PC, `python3 tools/converter/guarconv.py budget` lists the heaviest places with their commands.
 
 Finding the way outside: the cell page's title shows the cell and which way you face ("Exterior -2, -9, facing north"). Going north raises the second number, going east the first; one cell is 8192 units. From Seyda Neen (-2, -9), Balmora (-3, -2) is 7 cells north and 1 west.
+
+## The picture's width
+
+`video.width` (704) is how wide the picture is on the TV, out of the 720 pixels of a TV line. At 704 it fills the picture as the 3D view assumes. libogc's own 640 is about 9% narrower, which squeezed everything a little and made turning while looking down wobble. If the sides of the picture are cut off on your TV, try `set video.width 680`; `set video.width 640` shows the old width, to compare.
 
 ## Changing objects (world state)
 

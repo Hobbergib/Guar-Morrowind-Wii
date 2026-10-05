@@ -195,7 +195,7 @@ After a run, `make sdlog` shows the log from the card (`guar/logs/guar.log`).
    make run
    ```
 
-   It starts on the Wii straight away.
+   It starts on the Wii straight away. [docs/testing.md](docs/testing.md) has the details ("Sending builds over Wi-Fi").
 
 ### What you should see
 
