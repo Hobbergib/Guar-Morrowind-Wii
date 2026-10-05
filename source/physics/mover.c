@@ -201,12 +201,23 @@ static bool step(const World *w, V3 *position, V3 *velocity, float *remaining, b
 
 void mover_step(Mover *m, float vx, float vy, float dt, const PhysTri *tris, int count)
 {
+    mover_move(m, v3(vx, vy, 0.0f), dt, tris, count);
+}
+
+void mover_move(Mover *m, V3 movement, float dt, const PhysTri *tris, int count)
+{
     World w = { m->half, tris, count };
     /* The box's center is half its height above the feet. */
     V3 position = add(m->feet, v3(0, 0, m->half.z));
-    V3 velocity = v3(vx, vy, 0.0f);
-    if (!m->on_ground || m->on_slope)
-        velocity = add(velocity, m->inertia);
+    V3 velocity = movement;
+    V3 inertia = m->inertia;
+    /* Jumping off the ground (or a slope, if it beats sliding down it) sets
+     * off what the jump carries; in the air, it's added to the movement. */
+    if ((velocity.z > 0.0f && m->on_ground && !m->on_slope) ||
+        (velocity.z > 0.0f && velocity.z + inertia.z <= -velocity.z && m->on_slope))
+        inertia = velocity;
+    else if (!m->on_ground || m->on_slope)
+        velocity = add(velocity, inertia);
 
     V3 orig_velocity = velocity;
     V3 new_position = position;
@@ -306,7 +317,7 @@ void mover_step(Mover *m, float vx, float vy, float dt, const PhysTri *tris, int
     }
 
     bool on_ground = false, on_slope = false;
-    if (force_ground_test || m->inertia.z <= 0.0f) {
+    if (force_ground_test || inertia.z <= 0.0f) {
         float drop = 2.0f * GROUND_OFFSET + (m->on_ground ? MOVER_STEP_DOWN : 0.0f);
         Trace t;
         trace(&w, new_position, add(new_position, v3(0, 0, -drop)), &t);
@@ -325,10 +336,12 @@ void mover_step(Mover *m, float vx, float vy, float dt, const PhysTri *tris, int
             }
         }
     }
-    if (on_ground && !on_slope)
+    if (on_ground && !on_slope) {
         m->inertia = v3(0, 0, 0);
-    else
-        m->inertia.z -= dt * MOVER_GRAVITY;
+    } else {
+        inertia.z -= dt * MOVER_GRAVITY;
+        m->inertia = inertia;
+    }
     m->on_ground = on_ground;
     m->on_slope = on_slope;
     m->feet = sub(new_position, v3(0, 0, m->half.z));

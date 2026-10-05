@@ -32,7 +32,8 @@ def placed(number, obj, pos=(0.0, 0.0, 0.0), rot=(0.0, 0.0, 0.0), scale=None, do
     if door_to is not None:
         name, dest_pos, dest_yaw = door_to
         group.append(sub("DODT", struct.pack("<6f", *dest_pos, 0.0, 0.0, dest_yaw)))
-        group.append(sub("DNAM", zstring(name)))
+        if name is not None:  # None: to the exterior the destination is in
+            group.append(sub("DNAM", zstring(name)))
     group.append(sub("DATA", struct.pack("<6f", *pos, *rot)))
     return group
 
@@ -180,6 +181,26 @@ class LightTest(unittest.TestCase):
         room = self.build(records)["Room"]
         self.assertEqual(len(room.models["meshes/o/barrel.gmd"]), 1)  # as OpenMW: not placed
 
+    def test_items_have_no_collision(self):
+        records = [
+            named("STAT", "barrel", sub("MODL", zstring("o\\barrel.nif"))),
+            named("MISC", "bowl", sub("MODL", zstring("o\\barrel.nif"))),
+            named("LIGH", "lamp", sub("MODL", zstring("o\\barrel.nif"))),
+            interior_with_light(
+                "Room",
+                0,
+                0,
+                placed(1, "barrel"),
+                placed(2, "bowl"),
+                placed(3, "lamp"),
+            ),
+        ]
+        gcl = cells.read_gcl(self.build(records)["Room"].data)
+        flags = {number: f for number, _file, f in gcl["ids"]}
+        self.assertEqual(flags[1], 0)
+        self.assertEqual(flags[2], cells.REF_ID_NO_COLLISION)  # as OpenMW: items don't collide
+        self.assertEqual(flags[3], 0)  # lights do
+
     def test_too_many_lights_keep_the_strongest(self):
         records = [named("STAT", "barrel", sub("MODL", zstring("o\\barrel.nif")))]
         refs = [placed(1, "barrel", (0.0, 0.0, 0.0))]
@@ -191,6 +212,52 @@ class LightTest(unittest.TestCase):
         (barrel,) = room.models["meshes/o/barrel.gmd"]
         kept = sorted(i for i in barrel.slots if i != cells.NO_LIGHT)
         self.assertEqual(kept, [3, 4, 5, 6, 7, 8, 9])  # the 7 brightest
+
+
+class InteriorPositionTest(unittest.TestCase):
+    """OpenMW's World::findInteriorPosition."""
+
+    def world(self, *records):
+        return merge([ContentFile(Path("Morrowind.esm"), Header(), list(records))])
+
+    def test_door_back_in_from_where_its_doors_lead(self):
+        world = self.world(
+            named("DOOR", "b_door"),
+            named("DOOR", "a_door"),
+            named("DOOR", "in_door"),
+            named("DOOR", "hall_door"),
+            interior_with_light(
+                "Office",
+                0,
+                0,
+                # Sorted by ID, a_door comes first: the hall is looked in, not outside.
+                placed(1, "b_door", door_to=(None, (-16000.0, -70000.0, 0.0), 0.0)),
+                placed(2, "a_door", door_to=("Hall", (5.0, 5.0, 5.0), 0.0)),
+            ),
+            interior_with_light(
+                "Hall", 0, 0, placed(3, "hall_door", door_to=("Office", (7.0, 8.0, 9.0), 1.5))
+            ),
+            exterior(-2, -9, placed(4, "in_door", door_to=("Office", (1.0, 2.0, 3.0), 0.5))),
+        )
+        kinds = cells.object_kinds(world)
+        pos, yaw, how = cells.interior_position(world, "office", kinds)
+        self.assertEqual((pos, yaw), ((7.0, 8.0, 9.0), 1.5))
+        self.assertIn("hall_door in hall", how)
+
+    def test_first_static_without_doors(self):
+        world = self.world(
+            named("STAT", "wall", sub("MODL", zstring("w.nif"))),
+            interior_with_light(
+                "Cave", 0, 0, placed(1, "wall", (10.0, 20.0, 30.0), rot=(0.0, 0.0, 2.0))
+            ),
+        )
+        pos, yaw, how = cells.interior_position(world, "Cave", cells.object_kinds(world))
+        self.assertEqual((pos, yaw), ((10.0, 20.0, 30.0), 2.0))
+        self.assertIn("first static", how)
+
+    def test_nothing(self):
+        world = self.world(interior_with_light("Void", 0, 0))
+        self.assertIsNone(cells.interior_position(world, "Void", cells.object_kinds(world)))
 
 
 class PackCellsTest(unittest.TestCase):
@@ -207,6 +274,7 @@ class PackCellsTest(unittest.TestCase):
             named("CONT", "barrel_01", sub("MODL", zstring("o\\Barrel.nif"))),
             named("CREA", "rat", sub("MODL", zstring("r\\rat.nif"))),  # not in the pack
             named("DOOR", "door", sub("MODL", zstring("o\\Barrel.nif"))),
+            named("DOOR", "shop_exit"),  # no model: not drawn, but it leads out
             named("LEVC", "random_rat"),  # no model
             interior_with_light(
                 "Seyda Neen, Shop",
@@ -216,6 +284,7 @@ class PackCellsTest(unittest.TestCase):
                 placed(2, "barrel_01", (200.0, 0.0, 0.0), rot=(0.0, 0.0, math.pi)),
                 placed(3, "rat"),
                 placed(4, "random_rat"),
+                placed(6, "shop_exit", door_to=(None, (-16000.0, -70000.0, 0.0), 0.0)),
             ),
             exterior(
                 -2,
@@ -257,6 +326,16 @@ class PackCellsTest(unittest.TestCase):
         self.assertEqual(gcl["ambient"], (20, 20, 20, 255))  # black, brightened as OpenMW does
         self.assertEqual(gcl["sunlight"], (0x40, 0x80, 0xFF, 255))
         self.assertAlmostEqual(gcl["fog_density"], 0.5)
+
+    def test_data_start(self):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            status = guarconv.main(["data", "start", "shop", "--data", str(self.data)])
+        self.assertEqual(status, 0)
+        text = out.getvalue()
+        self.assertIn("Seyda Neen, Shop: starts at 1 2 3, facing 0.50: door door in -2,-9", text)
+        self.assertIn("shop_exit -> exterior -2,-9", text)
+        self.assertIn("door in", text)
 
     def test_exterior_and_empty_cells(self):
         gcl = cells.read_gcl(self.reader.read("cells/ext/-2,-9.gcl"))

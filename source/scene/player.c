@@ -1,25 +1,28 @@
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 
 #include "core/gamedata.h"
 #include "core/log.h"
 #include "core/settings.h"
 #include "physics/mover.h"
+#include "physics/movement.h"
+#include "scene/cell.h"
 #include "scene/player.h"
 #include "scene/terrain.h"
 #include "world/cellslots.h"
 
 #define MAX_TRIS     2048
 #define CELL_SIZE    8192.0f
-#define WALK_SPEED   140.0f
-#define RUN_SPEED    252.0f
-#define DEAD_PUSH    0.05f
 #define GATHER_SLACK 32.0f /* units round the body's reach */
 #define ACTORS_LIST  "pack/actors.txt"
 /* Falling this long means there's nothing below (placed outside a room,
  * or through a hole in the world): give up, back where placed. */
 #define FALL_LIMIT 10.0f
+/* Falling this long is logged, with where the ground was lost and what's
+ * under that spot (finding holes). A jump lasts about one second. */
+#define FALL_REPORT 2.0f
 
 static PhysTri s_tris[MAX_TRIS];
 static int s_count;
@@ -28,28 +31,55 @@ static guVector s_feet;
 static guVector s_placed; /* where player_place() put the feet */
 static f32 s_falling;     /* seconds since last standing */
 static bool s_fell_away;
-static bool s_landed;     /* logged where the player first stood after placing */
-static bool s_first_step; /* logged what's near on the first step after placing */
+static bool s_landed;      /* logged where the player first stood after placing */
+static bool s_first_step;  /* logged what's near on the first step after placing */
+static guVector s_left;    /* where the feet last stood */
+static int s_left_count;   /* the triangles near then */
+static bool s_full_warned; /* logged that the triangles near didn't all fit */
 /* OpenMW's player box (base_anim.nif's "Bounding Box"), until the pack says. */
 static V3 s_half = { 29.0f, 29.0f, 66.5f };
 /* OpenMW's "Always Run": no Run button is mapped on the Wii yet, so it's on
  * (OpenMW starts with it off and a Run key). */
 static bool s_always_run = true;
+/* The game settings movement uses (the pack's, from the load order), and a
+ * fresh character's stats until there's a character (Phase 10). */
+static MoveSettings s_move;
+static f32 s_speed; /* what the stick moved the player by, last frame */
+static const MoveStats k_fresh = { 40.0f, 5.0f, 5.0f }; /* Speed, Athletics, Acrobatics */
 
 void player_init(void)
 {
     settings_add_bool("input.always_run", &s_always_run,
                       "run, rather than walk, with the stick (its push sets the speed)");
+    movement_defaults(&s_move);
     char *list = gamedata_load_text(ACTORS_LIST, NULL);
-    V3 half;
-    if (list && sscanf(list, "player %f %f %f", &half.x, &half.y, &half.z) == 3 && half.x > 0.0f &&
-        half.y > 0.0f && half.z > 0.0f) {
-        s_half = half;
-        log_info("player", "a box of half extents %.1f x %.1f x %.1f", half.x, half.y, half.z);
-    } else {
+    bool have_box = false;
+    int gmsts = 0;
+    for (char *line = list; line && *line;) {
+        char *end = strchr(line, '\n');
+        if (end)
+            *end = '\0';
+        V3 half;
+        char name[48];
+        float value;
+        if (sscanf(line, "player %f %f %f", &half.x, &half.y, &half.z) == 3 && half.x > 0.0f &&
+            half.y > 0.0f && half.z > 0.0f) {
+            s_half = half;
+            have_box = true;
+        } else if (sscanf(line, "gmst %47s %f", name, &value) == 2) {
+            gmsts += movement_set(&s_move, name, value);
+        }
+        line = end ? end + 1 : NULL;
+    }
+    if (have_box)
+        log_info("player", "a box of half extents %.1f x %.1f x %.1f", s_half.x, s_half.y,
+                 s_half.z);
+    else
         log_info("player", "no player box in the pack (build it again): %.0f x %.0f x %.0f",
                  s_half.x, s_half.y, s_half.z);
-    }
+    log_info("player", "%d game settings from the pack: walks %.0f, runs %.0f, jumps %.0f", gmsts,
+             movement_walk_speed(&s_move, &k_fresh), movement_run_speed(&s_move, &k_fresh),
+             movement_jump_speed(&s_move, &k_fresh, true));
     free(list);
 }
 
@@ -60,6 +90,9 @@ void player_place(const guVector *feet)
     s_falling = 0.0f;
     s_landed = false;
     s_first_step = true;
+    s_left = *feet;
+    s_left_count = 0;
+    s_full_warned = false;
     V3 origin = { 0.0f, 0.0f, 0.0f };
     mover_init(&s_mover, origin, s_half);
 }
@@ -95,41 +128,77 @@ static void gather(f32 reach, f32 below, f32 above)
             s_count += cell_collect_collision(&s->cell, lo, hi, origin, s_tris + s_count,
                                               MAX_TRIS - s_count);
     }
+    if (s_count >= MAX_TRIS && !s_full_warned) {
+        s_full_warned = true;
+        log_warn("player",
+                 "more than %d collision triangles near %.0f %.0f %.0f: some left out, so "
+                 "there may be holes",
+                 MAX_TRIS, s_feet.x, s_feet.y, s_feet.z);
+    }
 }
 
-bool player_walk(f32 forward, f32 side, f32 yaw, f32 dt, guVector *feet)
+int player_log_below(const guVector *at)
+{
+    log_info("below", "what collides under %.0f %.0f %.0f, down to %.0f:", at->x, at->y, at->z,
+             at->z - 2048.0f);
+    int found = 0;
+    for (int i = 0; i < cellslots_count(); i++) {
+        const CellSlot *s = cellslots_slot(i);
+        if (s->state != SLOT_SHOWN)
+            continue;
+        f32 ground;
+        if (s->terrain_ok && terrain_height(&s->terrain, at->x, at->y, &ground)) {
+            log_info("below", "  the land at %.1f", ground);
+            found++;
+        }
+        if (s->cell_ok)
+            found += cell_log_below(&s->cell, at->x, at->y, at->z);
+    }
+    if (!found)
+        log_info("below", "  nothing: a hole");
+    return found;
+}
+
+bool player_walk(f32 forward, f32 side, f32 yaw, f32 dt, bool jump, guVector *feet)
 {
     *feet = s_feet;
+    s_speed = 0.0f;
     if (!ground_loaded())
         return false;
 
-    f32 push = sqrtf(forward * forward + side * side);
-    f32 vx = 0.0f, vy = 0.0f, speed = 0.0f;
-    if (push > DEAD_PUSH) {
-        /* OpenMW: run or walk by the Run switch, times how far the stick is
-         * pushed (CharacterController's speed factor, at most 1). */
-        speed = (s_always_run ? RUN_SPEED : WALK_SPEED) * fminf(push, 1.0f);
-        f32 f = forward / push, r = side / push;
-        /* Forward along the yaw (0 is +Y, clockwise), right across it. */
-        vx = (sinf(yaw) * f + cosf(yaw) * r) * speed;
-        vy = (cosf(yaw) * f - sinf(yaw) * r) * speed;
-    }
-
-    f32 fall = fabsf(s_mover.inertia.z) * dt + MOVER_GRAVITY * dt * dt;
-    gather(fmaxf(s_half.x, s_half.y) + speed * dt + MOVER_STEP_UP + GATHER_SLACK,
+    /* OpenMW: run or walk by the Run switch (running stays on in the air),
+     * times how far the stick is pushed; a jump from the ground. */
+    V3 move = movement_velocity(&s_move, &k_fresh, forward, side, yaw, s_always_run,
+                                s_mover.on_ground, jump);
+    s_speed = sqrtf(move.x * move.x + move.y * move.y);
+    V3 in = s_mover.inertia;
+    f32 along = sqrtf(move.x * move.x + move.y * move.y) + sqrtf(in.x * in.x + in.y * in.y);
+    f32 fall = fabsf(in.z) * dt + MOVER_GRAVITY * dt * dt;
+    f32 rise = (move.z + fmaxf(in.z, 0.0f)) * dt;
+    gather(fmaxf(s_half.x, s_half.y) + along * dt + MOVER_STEP_UP + GATHER_SLACK,
            MOVER_STEP_DOWN + fall + GATHER_SLACK,
-           2.0f * s_half.z + MOVER_STEP_UP + fall + GATHER_SLACK);
+           2.0f * s_half.z + MOVER_STEP_UP + fall + rise + GATHER_SLACK);
     if (s_first_step) {
         s_first_step = false;
         log_info("player", "placed at %.0f %.0f %.0f: %d collision triangles near", s_feet.x,
                  s_feet.y, s_feet.z, s_count);
     }
     s_mover.feet.x = s_mover.feet.y = s_mover.feet.z = 0.0f;
-    mover_step(&s_mover, vx, vy, dt, s_tris, s_count);
+    mover_move(&s_mover, move, dt, s_tris, s_count);
     s_feet.x += s_mover.feet.x;
     s_feet.y += s_mover.feet.y;
     s_feet.z += s_mover.feet.z;
+    if (s_mover.on_ground) {
+        s_left = s_feet;
+        s_left_count = s_count;
+    }
+    f32 was_falling = s_falling;
     s_falling = s_mover.on_ground ? 0.0f : s_falling + dt;
+    if (was_falling < FALL_REPORT && s_falling >= FALL_REPORT && s_landed) {
+        log_warn("player", "falling for %.0f s: last stood at %.0f %.0f %.0f (%d triangles near)",
+                 (double)FALL_REPORT, s_left.x, s_left.y, s_left.z, s_left_count);
+        player_log_below(&s_left);
+    }
     if (s_mover.on_ground && !s_landed) {
         s_landed = true;
         log_info("player", "standing at %.0f %.0f %.0f (placed at %.0f; %d triangles near)",
@@ -157,6 +226,11 @@ bool player_fell_away(void)
 int player_triangles(void)
 {
     return s_count;
+}
+
+f32 player_speed(void)
+{
+    return s_speed;
 }
 
 bool player_on_ground(void)

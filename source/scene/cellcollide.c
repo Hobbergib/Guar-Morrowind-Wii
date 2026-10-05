@@ -3,6 +3,8 @@
  * box around the player. */
 #include <math.h>
 
+#include "core/log.h"
+#include "physics/mover.h"
 #include "scene/assets.h"
 #include "scene/cell.h"
 #include "scene/gcl.h"
@@ -90,6 +92,8 @@ int cell_collect_collision(const Cell *c, const f32 lo[3], const f32 hi[3], cons
         for (u32 r = gm->first_ref; r < gm->first_ref + gm->ref_count && n < max; r++) {
             if (c->ref_hidden[r])
                 continue; /* disabled or deleted (world/worldstate.h) */
+            if (c->ref_ids[r].flags & GCL_REF_NO_COLLISION)
+                continue; /* an item: OpenMW gives them no collision */
             const GclRef *ref = &c->refs[r];
             const f32(*m)[4] = ref->matrix;
             f32 s = sqrtf(m[0][0] * m[0][0] + m[1][0] * m[1][0] + m[2][0] * m[2][0]);
@@ -108,4 +112,65 @@ int cell_collect_collision(const Cell *c, const f32 lo[3], const f32 hi[3], cons
         }
     }
     return n;
+}
+
+/* The height of triangle t over (x, y), if it lies over it (seen from
+ * above); its normal's upward part in *up. */
+static bool height_over(const PhysTri *t, f32 x, f32 y, f32 *z, f32 *up)
+{
+    V3 a = t->v[0], b = t->v[1], c = t->v[2];
+    f32 d = (b.y - c.y) * (a.x - c.x) + (c.x - b.x) * (a.y - c.y);
+    if (fabsf(d) < 1e-6f)
+        return false; /* upright: nothing to stand on */
+    f32 u = ((b.y - c.y) * (x - c.x) + (c.x - b.x) * (y - c.y)) / d;
+    f32 v = ((c.y - a.y) * (x - c.x) + (a.x - c.x) * (y - c.y)) / d;
+    f32 w = 1.0f - u - v;
+    if (u < -1e-4f || v < -1e-4f || w < -1e-4f)
+        return false;
+    *z = u * a.z + v * b.z + w * c.z;
+    V3 e1 = { b.x - a.x, b.y - a.y, b.z - a.z }, e2 = { c.x - a.x, c.y - a.y, c.z - a.z };
+    V3 n = { e1.y * e2.z - e1.z * e2.y, e1.z * e2.x - e1.x * e2.z, e1.x * e2.y - e1.y * e2.x };
+    f32 len = sqrtf(n.x * n.x + n.y * n.y + n.z * n.z);
+    *up = len > 0.0f ? fabsf(n.z) / len : 0.0f;
+    return true;
+}
+
+int cell_log_below(const Cell *c, f32 x, f32 y, f32 z)
+{
+    /* The column, a slice at a time (the tree is searched by a ball); each
+     * triangle is logged in the slice its height there is in. */
+    static PhysTri tris[256];
+    const f32 slice = 32.0f, walkable = cosf(MOVER_MAX_SLOPE * (f32)M_PI / 180.0f);
+    if (!c->header)
+        return 0;
+    f32 origin[3] = { 0.0f, 0.0f, 0.0f };
+    int found = 0;
+    for (int i = 0; i < c->model_count; i++) {
+        const Model *model = assets_model(c->model_ids[i]);
+        ModelCollision mc;
+        if (!model || !model_collision(model, &mc))
+            continue;
+        const GclModel *gm = &c->model_table[i];
+        const char *name = (const char *)c->file + gm->name_offset;
+        for (u32 r = gm->first_ref; r < gm->first_ref + gm->ref_count; r++) {
+            if (c->ref_hidden[r] || (c->ref_ids[r].flags & GCL_REF_NO_COLLISION))
+                continue;
+            f32 last = -1e30f; /* a point on an edge two triangles share: once */
+            for (f32 top = z + 16.0f; top > z - 2048.0f; top -= slice) {
+                f32 center[3] = { x, y, top - slice * 0.5f };
+                int n = collect_ref(&c->refs[r], &mc, center, slice, origin, tris, 256);
+                for (int t = 0; t < n; t++) {
+                    f32 h, up;
+                    if (!height_over(&tris[t], x, y, &h, &up) || h > top || h <= top - slice ||
+                        fabsf(h - last) < 0.05f)
+                        continue;
+                    last = h;
+                    log_info("below", "  %s (object %u): a triangle at %.1f, %s (up %.2f)", name,
+                             (unsigned)r, h, up >= walkable ? "walkable" : "too steep", up);
+                    found++;
+                }
+            }
+        }
+    }
+    return found;
 }

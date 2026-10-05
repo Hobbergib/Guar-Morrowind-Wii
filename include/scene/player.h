@@ -4,14 +4,13 @@
  * objects, scene/terrain.h and scene/cell.h), and physics/mover.h moving
  * against them.
  *
- * Speeds are OpenMW's for a fresh character (apps/openmw/mwclass/npc.cpp,
- * with the game's settings fMinWalkSpeed 100, fMaxWalkSpeed 200,
- * fBaseRunMultiplier 1.75, fAthleticsRunBonus 1): Speed 40 walks at 140
- * units a second, and Athletics 5 runs at 252. As in OpenMW, running or
- * walking is a switch (input.always_run, on: no Run button is mapped yet)
- * and the stick's push scales the speed. The player's own stats replace
- * these in Phase 10. The box is the one the pack names (pack/actors.txt,
- * from base_anim.nif, as OpenMW's).
+ * Speeds and jumps are OpenMW's (physics/movement.h), with the game's
+ * settings from the pack and a fresh character's stats (Speed 40,
+ * Athletics 5, Acrobatics 5: walks 140 units a second, runs 252, jumps 289
+ * up) until the player has a character (Phase 10). As in OpenMW, running
+ * or walking is a switch (input.always_run, on: no Run button is mapped
+ * yet) and the stick's push scales the speed. The box is the one the pack
+ * names (pack/actors.txt, from base_anim.nif, as OpenMW's).
  *
  * Memory: the triangles near the player, 2,048 at most (72 KB, .bss),
  * gathered again each frame.
@@ -21,7 +20,8 @@
 
 #include <gccore.h>
 
-/* Registers input.always_run and reads the player's box from the pack.
+/* Registers input.always_run and reads the player's box and the game's
+ * movement settings from the pack.
  * Call during start-up, before the settings load. */
 void player_init(void);
 
@@ -30,19 +30,30 @@ void player_init(void);
 void player_place(const guVector *feet);
 
 /* One frame: walks (forward, side: the stick, -1 to 1) with yaw (0 looks
- * along +Y, clockwise) for dt seconds. Writes the feet's new place. False
+ * along +Y, clockwise) for dt seconds, jumping if jump (pressed this frame)
+ * and on the ground. Writes the feet's new place. False
  * if the player is held: the cell under them hasn't loaded yet, so there's
  * nothing to stand on. */
-bool player_walk(f32 forward, f32 side, f32 yaw, f32 dt, guVector *feet);
+bool player_walk(f32 forward, f32 side, f32 yaw, f32 dt, bool jump, guVector *feet);
 
 /* Whether the player fell for 10 seconds with nothing to land on (placed
  * outside a room, or through a hole), and was put back where placed; asks
  * once. The cell page then flies. */
 bool player_fell_away(void);
 
+/* For finding holes in the floor: logs what collides under at (the land,
+ * and each placed object's triangles, with their models and heights), down
+ * to 2048 below. Returns how many things it found. Falling for a second logs
+ * this for where the player last stood. */
+int player_log_below(const guVector *at);
+
 /* Last frame's triangles near the player, and whether they stand on
  * something (for the cell page). */
 int player_triangles(void);
 bool player_on_ground(void);
+
+/* How fast the stick moved the player last frame, in units a second (for
+ * head bobbing). */
+f32 player_speed(void);
 
 #endif

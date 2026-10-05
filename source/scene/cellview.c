@@ -16,6 +16,7 @@
 #include "scene/cell.h"
 #include "scene/cellpick.h"
 #include "scene/cellview.h"
+#include "scene/headbob.h"
 #include "scene/model.h"
 #include "scene/player.h"
 #include "scene/terrain.h"
@@ -121,6 +122,11 @@ static bool s_draw_objects = true;
 static bool s_slot_map = true; /* cell.slot_map: the slots around the camera */
 static bool s_hold_camera;     /* scene/perfprobe.h measures a still view */
 static bool s_walking = true;  /* false: flying through everything (tcl) */
+/* OpenMW's head bobbing ([Camera] head bobbing, ...): on here, where
+ * OpenMW has it off, as the maintainer asked. */
+static bool s_head_bobbing = true;
+static f32 s_bob_step = 90.0f, s_bob_height = 3.0f, s_bob_roll = 0.2f;
+static HeadBob s_bob;
 
 static guVector s_eye;
 static f32 s_yaw, s_pitch;
@@ -131,6 +137,7 @@ static void cmd_coc(int argc, char **argv);
 static void cmd_coe(int argc, char **argv);
 static void cmd_cells(int argc, char **argv);
 static void cmd_tcl(int argc, char **argv);
+static void cmd_below(int argc, char **argv);
 
 static void go_interior(const char *pack_name, const char *label)
 {
@@ -169,6 +176,14 @@ void cellview_init(void)
                      "a 3x3 with more objects' triangles than this sees view.short_distance");
     settings_add_float("render.viewport", &s_viewport, 0.25f, 1.0f,
                        "share of the screen's width and height the 3D view fills (timing)");
+    settings_add_bool("camera.head_bobbing", &s_head_bobbing,
+                      "the view dips and rolls a little with each step, walking (OpenMW's)");
+    settings_add_float("camera.head_bobbing_step", &s_bob_step, 1.0f, 1000.0f,
+                       "head bobbing: units walked in one step");
+    settings_add_float("camera.head_bobbing_height", &s_bob_height, 0.0f, 50.0f,
+                       "head bobbing: how far the view moves up and down at full speed");
+    settings_add_float("camera.head_bobbing_roll", &s_bob_roll, 0.0f, 90.0f,
+                       "head bobbing: how far the view rolls at full speed, in degrees");
     settings_add_bool("render.terrain", &s_draw_land, "draw the land");
     settings_add_bool("render.objects", &s_draw_objects, "draw placed objects");
     settings_add_bool("cell.slot_map", &s_slot_map,
@@ -182,6 +197,8 @@ void cellview_init(void)
     console_add_command("cells", "cells <text>      list interiors whose names contain text",
                         cmd_cells);
     console_add_command("tcl", "tcl               collision off (fly) or on (walk)", cmd_tcl);
+    console_add_command("below", "below             log what collides under you (holes)",
+                        cmd_below);
 
     s_has_cells = pack_is_open() && pack_find(CELLS_LIST) != NULL;
     if (!s_has_cells) {
@@ -590,6 +607,19 @@ static void cmd_tcl(int argc, char **argv)
     console_print(s_walking ? "Collision on: walking" : "Collision off: flying");
 }
 
+/* Logs what collides under the feet (or the camera, flying), for finding
+ * holes in the floor: fly over one with tcl, then below. */
+static void cmd_below(int argc, char **argv)
+{
+    (void)argc;
+    (void)argv;
+    guVector at = s_eye;
+    at.z -= s_walking ? EYE_HEIGHT : 0.0f;
+    int found = player_log_below(&at);
+    console_printf("%d things collide under %.0f %.0f %.0f: listed in the log", found, at.x, at.y,
+                   at.z);
+}
+
 /* Eases toward the short view distance while the 3x3 is heavy or a snowy
  * cell is in it (a coast next to Solstheim's snow counts too), or switches
  * at once while the camera waits to be placed (after coe). */
@@ -689,15 +719,19 @@ void cellview_update(void)
             return; /* stands once the cell is in */
         guVector feet;
         player_walk(fmaxf(-1.0f, fminf(forward_amount, 1.0f)),
-                    fmaxf(-1.0f, fminf(side_amount, 1.0f)), s_yaw, dt, &feet);
+                    fmaxf(-1.0f, fminf(side_amount, 1.0f)), s_yaw, dt, input_pressed(ACTION_JUMP),
+                    &feet);
         s_eye = feet;
         s_eye.z += EYE_HEIGHT;
+        headbob_update(&s_bob, player_speed(), player_on_ground(), s_head_bobbing, dt, s_bob_step,
+                       s_bob_height, s_bob_roll);
         if (player_fell_away()) {
             s_walking = false;
             console_print("Fell with nothing to land on: back where you were, flying (tcl walks)");
         }
         return;
     }
+    headbob_update(&s_bob, 0.0f, false, s_head_bobbing, dt, s_bob_step, s_bob_height, s_bob_roll);
     f32 up_amount = (f32)(input_held(ACTION_TAB_NEXT) - input_held(ACTION_TAB_PREV));
     f32 speed = MOVE_SPEED * dt * (input_held(ACTION_ACTIVATE) ? FAST_FACTOR : 1.0f);
 
@@ -731,9 +765,18 @@ static f32 shown_max_radius(void)
  * where forward's sideways part is 0.07, the heading jumped by up to 2.8
  * degrees a frame as the view turned. So the rotation comes from forward
  * alone, looked at from the origin, and the eye moves it after. */
-static void view_matrix(Mtx view, const guVector *eye, const guVector *forward)
+static void view_matrix(Mtx view, const guVector *eye, const guVector *forward, f32 roll)
 {
     guVector origin = { 0.0f, 0.0f, 0.0f }, up = { 0.0f, 0.0f, 1.0f };
+    if (roll != 0.0f && fabsf(forward->x) + fabsf(forward->y) > 1e-3f) {
+        /* Rolled about forward: up turns toward the right. */
+        guVector right = { forward->y, -forward->x, 0.0f }, level;
+        guVecNormalize(&right);
+        guVecCross(&right, forward, &level);
+        up.x = level.x * cosf(roll) + right.x * sinf(roll);
+        up.y = level.y * cosf(roll) + right.y * sinf(roll);
+        up.z = level.z * cosf(roll) + right.z * sinf(roll);
+    }
     guLookAt(view, &origin, &up, forward);
     for (int i = 0; i < 3; i++)
         view[i][3] = -(view[i][0] * eye->x + view[i][1] * eye->y + view[i][2] * eye->z);
@@ -746,7 +789,9 @@ void cellview_draw_3d(void)
     guVector forward;
     forward_vector(&forward, s_yaw, s_pitch);
     Mtx view;
-    view_matrix(view, &s_eye, &forward);
+    guVector eye = s_eye; /* where the view is: bobbing with the steps */
+    eye.z += s_bob.offset;
+    view_matrix(view, &eye, &forward, s_bob.roll);
 
     f32 distance = view_distance();
     f32 aspect = video_is_widescreen() ? 16.0f / 9.0f : 4.0f / 3.0f;
@@ -971,7 +1016,8 @@ void cellview_draw_2d(f32 x, f32 y)
                    "Move: stick or D-pad   Look: C-stick or point at the edges");
     if (s_walking)
         debugtext_printf(x, y + 82.0f, 1, k_text_dim,
-                         "Walking%s (%d triangles near)   Console: coc, coe, cells, tcl (fly)",
+                         "Walking%s (%d triangles near)   Jump: Y, C or X   Console: coc, coe, "
+                         "cells, tcl (fly)",
                          player_on_ground() ? "" : ", falling", player_triangles());
     else
         debugtext_draw(x, y + 82.0f, 1, k_text_dim,
