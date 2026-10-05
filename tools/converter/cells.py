@@ -40,13 +40,17 @@ from mesh import GMD_HEADER
 from pack import normalize
 
 GCL_MAGIC = b"GCEL"
-GCL_VERSION = 2
-GCL_HEADER = struct.Struct(">4sHHIIII4B4B4Bf3f3f3ffII8x")  # 96 bytes
+GCL_VERSION = 3
+GCL_HEADER = struct.Struct(">4sHHIIII4B4B4Bf3f3f3ffIII4x")  # 96 bytes
 GCL_MODEL = struct.Struct(">IIII")  # name offset, first ref, ref count, reserved
 # 3x4 matrix, sphere center and radius, then the light in each of the 8 slots: 80 bytes
 GCL_REF = struct.Struct(">12f3ff8H")
 # Position, reach, attenuation k0 k1 k2, color, flags, slot: 48 bytes
 GCL_LIGHT = struct.Struct(">3ff3f4BHBx12x")
+# Each placed object's identity, in the same order: its number in the content
+# file that created it, that file's place in the load order, and flags: 8 bytes
+GCL_REF_ID = struct.Struct(">IHH")
+REF_ID_ACTOR = 0x0001  # turns about Z only (creatures, NPCs)
 NO_LIGHT = 0xFFFF
 
 CELL_FLAG_INTERIOR = 0x01
@@ -79,6 +83,8 @@ class Placed:
     matrix: list[list[float]]  # 3 rows of 4: rotation x scale, then translation
     center: tuple[float, float, float]
     radius: float
+    ref_id: tuple[int, int] = (0, 0)  # (load order index of its creating file, number in it)
+    actor: bool = False
     lights: list[int] = field(default_factory=list)  # indices into the cell's lights
     slots: tuple[int, ...] = (NO_LIGHT,) * 8  # the light in each GX slot
 
@@ -338,7 +344,7 @@ def build_cells(
         cf = CellFile(
             cell_pack_name(key, name), name if interior else f"{key[2]},{key[3]}", interior
         )
-        for ref in cell.refs.values():
+        for ref_id, ref in cell.refs.items():
             subs = ref.subrecords
             if any(s.tag == "DELE" for s in subs):
                 continue
@@ -374,6 +380,8 @@ def build_cells(
                 continue
             center, radius = bounds[model]
             placed = place(pos_rot[:3], pos_rot[3:], scale, actor, center, radius)
+            placed.ref_id = ref_id
+            placed.actor = actor
             cf.models.setdefault(model, []).append(placed)
         assign_lights(cf)
         region = (cell.header.string("RGNN") or "").lower()
@@ -431,6 +439,9 @@ def write_gcl(header, cf: CellFile, entrance, snowy: bool = False) -> bytes:
         body += GCL_LIGHT.pack(
             *light.position, light.reach, *light.attenuation, *light.color, light.flags, light.slot
         )
+    ids_offset = GCL_HEADER.size + len(body)
+    for p in refs:
+        body += GCL_REF_ID.pack(p.ref_id[1], p.ref_id[0], REF_ID_ACTOR if p.actor else 0)
 
     head = GCL_HEADER.pack(
         GCL_MAGIC,
@@ -450,6 +461,7 @@ def write_gcl(header, cf: CellFile, entrance, snowy: bool = False) -> bytes:
         yaw,
         len(cf.lights),
         lights_offset,
+        ids_offset,
     )
     return head + bytes(body)
 
@@ -470,6 +482,7 @@ def read_gcl(data: bytes) -> dict:
     lights = [
         GCL_LIGHT.unpack_from(data, lights_offset + GCL_LIGHT.size * i) for i in range(light_count)
     ]
+    ids = [GCL_REF_ID.unpack_from(data, f[32] + GCL_REF_ID.size * i) for i in range(ref_count)]
     return {
         "version": f[1],
         "flags": f[2],
@@ -483,6 +496,7 @@ def read_gcl(data: bytes) -> dict:
         "start": f[26:29],
         "yaw": f[29],
         "lights": lights,
+        "ids": ids,  # (number, file, flags) for each of refs
     }
 
 

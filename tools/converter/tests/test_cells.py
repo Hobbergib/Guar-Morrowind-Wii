@@ -231,7 +231,7 @@ class PackCellsTest(unittest.TestCase):
 
     def test_interior(self):
         gcl = cells.read_gcl(self.reader.read("cells/int/seyda neen, shop.gcl"))
-        self.assertEqual(gcl["version"], 2)
+        self.assertEqual(gcl["version"], 3)
         self.assertEqual(
             gcl["flags"],
             cells.GCL_FLAG_INTERIOR | cells.GCL_FLAG_HAS_ENTRANCE | cells.GCL_FLAG_HAS_LIGHTING,
@@ -279,7 +279,20 @@ class PackCellsTest(unittest.TestCase):
         data = self.reader.read("cells/int/seyda neen, shop.gcl")
         refs_offset = cells.GCL_HEADER.unpack_from(data)[6]
         self.assertEqual(refs_offset % 32, 0)
-        self.assertEqual(len(data), refs_offset + 2 * cells.GCL_REF.size)
+        lights_offset = cells.GCL_HEADER.unpack_from(data)[31]
+        self.assertEqual(lights_offset, refs_offset + 2 * cells.GCL_REF.size)
+        self.assertEqual(len(data), lights_offset + 2 * cells.GCL_REF_ID.size)
+
+    def test_stable_ids(self):
+        gcl = cells.read_gcl(self.reader.read("cells/int/seyda neen, shop.gcl"))
+        # The barrels are references 1 and 2 of Morrowind.esm, the first content file.
+        self.assertEqual(sorted(gcl["ids"]), [(1, 0, 0), (2, 0, 0)])
+        first, second = gcl["refs"]
+        by_number = dict(zip((i[0] for i in gcl["ids"]), (first, second)))
+        self.assertEqual(by_number[1][3], 100.0)  # number 1 is the barrel at x 100
+        self.assertEqual(by_number[2][3], 200.0)
+        door = cells.read_gcl(self.reader.read("cells/ext/-2,-9.gcl"))
+        self.assertEqual(door["ids"], [(5, 0, 0)])
 
 
 if __name__ == "__main__":

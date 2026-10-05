@@ -53,6 +53,9 @@ const CellDrawStats *cellview_draw_stats(void);
 /* Where the camera is, as "Exterior -25, 19 at x y z, facing d degrees". */
 void cellview_where(char *out, size_t size);
 
+/* The camera's position and the unit vector it looks along. */
+void cellview_camera(guVector *eye, guVector *forward);
+
 /* While held, the camera ignores the controls (cells still stream). */
 void cellview_hold_camera(bool hold);
 

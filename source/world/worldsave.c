@@ -1,0 +1,114 @@
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "core/console.h"
+#include "core/log.h"
+#include "core/mem2.h"
+#include "core/storage.h"
+#include "world/worldsave.h"
+
+#define SAVE_FOLDER "saves"
+#define SAVE_NAME   "saves/world.gws"
+
+static bool s_ready;
+static bool s_warned_nearly_full;
+
+static void cmd_ws(int argc, char **argv);
+
+void worldsave_init(void)
+{
+    size_t size = worldstate_memory_size(WORLDSTATE_CAPACITY);
+    void *mem = mem2_take((u32)size, "world state");
+    s_ready = mem && worldstate_init(mem, size, WORLDSTATE_CAPACITY);
+    if (s_ready)
+        log_info("world", "room for %u changed objects", (unsigned)WORLDSTATE_CAPACITY);
+    console_add_command("ws", "ws [clear|save|load]  the world state: changed objects (debug)",
+                        cmd_ws);
+}
+
+bool worldsave_check(WorldResult result, const char *what)
+{
+    if (result == WS_FULL) {
+        console_printf("Can't %s: the world state is full (%u objects changed)", what,
+                       (unsigned)worldstate_count());
+        log_warn("world", "full: couldn't %s (%u of %u objects changed)", what,
+                 (unsigned)worldstate_count(), (unsigned)worldstate_capacity());
+        return false;
+    }
+    if (worldstate_nearly_full() && !s_warned_nearly_full) {
+        s_warned_nearly_full = true;
+        log_warn("world", "the world state is 90%% full (%u of %u objects changed)",
+                 (unsigned)worldstate_count(), (unsigned)worldstate_capacity());
+    }
+    return true;
+}
+
+static void report(const char *done)
+{
+    u32 count = worldstate_count();
+    console_printf("%s%u of %u objects changed (%u KB to save), longest lookup %u", done,
+                   (unsigned)count, (unsigned)worldstate_capacity(),
+                   (unsigned)((worldstate_write(NULL, 0) + 1023) / 1024),
+                   (unsigned)worldstate_longest_probe());
+    log_info("world", "%s%u objects changed", done, (unsigned)count);
+}
+
+static void save(void)
+{
+    size_t size = worldstate_write(NULL, 0);
+    void *buf = malloc(size);
+    if (!buf) {
+        console_print("ws save: no memory for the buffer");
+        return;
+    }
+    worldstate_write(buf, size);
+    storage_make_folder(SAVE_FOLDER);
+    if (storage_write_safely(SAVE_NAME, buf, size))
+        report("saved to " SAVE_NAME ": ");
+    else
+        console_print("ws save: couldn't write " SAVE_NAME " (the log says why)");
+    free(buf);
+}
+
+static void load(void)
+{
+    char path[256];
+    FILE *f = storage_path(path, sizeof path, SAVE_NAME) ? fopen(path, "rb") : NULL;
+    if (!f) {
+        console_print("ws load: no " SAVE_NAME " (ws save makes one)");
+        return;
+    }
+    fseek(f, 0, SEEK_END);
+    long size = ftell(f);
+    fseek(f, 0, SEEK_SET);
+    void *buf = size > 0 ? malloc((size_t)size) : NULL;
+    bool ok =
+        buf && fread(buf, 1, (size_t)size, f) == (size_t)size && worldstate_read(buf, (size_t)size);
+    fclose(f);
+    free(buf);
+    if (ok)
+        report("loaded " SAVE_NAME ": ");
+    else
+        console_print("ws load: " SAVE_NAME " is damaged or too big; nothing changed");
+}
+
+static void cmd_ws(int argc, char **argv)
+{
+    if (!s_ready) {
+        console_print("no world state (the log says why)");
+        return;
+    }
+    const char *what = argc > 1 ? argv[1] : "";
+    if (!strcmp(what, "clear")) {
+        worldstate_clear();
+        s_warned_nearly_full = false;
+        report("cleared: ");
+    } else if (!strcmp(what, "save")) {
+        save();
+    } else if (!strcmp(what, "load")) {
+        load();
+    } else {
+        report("");
+    }
+}

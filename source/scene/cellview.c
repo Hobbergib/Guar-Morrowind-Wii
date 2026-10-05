@@ -14,6 +14,7 @@
 #include "gfx/video.h"
 #include "input/input.h"
 #include "scene/cell.h"
+#include "scene/cellpick.h"
 #include "scene/cellview.h"
 #include "scene/model.h"
 #include "scene/terrain.h"
@@ -170,6 +171,7 @@ void cellview_init(void)
     settings_add_bool("cell.slot_map", &s_slot_map,
                       "show the cells around the camera and their slots' state (cell page)");
     cellslots_init();
+    cellpick_init();
 
     console_add_command("coc", "coc \"<name>\"      go to an interior cell", cmd_coc);
     console_add_command("coe", "coe <x> <y>       go to an exterior cell", cmd_coe);
@@ -629,6 +631,11 @@ void cellview_update(void)
 {
     track_velocity(video_frame_seconds());
     cellslots_update();
+    for (int i = 0; i < cellslots_count(); i++) {
+        CellSlot *s = cellslots_slot(i);
+        if (s->state == SLOT_SHOWN && s->cell_ok)
+            cell_apply_world_state(&s->cell, &s->arena);
+    }
     if (s_mode == MODE_INTERIOR && !s_interior_queued)
         s_interior_queued = cellslots_queue_interior(s_interior, s_label);
     if (s_mode == MODE_EXTERIOR)
@@ -784,6 +791,12 @@ static const char *compass(void)
     static const char *const k_names[8] = { "north", "north-east", "east", "south-east",
                                             "south", "south-west", "west", "north-west" };
     return k_names[(int)((heading_degrees() + 22.5f) / 45.0f) % 8];
+}
+
+void cellview_camera(guVector *eye, guVector *forward)
+{
+    *eye = s_eye;
+    forward_vector(forward, s_yaw, s_pitch);
 }
 
 void cellview_where(char *out, size_t size)
