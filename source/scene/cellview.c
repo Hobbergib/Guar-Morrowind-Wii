@@ -686,17 +686,28 @@ static f32 shown_max_radius(void)
     return radius;
 }
 
+/* The view from eye along forward. guLookAt() wants a point to look at,
+ * and eye + forward rounds forward's small parts away far from the world's
+ * origin (y -72,000 in Seyda Neen: steps of 1/128): looking straight down,
+ * where forward's sideways part is 0.07, the heading jumped by up to 2.8
+ * degrees a frame as the view turned. So the rotation comes from forward
+ * alone, looked at from the origin, and the eye moves it after. */
+static void view_matrix(Mtx view, const guVector *eye, const guVector *forward)
+{
+    guVector origin = { 0.0f, 0.0f, 0.0f }, up = { 0.0f, 0.0f, 1.0f };
+    guLookAt(view, &origin, &up, forward);
+    for (int i = 0; i < 3; i++)
+        view[i][3] = -(view[i][0] * eye->x + view[i][1] * eye->y + view[i][2] * eye->z);
+}
+
 void cellview_draw_3d(void)
 {
     if (s_mode == MODE_NONE)
         return;
-    guVector forward, target, up = { 0.0f, 0.0f, 1.0f };
+    guVector forward;
     forward_vector(&forward, s_yaw, s_pitch);
-    target.x = s_eye.x + forward.x;
-    target.y = s_eye.y + forward.y;
-    target.z = s_eye.z + forward.z;
     Mtx view;
-    guLookAt(view, &s_eye, &up, &target);
+    view_matrix(view, &s_eye, &forward);
 
     f32 distance = view_distance();
     f32 aspect = video_is_widescreen() ? 16.0f / 9.0f : 4.0f / 3.0f;
