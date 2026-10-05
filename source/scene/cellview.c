@@ -691,6 +691,10 @@ void cellview_update(void)
                     fmaxf(-1.0f, fminf(side_amount, 1.0f)), s_yaw, dt, &feet);
         s_eye = feet;
         s_eye.z += EYE_HEIGHT;
+        if (player_fell_away()) {
+            s_walking = false;
+            console_print("Fell with nothing to land on: back where you were, flying (tcl walks)");
+        }
         return;
     }
     f32 up_amount = (f32)(input_held(ACTION_TAB_NEXT) - input_held(ACTION_TAB_PREV));

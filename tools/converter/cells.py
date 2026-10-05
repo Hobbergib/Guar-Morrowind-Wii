@@ -62,6 +62,10 @@ GCL_FLAG_HAS_LIGHTING = 0x0004  # the cell has its own ambient and sunlight (AMB
 GCL_FLAG_SNOWY = 0x0008  # an exterior whose region's weather has snow or blizzards
 
 ACTOR_TYPES = {"CREA", "NPC_"}
+# Placed objects OpenMW leaves out of the scene (Misc::ResourceHelpers::
+# isHiddenMarker): markers for scripts and the editor, with a visible model
+# (the green box with a "P" is the prison marker).
+HIDDEN_MARKERS = {"prisonmarker", "divinemarker", "templemarker", "northmarker"}
 
 # LHDT flags (components/esm3/loadligh.hpp).
 LIGHT_NEGATIVE = 0x0004
@@ -349,6 +353,8 @@ def build_cells(
             if any(s.tag == "DELE" for s in subs):
                 continue
             obj = next((s.zstring() for s in subs if s.tag == "NAME"), "").lower()
+            if obj in HIDDEN_MARKERS:
+                continue
             if obj not in objects and obj not in light_ids:
                 continue  # no model: leveled lists, markers, sounds
             data = next((s.data for s in subs if s.tag == "DATA" and len(s.data) >= 24), None)

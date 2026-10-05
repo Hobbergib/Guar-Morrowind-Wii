@@ -15,7 +15,7 @@ static int s_failures;
         }                                                                            \
     } while (0)
 
-#define MAX_TRIS 512
+#define MAX_TRIS 2048
 static PhysTri s_tris[MAX_TRIS];
 static int s_count;
 
@@ -206,6 +206,74 @@ static void test_sweep_cast(void)
     CHECK(!c.hit && t == 1.0f);
 }
 
+static void test_placed_under_a_floor_lands_on_it(void)
+{
+    s_count = 0;
+    floor_at(0, -1000, 1000);
+    Mover m;
+    mover_init(&m, p(0, 0, -20)); /* a door's marker a little under the floor */
+    run(&m, 0, 0, 1.0f);
+    CHECK(m.on_ground);
+    CHECK(fabsf(m.feet.z) < 1.0f);
+}
+
+/* Steep, bumpy land (slopes up to about 65 degrees), split as the Wii
+ * splits it: 16 x 16 quads of 128 units round the origin. */
+static float hill(float x, float y)
+{
+    return 160.0f * sinf(x / 150.0f) * cosf(y / 190.0f) + 60.0f * sinf((x + y) / 90.0f);
+}
+
+static void hills(void)
+{
+    s_count = 0;
+    for (int qy = -8; qy < 8; qy++)
+        for (int qx = -8; qx < 8; qx++) {
+            float x0 = qx * 128.0f, y0 = qy * 128.0f, x1 = x0 + 128.0f, y1 = y0 + 128.0f;
+            V3 a = p(x0, y0, hill(x0, y0)), b = p(x1, y0, hill(x1, y0));
+            V3 c = p(x0, y1, hill(x0, y1)), d = p(x1, y1, hill(x1, y1));
+            s_tris[s_count++] = (PhysTri){ { a, d, c } };
+            s_tris[s_count++] = (PhysTri){ { a, b, d } };
+        }
+}
+
+/* The land's height under (x, y), on its triangles. */
+static float land(float x, float y)
+{
+    float fx = x / 128.0f, fy = y / 128.0f;
+    float qx = floorf(fx), qy = floorf(fy), u = fx - qx, v = fy - qy;
+    float x0 = qx * 128.0f, y0 = qy * 128.0f;
+    float h00 = hill(x0, y0), h10 = hill(x0 + 128, y0), h01 = hill(x0, y0 + 128);
+    float h11 = hill(x0 + 128, y0 + 128);
+    return v > u ? h00 + (h11 - h01) * u + (h01 - h00) * v
+                 : h00 + (h10 - h00) * u + (h11 - h10) * v;
+}
+
+static void test_never_under_the_land(void)
+{
+    hills();
+    Mover m;
+    mover_init(&m, p(0, 0, land(0, 0) + 1));
+    unsigned seed = 7;
+    float lowest = 1e9f;
+    for (int i = 0; i < 60 * 60; i++) {
+        if (i % 40 == 0)
+            seed = seed * 1103515245u + 12345u;
+        float angle = (float)(seed >> 16) / 65536.0f * 6.2831853f;
+        float vx = sinf(angle) * 252.0f, vy = cosf(angle) * 252.0f;
+        if (fabsf(m.feet.x) > 700.0f)
+            vx = -copysignf(252.0f, m.feet.x); /* turn back before the edge */
+        if (fabsf(m.feet.y) > 700.0f)
+            vy = -copysignf(252.0f, m.feet.y);
+        mover_step(&m, vx, vy, 1.0f / 60.0f, s_tris, s_count);
+        float below = m.feet.z - land(m.feet.x, m.feet.y);
+        if (below < lowest)
+            lowest = below;
+    }
+    printf("  hills: lowest the feet got, against the land: %.2f\n", lowest);
+    CHECK(lowest > -2.0f);
+}
+
 int main(void)
 {
     test_sweep_cast();
@@ -216,6 +284,8 @@ int main(void)
     test_walks_down_stairs_on_the_ground();
     test_slopes();
     test_walks_off_a_ledge();
+    test_placed_under_a_floor_lands_on_it();
+    test_never_under_the_land();
     if (s_failures) {
         fprintf(stderr, "mover: %d checks failed\n", s_failures);
         return 1;
