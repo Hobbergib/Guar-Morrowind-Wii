@@ -17,6 +17,7 @@
 #include "scene/cellpick.h"
 #include "scene/cellview.h"
 #include "scene/model.h"
+#include "scene/player.h"
 #include "scene/terrain.h"
 #include "world/cellslots.h"
 
@@ -119,6 +120,7 @@ static bool s_draw_land = true;
 static bool s_draw_objects = true;
 static bool s_slot_map = true; /* cell.slot_map: the slots around the camera */
 static bool s_hold_camera;     /* scene/perfprobe.h measures a still view */
+static bool s_walking = true;  /* false: flying through everything (tcl) */
 
 static guVector s_eye;
 static f32 s_yaw, s_pitch;
@@ -128,6 +130,7 @@ static bool find_interior(const char *text, char *pack_name, size_t pack_size, c
 static void cmd_coc(int argc, char **argv);
 static void cmd_coe(int argc, char **argv);
 static void cmd_cells(int argc, char **argv);
+static void cmd_tcl(int argc, char **argv);
 
 static void go_interior(const char *pack_name, const char *label)
 {
@@ -177,6 +180,7 @@ void cellview_init(void)
     console_add_command("coe", "coe <x> <y>       go to an exterior cell", cmd_coe);
     console_add_command("cells", "cells <text>      list interiors whose names contain text",
                         cmd_cells);
+    console_add_command("tcl", "tcl               collision off (fly) or on (walk)", cmd_tcl);
 
     s_has_cells = pack_is_open() && pack_find(CELLS_LIST) != NULL;
     if (!s_has_cells) {
@@ -542,6 +546,14 @@ static void stream_exteriors(void)
     }
 }
 
+/* Stands the walking player under the camera (just above the ground it
+ * was placed on, so they settle onto it). */
+static void place_player(void)
+{
+    guVector feet = { s_eye.x, s_eye.y, s_eye.z - EYE_HEIGHT + 1.0f };
+    player_place(&feet);
+}
+
 static void place_camera(void)
 {
     if (s_mode == MODE_INTERIOR) {
@@ -554,6 +566,7 @@ static void place_camera(void)
             s_eye.z += EYE_HEIGHT;
         }
         s_place_camera = false;
+        place_player();
         return;
     }
     CellSlot *center = cellslots_find_exterior(s_center_x, s_center_y);
@@ -563,6 +576,17 @@ static void place_camera(void)
     if (center->terrain_ok && terrain_height(&center->terrain, s_eye.x, s_eye.y, &ground))
         s_eye.z = ground + EYE_HEIGHT;
     s_place_camera = false;
+    place_player();
+}
+
+static void cmd_tcl(int argc, char **argv)
+{
+    (void)argc;
+    (void)argv;
+    s_walking = !s_walking;
+    if (s_walking)
+        place_player();
+    console_print(s_walking ? "Collision on: walking" : "Collision off: flying");
 }
 
 /* Eases toward the short view distance while the 3x3 is heavy or a snowy
@@ -659,6 +683,16 @@ void cellview_update(void)
         input_move_y() + (f32)(input_held(ACTION_UI_UP) - input_held(ACTION_UI_DOWN));
     f32 side_amount =
         input_move_x() + (f32)(input_held(ACTION_UI_RIGHT) - input_held(ACTION_UI_LEFT));
+    if (s_walking) {
+        if (s_place_camera)
+            return; /* stands once the cell is in */
+        guVector feet;
+        player_walk(fmaxf(-1.0f, fminf(forward_amount, 1.0f)),
+                    fmaxf(-1.0f, fminf(side_amount, 1.0f)), s_yaw, dt, &feet);
+        s_eye = feet;
+        s_eye.z += EYE_HEIGHT;
+        return;
+    }
     f32 up_amount = (f32)(input_held(ACTION_TAB_NEXT) - input_held(ACTION_TAB_PREV));
     f32 speed = MOVE_SPEED * dt * (input_held(ACTION_ACTIVATE) ? FAST_FACTOR : 1.0f);
 
@@ -930,8 +964,14 @@ void cellview_draw_2d(f32 x, f32 y)
                      s_eye.z, heading_degrees(), view_distance());
     debugtext_draw(x, y + 70.0f, 1, k_text_dim,
                    "Move: stick or D-pad   Look: C-stick or point at the edges");
-    debugtext_draw(x, y + 82.0f, 1, k_text_dim,
-                   "Up/down: R/L or 2/1   Hold A: faster   Console: coc, coe, cells");
+    if (s_walking)
+        debugtext_printf(x, y + 82.0f, 1, k_text_dim,
+                         "Walking%s (%d triangles near)   Console: coc, coe, cells, tcl (fly)",
+                         player_on_ground() ? "" : ", falling", player_triangles());
+    else
+        debugtext_draw(x, y + 82.0f, 1, k_text_dim,
+                       "Flying: R/L or 2/1 up/down, hold A faster   Console: coc, coe, cells, "
+                       "tcl (walk)");
     if (s_slot_map && s_mode == MODE_EXTERIOR && s_center_known)
         draw_slot_map(draw2d_right() - UI_SAFE_X - 5 * MAP_CELL, y + 96.0f);
 }

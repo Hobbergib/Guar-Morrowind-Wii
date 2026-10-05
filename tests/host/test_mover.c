@@ -1,0 +1,225 @@
+/* Host tests for physics/sweep.c and physics/mover.c: falling onto a floor,
+ * walls, sliding, stairs up and down, slopes, ledges. */
+#include <math.h>
+#include <stdio.h>
+
+#include "physics/mover.h"
+
+static int s_failures;
+
+#define CHECK(cond)                                                                  \
+    do {                                                                             \
+        if (!(cond)) {                                                               \
+            fprintf(stderr, "%s:%d: CHECK failed: %s\n", __FILE__, __LINE__, #cond); \
+            s_failures++;                                                            \
+        }                                                                            \
+    } while (0)
+
+#define MAX_TRIS 512
+static PhysTri s_tris[MAX_TRIS];
+static int s_count;
+
+static V3 p(float x, float y, float z)
+{
+    V3 v = { x, y, z };
+    return v;
+}
+
+/* A quad a b c d (in order round its edge) as two triangles. */
+static void quad(V3 a, V3 b, V3 c, V3 d)
+{
+    if (s_count + 2 > MAX_TRIS)
+        return;
+    s_tris[s_count++] = (PhysTri){ { a, b, c } };
+    s_tris[s_count++] = (PhysTri){ { a, c, d } };
+}
+
+/* A level floor at height z over x0..x1, y -1000..1000. */
+static void floor_at(float z, float x0, float x1)
+{
+    quad(p(x0, -1000, z), p(x1, -1000, z), p(x1, 1000, z), p(x0, 1000, z));
+}
+
+/* A wall across x = x0, from z0 to z1. */
+static void wall_x(float x0, float z0, float z1)
+{
+    quad(p(x0, -1000, z0), p(x0, 1000, z0), p(x0, 1000, z1), p(x0, -1000, z1));
+}
+
+static void run(Mover *m, float vx, float vy, float seconds)
+{
+    for (float t = 0.0f; t < seconds; t += 1.0f / 60.0f)
+        mover_step(m, vx, vy, 1.0f / 60.0f, s_tris, s_count);
+}
+
+static void test_falls_onto_a_floor(void)
+{
+    s_count = 0;
+    floor_at(0, -1000, 1000);
+    Mover m;
+    mover_init(&m, p(0, 0, 300));
+    run(&m, 0, 0, 2.0f);
+    CHECK(m.on_ground);
+    CHECK(fabsf(m.feet.z) < 1.0f);
+    /* It stays there. */
+    run(&m, 0, 0, 1.0f);
+    CHECK(m.on_ground && fabsf(m.feet.z) < 1.0f);
+}
+
+static void test_wall_stops_and_slides(void)
+{
+    s_count = 0;
+    floor_at(0, -1000, 1000);
+    wall_x(200, -10, 300);
+    Mover m;
+    mover_init(&m, p(0, 0, 1));
+    run(&m, 0, 0, 0.5f);
+    run(&m, 300, 0, 2.0f);
+    CHECK(m.feet.x < 200.0f - 28.0f && m.feet.x > 200.0f - 31.0f); /* its radius away */
+    CHECK(m.on_ground);
+    /* At an angle: stopped across, sliding along. */
+    float y0 = m.feet.y;
+    run(&m, 300, 300, 1.0f);
+    CHECK(m.feet.x < 200.0f - 28.0f);
+    CHECK(m.feet.y > y0 + 250.0f);
+}
+
+/* Steps of rise high, 40 deep, starting at x = 100. */
+static void stairs(float rise, int steps)
+{
+    s_count = 0;
+    floor_at(0, -1000, 100);
+    for (int i = 0; i < steps; i++) {
+        float x = 100.0f + 40.0f * (float)i, z = rise * (float)(i + 1);
+        wall_x(x, z - rise, z);
+        quad(p(x, -1000, z), p(x + 40, -1000, z), p(x + 40, 1000, z), p(x, 1000, z));
+    }
+    float top = rise * (float)steps, end = 100.0f + 40.0f * (float)steps;
+    floor_at(top, end, 2000);
+}
+
+static void test_climbs_stairs(void)
+{
+    stairs(20.0f, 8);
+    Mover m;
+    mover_init(&m, p(0, 0, 1));
+    run(&m, 0, 0, 0.5f);
+    run(&m, 200, 0, 4.0f);
+    CHECK(m.feet.x > 600.0f);
+    CHECK(fabsf(m.feet.z - 160.0f) < 2.0f);
+    CHECK(m.on_ground);
+}
+
+static void test_too_high_to_step(void)
+{
+    stairs(50.0f, 1); /* one 50-unit block: over OpenMW's 34 */
+    Mover m;
+    mover_init(&m, p(0, 0, 1));
+    run(&m, 0, 0, 0.5f);
+    run(&m, 200, 0, 2.0f);
+    CHECK(m.feet.x < 100.0f - 15.0f); /* the body narrows toward its bottom */
+    CHECK(m.feet.z < 1.0f);
+}
+
+static void test_walks_down_stairs_on_the_ground(void)
+{
+    stairs(20.0f, 8);
+    Mover m;
+    mover_init(&m, p(800, 0, 161));
+    run(&m, 0, 0, 0.5f);
+    CHECK(m.on_ground && fabsf(m.feet.z - 160.0f) < 1.0f);
+    int airborne = 0;
+    for (int i = 0; i < 240; i++) {
+        mover_step(&m, -200, 0, 1.0f / 60.0f, s_tris, s_count);
+        airborne += !m.on_ground;
+    }
+    CHECK(m.feet.x < 50.0f);
+    CHECK(fabsf(m.feet.z) < 1.0f);
+    CHECK(airborne == 0); /* kept to the steps, not falling down them */
+}
+
+/* A ramp rising at angle degrees from x = 0 for x1 units across. */
+static void ramp(float degrees, float x1)
+{
+    s_count = 0;
+    float h = tanf(degrees * 3.14159265f / 180.0f) * x1;
+    floor_at(0, -1000, 0);
+    quad(p(0, -1000, 0), p(x1, -1000, h), p(x1, 1000, h), p(0, 1000, 0));
+    floor_at(h, x1, 2000);
+}
+
+static void test_slopes(void)
+{
+    ramp(30.0f, 300.0f);
+    Mover m;
+    mover_init(&m, p(-100, 0, 1));
+    run(&m, 0, 0, 0.5f);
+    run(&m, 200, 0, 3.0f);
+    CHECK(m.feet.x > 300.0f); /* up a 30-degree ramp */
+    CHECK(fabsf(m.feet.z - tanf(30.0f * 3.14159265f / 180.0f) * 300.0f) < 2.0f);
+
+    ramp(60.0f, 300.0f);
+    mover_init(&m, p(-100, 0, 1));
+    run(&m, 0, 0, 0.5f);
+    run(&m, 200, 0, 3.0f);
+    CHECK(m.feet.x < 60.0f); /* not up a 60-degree one */
+    CHECK(m.feet.z < 80.0f);
+
+    /* Dropped onto the steep one, it slides off it. */
+    mover_init(&m, p(150, 0, 400));
+    run(&m, 0, 0, 4.0f);
+    CHECK(m.feet.x < 20.0f);
+    CHECK(m.on_ground);
+}
+
+static void test_walks_off_a_ledge(void)
+{
+    s_count = 0;
+    floor_at(200, -1000, 300); /* a platform 200 up, ending at x = 300 */
+    wall_x(300, 0, 200);
+    floor_at(0, 300, 2000);
+    Mover m;
+    mover_init(&m, p(0, 0, 201));
+    run(&m, 0, 0, 0.5f);
+    CHECK(m.on_ground && fabsf(m.feet.z - 200.0f) < 1.0f);
+    bool fell = false;
+    for (int i = 0; i < 180; i++) {
+        mover_step(&m, 200, 0, 1.0f / 60.0f, s_tris, s_count);
+        fell |= !m.on_ground;
+    }
+    CHECK(fell);
+    CHECK(m.on_ground && fabsf(m.feet.z) < 1.0f);
+    CHECK(m.feet.x > 400.0f);
+}
+
+static void test_sweep_cast(void)
+{
+    s_count = 0;
+    floor_at(0, -1000, 1000);
+    SweepBody body = { { 29, 29, 66.5f } };
+    SweepContact c;
+    float t = sweep_cast(&body, p(0, 0, 166.5f), p(0, 0, -200), s_tris, s_count, &c);
+    CHECK(c.hit);
+    CHECK(fabsf(t - 0.5f) < 0.01f); /* 100 down to touch, of 200 */
+    CHECK(c.normal.z > 0.99f);
+    t = sweep_cast(&body, p(0, 0, 166.5f), p(0, 0, 50), s_tris, s_count, &c);
+    CHECK(!c.hit && t == 1.0f);
+}
+
+int main(void)
+{
+    test_sweep_cast();
+    test_falls_onto_a_floor();
+    test_wall_stops_and_slides();
+    test_climbs_stairs();
+    test_too_high_to_step();
+    test_walks_down_stairs_on_the_ground();
+    test_slopes();
+    test_walks_off_a_ledge();
+    if (s_failures) {
+        fprintf(stderr, "mover: %d checks failed\n", s_failures);
+        return 1;
+    }
+    printf("mover: all tests passed\n");
+    return 0;
+}

@@ -5,7 +5,7 @@ CFLAGS  := -std=gnu11 -O1 -g -Wall -Wextra -Werror -iquote ../../include
 ROOT    := ../..
 OUT     := build
 
-TESTS   := test_swing test_pointer test_framepace test_console test_log test_pack test_ima test_checksum test_blockalloc test_worldstate
+TESTS   := test_swing test_pointer test_framepace test_console test_log test_pack test_ima test_checksum test_blockalloc test_worldstate test_mover
 
 .PHONY: all clean
 all: $(addprefix $(OUT)/,$(TESTS))
@@ -56,3 +56,8 @@ $(OUT)/test_blockalloc: test_blockalloc.c $(ROOT)/source/core/blockalloc.c $(ROO
 $(OUT)/test_worldstate: test_worldstate.c $(ROOT)/source/world/worldstate.c $(ROOT)/include/world/worldstate.h
 	@mkdir -p $(OUT)
 	$(CC) $(CFLAGS) -o $@ test_worldstate.c $(ROOT)/source/world/worldstate.c
+
+$(OUT)/test_mover: test_mover.c $(ROOT)/source/physics/sweep.c $(ROOT)/source/physics/mover.c \
+		$(ROOT)/include/physics/sweep.h $(ROOT)/include/physics/mover.h
+	@mkdir -p $(OUT)
+	$(CC) $(CFLAGS) -o $@ test_mover.c $(ROOT)/source/physics/sweep.c $(ROOT)/source/physics/mover.c -lm

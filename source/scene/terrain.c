@@ -390,6 +390,48 @@ bool terrain_height(const Terrain *t, f32 x, f32 y, f32 *height)
     return true;
 }
 
+int terrain_collect_collision(const Terrain *t, const f32 lo[3], const f32 hi[3],
+                              const f32 origin[3], PhysTri *out, int max)
+{
+    if (!t->header || max <= 0)
+        return 0;
+    f32 x0 = (f32)t->header->x * CELL_SIZE, y0 = (f32)t->header->y * CELL_SIZE;
+    int qx0 = (int)floorf((lo[0] - x0) / QUAD_SIZE), qx1 = (int)floorf((hi[0] - x0) / QUAD_SIZE);
+    int qy0 = (int)floorf((lo[1] - y0) / QUAD_SIZE), qy1 = (int)floorf((hi[1] - y0) / QUAD_SIZE);
+    if (qx0 < 0)
+        qx0 = 0;
+    if (qy0 < 0)
+        qy0 = 0;
+    if (qx1 > QUADS - 1)
+        qx1 = QUADS - 1;
+    if (qy1 > QUADS - 1)
+        qy1 = QUADS - 1;
+    const s16 *h = heights(t);
+    int n = 0;
+    for (int qy = qy0; qy <= qy1; qy++) {
+        for (int qx = qx0; qx <= qx1; qx++) {
+            V3 c[4]; /* (qx, qy), (qx + 1, qy), (qx, qy + 1), (qx + 1, qy + 1) */
+            f32 top = -1e30f, bottom = 1e30f;
+            for (int k = 0; k < 4; k++) {
+                int vx = qx + (k & 1), vy = qy + (k >> 1);
+                c[k].x = x0 + (f32)vx * QUAD_SIZE - origin[0];
+                c[k].y = y0 + (f32)vy * QUAD_SIZE - origin[1];
+                c[k].z = (f32)h[vy * LAND_SIZE + vx] * HEIGHT_UNIT - origin[2];
+                top = fmaxf(top, c[k].z);
+                bottom = fminf(bottom, c[k].z);
+            }
+            if (top < lo[2] - origin[2] || bottom > hi[2] - origin[2])
+                continue;
+            if (n + 2 > max)
+                return n;
+            /* Split along (qx, qy)-(qx + 1, qy + 1), as the strips draw it. */
+            out[n++] = (PhysTri){ { c[0], c[3], c[2] } };
+            out[n++] = (PhysTri){ { c[0], c[1], c[3] } };
+        }
+    }
+    return n;
+}
+
 /* TEV: for each layer, previous + texture x its weight (the weights are
  * COLOR1's red, green, blue, and alpha; swap tables 1-3 spread one channel
  * over RGB), then x the light (COLOR0). */

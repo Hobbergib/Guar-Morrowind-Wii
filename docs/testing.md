@@ -125,6 +125,10 @@ Finding the way outside: the cell page's title shows the cell and which way you 
 
 `video.width` (704) is how wide the picture is on the TV, out of the 720 pixels of a TV line. At 704 it fills the picture as the 3D view assumes. libogc's own 640 is about 9% narrower, which squeezed everything a little and made turning while looking down wobble. If the sides of the picture are cut off on your TV, try `set video.width 680`; `set video.width 640` shows the old width, to compare.
 
+## Walking and flying
+
+The cell page walks: the stick (or D-pad) moves, pushed halfway to walk and fully to run, and the C-stick or the pointer looks. `tcl` in the console turns collision off to fly (R/L or 2/1 up and down, hold A for speed) and on again to walk. After `coe` or `coc` you stand once the cell has loaded. The line under the stats says "Walking" (or "falling") and how many triangles are near you.
+
 ## Changing objects (world state)
 
 Until scripts and the player can, debug commands change placed objects through the world state. Aim the middle of the screen at an object, then: `pick` says which object it is; `disable` hides it; `enable` shows the last picked object again; `nudge x y z` moves it by that many units (`nudge 0 0 200`: up 200); `unmove` puts it back. `ws` says how many objects are changed; `ws save` writes them to `guar/saves/world.gws` on the data drive, `ws load` reads them back, `ws clear` forgets them all.

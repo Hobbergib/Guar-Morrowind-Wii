@@ -187,9 +187,9 @@ A good first step inside this phase: draw **one static model** (for example a ba
 
 ## Phase 5: Walking (M) — tech demo milestone
 
-- [ ] Collision (baked, simplified), player capsule, gravity, stairs.
+- [x] Collision (baked, simplified), player capsule, gravity, stairs. *The converter puts each model's collision triangles in its `.gmd` (OpenMW's rules: RootCollisionNode, NC, MRK, AvoidNode), with a box tree; the Wii gathers the triangles near the player each frame from the shown cells' objects and land. The player: an ellipsoid the size of OpenMW's player box floating a step above the feet, and a ground probe under it, with OpenMW's step (34), slope (46°), gravity (627) and step-down (62). A deviation: an ellipsoid and a probe instead of OpenMW's box, which a swept test on the Wii's CPU handles more simply; see status.md. Host-tested (floors, walls, sliding, stairs up and down, slopes, ledges) and checked in Dolphin. `tcl` flies. Not yet: jumping, swimming, animated collision (doors), moved objects crossing cells.*
 - [ ] First-person camera; third-person optional.
-- [ ] Movement on all controller types (the action layer and pointer look already exist).
+- [ ] Movement on all controller types (the action layer and pointer look already exist). *Walking uses the same stick and D-pad as flying, so every controller walks; how far the stick is pushed picks walking (140) or running (252). To check on the Wii.*
 - [ ] Interior/exterior transitions through doors, with a loading screen that does useful work.
 
 **Done when:** you can walk from Seyda Neen to Balmora. This is the milestone to show people.

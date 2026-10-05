@@ -85,7 +85,21 @@ struct GmdHeader {
     u32 normals_offset, normals_count;
     u32 colors_offset, colors_count;
     u32 uvs_offset, uvs_count;
+    u32 collision_offset, collision_size; /* version 2: 0 if none */
+    u8 reserved2[24];
 };
+
+/* The collision section (tools/converter/collision.py). */
+struct GmdCollision {
+    f32 center[3]; /* positions are center + scale x step */
+    f32 scale;
+    f32 sphere_center[3];
+    f32 sphere_radius;
+    u16 vertex_count, triangle_count, node_count, flags;
+    u32 vertices_offset, triangles_offset, nodes_offset; /* from the section's start */
+    u8 reserved[12];
+};
+typedef struct GmdCollision GmdCollision;
 
 struct GmdBatch {
     u32 list_offset;
@@ -104,7 +118,9 @@ struct GmdBatch {
     u8 reserved[3];
 };
 
-_Static_assert(sizeof(struct GmdHeader) == 64, "the .gmd header is 64 bytes");
+_Static_assert(sizeof(struct GmdHeader) == 96, "the .gmd header is 96 bytes");
+_Static_assert(sizeof(struct GmdCollision) == 64, "the .gmd collision header is 64 bytes");
+_Static_assert(sizeof(CollisionNode) == 16, "a collision tree node is 16 bytes");
 _Static_assert(sizeof(struct GmdBatch) == 32, "a .gmd batch entry is 32 bytes");
 
 static u32 s_draw_calls;
@@ -118,6 +134,56 @@ static bool fail(const char *name, const char *why)
 static bool in_file(const Model *m, u32 offset, u32 size)
 {
     return offset <= m->file_size && size <= m->file_size - offset;
+}
+
+/* Checks the collision section: its tables in the file, every index in
+ * range (the loader's thread, once per model). */
+static bool collision_valid(const Model *m, const GmdHeader *h)
+{
+    u32 at = h->collision_offset;
+    if ((at & 31) || h->collision_size < sizeof(GmdCollision) || !in_file(m, at, h->collision_size))
+        return false;
+    const GmdCollision *c = (const GmdCollision *)(m->file + at);
+    u32 size = h->collision_size;
+    if (c->vertices_offset > size || c->vertex_count * 6u > size - c->vertices_offset ||
+        c->triangles_offset > size || c->triangle_count * 6u > size - c->triangles_offset ||
+        c->nodes_offset > size || c->node_count * 16u > size - c->nodes_offset ||
+        ((c->triangles_offset | c->nodes_offset) & 1) || (c->nodes_offset & 3) || !c->node_count)
+        return false;
+    const u16(*tris)[3] = (const u16(*)[3])(m->file + at + c->triangles_offset);
+    for (u32 i = 0; i < c->triangle_count; i++)
+        if (tris[i][0] >= c->vertex_count || tris[i][1] >= c->vertex_count ||
+            tris[i][2] >= c->vertex_count)
+            return false;
+    const CollisionNode *nodes = (const CollisionNode *)(m->file + at + c->nodes_offset);
+    for (u32 i = 0; i < c->node_count; i++) {
+        const CollisionNode *n = &nodes[i];
+        if (n->count ? n->first + (u32)n->count > c->triangle_count
+                     : n->first <= i || n->first >= c->node_count || i + 1 >= c->node_count)
+            return false;
+    }
+    return true;
+}
+
+bool model_collision(const Model *m, ModelCollision *out)
+{
+    if (!m->header || !m->header->collision_size)
+        return false;
+    const u8 *at = m->file + m->header->collision_offset;
+    const GmdCollision *c = (const GmdCollision *)at;
+    for (int k = 0; k < 3; k++) {
+        out->center[k] = c->center[k];
+        out->sphere_center[k] = c->sphere_center[k];
+    }
+    out->scale = c->scale;
+    out->sphere_radius = c->sphere_radius;
+    out->vertices = (const s16(*)[3])(at + c->vertices_offset);
+    out->triangles = (const u16(*)[3])(at + c->triangles_offset);
+    out->nodes = (const CollisionNode *)(at + c->nodes_offset);
+    out->vertex_count = c->vertex_count;
+    out->triangle_count = c->triangle_count;
+    out->node_count = c->node_count;
+    return true;
 }
 
 /* The texture names follow the batch table, on a 32-byte boundary. */
@@ -135,7 +201,7 @@ bool model_parse(Model *m, u8 *file, u32 size, const char *name,
     const GmdHeader *h = (const GmdHeader *)file;
     if (size < sizeof *h || memcmp(h->magic, "GMDL", 4) != 0)
         return fail(name, "not a .gmd file");
-    if (h->version != 1)
+    if (h->version != 2)
         return fail(name, "unsupported .gmd version (convert it again)");
     m->batches = (const GmdBatch *)(file + sizeof *h);
     if (!in_file(m, sizeof *h, h->batch_count * (u32)sizeof(GmdBatch)) ||
@@ -155,6 +221,9 @@ bool model_parse(Model *m, u8 *file, u32 size, const char *name,
             ((b->attributes & ATTR_UV) && !h->uvs_count))
             return fail(name, "damaged (a batch uses an array the file doesn't have)");
     }
+
+    if (h->collision_size && !collision_valid(m, h))
+        return fail(name, "damaged (its collision is outside the file)");
 
     /* Texture names: a length byte, then the name. All are checked before
      * any is wanted, so a damaged file holds no references. */
