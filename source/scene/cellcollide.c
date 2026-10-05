@@ -233,3 +233,21 @@ bool cell_ray(const Cell *c, const f32 from[3], const f32 dir[3], f32 max, f32 *
         *distance = best;
     return hit;
 }
+
+int cell_ref_collision(const Cell *c, u32 r, const f32 center[3], f32 radius, const f32 origin[3],
+                       PhysTri *out, int max)
+{
+    if (!c->header || r >= c->ref_count)
+        return 0;
+    for (int i = 0; i < c->model_count; i++) {
+        const GclModel *gm = &c->model_table[i];
+        if (r < gm->first_ref || r - gm->first_ref >= gm->ref_count)
+            continue;
+        const Model *model = assets_model(c->model_ids[i]);
+        ModelCollision mc;
+        if (!model || !model_collision(model, &mc))
+            return 0;
+        return collect_ref(&c->refs[r], &mc, center, radius, origin, out, max);
+    }
+    return 0;
+}

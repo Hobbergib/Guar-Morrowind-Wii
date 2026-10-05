@@ -226,3 +226,30 @@ bool ray_hits_triangle(V3 dir, const PhysTri *t, float *distance)
     *distance = d;
     return true;
 }
+
+bool box_overlaps_triangle(V3 h, const PhysTri *t)
+{
+    V3 a = t->v[0], b = t->v[1], c = t->v[2];
+    V3 edges[3] = { sub(b, a), sub(c, b), sub(a, c) };
+    V3 axes[13];
+    int n = 0;
+    axes[n++] = v3(1, 0, 0);
+    axes[n++] = v3(0, 1, 0);
+    axes[n++] = v3(0, 0, 1);
+    axes[n++] = cross(edges[0], edges[1]);
+    for (int i = 0; i < 3; i++) {
+        axes[n++] = cross(edges[i], v3(1, 0, 0));
+        axes[n++] = cross(edges[i], v3(0, 1, 0));
+        axes[n++] = cross(edges[i], v3(0, 0, 1));
+    }
+    for (int k = 0; k < n; k++) {
+        V3 L = axes[k];
+        if (dot(L, L) < 1e-12f)
+            continue;
+        float p0 = dot(a, L), p1 = dot(b, L), p2 = dot(c, L);
+        float r = h.x * fabsf(L.x) + h.y * fabsf(L.y) + h.z * fabsf(L.z);
+        if (fminf(p0, fminf(p1, p2)) > r || fmaxf(p0, fmaxf(p1, p2)) < -r)
+            return false; /* apart along this axis */
+    }
+    return true;
+}

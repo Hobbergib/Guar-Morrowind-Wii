@@ -16,6 +16,7 @@
 #include "scene/cell.h"
 #include "scene/cellpick.h"
 #include "scene/cellview.h"
+#include "scene/doors.h"
 #include "scene/facing.h"
 #include "scene/gcl.h"
 #include "scene/headbob.h"
@@ -157,6 +158,7 @@ static void forward_vector(guVector *forward, f32 yaw, f32 pitch);
 static void go_interior(const char *pack_name, const char *label)
 {
     s_have_dest = false;
+    doors_clear();
     s_mode = MODE_INTERIOR;
     snprintf(s_interior, sizeof s_interior, "%s", pack_name);
     snprintf(s_label, sizeof s_label, "%s", label);
@@ -168,6 +170,7 @@ static void go_interior(const char *pack_name, const char *label)
 static void go_exterior(int x, int y)
 {
     s_have_dest = false;
+    doors_clear();
     if (s_mode != MODE_EXTERIOR)
         cellslots_unload_all();
     s_mode = MODE_EXTERIOR;
@@ -696,8 +699,14 @@ static void update_facing(void)
     snprintf(s_door_name, sizeof s_door_name, "%s", cell_string(&f.slot->cell, door->name));
     snprintf(s_door_label, sizeof s_door_label, "%s", cell_string(&f.slot->cell, door->label));
     s_door_locked = door->flags & GCL_DOOR_LOCKED;
-    if (input_pressed(ACTION_ACTIVATE))
+    if (!input_pressed(ACTION_ACTIVATE))
+        return;
+    if (!(door->flags & GCL_DOOR_SWINGS))
         use_door(&f.slot->cell, door);
+    else if (s_door_locked)
+        show_message("Locked");
+    else
+        doors_use(f.slot, f.ref);
 }
 
 static void cmd_tcl(int argc, char **argv)
@@ -802,6 +811,7 @@ void cellview_update(void)
         place_camera();
     f32 dt = video_frame_seconds();
     s_message_time = fmaxf(0.0f, s_message_time - dt);
+    doors_update(dt, s_walking);
     s_facing_door = false;
     update_short_view(dt);
     if (s_mode == MODE_NONE || s_hold_camera)
@@ -1103,7 +1113,8 @@ static void draw_facing(void)
     if (s_facing_door) {
         char line[160];
         draw_centered(UI_HEIGHT * 0.5f + 16.0f, 2, k_text, s_door_name[0] ? s_door_name : "Door");
-        snprintf(line, sizeof line, "to %s%s", s_door_label, s_door_locked ? " (locked)" : "");
+        snprintf(line, sizeof line, "%s%s%s", s_door_label[0] ? "to " : "", s_door_label,
+                 s_door_locked ? (s_door_label[0] ? " (locked)" : "(locked)") : "");
         draw_centered(UI_HEIGHT * 0.5f + 36.0f, 1, k_text, line);
     }
     if (s_message_time > 0.0f)
