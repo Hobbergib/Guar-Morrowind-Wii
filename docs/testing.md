@@ -90,6 +90,10 @@ On the PC, `python3 tools/converter/guarconv.py budget` lists the heaviest place
 
 Finding the way outside: the cell page's title shows the cell and which way you face ("Exterior -2, -9, facing north"). Going north raises the second number, going east the first; one cell is 8192 units. From Seyda Neen (-2, -9), Balmora (-3, -2) is 7 cells north and 1 west.
 
+## Changing objects (world state)
+
+Until scripts and the player can, debug commands change placed objects through the world state. Aim the middle of the screen at an object, then: `pick` says which object it is; `disable` hides it; `enable` shows the last picked object again; `nudge x y z` moves it by that many units (`nudge 0 0 200`: up 200); `unmove` puts it back. `ws` says how many objects are changed; `ws save` writes them to `guar/saves/world.gws` on the data drive, `ws load` reads them back, `ws clear` forgets them all.
+
 ## Measuring a slow place
 
 When somewhere on the Wii is slow (the frame-time bar runs past its ticks, `missed` climbs):

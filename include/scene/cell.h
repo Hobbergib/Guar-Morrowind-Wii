@@ -22,19 +22,26 @@
 
 #include "core/arena.h"
 #include "scene/model.h"
+#include "world/worldstate.h"
 
 typedef struct GclHeader GclHeader;
 typedef struct GclModel GclModel;
 typedef struct GclRef GclRef;
 typedef struct GclLight GclLight;
+typedef struct GclRefId GclRefId;
 
 typedef struct Cell {
     u8 *file;
     size_t file_size;
     const GclHeader *header;
     const GclModel *model_table;
-    const GclRef *refs;
-    AssetId *model_ids; /* one per model_table entry (ASSET_NONE: damaged) */
+    const GclRef *refs; /* as drawn: file_refs, or moved_refs once something moved */
+    const GclRef *file_refs;
+    GclRef *moved_refs; /* a copy in the cell's arena, made the first time one moves */
+    const GclRefId *ref_ids;
+    u8 *ref_hidden;       /* per ref: 1 if disabled or deleted (world state) */
+    u32 world_generation; /* the world state's generation last applied (0: never) */
+    AssetId *model_ids;   /* one per model_table entry (ASSET_NONE: damaged) */
     int model_count;
     int models_failed; /* these two: cell_count_failures() */
     int missing_textures;
@@ -132,6 +139,28 @@ void cell_begin_frame(void);
  * Wireframe (a debug setting) draws everything here. Call between
  * cell_begin_frame() and model_end(), after model_begin(). */
 void cell_draw(const Cell *cell, Mtx view, const Frustum *frustum, CellDrawStats *stats);
+
+/* Brings the cell's objects up to date with the world state
+ * (world/worldstate.h), if it changed since the last call: disabled and
+ * deleted objects aren't drawn, moved ones are drawn where they are now
+ * (the first move copies the placed objects into the cell's arena: 80
+ * bytes each). Moved objects keep their cell and their lights for now.
+ * Main loop, before drawing; scene/cellstate.c. */
+void cell_apply_world_state(Cell *cell, Arena *arena);
+
+/* A placed object's identity, model pack name, and sphere (as drawn), or
+ * NULL if there's no such object. */
+const char *cell_ref_info(const Cell *cell, u32 index, WorldRef *ref, f32 center[3], f32 *radius);
+
+/* Where a placed object is now: its world-state placement if moved, else
+ * the cell's, worked back from its matrix. */
+void cell_ref_placement(const Cell *cell, u32 index, WorldPlacement *out);
+
+/* The nearest shown object whose bounding sphere the line from eye along
+ * dir (a unit vector) passes through; a sphere around the eye counts at its
+ * center. False if none. */
+bool cell_pick(const Cell *cell, const guVector *eye, const guVector *dir, f32 *distance,
+               u32 *index);
 
 /* Draws the queued blended objects of every cell, farthest first (by their
  * bounding spheres' centers). Up to 2048 a frame (.bss, 32 KB). */

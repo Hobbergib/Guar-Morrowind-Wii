@@ -59,6 +59,7 @@
 #include "scene/modelviewer.h"
 #include "scene/perfprobe.h"
 #include "scene/wireframe.h"
+#include "world/worldsave.h"
 
 #define FRAME_ARENA_SIZE (256 * 1024)
 
@@ -351,6 +352,7 @@ int main(int argc, char **argv)
     perfprobe_init();
     screenshot_init();
     music_init();
+    worldsave_init();
     console_add_command("memcheck", "memcheck          check that loaded models haven't changed",
                         cmd_memcheck);
     console_add_command("gxreset", "gxreset           set the GPU's start-up state again",

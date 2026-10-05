@@ -109,7 +109,7 @@ Written by `guarconv pack build` (`tools/converter/cells.py`); read by `scene/ce
 | Offset | Size | Field |
 |---|---|---|
 | 0 | 4 | Magic `GCEL` |
-| 4 | 2 | Version: 2 (1 had no lights; the engine needs a rebuilt pack) |
+| 4 | 2 | Version: 3 (2 had no identities, 1 no lights; the engine needs a rebuilt pack) |
 | 6 | 2 | Flags: 1 interior, 2 the start is a door's destination, 4 has its own lighting, 8 an exterior in a snowy region (its region's weather has snow or blizzards: Solstheim's), where the engine sees less far |
 | 8 | 4 | Number of models |
 | 12 | 4 | Number of placed objects |
@@ -125,7 +125,8 @@ Written by `guarconv pack build` (`tools/converter/cells.py`); read by `scene/ce
 | 76 | 4 | Start direction: rotation about Z in radians (0 faces +Y, clockwise) |
 | 80 | 4 | Number of lights |
 | 84 | 4 | Lights' offset |
-| 88 | 8 | Reserved, zero |
+| 88 | 4 | Identities' offset (one per placed object, after the lights) |
+| 92 | 4 | Reserved, zero |
 
 ### Model table (16 bytes per model)
 
@@ -155,6 +156,16 @@ The rotation is OpenMW's (`Misc::Convert::makeOsgQuat`): about Z, then Y, then X
 | 35 | 13 | Reserved, zero |
 
 The converter picks each object's lights (those that reach its sphere, strongest first, at most seven) and colours the lights so that two lights an object needs never share a slot. Negative lights and lights that start off aren't written.
+
+### Identities (8 bytes each)
+
+One per placed object, in the same order: who the object is, for the world state (`world/worldstate.h`), as Morrowind and OpenMW name placed objects.
+
+| Offset | Size | Field |
+|---|---|---|
+| 0 | 4 | Its number in the content file that created it (the low 24 bits of `FRMR`) |
+| 4 | 2 | That file's place in the load order: the `content:` lines of `pack/info.txt`, from 0. A plugin that changes a master's object keeps the master's file and number |
+| 6 | 2 | Flags: 1 an actor (turns about Z only) |
 
 **`pack/cells.txt`** lists the cells: one per line, `int` or `ext`, a tab, the pack name, a tab, and the cell's name (interiors, as the console's `coc` takes it) or `x,y`. Names keep the game's bytes (Windows-1252).
 
@@ -220,6 +231,10 @@ Written by `guarconv pack build` (`tools/converter/pack.py`); read by `core/pack
 - `terrain/<x>,<y>.gtr`: each exterior cell's land (see `.gtr` above).
 
 The converter writes `<name>.tmp` and renames it only when the pack is complete, so a failed build leaves no half-written pack.
+
+## `.gws`: world state
+
+Written and read by `world/worldstate.c` (`worldstate_write`, `worldstate_read`); for now only by the debug `ws save` and `ws load`, as `saves/world.gws` on the data drive. Saved games will carry it (Phase 10), with the load order's file names, so the file numbers can be matched up when the load order changes. Big-endian. Header (12 bytes): magic `GWST`, version u16 (1), reserved u16, number of objects u32. Then 48 bytes per changed object: its number u32 and file u16 (as in a cell's identities), flags u16 (1 disabled, 2 deleted, 4 moved), then where a moved object is: position (3 f32), rotation in radians as a reference's `DATA` has it (3 f32), scale f32, and 12 reserved bytes.
 
 ## `.gsh`: screenshot
 
