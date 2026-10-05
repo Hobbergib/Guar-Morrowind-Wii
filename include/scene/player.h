@@ -1,0 +1,37 @@
+/*
+ * player.h - walking the cell page's camera through the world: the
+ * triangles near the player each frame (the shown cells' land and placed
+ * objects, scene/terrain.h and scene/cell.h), and physics/mover.h moving
+ * against them.
+ *
+ * Speeds are OpenMW's for a fresh character (apps/openmw/mwclass/npc.cpp,
+ * with the game's settings fMinWalkSpeed 100, fMaxWalkSpeed 200,
+ * fBaseRunMultiplier 1.75, fAthleticsRunBonus 1): Speed 40 walks at 140
+ * units a second, and Athletics 5 runs at 252. The stick pushed past
+ * three quarters runs, less walks (architecture.md, "analog walking"). The
+ * player's own stats replace these in Phase 10.
+ *
+ * Memory: the triangles near the player, 2,048 at most (72 KB, .bss),
+ * gathered again each frame.
+ */
+#ifndef GUAR_SCENE_PLAYER_H
+#define GUAR_SCENE_PLAYER_H
+
+#include <gccore.h>
+
+/* Stands the player with their feet at feet (world units), falling until
+ * they land. */
+void player_place(const guVector *feet);
+
+/* One frame: walks (forward, side: the stick, -1 to 1) with yaw (0 looks
+ * along +Y, clockwise) for dt seconds. Writes the feet's new place. False
+ * if the player is held: the cell under them hasn't loaded yet, so there's
+ * nothing to stand on. */
+bool player_walk(f32 forward, f32 side, f32 yaw, f32 dt, guVector *feet);
+
+/* Last frame's triangles near the player, and whether they stand on
+ * something (for the cell page). */
+int player_triangles(void);
+bool player_on_ground(void);
+
+#endif

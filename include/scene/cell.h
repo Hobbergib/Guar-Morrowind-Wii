@@ -21,6 +21,7 @@
 #include <gccore.h>
 
 #include "core/arena.h"
+#include "physics/sweep.h"
 #include "scene/model.h"
 #include "world/worldstate.h"
 
@@ -161,6 +162,14 @@ void cell_ref_placement(const Cell *cell, u32 index, WorldPlacement *out);
  * center. False if none. */
 bool cell_pick(const Cell *cell, const guVector *eye, const guVector *dir, f32 *distance,
                u32 *index);
+
+/* The cell's placed objects' collision triangles inside the box lo..hi
+ * (world units), relative to origin, for walking (physics/sweep.h): at most
+ * max into out; returns how many. Objects the world state hides are left
+ * out; moved ones are where they are now. Models still loading have none
+ * yet. scene/cellcollide.c. */
+int cell_collect_collision(const Cell *cell, const f32 lo[3], const f32 hi[3], const f32 origin[3],
+                           PhysTri *out, int max);
 
 /* Draws the queued blended objects of every cell, farthest first (by their
  * bounding spheres' centers). Up to 2048 a frame (.bss, 32 KB). */

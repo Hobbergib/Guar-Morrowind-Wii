@@ -36,12 +36,12 @@ Written by `guarconv mesh convert` (`tools/converter/mesh.py`). One model, flatt
 
 The file is meant to be loaded whole into one 32-byte-aligned buffer (then `DCFlushRange`): every array and display list starts on a 32-byte boundary, and all offsets count from the start of the file.
 
-### Header (64 bytes)
+### Header (96 bytes)
 
 | Offset | Size | Field |
 |---|---|---|
 | 0 | 4 | Magic `GMDL` |
-| 4 | 2 | Version: 1 |
+| 4 | 2 | Version: 2 (1 had no collision; the engine needs a rebuilt pack) |
 | 6 | 2 | Number of batches |
 | 8 | 2 | Number of textures |
 | 10 | 1 | Fractional bits of texture coordinates (`frac` for `GX_VA_TEX0`) |
@@ -53,8 +53,10 @@ The file is meant to be loaded whole into one 32-byte-aligned buffer (then `DCFl
 | 40 | 8 | Normals: offset, count |
 | 48 | 8 | Colors: offset, count |
 | 56 | 8 | Texture coordinates: offset, count |
+| 64 | 8 | Collision section: offset (a multiple of 32), size; both 0 if the model has none |
+| 72 | 24 | Reserved, zero |
 
-An array with a count of 0 has offset 0. The batch table follows the header at offset 64.
+An array with a count of 0 has offset 0. The batch table follows the header at offset 96.
 
 ### Batch table (32 bytes per batch)
 
@@ -99,6 +101,21 @@ A position's model-space value is `center + scale × p`, so the engine puts `tra
 Each batch's list is a series of `GX_TRIANGLESTRIP` commands (byte `0x9A`: strip, vertex format 2), then `GX_TRIANGLES` commands (`0x92`) for the triangles no strip took, each followed by a u16 vertex count (at most 65,535), padded with `GX_NOP` (0x00) to a multiple of 32 bytes. Strips follow GX's order: triangle k is vertices k, k+1, k+2, with every odd triangle's winding flipped, so all keep the original front face. The converter joins triangles into strips because GX transforms every vertex it's sent; a strip of n triangles sends n + 2 vertices instead of 3n. Files written before strips (lists only) are still valid. Every vertex is a run of u16 indices (`GX_INDEX16`) in GX's attribute order: position, then normal, color, and texture coordinate if the batch has them. Front faces are counterclockwise, as in the NIF files.
 
 Before `GX_CallDispList`, set the vertex descriptor to match the batch (`GX_SetVtxDesc(GX_VA_POS, GX_INDEX16)` and so on; `GX_NONE` for attributes the batch lacks), the arrays with `GX_SetArray`, and `GX_VTXFMT2`'s attribute formats.
+
+### Collision section
+
+Written by `tools/converter/collision.py`; read by `scene/model.c` and `scene/cellcollide.c`. The triangles the player bumps into, in the model's own space, chosen as OpenMW chooses them (`components/nifbullet/bulletnifloader.cpp`): a RootCollisionNode's shapes if the model has one (an empty one: none, "the camera only"), else every shape, hidden ones included; none with an `NC` string on the root; `MRK` leaves out "Tri EditorMarker" shapes; AvoidNode shapes and switched-off NiCollisionSwitch children are left out; switch nodes count their first child only. Both faces of a triangle count once (collision is two-sided). Header (64 bytes):
+
+| Offset | Size | Field |
+|---|---|---|
+| 0 | 12 | Center (3 × f32): a position is `center + scale × p` |
+| 12 | 4 | Scale (f32) |
+| 16 | 16 | Bounding sphere: center (3 × f32), radius (f32), model space |
+| 32 | 8 | Counts (u16): vertices, triangles, tree nodes, then flags (0) |
+| 40 | 12 | Offsets from the section's start (u32): vertices, triangles, nodes |
+| 52 | 12 | Reserved, zero |
+
+Vertices are 3 × s16 (6 bytes each, padded to 4 at the end), triangles 3 × u16 vertex indices (padded to 4), and the tree's nodes 16 bytes each: the box's minimum and maximum (3 × s16 each, in the same steps as the vertices), then two u16. A leaf has `count` (the second u16) triangles from `first` (the first); an inner node has `count` 0, its first child is the next node and `first` is its second child. Node 0 is the root; the triangles are ordered so each leaf's are together, at most 8 to a leaf, split at the median along the longest side.
 
 ## `.gcl`: cell
 

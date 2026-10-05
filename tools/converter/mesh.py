@@ -46,8 +46,9 @@ from typing import Callable
 from nif import NifFile, Record
 
 GMD_MAGIC = b"GMDL"
-GMD_VERSION = 1
-GMD_HEADER = struct.Struct(">4sHHHBx5f8I")  # 64 bytes
+GMD_VERSION = 2
+# Version 2 added the collision section's offset and size (collision.py).
+GMD_HEADER = struct.Struct(">4sHHHBx5f8III24x")  # 96 bytes
 GMD_HEADER_SIZE = GMD_HEADER.size
 GMD_BATCH = struct.Struct(">IIHHBBHBBB4B3B3B3x")  # 32 bytes
 
@@ -399,6 +400,7 @@ class GxModel:
     uvs: list[tuple[int, int]]
     textures: list[str]
     batches: list[GxBatch]
+    collision: bytes = b""  # the collision section (collision.py), or none
 
     @property
     def triangle_count(self) -> int:
@@ -706,6 +708,10 @@ def write_gmd(model: GxModel) -> bytes:
         )
     out[batch_table : batch_table + len(b"".join(batch_entries))] = b"".join(batch_entries)
 
+    _pad32(out)
+    collision_at = len(out) if model.collision else 0
+    out += model.collision
+
     out[: GMD_HEADER.size] = GMD_HEADER.pack(
         GMD_MAGIC,
         GMD_VERSION,
@@ -716,6 +722,8 @@ def write_gmd(model: GxModel) -> bytes:
         *model.center,
         model.radius,
         *arrays,
+        collision_at,
+        len(model.collision),
     )
     return bytes(out)
 
@@ -815,7 +823,8 @@ def read_gmd(data: bytes, name: str = "<gmd>") -> GxModel:
     if version != GMD_VERSION:
         raise MeshError(f"{name}: unsupported .gmd version {version}")
     scale, cx, cy, cz, radius = fields[5:10]
-    arrays = fields[10:]
+    arrays = fields[10:18]
+    collision_at, collision_size = fields[18:20]
 
     pos = GMD_HEADER_SIZE + GMD_BATCH.size * num_batches
     pos += -pos % 32
@@ -841,6 +850,7 @@ def read_gmd(data: bytes, name: str = "<gmd>") -> GxModel:
         uvs=array(3, ">2h"),
         textures=textures,
         batches=[],
+        collision=data[collision_at : collision_at + collision_size] if collision_size else b"",
     )
     for b in range(num_batches):
         f = GMD_BATCH.unpack_from(data, GMD_HEADER_SIZE + GMD_BATCH.size * b)

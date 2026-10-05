@@ -41,6 +41,7 @@ import ini  # noqa: E402
 import music  # noqa: E402
 import terrain  # noqa: E402
 from bsa import BsaArchive, BsaError, normalize_name  # noqa: E402
+from collision import attach_collision  # noqa: E402
 from esm import (  # noqa: E402
     ContentFile,
     EsmError,
@@ -990,13 +991,15 @@ def cmd_mesh_convert(args: argparse.Namespace) -> int:
         missing: list[str] = []
         try:
             game_path = model_game_path(name, vfs)
-            flat = flatten_model(read_nif(vfs.read(game_path), game_path))
+            nif = read_nif(vfs.read(game_path), game_path)
+            flat = flatten_model(nif)
             model = build_model(
                 flat,
                 functools.partial(
                     _output_texture_path, vfs=vfs, missing=missing, sources=texture_sources
                 ),
             )
+            collision = attach_collision(model, nif)
         except (OSError, NifError, MeshError) as e:
             # Keep going, so one wrong name doesn't lose the others.
             print(f"error: {name}: {e}" if name not in str(e) else f"error: {e}")
@@ -1013,6 +1016,13 @@ def cmd_mesh_convert(args: argparse.Namespace) -> int:
         )
         for reason, n in sorted(flat.skipped.items()):
             print(f"  left out: {n} {reason} shapes")
+        if collision["none"]:
+            print(f"  collision: none ({collision['none']})")
+        else:
+            print(
+                f"  collision: {collision['triangles']} triangles "
+                f"({human_size(collision['bytes'])})"
+            )
         for note in sorted(set(flat.notes)):
             print(f"  note: {note}")
         for texture in missing:
@@ -1102,11 +1112,13 @@ def _pack_model_worker(name: str) -> dict:
                 _output_texture_path, vfs=_worker_vfs, missing=missing, sources=sources
             ),
         )
+        collision = attach_collision(model, nif)
     except (NifError, MeshError) as e:
         return {"name": name, "error": str(e)}
     return {
         "name": name,
         "gmd": write_gmd(model),
+        "collision": collision,
         "textures": model.textures,
         "sources": sources,
         "missing": missing,
@@ -1168,6 +1180,8 @@ def cmd_pack_build(args: argparse.Namespace) -> int:
     not_dds: dict[str, str] = {}
     errors: list[dict] = []
     empty = 0
+    collision_models = collision_triangles = collision_bytes = 0
+    no_collision: dict[str, int] = {}  # why -> models
     gmds: dict[str, bytes] = {}  # model pack name -> .gmd, added once textures are known
     cutouts: set[str] = set()  # textures that became 1-bit cut-outs
 
@@ -1188,6 +1202,14 @@ def cmd_pack_build(args: argparse.Namespace) -> int:
                 continue
             gmds[rel] = r["gmd"]
             model_list.append(rel)
+            col = r["collision"]
+            if col["none"]:
+                why = col["none"].split(" (")[0]
+                no_collision[why] = no_collision.get(why, 0) + 1
+            else:
+                collision_models += 1
+                collision_triangles += col["triangles"]
+                collision_bytes += col["bytes"]
             bounds[normalize(rel)] = cells.model_bounds(r["gmd"])
             for tex in r["missing"]:
                 missing.setdefault(tex, r["name"])
@@ -1293,6 +1315,11 @@ def cmd_pack_build(args: argparse.Namespace) -> int:
     print(
         f"  cut-outs: {tested} blended batches with 1-bit cut-out textures drawn as "
         "alpha-tested (with the solid ones, writing depth)"
+    )
+    print(
+        f"  collision: {collision_models} models, {collision_triangles} triangles, "
+        f"{human_size(collision_bytes)}; without: "
+        + (", ".join(f"{n} {why}" for why, n in sorted(no_collision.items())) or "none")
     )
     if missing:
         print(f"  textures named by models but missing from the game: {len(missing)}")

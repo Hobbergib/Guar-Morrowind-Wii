@@ -265,6 +265,7 @@ class PackCellsTest(unittest.TestCase):
             r"cells: 1 interiors and 1 exteriors, 3 placed objects and 0 lights, in \d+ s; 1 more",
         )
         self.assertIn("snowy: 1 exteriors in regions with snow or blizzards", self.out.getvalue())
+        self.assertRegex(self.out.getvalue(), r"collision: 1 models, \d+ triangles")
 
     def test_snowy_regions(self):
         records = [
