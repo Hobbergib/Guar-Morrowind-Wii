@@ -196,8 +196,8 @@ static bool ray_sphere(const f32 from[3], const f32 dir[3], const f32 center[3],
     return true;
 }
 
-bool cell_ray(const Cell *c, const f32 from[3], const f32 dir[3], f32 max, f32 *distance,
-              u32 *ref_out)
+bool cell_ray(const Cell *c, const f32 from[3], const f32 dir[3], f32 max, bool doors_only,
+              f32 *distance, u32 *ref_out)
 {
     /* Along the line a slice at a time (the tree is searched by a ball). */
     static PhysTri tris[256];
@@ -228,6 +228,8 @@ bool cell_ray(const Cell *c, const f32 from[3], const f32 dir[3], f32 max, f32 *
         }
         for (u32 r = gm->first_ref; r < gm->first_ref + gm->ref_count; r++) {
             if (c->ref_hidden[r] || (c->ref_ids[r].flags & GCL_REF_NO_COLLISION))
+                continue;
+            if (doors_only && !cell_door(c, r))
                 continue;
             const GclRef *ref = &c->refs[r];
             const f32(*m)[4] = ref->matrix;

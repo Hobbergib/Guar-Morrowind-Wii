@@ -181,12 +181,13 @@ const GclDoor *cell_door(const Cell *cell, u32 ref);
 /* A string in the cell's file (a door's names). */
 const char *cell_string(const Cell *cell, u32 offset);
 
-/* The nearest of the cell's placed objects whose collision the line from
- * from along dir (a unit vector) hits within max units: its index in *ref
- * and how far in *distance. False if none. A door whose model has no
- * collision counts where the line enters its sphere. scene/cellcollide.c. */
-bool cell_ray(const Cell *cell, const f32 from[3], const f32 dir[3], f32 max, f32 *distance,
-              u32 *ref);
+/* The nearest of the cell's placed objects (or of its doors only) whose
+ * collision the line from from along dir (a unit vector) hits within max
+ * units: its index in *ref and how far in *distance. False if none. A door
+ * whose model has no collision counts where the line enters its sphere.
+ * scene/cellcollide.c. */
+bool cell_ray(const Cell *cell, const f32 from[3], const f32 dir[3], f32 max, bool doors_only,
+              f32 *distance, u32 *ref);
 
 /* For finding why something can't be faced: logs each of the cell's
  * placed objects whose sphere the line crosses within max, with its model,

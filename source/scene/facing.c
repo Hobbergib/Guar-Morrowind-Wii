@@ -5,6 +5,8 @@
 #include "scene/terrain.h"
 
 #define LAND_TRIS 512
+/* A door this far behind what the line hits first still counts as faced. */
+#define DOOR_RECESS 32.0f
 
 static PhysTri s_land[LAND_TRIS];
 
@@ -31,28 +33,41 @@ static f32 land_distance(const CellSlot *s, const f32 eye[3], const f32 dir[3], 
 bool facing_find(const guVector *eye, const guVector *dir, f32 max, Faced *out)
 {
     f32 from[3] = { eye->x, eye->y, eye->z }, along[3] = { dir->x, dir->y, dir->z };
-    f32 best = max;
-    bool found = false;
+    /* The nearest thing the line hits (land or object), and the nearest door. */
+    f32 block = max, door = max;
+    Faced nearest = { 0 }, nearest_door = { 0 };
+    bool any = false, any_door = false;
     for (int i = 0; i < cellslots_count(); i++) {
         CellSlot *s = cellslots_slot(i);
         if (s->state != SLOT_SHOWN)
             continue;
         if (s->terrain_ok) {
-            f32 land = land_distance(s, from, along, best);
-            if (land < best) {
-                best = land;
-                found = false; /* the land is in the way */
+            f32 land = land_distance(s, from, along, block);
+            if (land < block) {
+                block = land;
+                any = false; /* the land is in the way */
             }
         }
         f32 d;
         u32 ref;
-        if (s->cell_ok && cell_ray(&s->cell, from, along, best, &d, &ref)) {
-            best = d;
-            out->slot = s;
-            out->ref = ref;
-            out->distance = d;
-            found = true;
+        if (s->cell_ok && cell_ray(&s->cell, from, along, block, false, &d, &ref)) {
+            block = d;
+            nearest = (Faced){ s, ref, d };
+            any = true;
+        }
+        if (s->cell_ok && cell_ray(&s->cell, from, along, door, true, &d, &ref)) {
+            door = d;
+            nearest_door = (Faced){ s, ref, d };
+            any_door = true;
         }
     }
-    return found;
+    /* A door set back in its frame: the frame's collision often spans the
+     * doorway in front of it, where OpenMW's rendered frame has a hole. */
+    if (any_door && door <= block + DOOR_RECESS) {
+        *out = nearest_door;
+        return true;
+    }
+    if (any)
+        *out = nearest;
+    return any;
 }
