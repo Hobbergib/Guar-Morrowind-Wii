@@ -284,7 +284,10 @@ def interior_position(world, name: str, kinds: dict[str, str]):
     doors are sorted by object ID, then by where they lead; for the first
     whose destination cell has a door leading back into this one, that
     door's destination (any door into this cell, not just the one that
-    pairs with it). Failing that, the cell's first static. Returns
+    pairs with it). Failing that, the cell's first static. Unlike OpenMW,
+    the hidden markers are left out: the prison marker is a door record,
+    and leads the player to where the jailed are put (in the Census office,
+    outside the rooms), which no real door does. Returns
     ((x, y, z), z rotation, how it was found), or None."""
     want = ("CELL", "int", name.lower())
     cell = world.cells.get(want)
@@ -295,7 +298,7 @@ def interior_position(world, name: str, kinds: dict[str, str]):
     for ref in live:
         obj = _ref_object(ref)
         dest = _door_destination(ref) if kinds.get(obj) == "DOOR" else None
-        if dest is not None:
+        if dest is not None and obj not in HIDDEN_MARKERS:
             doors.append((obj, tuple(str(k) for k in dest[0]), dest[0]))
     doors.sort(key=lambda d: (d[0], d[1]))
     for obj, _label, source_key in doors:
@@ -306,6 +309,8 @@ def interior_position(world, name: str, kinds: dict[str, str]):
             if any(s.tag == "DELE" for s in ref.subrecords):
                 continue
             back = _ref_object(ref)
+            if back in HIDDEN_MARKERS:
+                continue  # the prison marker is a "door": where the jailed are put
             dest = _door_destination(ref) if kinds.get(back) == "DOOR" else None
             if dest is not None and dest[0] == want:
                 where = (

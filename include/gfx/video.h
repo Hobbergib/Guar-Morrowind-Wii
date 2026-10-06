@@ -41,6 +41,11 @@ void video_set_in_world(bool in_world);
 int video_refreshes_per_frame(void);
 f32 video_frame_seconds(void);
 
+/* How long the last frame really took, in whole refreshes (at least the
+ * planned ones, at most 6: 0.1 s): a frame that missed its refresh counts
+ * twice. For moving the world on, as OpenMW steps by the real frame time. */
+f32 video_elapsed_seconds(void);
+
 /* The fail-safe (video.fallback_30, core/framepace.h): at 60 fps in the
  * world, frames that keep taking longer than a refresh switch to an even
  * 30 until there's room again. Main loop, once a frame, with the last

@@ -153,6 +153,7 @@ static void cmd_coe(int argc, char **argv);
 static void cmd_cells(int argc, char **argv);
 static void cmd_tcl(int argc, char **argv);
 static void cmd_below(int argc, char **argv);
+static void cmd_face(int argc, char **argv);
 static void forward_vector(guVector *forward, f32 yaw, f32 pitch);
 
 static void go_interior(const char *pack_name, const char *label)
@@ -219,6 +220,8 @@ void cellview_init(void)
     console_add_command("tcl", "tcl               collision off (fly) or on (walk)", cmd_tcl);
     console_add_command("below", "below             log what collides under you (holes)",
                         cmd_below);
+    console_add_command("face", "face              log what the view's middle passes (doors)",
+                        cmd_face);
 
     s_has_cells = pack_is_open() && pack_find(CELLS_LIST) != NULL;
     if (!s_has_cells) {
@@ -732,6 +735,32 @@ static void cmd_below(int argc, char **argv)
                    at.z);
 }
 
+/* Logs everything the line from the eye through the middle of the view
+ * passes within 400 units, for finding why a door can't be used. */
+static void cmd_face(int argc, char **argv)
+{
+    (void)argc;
+    (void)argv;
+    guVector forward;
+    forward_vector(&forward, s_yaw, s_pitch);
+    f32 from[3] = { s_eye.x, s_eye.y, s_eye.z }, dir[3] = { forward.x, forward.y, forward.z };
+    log_info("face", "from %.0f %.0f %.0f toward %.2f %.2f %.2f (reach %.0f):", s_eye.x, s_eye.y,
+             s_eye.z, forward.x, forward.y, forward.z, FACING_REACH);
+    int found = 0;
+    for (int i = 0; i < cellslots_count(); i++) {
+        CellSlot *s = cellslots_slot(i);
+        if (s->state == SLOT_SHOWN && s->cell_ok)
+            found += cell_log_ray(&s->cell, from, dir, 400.0f);
+    }
+    Faced f;
+    if (facing_find(&s_eye, &forward, FACING_REACH, &f))
+        log_info("face", "faced: object %u at %.0f%s", (unsigned)f.ref, f.distance,
+                 cell_door(&f.slot->cell, f.ref) ? " (a door)" : "");
+    else
+        log_info("face", "faced: nothing within reach (or the land is nearer)");
+    console_printf("%d objects along the view: listed in the log", found);
+}
+
 /* Eases toward the short view distance while the 3x3 is heavy or a snowy
  * cell is in it (a coast next to Solstheim's snow counts too), or switches
  * at once while the camera waits to be placed (after coe). */
@@ -796,7 +825,7 @@ static void track_velocity(f32 dt)
 
 void cellview_update(void)
 {
-    track_velocity(video_frame_seconds());
+    track_velocity(video_elapsed_seconds());
     cellslots_update();
     for (int i = 0; i < cellslots_count(); i++) {
         CellSlot *s = cellslots_slot(i);
@@ -809,7 +838,7 @@ void cellview_update(void)
         stream_exteriors();
     if (s_place_camera)
         place_camera();
-    f32 dt = video_frame_seconds();
+    f32 dt = video_elapsed_seconds();
     s_message_time = fmaxf(0.0f, s_message_time - dt);
     doors_update(dt, s_walking);
     s_facing_door = false;

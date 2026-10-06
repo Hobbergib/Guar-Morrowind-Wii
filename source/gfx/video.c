@@ -29,6 +29,10 @@ static int s_world_fps = 60;
 /* The fail-safe: 60 fps that keeps missing drops to 30 (core/framepace.h). */
 static bool s_fallback = true;
 static FramePace s_pace;
+static f32 s_last_frame_ms; /* the last frame's length (video_pace) */
+/* A frame longer than this (a load's hitch) counts as this long, so nothing
+ * jumps far in one step. */
+#define ELAPSED_MAX_REFRESHES 6
 /* How wide the 640-pixel picture is on the TV, in the video interface's
  * pixels (720 a line). libogc's modes show it 640 wide, about 91% of the
  * TV's picture (704), so everything looked narrower than the projection
@@ -228,6 +232,7 @@ int video_refreshes_per_frame(void)
 
 void video_pace(f32 busy_ms, f32 frame_ms)
 {
+    s_last_frame_ms = frame_ms;
     /* Only for 60 (or 50) fps in the world; anything else starts afresh. */
     if (!s_in_world || !s_fallback || wanted_refreshes() != 1 || frame_ms <= 0.0f) {
         framepace_init(&s_pace);
@@ -253,6 +258,20 @@ bool video_fallen_back(void)
 f32 video_frame_seconds(void)
 {
     return (f32)video_refreshes_per_frame() / video_refresh_hz();
+}
+
+f32 video_elapsed_seconds(void)
+{
+    /* Whole refreshes: a frame is on screen for a number of them, and the
+     * timer's jitter shouldn't make movement jitter. */
+    f32 refresh_ms = 1000.0f / video_refresh_hz();
+    int shown = (int)(s_last_frame_ms / refresh_ms + 0.5f);
+    int least = video_refreshes_per_frame();
+    if (shown < least)
+        shown = least;
+    if (shown > ELAPSED_MAX_REFRESHES)
+        shown = ELAPSED_MAX_REFRESHES;
+    return (f32)shown / video_refresh_hz();
 }
 
 void video_set_gpu_done_hook(void (*hook)(void))
