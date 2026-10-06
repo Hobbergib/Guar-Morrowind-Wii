@@ -311,7 +311,7 @@ A short, current snapshot: what's done, what's been measured, where the code dif
 ---
 
 - **Settled: placed outside the Census office's rooms.** The PrisonMarker was taken for the door in (see Deviations); the bd2b746 run started inside. (2) from the e819c82 run, the hole in the carpet, wasn't seen again in the e59fa27 run, which didn't say; if it comes back, `below` over the spot.
-- **Settled (to confirm): the lighthouse's door couldn't be used.** Its frame's collision spans the doorway 11 units in front of the door; doors now count up to 32 units behind what's in front (see Deviations).
+- **Settled: the lighthouse's door couldn't be used.** Its frame's collision spans the doorway 10–11 units in front of the door; doors now count up to 32 units behind what's in front (see Deviations). Confirmed on the Wii with build 72d512a.
 
 ## Hardware on hand
 
@@ -321,6 +321,6 @@ PAL Wii, GameCube controller, Wii Remote, an off-brand Wii Remote with MotionPlu
 
 ## Testing requests
 
-1. The lighthouse's door (`coe -2 -9`): does it work now? Any other door that doesn't: `face` while looking at it, and send the log.
+1. Any door that doesn't work: `face` while looking at it, and send the log.
 2. A door seen through a wall: if the door prompt ever shows while a wall is between you and the door, say where.
 3. `make wiicheck`, then `make run`.
