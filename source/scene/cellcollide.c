@@ -175,6 +175,27 @@ int cell_log_below(const Cell *c, f32 x, f32 y, f32 z)
     return found;
 }
 
+/* Where the line from along dir enters the sphere (0 if it starts inside),
+ * if it does. */
+static bool ray_sphere(const f32 from[3], const f32 dir[3], const f32 center[3], f32 radius,
+                       f32 *distance)
+{
+    f32 to[3], along = 0.0f, d2 = 0.0f;
+    for (int k = 0; k < 3; k++) {
+        to[k] = center[k] - from[k];
+        along += to[k] * dir[k];
+        d2 += to[k] * to[k];
+    }
+    f32 miss2 = d2 - along * along;
+    if (miss2 > radius * radius)
+        return false;
+    f32 enter = along - sqrtf(radius * radius - miss2);
+    if (enter + 2.0f * sqrtf(radius * radius - miss2) < 0.0f)
+        return false; /* behind */
+    *distance = fmaxf(enter, 0.0f);
+    return true;
+}
+
 bool cell_ray(const Cell *c, const f32 from[3], const f32 dir[3], f32 max, f32 *distance,
               u32 *ref_out)
 {
@@ -189,9 +210,22 @@ bool cell_ray(const Cell *c, const f32 from[3], const f32 dir[3], f32 max, f32 *
     for (int i = 0; i < c->model_count; i++) {
         const Model *model = assets_model(c->model_ids[i]);
         ModelCollision mc;
-        if (!model || !model_collision(model, &mc))
+        if (!model)
             continue;
         const GclModel *gm = &c->model_table[i];
+        if (!model_collision(model, &mc)) {
+            /* A door without collision: faced by its sphere. */
+            for (u32 r = gm->first_ref; r < gm->first_ref + gm->ref_count && c->door_count; r++) {
+                f32 d;
+                if (!c->ref_hidden[r] && cell_door(c, r) &&
+                    ray_sphere(from, dir, c->refs[r].center, c->refs[r].radius, &d) && d < best) {
+                    best = d;
+                    *ref_out = r;
+                    hit = true;
+                }
+            }
+            continue;
+        }
         for (u32 r = gm->first_ref; r < gm->first_ref + gm->ref_count; r++) {
             if (c->ref_hidden[r] || (c->ref_ids[r].flags & GCL_REF_NO_COLLISION))
                 continue;
@@ -250,4 +284,60 @@ int cell_ref_collision(const Cell *c, u32 r, const f32 center[3], f32 radius, co
         return collect_ref(&c->refs[r], &mc, center, radius, origin, out, max);
     }
     return 0;
+}
+
+int cell_log_ray(const Cell *c, const f32 from[3], const f32 dir[3], f32 max)
+{
+    static PhysTri tris[256];
+    const f32 slice = 32.0f;
+    if (!c->header)
+        return 0;
+    int found = 0;
+    V3 ray = { dir[0], dir[1], dir[2] };
+    for (int i = 0; i < c->model_count; i++) {
+        const GclModel *gm = &c->model_table[i];
+        const char *name = (const char *)c->file + gm->name_offset;
+        const Model *model = assets_model(c->model_ids[i]);
+        ModelCollision mc;
+        bool solid = model && model_collision(model, &mc);
+        for (u32 r = gm->first_ref; r < gm->first_ref + gm->ref_count; r++) {
+            const GclRef *ref = &c->refs[r];
+            f32 enter;
+            if (c->ref_hidden[r] || !ray_sphere(from, dir, ref->center, ref->radius, &enter) ||
+                enter > max)
+                continue;
+            const GclDoor *door = cell_door(c, r);
+            const char *what = !door                             ? ""
+                               : (door->flags & GCL_DOOR_SWINGS) ? ", a door that swings"
+                               : (door->flags & GCL_DOOR_LOCKED) ? ", a locked door"
+                                                                 : ", a door";
+            f32 best = max;
+            bool hit = false;
+            if (solid && !(c->ref_ids[r].flags & GCL_REF_NO_COLLISION)) {
+                for (f32 at = 0.0f; at < max; at += slice) {
+                    f32 center[3];
+                    for (int k = 0; k < 3; k++)
+                        center[k] = from[k] + dir[k] * (at + slice * 0.5f);
+                    int n = collect_ref(ref, &mc, center, slice * 0.5f + 1.0f, from, tris, 256);
+                    for (int t = 0; t < n; t++) {
+                        f32 d;
+                        if (ray_hits_triangle(ray, &tris[t], &d) && d < best) {
+                            best = d;
+                            hit = true;
+                        }
+                    }
+                }
+            }
+            if (hit)
+                log_info("face", "  %s (object %u%s): hit at %.0f", name, (unsigned)r, what, best);
+            else
+                log_info("face", "  %s (object %u%s): its sphere from %.0f, %s", name, (unsigned)r,
+                         what, enter,
+                         !solid                                         ? "no collision"
+                         : (c->ref_ids[r].flags & GCL_REF_NO_COLLISION) ? "an item: no collision"
+                                                                        : "its triangles missed");
+            found++;
+        }
+    }
+    return found;
 }

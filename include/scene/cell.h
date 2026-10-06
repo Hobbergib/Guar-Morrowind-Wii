@@ -183,9 +183,16 @@ const char *cell_string(const Cell *cell, u32 offset);
 
 /* The nearest of the cell's placed objects whose collision the line from
  * from along dir (a unit vector) hits within max units: its index in *ref
- * and how far in *distance. False if none. scene/cellcollide.c. */
+ * and how far in *distance. False if none. A door whose model has no
+ * collision counts where the line enters its sphere. scene/cellcollide.c. */
 bool cell_ray(const Cell *cell, const f32 from[3], const f32 dir[3], f32 max, f32 *distance,
               u32 *ref);
+
+/* For finding why something can't be faced: logs each of the cell's
+ * placed objects whose sphere the line crosses within max, with its model,
+ * whether it's a door, and where the line hits its collision (or why not).
+ * Returns how many. scene/cellcollide.c. */
+int cell_log_ray(const Cell *cell, const f32 from[3], const f32 dir[3], f32 max);
 
 /* The cell's placed objects' collision triangles inside the box lo..hi
  * (world units), relative to origin, for walking (physics/sweep.h): at most

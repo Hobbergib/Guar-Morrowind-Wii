@@ -438,7 +438,10 @@ def cmd_data_start(args: argparse.Namespace) -> int:
         for obj, (key, pos, _yaw) in door_rows(cell):
             if key == want:
                 label, _command = _cell_label(cell)
-                print(f"  {obj} in {label} -> {pos[0]:.0f} {pos[1]:.0f} {pos[2]:.0f}")
+                hidden = (
+                    " (a hidden marker: not used)" if obj.lower() in cells.HIDDEN_MARKERS else ""
+                )
+                print(f"  {obj} in {label} -> {pos[0]:.0f} {pos[1]:.0f} {pos[2]:.0f}{hidden}")
     return 0
 
 

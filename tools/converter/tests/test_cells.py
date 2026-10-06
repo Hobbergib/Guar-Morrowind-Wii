@@ -279,6 +279,28 @@ class InteriorPositionTest(unittest.TestCase):
         self.assertEqual((pos, yaw), ((7.0, 8.0, 9.0), 1.5))
         self.assertIn("hall_door in hall", how)
 
+    def test_hidden_markers_are_not_doors(self):
+        world = self.world(
+            named("DOOR", "prisonmarker"),
+            named("DOOR", "a_door"),
+            named("DOOR", "in_door"),
+            interior_with_light(
+                "Office",
+                0,
+                0,
+                placed(1, "a_door", door_to=(None, (-16000.0, -70000.0, 0.0), 0.0)),
+            ),
+            exterior(
+                -2,
+                -9,
+                placed(2, "prisonmarker", door_to=("Office", (9.0, 9.0, 9.0), 0.0)),
+                placed(3, "in_door", door_to=("Office", (1.0, 2.0, 3.0), 0.5)),
+            ),
+        )
+        pos, _yaw, how = cells.interior_position(world, "office", cells.object_kinds(world))
+        self.assertEqual(pos, (1.0, 2.0, 3.0))  # the real door, not the marker before it
+        self.assertIn("in_door", how)
+
     def test_first_static_without_doors(self):
         world = self.world(
             named("STAT", "wall", sub("MODL", zstring("w.nif"))),
