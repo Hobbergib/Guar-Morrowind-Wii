@@ -54,6 +54,7 @@
 #include "input/input.h"
 #include "input/keyboard.h"
 #include "scene/assets.h"
+#include "scene/autotest.h"
 #include "scene/cellview.h"
 #include "scene/model.h"
 #include "scene/modelviewer.h"
@@ -359,6 +360,7 @@ int main(int argc, char **argv)
     console_add_command("gxreset", "gxreset           set the GPU's start-up state again",
                         cmd_gxreset);
     settingsfile_load(); /* after every module has registered its settings */
+    autotest_init();
     log_flush();
     frametime_init(video_refresh_hz());
 
@@ -382,6 +384,7 @@ int main(int argc, char **argv)
         frametime_begin();
         arena_reset(&frame_arena);
         input_update();
+        autotest_frame(); /* a scripted run stands in for the controller */
         keyboard_update();
         music_update();
         log_drain();       /* what other threads logged */
@@ -389,7 +392,7 @@ int main(int argc, char **argv)
         wireframe_begin_frame();
         debugoverlay_update();
 
-        if (input_pressed(ACTION_SYSTEM_EXIT))
+        if (input_pressed(ACTION_SYSTEM_EXIT) || autotest_finished())
             break;
         if (input_pressed(ACTION_MENU))
             page = next_page(page);

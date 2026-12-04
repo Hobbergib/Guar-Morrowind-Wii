@@ -1,0 +1,45 @@
+/*
+ * autotest.h - scripted test runs: when the data folder holds autotest.txt
+ * (guar/autotest.txt on the SD card or USB drive), it's run line by line,
+ * standing in for the controller, and each "expect" line logs whether it
+ * held. Made for Dolphin (tools/autotest.py runs one there and reads the
+ * log), so changes can be checked without the Wii; the same file works on
+ * the Wii. Delete the file to play normally.
+ *
+ * One command a line ("#" starts a comment):
+ *   run <console command>        e.g. run coe -2 -9
+ *   wait <frames>                let frames pass
+ *   wait loaded                  until the cell has loaded and the player stands
+ *   view <yaw> <pitch>           look this way (degrees; yaw 0 is north, clockwise)
+ *   stick <forward> <side> <frames>  hold the stick (-1 to 1) for frames
+ *   press activate|jump          press the button for one frame
+ *   expect standing              the player is on the ground
+ *   expect airborne              the player is in the air (jumping, falling)
+ *   expect cell <text>           the cell's name contains text
+ *   expect facing <text>         the door faced is named, or leads to, text
+ *   expect facing nothing        no door is faced
+ *   expect message <text>        the message on screen contains text
+ *   expect near <x> <y> <z> <within>  the feet are that close to there
+ *   expect changes <n>           the world state holds n changed objects
+ *   log <text>                   a line in the log, to find a place in it
+ *   exit                         end the run (it ends after the last line too)
+ * The log gets "autotest: ok ..." or "autotest: FAILED ...", and at the end
+ * "autotest: done: N passed, M failed".
+ *
+ * Memory: the script, at most 8 KB, .bss.
+ */
+#ifndef GUAR_SCENE_AUTOTEST_H
+#define GUAR_SCENE_AUTOTEST_H
+
+#include <stdbool.h>
+
+/* Reads autotest.txt, if there is one. Call after the settings load. */
+void autotest_init(void);
+
+/* Runs the script on: once a frame, right after input_update(). */
+void autotest_frame(void);
+
+/* Whether the run has ended (the main loop then exits). */
+bool autotest_finished(void);
+
+#endif

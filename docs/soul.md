@@ -148,7 +148,7 @@ Scope cuts to reach for if needed: main quest only, no spellmaking or enchanting
 - Host: CachyOS (Arch-based), pacman, bash as the default shell.
 - Toolchain: devkitPro `wii-dev` (devkitPPC + libogc), installed through devkitPro's pacman repository.
 - Build: `make`, `make dolphin`, `make run` (wiiload, needs `WIILOAD=tcp:<wii-ip>`), `make package` (SD-ready `dist/apps/<name>/`).
-- Dolphin is the main dev environment (fast iteration, debugger). Real hardware reveals what Dolphin hides, especially memory and timing, so test on the console regularly.
+- Dolphin is the main dev environment (fast iteration, debugger), and the scripted runs (`make autotest`) run in it without a screen. Real hardware reveals what Dolphin hides, especially memory and timing, so test on the console at milestones, in batches.
 
 ## Working agreements for AI assistance
 
@@ -159,5 +159,6 @@ Scope cuts to reach for if needed: main quest only, no spellmaking or enchanting
 - **Keep modules small and focused.** Work with relevant headers and files in context, not the whole codebase.
 - **Budget memory explicitly.** Any new system should say which arena or pool it lives in. No streamed allocations on the general heap.
 - **Prefer offline work.** If something can move into the converter, it should.
+- **Test automatically first; batch the Wii tests.** Check work with the PC tests (`make test`) and scripted runs of the game in Dolphin (`make autotest`: tests/game/), adding a test or a script for each fix and feature, so the maintainer isn't pulling the SD card out every few minutes. Ask for hardware testing once there's significant progress, as one batch, and for what only the Wii can tell: speed, memory, and how it feels to play. (The maintainer's request.)
 - **Put testing and verification requests in one consolidated list at the end of a response**, not scattered through it.
 - Be honest about difficulty and scope. This is a long project; realistic estimates beat encouraging ones.

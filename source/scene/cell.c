@@ -69,11 +69,17 @@ bool cell_load(Cell *c, const char *pack_name, Arena *arena)
         u32 count = 0;
         if (in_file(c, h->doors_offset, 8) && !(h->doors_offset & 3))
             count = *(const u32 *)(c->file + h->doors_offset);
-        if (!count || count > c->file_size / (u32)sizeof(GclDoor) ||
+        if (!count || count >= 0xFFFF || count > c->file_size / (u32)sizeof(GclDoor) ||
             !in_file(c, h->doors_offset + 8, count * (u32)sizeof(GclDoor))) {
             c->header = NULL;
             return fail(pack_name, "damaged (the doors' table is outside the file)");
         }
+        c->ref_door = arena_alloc(arena, sizeof(u16) * (c->ref_count + 1), 4);
+        if (!c->ref_door) {
+            c->header = NULL;
+            return fail(pack_name, "no room in the arena for its tables");
+        }
+        memset(c->ref_door, 0, sizeof(u16) * c->ref_count);
         c->doors = (const GclDoor *)(c->file + h->doors_offset + 8);
         c->door_count = count;
         for (u32 i = 0; i < count; i++) {
@@ -83,6 +89,7 @@ bool cell_load(Cell *c, const char *pack_name, Arena *arena)
                 c->header = NULL;
                 return fail(pack_name, "damaged (a door's entry)");
             }
+            c->ref_door[d->ref] = (u16)(i + 1);
         }
     }
 
@@ -115,10 +122,9 @@ const char *cell_string(const Cell *c, u32 offset)
 
 const GclDoor *cell_door(const Cell *c, u32 ref)
 {
-    for (u32 i = 0; i < c->door_count; i++)
-        if (c->doors[i].ref == ref)
-            return &c->doors[i];
-    return NULL;
+    if (!c->ref_door || ref >= c->ref_count || !c->ref_door[ref])
+        return NULL;
+    return &c->doors[c->ref_door[ref] - 1];
 }
 
 bool cell_assets_complete(const Cell *c)

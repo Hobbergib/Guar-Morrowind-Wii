@@ -1,0 +1,28 @@
+# Walking on flat land (tests/game/make_world.py's game), with OpenMW's
+# numbers for a fresh character: running 252 units a second, strafing
+# three quarters of that, a jump about 0.9 s long.
+
+run coe -2 -9
+wait loaded
+expect near -12288 -69632 0 3
+
+log a second running south (away from the door): 252 units
+view 180 0
+stick 1 0 60
+wait 5
+expect standing
+expect near -12288 -69884 0 15
+
+log a second strafing (stick right, facing south: west): 189 units
+stick 0 1 60
+wait 5
+expect near -12477 -69884 0 15
+
+log a jump straight up
+press jump
+wait 20
+expect airborne
+wait 60
+expect standing
+expect near -12477 -69884 0 3
+exit

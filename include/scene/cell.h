@@ -52,6 +52,7 @@ typedef struct Cell {
     u32 light_count;
     const GclDoor *doors; /* the doors that lead somewhere, in the cell's file */
     u32 door_count;
+    u16 *ref_door;          /* per ref: its door's index + 1, or 0; NULL without doors */
     GXLightObj *light_objs; /* rebuilt each frame in view space */
     u32 checksum;           /* of the file, when it loaded (cell_intact) */
     f32 max_radius;         /* the biggest placed object's bounding sphere */
@@ -163,10 +164,10 @@ void cell_ref_placement(const Cell *cell, u32 index, WorldPlacement *out);
 /* Where the cell file placed the object, whatever the world state says. */
 void cell_ref_file_placement(const Cell *cell, u32 index, WorldPlacement *out);
 
-/* One placed object's collision triangles within radius of center (world
+/* One placed object's collision triangles inside the box lo..hi (world
  * units), relative to origin, as it's placed now: at most max into out.
  * scene/cellcollide.c. */
-int cell_ref_collision(const Cell *cell, u32 index, const f32 center[3], f32 radius,
+int cell_ref_collision(const Cell *cell, u32 index, const f32 lo[3], const f32 hi[3],
                        const f32 origin[3], PhysTri *out, int max);
 
 /* The nearest shown object whose bounding sphere the line from eye along
@@ -181,18 +182,28 @@ const GclDoor *cell_door(const Cell *cell, u32 ref);
 /* A string in the cell's file (a door's names). */
 const char *cell_string(const Cell *cell, u32 offset);
 
-/* The nearest of the cell's placed objects (or of its doors only) whose
- * collision the line from from along dir (a unit vector) hits within max
- * units: its index in *ref and how far in *distance. False if none. A door
- * whose model has no collision counts where the line enters its sphere.
- * scene/cellcollide.c. */
-bool cell_ray(const Cell *cell, const f32 from[3], const f32 dir[3], f32 max, bool doors_only,
-              f32 *distance, u32 *ref);
+/* What a line meets in a cell (cell_ray). */
+typedef struct CellRayHits {
+    bool hit; /* the nearest placed object */
+    u32 ref;
+    f32 distance;
+    bool door_hit; /* the nearest door, which may be behind the nearest object */
+    u32 door_ref;
+    f32 door_distance;
+} CellRayHits;
+
+/* The nearest of the cell's placed objects whose collision the line from
+ * from along dir (a unit vector) meets within max units, and the nearest
+ * door, in one pass. A door whose model has no collision counts where the
+ * line goes into its sphere (ray_hits_sphere). Memory: 256 triangles at a
+ * time, .bss (9 KB). scene/cellcollide.c. */
+void cell_ray(const Cell *cell, const f32 from[3], const f32 dir[3], f32 max, CellRayHits *out);
 
 /* For finding why something can't be faced: logs each of the cell's
  * placed objects whose sphere the line crosses within max, with its model,
  * whether it's a door, and where the line hits its collision (or why not).
- * Returns how many. scene/cellcollide.c. */
+ * Returns how many. Memory: 256 triangles at a time, .bss (9 KB).
+ * scene/cellcollide.c. */
 int cell_log_ray(const Cell *cell, const f32 from[3], const f32 dir[3], f32 max);
 
 /* The cell's placed objects' collision triangles inside the box lo..hi
@@ -205,7 +216,8 @@ int cell_collect_collision(const Cell *cell, const f32 lo[3], const f32 hi[3], c
 
 /* For finding holes in the floor: logs each triangle of the cell's placed
  * objects' collision right under (x, y), from z + 16 down to 2048 below,
- * with its model and height. Returns how many. scene/cellcollide.c. */
+ * with its model and height. Returns how many. Memory: 256 triangles at a
+ * time, .bss (9 KB). scene/cellcollide.c. */
 int cell_log_below(const Cell *cell, f32 x, f32 y, f32 z);
 
 /* Draws the queued blended objects of every cell, farthest first (by their

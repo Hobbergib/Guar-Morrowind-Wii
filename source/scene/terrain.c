@@ -385,8 +385,11 @@ bool terrain_height(const Terrain *t, f32 x, f32 y, f32 *height)
     const s16 *h = heights(t);
     f32 h00 = h[iy * LAND_SIZE + ix], h10 = h[iy * LAND_SIZE + ix + 1];
     f32 h01 = h[(iy + 1) * LAND_SIZE + ix], h11 = h[(iy + 1) * LAND_SIZE + ix + 1];
-    f32 bottom = h00 + (h10 - h00) * ax, top = h01 + (h11 - h01) * ax;
-    *height = (bottom + (top - bottom) * ay) * HEIGHT_UNIT;
+    /* On the triangle the point is in: the quad splits along
+     * (ix, iy)-(ix + 1, iy + 1), as it's drawn and collided with. */
+    f32 on = ay > ax ? h00 + (h11 - h01) * ax + (h01 - h00) * ay
+                     : h00 + (h10 - h00) * ax + (h11 - h10) * ay;
+    *height = on * HEIGHT_UNIT;
     return true;
 }
 

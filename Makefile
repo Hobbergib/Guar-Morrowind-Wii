@@ -212,7 +212,20 @@ $(TOOLS)/.installed: tools/requirements-dev.txt
 	$(TOOLS)/bin/pip install --quiet --requirement tools/requirements-dev.txt
 	@touch $@
 
-.PHONY: doctor test format format-check sdlog wiicheck
+# Scripted runs of the game in Dolphin, no Wii needed (tools/autotest.py):
+# a made-up game (tests/game/make_world.py) and every script in tests/game/.
+# Needs Dolphin built headless: DOLPHIN_NOGUI=/path/to/dolphin-emu-nogui
+# (docs/testing.md, "Automated runs").
+AUTOTEST := build/autotest
+autotest: $(BUILD)
+	@rm -rf "$(AUTOTEST)/Data Files"
+	python3 tests/game/make_world.py "$(AUTOTEST)/Data Files"
+	@python3 tools/converter/guarconv.py pack build --data "$(AUTOTEST)/Data Files" \
+		--out $(AUTOTEST)/guar.pak > $(AUTOTEST)/pack.log 2>&1 || (cat $(AUTOTEST)/pack.log; exit 1)
+	python3 tools/autotest.py --pack $(AUTOTEST)/guar.pak --user $(AUTOTEST)/dolphin \
+		--dol $(OUTPUT).dol tests/game/*.txt
+
+.PHONY: doctor test format format-check sdlog wiicheck autotest
 doctor:
 	@sh tools/doctor.sh
 
@@ -264,10 +277,10 @@ sdlog:
 
 format: $(TOOLS)/.installed
 	$(CLANG_FORMAT) -i $(C_SOURCES)
-	$(RUFF) format tools
-	$(RUFF) check --fix tools
+	$(RUFF) format tools tests/game
+	$(RUFF) check --fix tools tests/game
 
 format-check: $(TOOLS)/.installed
 	$(CLANG_FORMAT) --dry-run -Werror $(C_SOURCES)
-	$(RUFF) format --check tools
-	$(RUFF) check tools
+	$(RUFF) format --check tools tests/game
+	$(RUFF) check tools tests/game
