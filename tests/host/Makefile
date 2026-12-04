@@ -5,7 +5,7 @@ CFLAGS  := -std=gnu11 -O1 -g -Wall -Wextra -Werror -iquote ../../include
 ROOT    := ../..
 OUT     := build
 
-TESTS   := test_swing test_pointer test_framepace test_console test_log test_pack test_ima test_checksum test_blockalloc test_worldstate test_mover test_movement test_headbob
+TESTS   := test_swing test_pointer test_framepace test_console test_log test_pack test_ima test_checksum test_blockalloc test_worldstate test_mover test_movement test_headbob test_coltree
 
 .PHONY: all clean
 all: $(addprefix $(OUT)/,$(TESTS))
@@ -70,3 +70,8 @@ $(OUT)/test_movement: test_movement.c $(ROOT)/source/physics/movement.c \
 $(OUT)/test_headbob: test_headbob.c $(ROOT)/source/scene/headbob.c $(ROOT)/include/scene/headbob.h
 	@mkdir -p $(OUT)
 	$(CC) $(CFLAGS) -o $@ test_headbob.c $(ROOT)/source/scene/headbob.c -lm
+
+$(OUT)/test_coltree: test_coltree.c $(ROOT)/source/physics/coltree.c \
+		$(ROOT)/include/physics/coltree.h $(ROOT)/include/physics/sweep.h
+	@mkdir -p $(OUT)
+	$(CC) $(CFLAGS) -o $@ test_coltree.c $(ROOT)/source/physics/coltree.c -lm

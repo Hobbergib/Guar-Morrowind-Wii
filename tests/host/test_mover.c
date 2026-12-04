@@ -74,12 +74,25 @@ static void test_ray(void)
 
     /* A box 10 each way against a wall 12 away, then 8 away. */
     PhysTri wall = { { p(12, -50, -50), p(12, 50, -50), p(12, 0, 50) } };
-    CHECK(!box_overlaps_triangle(p(10, 10, 10), &wall));
+    CHECK(box_triangle_depth(p(10, 10, 10), &wall) == 0.0f);
     PhysTri near_wall = { { p(8, -50, -50), p(8, 50, -50), p(8, 0, 50) } };
-    CHECK(box_overlaps_triangle(p(10, 10, 10), &near_wall));
+    CHECK(box_triangle_depth(p(10, 10, 10), &near_wall) > 0.0f);
     /* Diagonal, missing the box's corner: apart along the normal only. */
     PhysTri slant = { { p(30, 0, -50), p(0, 30, -50), p(15, 15, 50) } };
-    CHECK(!box_overlaps_triangle(p(10, 10, 10), &slant));
+    CHECK(box_triangle_depth(p(10, 10, 10), &slant) == 0.0f);
+
+    /* Depth: the wall 8 away is 2 deep (10 - 8); 6 away, 4. */
+    CHECK(fabsf(box_triangle_depth(p(10, 10, 10), &near_wall) - 2.0f) < 1e-4f);
+    PhysTri deeper = { { p(6, -50, -50), p(6, 50, -50), p(6, 0, 50) } };
+    CHECK(fabsf(box_triangle_depth(p(10, 10, 10), &deeper) - 4.0f) < 1e-4f);
+
+    /* Spheres: ahead, from outside; behind; beside; from inside. */
+    CHECK(ray_hits_sphere(p(0, 1, 0), p(0, 100, 0), 20, &d) && fabsf(d - 80.0f) < 1e-3f);
+    CHECK(!ray_hits_sphere(p(0, -1, 0), p(0, 100, 0), 20, &d));
+    CHECK(!ray_hits_sphere(p(1, 0, 0), p(0, 100, 0), 20, &d));
+    CHECK(ray_hits_sphere(p(0, 1, 0), p(0, 30, 0), 50, &d) && d == 0.0f); /* inside, at it */
+    CHECK(!ray_hits_sphere(p(0, -1, 0), p(0, 30, 0), 50, &d));            /* inside, looking away */
+    CHECK(!ray_hits_sphere(p(1, 0, 0), p(0, 30, 0), 50, &d)); /* inside, looking aside */
 }
 
 static void test_traced_down(void)

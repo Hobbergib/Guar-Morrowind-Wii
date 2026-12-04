@@ -9,66 +9,22 @@
 #include "scene/cell.h"
 #include "scene/gcl.h"
 
-#define TREE_DEPTH 64
-
-/* A point in the model's space to world space, relative to origin: the
- * translation less the origin first, so far from the world's origin the
- * small parts aren't rounded away. */
-static V3 place(const f32 (*m)[4], const f32 shift[3], f32 x, f32 y, f32 z)
+/* The triangles of one placed copy of a model inside the box lo..hi. */
+static int collect_ref(const GclRef *ref, const ModelCollision *mc, const f32 lo[3],
+                       const f32 hi[3], const f32 origin[3], PhysTri *out, int max)
 {
-    V3 v = {
-        m[0][0] * x + m[0][1] * y + m[0][2] * z + shift[0],
-        m[1][0] * x + m[1][1] * y + m[1][2] * z + shift[1],
-        m[2][0] * x + m[2][1] * y + m[2][2] * z + shift[2],
-    };
-    return v;
+    return coltree_collect(mc, ref->matrix, lo, hi, origin, out, max);
 }
 
-/* The triangles of one placed copy of a model near the box, by its tree:
- * the box, as a ball round it, goes into the model's 16-bit steps. */
-static int collect_ref(const GclRef *ref, const ModelCollision *mc, const f32 center[3], f32 radius,
-                       const f32 origin[3], PhysTri *out, int max)
+/* The box round the line from from along dir, between at and at + length. */
+static void segment_box(const f32 from[3], const f32 dir[3], f32 at, f32 length, f32 lo[3],
+                        f32 hi[3])
 {
-    const f32(*m)[4] = ref->matrix;
-    f32 s2 = m[0][0] * m[0][0] + m[1][0] * m[1][0] + m[2][0] * m[2][0];
-    if (s2 <= 0.0f)
-        return 0;
-    f32 s = sqrtf(s2);
-    f32 d[3] = { center[0] - m[0][3], center[1] - m[1][3], center[2] - m[2][3] };
-    f32 q[3], r = radius / (s * mc->scale);
     for (int k = 0; k < 3; k++) {
-        f32 local = (m[0][k] * d[0] + m[1][k] * d[1] + m[2][k] * d[2]) / s2;
-        q[k] = (local - mc->center[k]) / mc->scale;
+        f32 a = from[k] + dir[k] * at, b = from[k] + dir[k] * (at + length);
+        lo[k] = fminf(a, b) - 1.0f;
+        hi[k] = fmaxf(a, b) + 1.0f;
     }
-    f32 shift[3] = { m[0][3] - origin[0], m[1][3] - origin[1], m[2][3] - origin[2] };
-
-    int n = 0;
-    u16 stack[TREE_DEPTH];
-    int top = 0;
-    stack[top++] = 0;
-    while (top > 0 && n < max) {
-        const CollisionNode *node = &mc->nodes[stack[--top]];
-        if (q[0] + r < node->min[0] || q[0] - r > node->max[0] || q[1] + r < node->min[1] ||
-            q[1] - r > node->max[1] || q[2] + r < node->min[2] || q[2] - r > node->max[2])
-            continue;
-        if (node->count) {
-            for (u32 i = node->first; i < node->first + (u32)node->count && n < max; i++) {
-                PhysTri *t = &out[n++];
-                for (int k = 0; k < 3; k++) {
-                    const s16 *v = mc->vertices[mc->triangles[i][k]];
-                    t->v[k] =
-                        place(m, shift, mc->center[0] + mc->scale * v[0],
-                              mc->center[1] + mc->scale * v[1], mc->center[2] + mc->scale * v[2]);
-                }
-            }
-            continue;
-        }
-        if (top + 2 > TREE_DEPTH)
-            continue;                               /* deeper than the converter makes them */
-        stack[top++] = node->first;                 /* the second child */
-        stack[top++] = (u16)(node - mc->nodes + 1); /* the first, next */
-    }
-    return n;
 }
 
 int cell_collect_collision(const Cell *c, const f32 lo[3], const f32 hi[3], const f32 origin[3],
@@ -76,12 +32,6 @@ int cell_collect_collision(const Cell *c, const f32 lo[3], const f32 hi[3], cons
 {
     if (!c->header)
         return 0;
-    f32 center[3], radius2 = 0.0f;
-    for (int k = 0; k < 3; k++) {
-        center[k] = (lo[k] + hi[k]) * 0.5f;
-        radius2 += (hi[k] - lo[k]) * (hi[k] - lo[k]) * 0.25f;
-    }
-    f32 radius = sqrtf(radius2);
     int n = 0;
     for (int i = 0; i < c->model_count && n < max; i++) {
         const Model *model = assets_model(c->model_ids[i]);
@@ -108,7 +58,7 @@ int cell_collect_collision(const Cell *c, const f32 lo[3], const f32 hi[3], cons
             f32 reach = mc.sphere_radius * s;
             if (dist2 > reach * reach)
                 continue;
-            n += collect_ref(ref, &mc, center, radius, origin, out + n, max - n);
+            n += collect_ref(ref, &mc, lo, hi, origin, out + n, max - n);
         }
     }
     return n;
@@ -157,8 +107,9 @@ int cell_log_below(const Cell *c, f32 x, f32 y, f32 z)
                 continue;
             f32 last = -1e30f; /* a point on an edge two triangles share: once */
             for (f32 top = z + 16.0f; top > z - 2048.0f; top -= slice) {
-                f32 center[3] = { x, y, top - slice * 0.5f };
-                int n = collect_ref(&c->refs[r], &mc, center, slice, origin, tris, 256);
+                f32 lo[3] = { x - 1.0f, y - 1.0f, top - slice },
+                    hi[3] = { x + 1.0f, y + 1.0f, top };
+                int n = collect_ref(&c->refs[r], &mc, lo, hi, origin, tris, 256);
                 for (int t = 0; t < n; t++) {
                     f32 h, up;
                     if (!height_over(&tris[t], x, y, &h, &up) || h > top || h <= top - slice ||
@@ -175,8 +126,8 @@ int cell_log_below(const Cell *c, f32 x, f32 y, f32 z)
     return found;
 }
 
-/* Where the line from along dir enters the sphere (0 if it starts inside),
- * if it does. */
+/* For the face log: where the line from along dir enters the sphere (0 if
+ * it starts inside), if it does. */
 static bool ray_sphere(const f32 from[3], const f32 dir[3], const f32 center[3], f32 radius,
                        f32 *distance)
 {
@@ -196,16 +147,15 @@ static bool ray_sphere(const f32 from[3], const f32 dir[3], const f32 center[3],
     return true;
 }
 
-bool cell_ray(const Cell *c, const f32 from[3], const f32 dir[3], f32 max, bool doors_only,
-              f32 *distance, u32 *ref_out)
+void cell_ray(const Cell *c, const f32 from[3], const f32 dir[3], f32 max, CellRayHits *out)
 {
-    /* Along the line a slice at a time (the tree is searched by a ball). */
+    /* Along the line a slice at a time, each slice's box down the tree. */
     static PhysTri tris[256];
     const f32 slice = 32.0f;
+    out->hit = out->door_hit = false;
+    out->distance = out->door_distance = max;
     if (!c->header)
-        return false;
-    f32 best = max;
-    bool hit = false;
+        return;
     V3 ray = { dir[0], dir[1], dir[2] };
     for (int i = 0; i < c->model_count; i++) {
         const Model *model = assets_model(c->model_ids[i]);
@@ -215,13 +165,21 @@ bool cell_ray(const Cell *c, const f32 from[3], const f32 dir[3], f32 max, bool 
         const GclModel *gm = &c->model_table[i];
         if (!model_collision(model, &mc)) {
             /* A door without collision: faced by its sphere. */
-            for (u32 r = gm->first_ref; r < gm->first_ref + gm->ref_count && c->door_count; r++) {
+            for (u32 r = gm->first_ref; r < gm->first_ref + gm->ref_count && c->ref_door; r++) {
+                const GclRef *ref = &c->refs[r];
+                V3 to = { ref->center[0] - from[0], ref->center[1] - from[1],
+                          ref->center[2] - from[2] };
                 f32 d;
-                if (!c->ref_hidden[r] && cell_door(c, r) &&
-                    ray_sphere(from, dir, c->refs[r].center, c->refs[r].radius, &d) && d < best) {
-                    best = d;
-                    *ref_out = r;
-                    hit = true;
+                if (c->ref_hidden[r] || !cell_door(c, r) ||
+                    !ray_hits_sphere(ray, to, ref->radius, &d) || d >= out->door_distance)
+                    continue;
+                out->door_hit = true;
+                out->door_ref = r;
+                out->door_distance = d;
+                if (d < out->distance) {
+                    out->hit = true;
+                    out->ref = r;
+                    out->distance = d;
                 }
             }
             continue;
@@ -229,8 +187,10 @@ bool cell_ray(const Cell *c, const f32 from[3], const f32 dir[3], f32 max, bool 
         for (u32 r = gm->first_ref; r < gm->first_ref + gm->ref_count; r++) {
             if (c->ref_hidden[r] || (c->ref_ids[r].flags & GCL_REF_NO_COLLISION))
                 continue;
-            if (doors_only && !cell_door(c, r))
-                continue;
+            bool door = cell_door(c, r) != NULL;
+            /* Past the nearest hit only a door can still count (the nearest
+             * door, which may be set back behind something). */
+            f32 limit = door ? out->door_distance : out->distance;
             const GclRef *ref = &c->refs[r];
             const f32(*m)[4] = ref->matrix;
             f32 s = sqrtf(m[0][0] * m[0][0] + m[1][0] * m[1][0] + m[2][0] * m[2][0]);
@@ -240,7 +200,7 @@ bool cell_ray(const Cell *c, const f32 from[3], const f32 dir[3], f32 max, bool 
                 to[k] = m[k][0] * sc[0] + m[k][1] * sc[1] + m[k][2] * sc[2] + m[k][3] - from[k];
                 along += to[k] * dir[k];
             }
-            along = fmaxf(0.0f, fminf(along, best));
+            along = fmaxf(0.0f, fminf(along, limit));
             f32 miss2 = 0.0f;
             for (int k = 0; k < 3; k++) {
                 f32 off = to[k] - dir[k] * along;
@@ -249,28 +209,31 @@ bool cell_ray(const Cell *c, const f32 from[3], const f32 dir[3], f32 max, bool 
             f32 reach = mc.sphere_radius * s;
             if (miss2 > reach * reach)
                 continue;
-            for (f32 at = 0.0f; at < best; at += slice) {
-                f32 center[3];
-                for (int k = 0; k < 3; k++)
-                    center[k] = from[k] + dir[k] * (at + slice * 0.5f);
-                int n = collect_ref(ref, &mc, center, slice * 0.5f + 1.0f, from, tris, 256);
+            for (f32 at = 0.0f; at < limit; at += slice) {
+                f32 lo[3], hi[3];
+                segment_box(from, dir, at, slice, lo, hi);
+                int n = collect_ref(ref, &mc, lo, hi, from, tris, 256);
                 for (int t = 0; t < n; t++) {
                     f32 d;
-                    if (ray_hits_triangle(ray, &tris[t], &d) && d < best) {
-                        best = d;
-                        *ref_out = r;
-                        hit = true;
+                    if (!ray_hits_triangle(ray, &tris[t], &d))
+                        continue;
+                    if (d < out->distance) {
+                        out->hit = true;
+                        out->ref = r;
+                        out->distance = d;
+                    }
+                    if (door && d < out->door_distance) {
+                        out->door_hit = true;
+                        out->door_ref = r;
+                        out->door_distance = d;
                     }
                 }
             }
         }
     }
-    if (hit)
-        *distance = best;
-    return hit;
 }
 
-int cell_ref_collision(const Cell *c, u32 r, const f32 center[3], f32 radius, const f32 origin[3],
+int cell_ref_collision(const Cell *c, u32 r, const f32 lo[3], const f32 hi[3], const f32 origin[3],
                        PhysTri *out, int max)
 {
     if (!c->header || r >= c->ref_count)
@@ -283,7 +246,7 @@ int cell_ref_collision(const Cell *c, u32 r, const f32 center[3], f32 radius, co
         ModelCollision mc;
         if (!model || !model_collision(model, &mc))
             return 0;
-        return collect_ref(&c->refs[r], &mc, center, radius, origin, out, max);
+        return collect_ref(&c->refs[r], &mc, lo, hi, origin, out, max);
     }
     return 0;
 }
@@ -317,10 +280,9 @@ int cell_log_ray(const Cell *c, const f32 from[3], const f32 dir[3], f32 max)
             bool hit = false;
             if (solid && !(c->ref_ids[r].flags & GCL_REF_NO_COLLISION)) {
                 for (f32 at = 0.0f; at < max; at += slice) {
-                    f32 center[3];
-                    for (int k = 0; k < 3; k++)
-                        center[k] = from[k] + dir[k] * (at + slice * 0.5f);
-                    int n = collect_ref(ref, &mc, center, slice * 0.5f + 1.0f, from, tris, 256);
+                    f32 lo[3], hi[3];
+                    segment_box(from, dir, at, slice, lo, hi);
+                    int n = collect_ref(ref, &mc, lo, hi, from, tris, 256);
                     for (int t = 0; t < n; t++) {
                         f32 d;
                         if (ray_hits_triangle(ray, &tris[t], &d) && d < best) {

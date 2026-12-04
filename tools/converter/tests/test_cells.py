@@ -301,6 +301,24 @@ class InteriorPositionTest(unittest.TestCase):
         self.assertEqual(pos, (1.0, 2.0, 3.0))  # the real door, not the marker before it
         self.assertIn("in_door", how)
 
+    def test_other_records_with_a_doors_id(self):
+        world = self.world(
+            named("DOOR", "office_door"),
+            named("SPEL", "office_door"),  # a spell with the door's ID, after it
+            named("DOOR", "in_door"),
+            interior_with_light(
+                "Office",
+                0,
+                0,
+                placed(1, "office_door", door_to=(None, (-16000.0, -70000.0, 0.0), 0.0)),
+            ),
+            exterior(-2, -9, placed(2, "in_door", door_to=("Office", (1.0, 2.0, 3.0), 0.5))),
+        )
+        kinds = cells.object_kinds(world)
+        self.assertEqual(kinds["office_door"], "DOOR")
+        pos, _yaw, _how = cells.interior_position(world, "office", kinds)
+        self.assertEqual(pos, (1.0, 2.0, 3.0))
+
     def test_first_static_without_doors(self):
         world = self.world(
             named("STAT", "wall", sub("MODL", zstring("w.nif"))),

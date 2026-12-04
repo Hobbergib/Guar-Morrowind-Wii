@@ -33,7 +33,7 @@ static f32 land_distance(const CellSlot *s, const f32 eye[3], const f32 dir[3], 
 bool facing_find(const guVector *eye, const guVector *dir, f32 max, Faced *out)
 {
     f32 from[3] = { eye->x, eye->y, eye->z }, along[3] = { dir->x, dir->y, dir->z };
-    /* The nearest thing the line hits (land or object), and the nearest door. */
+    /* The nearest thing the line meets (land or object), and the nearest door. */
     f32 block = max, door = max;
     Faced nearest = { 0 }, nearest_door = { 0 };
     bool any = false, any_door = false;
@@ -48,16 +48,18 @@ bool facing_find(const guVector *eye, const guVector *dir, f32 max, Faced *out)
                 any = false; /* the land is in the way */
             }
         }
-        f32 d;
-        u32 ref;
-        if (s->cell_ok && cell_ray(&s->cell, from, along, block, false, &d, &ref)) {
-            block = d;
-            nearest = (Faced){ s, ref, d };
+        if (!s->cell_ok)
+            continue;
+        CellRayHits hits;
+        cell_ray(&s->cell, from, along, max, &hits);
+        if (hits.hit && hits.distance < block) {
+            block = hits.distance;
+            nearest = (Faced){ s, hits.ref, hits.distance };
             any = true;
         }
-        if (s->cell_ok && cell_ray(&s->cell, from, along, door, true, &d, &ref)) {
-            door = d;
-            nearest_door = (Faced){ s, ref, d };
+        if (hits.door_hit && hits.door_distance < door) {
+            door = hits.door_distance;
+            nearest_door = (Faced){ s, hits.door_ref, hits.door_distance };
             any_door = true;
         }
     }

@@ -24,6 +24,7 @@
 #include <gccore.h>
 
 #include "core/arena.h"
+#include "physics/coltree.h"
 
 /* A model or texture in the shared asset cache (scene/assets.h). */
 typedef u16 AssetId;
@@ -60,27 +61,10 @@ int model_batch_count(const Model *model);
 int model_texture_count(const Model *model);
 u32 model_triangle_count(const Model *model);
 
-/* A node of a model's collision tree: a box in the model's 16-bit position
- * steps; a leaf (count > 0) holds count triangles from first; an inner node's
- * children are the next node and node first. */
-typedef struct CollisionNode {
-    s16 min[3], max[3];
-    u16 first, count;
-} CollisionNode;
-
-/* A model's collision (its .gmd's collision section, docs/formats.md):
- * vertex v is at center + scale x vertices[v], in the model's own space. The
- * pointers last until the asset cache moves the file (the start of the next
- * frame), so look them up each frame. */
-typedef struct ModelCollision {
-    f32 center[3], scale;
-    f32 sphere_center[3], sphere_radius;
-    const s16 (*vertices)[3];
-    const u16 (*triangles)[3];
-    const CollisionNode *nodes; /* node 0 is the root */
-    u32 vertex_count, triangle_count, node_count;
-} ModelCollision;
-
+/* A model's collision (its .gmd's collision section): CollisionNode and
+ * ModelCollision, in physics/coltree.h. The pointers last until the asset
+ * cache moves the file (the start of the next frame), so look them up each
+ * frame. */
 /* False if the model has no collision (nothing collides, or the converter
  * left it out: tools/converter/collision.py). */
 bool model_collision(const Model *model, ModelCollision *out);

@@ -51,9 +51,17 @@ void sweep_box(V3 half, V3 start, V3 end, const PhysTri *tris, int count, Trace 
  * Trumbore's test). For what the player faces. */
 bool ray_hits_triangle(V3 dir, const PhysTri *t, float *distance);
 
-/* Whether a box (half sizes half) centered at the origin and triangle t
- * overlap (or touch), by the same separating axes. For doors swinging into
- * the player. */
-bool box_overlaps_triangle(V3 half, const PhysTri *t);
+/* How deep a box (half sizes half) at the origin is into triangle t, by the
+ * same separating axes: the least distance it would have to move to come
+ * out, 0 if they're apart.
+ * For telling whether a swinging door pushes further into the player. */
+float box_triangle_depth(V3 half, const PhysTri *t);
+
+/* Whether the line from the origin along dir (a unit vector) meets the
+ * sphere at center, and where it goes in (*distance). From inside the
+ * sphere it counts only when it points within half the radius of the
+ * middle, at distance 0, so a sphere round the eye isn't met whichever way
+ * it looks. */
+bool ray_hits_sphere(V3 dir, V3 center, float radius, float *distance);
 
 #endif

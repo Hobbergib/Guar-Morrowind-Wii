@@ -146,8 +146,8 @@ static f32 s_message_time;
 static guVector s_eye;
 static f32 s_yaw, s_pitch;
 
-static bool find_interior(const char *text, char *pack_name, size_t pack_size, char *label,
-                          size_t label_size);
+static bool find_interior(const char *text, bool exact_only, char *pack_name, size_t pack_size,
+                          char *label, size_t label_size);
 static void cmd_coc(int argc, char **argv);
 static void cmd_coe(int argc, char **argv);
 static void cmd_cells(int argc, char **argv);
@@ -230,8 +230,8 @@ void cellview_init(void)
     }
     /* Where the game starts, or else the first interior in the list. */
     char pack_name[256], label[128];
-    if (find_interior(DEFAULT_CELL, pack_name, sizeof pack_name, label, sizeof label) ||
-        find_interior("", pack_name, sizeof pack_name, label, sizeof label))
+    if (find_interior(DEFAULT_CELL, false, pack_name, sizeof pack_name, label, sizeof label) ||
+        find_interior("", false, pack_name, sizeof pack_name, label, sizeof label))
         go_interior(pack_name, label);
 }
 
@@ -246,17 +246,17 @@ const Arena *cellview_arena(void)
 }
 
 /* Finds an interior in pack/cells.txt: the one named exactly (ignoring
- * case), or else the first whose name contains the text. Lines are
- * "int|ext <tab> pack name <tab> name". */
-static bool find_interior(const char *text, char *pack_name, size_t pack_size, char *label,
-                          size_t label_size)
+ * case), or else (unless exact_only) the first whose name contains the
+ * text. Lines are "int|ext <tab> pack name <tab> name". */
+static bool find_interior(const char *text, bool exact_only, char *pack_name, size_t pack_size,
+                          char *label, size_t label_size)
 {
     char *list = gamedata_load_text(CELLS_LIST, NULL);
     if (!list)
         return false;
     bool found = false;
     size_t text_len = strlen(text);
-    for (int exact = 1; exact >= 0 && !found; exact--) {
+    for (int exact = 1; exact >= (exact_only ? 1 : 0) && !found; exact--) {
         for (char *line = list; line && *line && !found;) {
             char *next = strchr(line, '\n');
             if (next)
@@ -296,7 +296,7 @@ static void cmd_coc(int argc, char **argv)
         snprintf(text + len, sizeof text - len, "%s%s", i > 1 ? " " : "", argv[i]);
     }
     char pack_name[256], label[128];
-    if (!find_interior(text, pack_name, sizeof pack_name, label, sizeof label)) {
+    if (!find_interior(text, false, pack_name, sizeof pack_name, label, sizeof label)) {
         console_printf("no interior cell named \"%s\" in the pack (try cells %s)", text, text);
         return;
     }
@@ -656,14 +656,22 @@ static void use_door(const Cell *c, const GclDoor *door)
     snprintf(label, sizeof label, "%s", cell_string(c, door->label));
     log_info("door", "to %s, at %.0f %.0f %.0f", label, dest.x, dest.y, dest.z);
     if (door->flags & GCL_DOOR_EXTERIOR) {
-        go_exterior((int)floorf(dest.x / CELL_SIZE), (int)floorf(dest.y / CELL_SIZE));
+        int x = (int)floorf(dest.x / CELL_SIZE), y = (int)floorf(dest.y / CELL_SIZE);
+        if (!exterior_exists(x, y)) {
+            /* Nothing there would ever load: the loading screen would stay. */
+            show_message("That place isn't in the pack");
+            log_warn("door", "exterior %d, %d has no land or objects in the pack", x, y);
+            return;
+        }
+        go_exterior(x, y);
         s_eye = dest;
         s_eye.z += EYE_HEIGHT;
         s_yaw = yaw;
         s_last_eye = s_eye;
     } else {
         char pack_name[256], found[128];
-        if (!find_interior(interior, pack_name, sizeof pack_name, found, sizeof found)) {
+        /* The exact name only: the nearest match could be another place. */
+        if (!find_interior(interior, true, pack_name, sizeof pack_name, found, sizeof found)) {
             show_message("That place isn't in the pack");
             log_warn("door", "%s isn't in pack/cells.txt", interior);
             return;
@@ -1037,6 +1045,36 @@ void cellview_camera(guVector *eye, guVector *forward)
 {
     *eye = s_eye;
     forward_vector(forward, s_yaw, s_pitch);
+}
+
+bool cellview_busy(void)
+{
+    return s_mode != MODE_NONE && (s_place_camera || cellslots_pending() > 0);
+}
+
+void cellview_set_view(f32 yaw, f32 pitch)
+{
+    s_yaw = yaw;
+    s_pitch = fmaxf(-MAX_PITCH, fminf(pitch, MAX_PITCH));
+}
+
+const char *cellview_label(void)
+{
+    return s_label;
+}
+
+bool cellview_facing(char *name, size_t name_size, char *to, size_t to_size)
+{
+    if (!s_facing_door)
+        return false;
+    snprintf(name, name_size, "%s", s_door_name);
+    snprintf(to, to_size, "%s", s_door_label);
+    return true;
+}
+
+const char *cellview_message(void)
+{
+    return s_message_time > 0.0f ? s_message : "";
 }
 
 void cellview_where(char *out, size_t size)

@@ -59,6 +59,31 @@ Use this every time there's a new build to try. The first-time setup (installing
    - the build version from the bottom of the screen
    - for problems on the Wii, the output of `make sdlog` (the log from the SD card)
 
+## Automated runs
+
+Most checking happens without the Wii: `make test` runs the PC tests, and `make autotest` runs the game in Dolphin with no window, following scripts in `tests/game/` (`doors.txt`, `walk.txt`) in a made-up game that `tests/game/make_world.py` writes (no Morrowind files needed). Each script stands in for the controller: it runs console commands, waits for loads, turns, pushes the stick, presses buttons, and checks what happened ("standing", "in cell X", "facing a door to Y"). The commands are listed in `include/scene/autotest.h`. The game prints "autotest: ok …" or "autotest: FAILED …" for each check, and `tools/autotest.py` reports which scripts passed.
+
+It needs a Dolphin built for this (`dolphin-emu-nogui`, headless). Building one takes about 20 minutes:
+
+```sh
+cd ~
+git clone --depth 1 --recurse-submodules --shallow-submodules https://github.com/dolphin-emu/dolphin dolphin-src
+cd ~/dolphin-src && mkdir -p build && cd build
+cmake .. -G Ninja -DCMAKE_BUILD_TYPE=Release -DENABLE_QT=OFF -DENABLE_NOGUI=ON -DENABLE_HEADLESS=ON \
+  -DENABLE_X11=OFF -DENABLE_EGL=OFF -DENABLE_TESTS=OFF -DUSE_DISCORD_PRESENCE=OFF -DENABLE_AUTOUPDATE=OFF \
+  -DUSE_RETRO_ACHIEVEMENTS=OFF -DENABLE_ANALYTICS=OFF
+ninja dolphin-emu-nogui
+```
+
+Then:
+
+```sh
+cd ~/Morrowind-Wii
+DOLPHIN_NOGUI=~/dolphin-src/build/Binaries/dolphin-emu-nogui make autotest
+```
+
+A script also runs on the Wii or in your own Dolphin: copy it to the SD card as `guar/autotest.txt` (and the made-up game's pack, `build/autotest/guar.pak`, as `guar/data/guar.pak`, for the scripts in `tests/game/`). The game ignores the controller until the script ends, then exits, so take the file off the card afterwards to play.
+
 ## Sending builds over Wi-Fi
 
 With the Wii on the same network as the PC, a new build can go over Wi-Fi instead of on the SD card. Only the build (`guar.dol`) goes this way. A rebuilt pack still goes on the card with `make sddata`, and so do the logs, read with `make sdlog`.

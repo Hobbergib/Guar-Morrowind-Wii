@@ -1,0 +1,88 @@
+# Doors (tests/game/make_world.py's game): in, locked, missing places,
+# swinging, no collision, out, and onto a floor of 8,192 triangles.
+
+log outside to Test Room
+run coe -2 -9
+wait loaded
+view 0 0
+wait 2
+expect facing Test Room
+press activate
+wait loaded
+expect cell Test Room
+expect standing
+expect near 0 0 0 3
+
+log a locked door (east)
+view 90 0
+wait 2
+expect facing Locked Door
+press activate
+wait 2
+expect message Locked
+expect cell Test Room
+
+log a door to "Test": only "Test Room" is in the pack (west)
+view 270 0
+wait 2
+expect facing Door to Nowhere
+press activate
+wait 2
+expect message isn't in the pack
+expect cell Test Room
+
+log a door to an exterior the pack doesn't have (south)
+view 180 0
+wait 2
+expect facing Door to Nowhere
+press activate
+wait 30
+expect message isn't in the pack
+expect cell Test Room
+
+log a swinging door (north-east): open, then shut
+expect changes 0
+view 45 0
+wait 2
+expect facing Swinging Door
+press activate
+wait 90
+expect changes 1
+view 45 0
+wait 2
+expect facing Swinging Door
+press activate
+wait 90
+expect changes 0
+
+log a door whose model has no collision (north-west): faced by its sphere
+view 315 0
+wait 2
+expect facing No Collision Door
+stick 1 0 20
+wait 10
+log inside its sphere, looking away: not faced
+view 135 0
+wait 2
+expect facing nothing
+
+log back outside (north)
+view 33 0
+wait 2
+expect facing Way Out
+press activate
+wait loaded
+expect cell -2, -9
+expect standing
+expect near -12288 -69932 0 40
+
+log into Dense Room (east): onto a floor of 8,192 triangles
+view 90 0
+wait 2
+expect facing Dense Room
+press activate
+wait loaded
+expect cell Dense Room
+expect standing
+expect near 100 100 0 3
+exit

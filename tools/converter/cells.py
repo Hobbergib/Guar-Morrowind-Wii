@@ -269,12 +269,30 @@ def door_of(world, ref, obj: str) -> Door:
     return Door(True, interior, pos, rot, lock, name, cell_display_name(world, key, interior))
 
 
+# Record types that can be placed in a cell (references name them by ID).
+# Others (scripts, dialogue, spells, game settings) can share an object's ID.
+PLACEABLE_TYPES = (
+    {
+        "ACTI",
+        "CONT",
+        "DOOR",
+        "LIGH",
+        "STAT",
+        "LEVC",
+        "LEVI",
+    }
+    | ACTOR_TYPES
+    | ITEM_TYPES
+)
+
+
 def object_kinds(world) -> dict[str, str]:
-    """Object ID (lowercase) -> its record type ("DOOR", "STAT", ...)."""
+    """Object ID (lowercase) -> its record type ("DOOR", "STAT", ...), for
+    the record types that can be placed."""
     return {
         key[1]: key[0]
         for key in world.records
-        if len(key) == 2 and isinstance(key[1], str) and len(key[0]) == 4
+        if len(key) == 2 and isinstance(key[1], str) and key[0] in PLACEABLE_TYPES
     }
 
 

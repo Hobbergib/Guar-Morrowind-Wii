@@ -227,7 +227,7 @@ bool ray_hits_triangle(V3 dir, const PhysTri *t, float *distance)
     return true;
 }
 
-bool box_overlaps_triangle(V3 h, const PhysTri *t)
+float box_triangle_depth(V3 h, const PhysTri *t)
 {
     V3 a = t->v[0], b = t->v[1], c = t->v[2];
     V3 edges[3] = { sub(b, a), sub(c, b), sub(a, c) };
@@ -242,14 +242,37 @@ bool box_overlaps_triangle(V3 h, const PhysTri *t)
         axes[n++] = cross(edges[i], v3(0, 1, 0));
         axes[n++] = cross(edges[i], v3(0, 0, 1));
     }
+    float least = FLT_MAX;
     for (int k = 0; k < n; k++) {
-        V3 L = axes[k];
-        if (dot(L, L) < 1e-12f)
+        float l2 = dot(axes[k], axes[k]);
+        if (l2 < 1e-12f)
             continue;
+        V3 L = scale(axes[k], 1.0f / sqrtf(l2));
         float p0 = dot(a, L), p1 = dot(b, L), p2 = dot(c, L);
         float r = h.x * fabsf(L.x) + h.y * fabsf(L.y) + h.z * fabsf(L.z);
-        if (fminf(p0, fminf(p1, p2)) > r || fmaxf(p0, fmaxf(p1, p2)) < -r)
-            return false; /* apart along this axis */
+        /* How far the box must move along L to come out either way. */
+        float out = fminf(r - fminf(p0, fminf(p1, p2)), fmaxf(p0, fmaxf(p1, p2)) + r);
+        if (out < 0.0f)
+            return 0.0f; /* apart along this axis */
+        least = fminf(least, out);
     }
+    return least;
+}
+
+bool ray_hits_sphere(V3 dir, V3 center, float radius, float *distance)
+{
+    float along = dot(center, dir);
+    float d2 = dot(center, center);
+    float miss2 = d2 - along * along;
+    if (along <= 0.0f || miss2 > radius * radius)
+        return false; /* behind, or passing it by */
+    if (d2 > radius * radius) {
+        *distance = along - sqrtf(radius * radius - miss2); /* where it goes in */
+        return true;
+    }
+    /* From inside, only looking at its middle (any way counts otherwise). */
+    if (miss2 > radius * radius * 0.25f)
+        return false;
+    *distance = 0.0f;
     return true;
 }
