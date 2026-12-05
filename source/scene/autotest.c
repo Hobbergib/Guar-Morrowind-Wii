@@ -8,6 +8,7 @@
 #include "core/console.h"
 #include "core/log.h"
 #include "core/storage.h"
+#include "gfx/screenshot.h"
 #include "input/input.h"
 #include "scene/autotest.h"
 #include "scene/cellview.h"
@@ -17,6 +18,7 @@
 #define SCRIPT_NAME   "autotest.txt"
 #define SCRIPT_MAX    8192
 #define LOADED_FRAMES 1800 /* "wait loaded" gives up after this (30 s) */
+#define SHOT_FRAMES   1800 /* "shot" gives up on the picture being saved after this */
 
 static char s_script[SCRIPT_MAX];
 static bool s_running, s_finished;
@@ -24,8 +26,10 @@ static char *s_next; /* the next line */
 static int s_line;
 static int s_wait;         /* frames left to wait */
 static bool s_wait_loaded; /* waiting for the cell */
+static bool s_wait_shot;   /* waiting for a picture to be saved */
 static int s_stick_frames; /* frames left holding the stick */
 static f32 s_forward, s_side;
+static bool s_hold; /* the stick stays where "stick" left it, with no frame count */
 static u32 s_press; /* actions to press this frame, then let go */
 static bool s_release;
 static int s_passed, s_failed;
@@ -103,6 +107,22 @@ static void expect(char *what)
         snprintf(text, sizeof text, "near %.0f %.0f %.0f (at %.0f %.0f %.0f, %.0f away)", x, y, z,
                  center.x, center.y, fz, d);
         result(d <= within, text);
+    } else if (strncmp(what, "in ", 3) == 0) {
+        float lo[3], hi[3];
+        guVector center, half;
+        player_box(&center, &half);
+        f32 at[3] = { center.x, center.y, center.z - half.z };
+        if (sscanf(what + 3, "%f %f %f %f %f %f", &lo[0], &lo[1], &lo[2], &hi[0], &hi[1], &hi[2]) !=
+            6) {
+            result(false, "expect in <x0> <y0> <z0> <x1> <y1> <z1>");
+            return;
+        }
+        bool inside = true;
+        for (int i = 0; i < 3; i++)
+            inside = inside && at[i] >= lo[i] && at[i] <= hi[i];
+        snprintf(text, sizeof text, "in %.0f..%.0f, %.0f..%.0f, %.0f..%.0f (at %.1f %.1f %.1f)",
+                 lo[0], hi[0], lo[1], hi[1], lo[2], hi[2], at[0], at[1], at[2]);
+        result(inside, text);
     } else {
         snprintf(text, sizeof text, "a known expectation (\"%.60s\")", what);
         result(false, text);
@@ -136,11 +156,12 @@ static bool run_line(char *line)
     } else if (strncmp(line, "stick ", 6) == 0) {
         float forward = 0.0f, side = 0.0f;
         int frames = 0;
-        sscanf(line + 6, "%f %f %d", &forward, &side, &frames);
+        int n = sscanf(line + 6, "%f %f %d", &forward, &side, &frames);
         s_forward = forward;
         s_side = side;
-        s_stick_frames = frames;
-        return frames <= 0;
+        s_hold = n == 2 && (forward != 0.0f || side != 0.0f);
+        s_stick_frames = n == 3 ? frames : 0;
+        return s_stick_frames <= 0;
     } else if (strcmp(line, "press activate") == 0) {
         s_press = 1u << ACTION_ACTIVATE;
         return false;
@@ -149,6 +170,12 @@ static bool run_line(char *line)
         return false;
     } else if (strncmp(line, "expect ", 7) == 0) {
         expect(line + 7);
+    } else if (strncmp(line, "shot ", 5) == 0) {
+        log_info("autotest", "shot %s (line %d)", line + 5, s_line);
+        screenshot_request(line + 5);
+        s_wait_shot = true;
+        s_wait = SHOT_FRAMES;
+        return false;
     } else if (strncmp(line, "log ", 4) == 0) {
         log_info("autotest", "%s", line + 4);
     } else if (strcmp(line, "exit") == 0) {
@@ -185,10 +212,11 @@ void autotest_frame(void)
         s_release = true;
     }
     f32 forward = 0.0f, side = 0.0f;
-    if (s_stick_frames > 0) {
+    if (s_stick_frames > 0 || s_hold) {
         forward = s_forward;
         side = s_side;
-        s_stick_frames--;
+        if (s_stick_frames > 0)
+            s_stick_frames--;
     }
     input_override(side, forward, 0.0f, 0.0f, actions);
 
@@ -199,6 +227,16 @@ void autotest_frame(void)
         } else if (--s_wait <= 0) {
             s_wait_loaded = false;
             result(false, "loaded in time");
+        }
+        return;
+    }
+    if (s_wait_shot) {
+        if (!screenshot_busy()) {
+            s_wait_shot = false;
+            s_wait = 0;
+        } else if (--s_wait <= 0) {
+            s_wait_shot = false;
+            result(false, "the picture saved in time");
         }
         return;
     }

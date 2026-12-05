@@ -12,6 +12,9 @@ to an exterior the pack doesn't have; north-east, a slab that swings open;
 north-west, one whose model has no collision. Dense Room's floor is 8,192
 collision triangles, with a basement floor 600 below it (placed first, so
 it's gathered first); its door puts you at 100 100 0, on the floor.
+Step Room (coc only; you start at 0 0 0 facing north) has, 150 from the
+middle: north, a step 30 high (OpenMW steps up 34); east, one 50 high;
+south, a ramp of 30 degrees (walkable up to 46); west, one of 60.
 
 Usage: python3 tests/game/make_world.py OUT_DIR
 """
@@ -50,9 +53,11 @@ X0, Y0 = -12288.0, -69632.0  # the middle of exterior -2, -9
 IDENTITY = (1, 0, 0, 0, 1, 0, 0, 0, 1)
 
 
-def textured(name, vertices, triangles, extra_text=None):
+def textured(name, vertices, triangles, extra_text=None, texture="tx_test.tga"):
     """A model of one textured shape; extra_text: a string on its root
-    ("NC": no collision)."""
+    ("NC": no collision). Its texture coordinates are all one point, so it
+    shows as one color (its texture's), which tells things apart in
+    screenshots."""
     records = []
     if extra_text is None:
         records.append(("NiNode", node(name, children=[1])))
@@ -68,16 +73,52 @@ def textured(name, vertices, triangles, extra_text=None):
     ]
     if extra_text is not None:
         records.append(("NiStringExtraData", string_extra(extra_text)))
-    records.append(("NiSourceTexture", source_texture("tx_test.tga")))
+    records.append(("NiSourceTexture", source_texture(texture)))
     return nif(records)
 
 
-def box(name, lo, hi, extra_text=None):
+def box(name, lo, hi, extra_text=None, texture="tx_test.tga"):
     """A box from corner lo to corner hi, in the model's own space."""
     v = [(x, y, z) for z in (lo[2], hi[2]) for y in (lo[1], hi[1]) for x in (lo[0], hi[0])]
     faces = [(0, 2, 3, 1), (4, 5, 7, 6), (0, 1, 5, 4), (2, 6, 7, 3), (0, 4, 6, 2), (1, 3, 7, 5)]
     tris = [t for a, b, c, d in faces for t in ((a, b, c), (a, c, d))]
-    return textured(name, v, tris, extra_text)
+    return textured(name, v, tris, extra_text, texture)
+
+
+def solid(name, vertices, faces, texture):
+    """A closed convex shape from its corners and faces (lists of corner
+    indexes, in any order round the face); each face is turned to face
+    out, as the box's are."""
+    center = [sum(v[i] for v in vertices) / len(vertices) for i in range(3)]
+    tris = []
+    for face in faces:
+        a, b, c = (vertices[i] for i in face[:3])
+        u = [b[i] - a[i] for i in range(3)]
+        w = [c[i] - a[i] for i in range(3)]
+        normal = (u[1] * w[2] - u[2] * w[1], u[2] * w[0] - u[0] * w[2], u[0] * w[1] - u[1] * w[0])
+        mid = [sum(vertices[i][k] for i in face) / len(face) - center[k] for k in range(3)]
+        if sum(normal[k] * mid[k] for k in range(3)) < 0:
+            face = face[::-1]
+        tris += [(face[0], face[i], face[i + 1]) for i in range(1, len(face) - 1)]
+    return textured(name, vertices, tris, texture=texture)
+
+
+def ramp(name, foot, top, half_width, height, texture):
+    """A wedge rising from its foot edge (z 0) to its top edge (z height),
+    both centered on the given (x, y) points, half_width either side."""
+    dx, dy = top[0] - foot[0], top[1] - foot[1]
+    length = math.hypot(dx, dy)
+    sx, sy = -dy / length * half_width, dx / length * half_width  # across the ramp
+    v = [
+        (foot[0] - sx, foot[1] - sy, 0.0),
+        (foot[0] + sx, foot[1] + sy, 0.0),
+        (top[0] - sx, top[1] - sy, 0.0),
+        (top[0] + sx, top[1] + sy, 0.0),
+        (top[0] - sx, top[1] - sy, height),
+        (top[0] + sx, top[1] + sy, height),
+    ]
+    faces = [(0, 1, 5, 4), (2, 3, 5, 4), (0, 1, 3, 2), (0, 2, 4), (1, 3, 5)]
+    return solid(name, v, faces, texture)
 
 
 def grid_floor(name, quads, size):
@@ -92,7 +133,17 @@ def grid_floor(name, quads, size):
         for x in range(quads):
             a = y * (quads + 1) + x
             tris += [(a, a + 1, a + quads + 2), (a, a + quads + 2, a + quads + 1)]
-    return textured(name, v, tris)
+    return textured(name, v, tris, texture="tx_dense.tga")
+
+
+def color_texture(rgb, other=None):
+    """An 8 x 8 DDS of one color, or checkered with other (2 x 2 squares)."""
+    pixels = b""
+    for y in range(8):
+        for x in range(8):
+            r, g, b = other if other and (x // 2 + y // 2) % 2 else rgb
+            pixels += bytes([b, g, r, 255])  # the helper's masks: B, G, R, A in memory
+    return dds(8, 8, None, [pixels])
 
 
 def door_record(obj, model, name):
@@ -103,15 +154,36 @@ def main(out: Path) -> None:
     meshes = out / "meshes" / "t"
     meshes.mkdir(parents=True, exist_ok=True)
     (out / "textures").mkdir(exist_ok=True)
-    (out / "textures" / "tx_test.dds").write_bytes(
-        dds(8, 8, None, [bytes([90, 140, 200, 255]) * 64])
-    )
+    textures = {
+        "tx_test": color_texture((200, 140, 90), (150, 100, 60)),  # the land, checkered
+        # where there's no land (blended into at the edges of the land there is)
+        "_land_default": color_texture((120, 150, 90)),
+        "tx_floor": color_texture((110, 110, 120)),
+        "tx_door": color_texture((150, 90, 40)),
+        "tx_slab": color_texture((60, 170, 80)),
+        "tx_nc": color_texture((200, 60, 60)),
+        "tx_dense": color_texture((150, 90, 200)),
+    }
+    for stem, data in textures.items():
+        (out / "textures" / f"{stem}.dds").write_bytes(data)
     models = {
-        "floor": box("Floor", (-1024, -1024, -64), (1024, 1024, 0)),
-        "door": box("Door", (-48, -8, 0), (48, 8, 160)),
-        "slab": box("Slab", (0, -4, 0), (70, 4, 140)),  # its hinge is the origin
-        "nc_door": box("NoCollision", (-48, -8, 0), (48, 8, 160), extra_text="NC"),
+        "floor": box("Floor", (-1024, -1024, -64), (1024, 1024, 0), texture="tx_floor.tga"),
+        "door": box("Door", (-48, -8, 0), (48, 8, 160), texture="tx_door.tga"),
+        # its hinge is the origin
+        "slab": box("Slab", (0, -4, 0), (70, 4, 140), texture="tx_slab.tga"),
+        "nc_door": box(
+            "NoCollision", (-48, -8, 0), (48, 8, 160), extra_text="NC", texture="tx_nc.tga"
+        ),
         "dense": grid_floor("Dense", 64, 32.0),
+        # Step Room's, placed at its middle (tests/game/physics.txt)
+        "step30": box("Step30", (-60, 150, 0), (60, 450, 30), texture="tx_slab.tga"),
+        "step50": box("Step50", (150, -60, 0), (450, 60, 50), texture="tx_nc.tga"),
+        "ramp30": ramp(
+            "Ramp30", (0, -150), (0, -450), 60, 300 * math.tan(math.radians(30)), "tx_dense.tga"
+        ),
+        "ramp60": ramp(
+            "Ramp60", (-150, 0), (-250, 0), 60, 100 * math.tan(math.radians(60)), "tx_door.tga"
+        ),
     }
     for stem, data in models.items():
         (meshes / f"{stem}.nif").write_bytes(data)
@@ -155,6 +227,20 @@ def main(out: Path) -> None:
             door_to("door_nc", 106, (-110.0, 110.0, 0.0), None, out_dest, 0.0),
         ),
         named("STAT", "basement", sub("MODL", zstring("t\\floor.nif"))),
+        *[
+            named("STAT", stem, sub("MODL", zstring(f"t\\{stem}.nif")))
+            for stem in ("step30", "step50", "ramp30", "ramp60")
+        ],
+        interior_with_light(
+            "Step Room",
+            0x00404040,
+            0x00FFFFFF,
+            placed(400, "test_floor"),  # the first static: where coc puts you
+            placed(401, "step30"),
+            placed(402, "step50"),
+            placed(403, "ramp30"),
+            placed(404, "ramp60"),
+        ),
         interior_with_light(
             "Dense Room",
             0x00404040,

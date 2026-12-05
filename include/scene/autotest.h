@@ -12,6 +12,8 @@
  *   wait loaded                  until the cell has loaded and the player stands
  *   view <yaw> <pitch>           look this way (degrees; yaw 0 is north, clockwise)
  *   stick <forward> <side> <frames>  hold the stick (-1 to 1) for frames
+ *   stick <forward> <side>       leave the stick there while the next lines
+ *                                run (stick 0 0 lets go)
  *   press activate|jump          press the button for one frame
  *   expect standing              the player is on the ground
  *   expect airborne              the player is in the air (jumping, falling)
@@ -20,7 +22,10 @@
  *   expect facing nothing        no door is faced
  *   expect message <text>        the message on screen contains text
  *   expect near <x> <y> <z> <within>  the feet are that close to there
+ *   expect in <x0> <y0> <z0> <x1> <y1> <z1>  the feet are in that box
  *   expect changes <n>           the world state holds n changed objects
+ *   shot <label>                 a screenshot (gfx/screenshot.h), labeled; waits
+ *                                until it's saved
  *   log <text>                   a line in the log, to find a place in it
  *   exit                         end the run (it ends after the last line too)
  * The log gets "autotest: ok ..." or "autotest: FAILED ...", and at the end

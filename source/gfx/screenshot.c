@@ -39,6 +39,11 @@ void screenshot_request(const char *why)
     s_pending = true;
 }
 
+bool screenshot_busy(void)
+{
+    return s_pending || s_bytes;
+}
+
 static void cmd_shot(int argc, char **argv)
 {
     (void)argc;

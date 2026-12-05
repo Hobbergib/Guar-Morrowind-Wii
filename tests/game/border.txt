@@ -1,0 +1,18 @@
+# Running east out of exterior -2, -9 into -1, -9 (tests/game/make_world.py's
+# land is the 3 x 3 cells around -2, -9): the cells load ahead and the land
+# carries on across the border, with nothing to fall through.
+
+run coe -2 -9
+wait loaded
+view 90 0
+log 17 seconds running east: 4,284 units, over the border 4,096 away
+stick 1 0 1020
+expect standing
+expect cell -1, -9
+expect near -8004 -69632 0 20
+log and back west into -2, -9
+view 270 0
+stick 1 0 120
+expect standing
+expect cell -2, -9
+exit
