@@ -540,6 +540,9 @@ static void log_crossing(int old_x, int old_y, int cx, int cy)
 static void stream_exteriors(void)
 {
     int cx = (int)floorf(s_eye.x / CELL_SIZE), cy = (int)floorf(s_eye.y / CELL_SIZE);
+    /* Named as OpenMW names the player's cell: where the camera is, even
+     * before the 3x3 moves. */
+    snprintf(s_label, sizeof s_label, "Exterior %d, %d", cx, cy);
     if (s_center_known && (cx != s_center_x || cy != s_center_y) &&
         outside_cell(s_center_x, s_center_y, s_eye.x, s_eye.y) < BORDER_MARGIN) {
         cx = s_center_x; /* not far enough past the border yet */
@@ -554,7 +557,6 @@ static void stream_exteriors(void)
     s_center_x = cx;
     s_center_y = cy;
     s_center_known = true;
-    snprintf(s_label, sizeof s_label, "Exterior %d, %d", cx, cy);
     if (moved)
         s_ahead_n = 0; /* chosen for the old 3x3 */
     choose_ahead(cx, cy);
@@ -1140,8 +1142,13 @@ static void draw_slot_map(f32 left, f32 top)
             f32 px = left + (f32)(dx + 2) * MAP_CELL, py = top + (f32)(2 - dy) * MAP_CELL;
             draw2d_rect(px + 1.0f, py + 1.0f, MAP_CELL - 2.0f, MAP_CELL - 2.0f, c);
         }
-    draw2d_rect_outline(left + 2.0f * MAP_CELL, top + 2.0f * MAP_CELL, MAP_CELL, MAP_CELL, 1.0f,
-                        k_here);
+    /* The camera can be up to BORDER_MARGIN into a cell before the 3x3
+     * moves, so its cell isn't always the middle. */
+    int here_x = (int)floorf(s_eye.x / CELL_SIZE) - s_center_x;
+    int here_y = (int)floorf(s_eye.y / CELL_SIZE) - s_center_y;
+    if (abs(here_x) <= 2 && abs(here_y) <= 2)
+        draw2d_rect_outline(left + (f32)(here_x + 2) * MAP_CELL, top + (f32)(2 - here_y) * MAP_CELL,
+                            MAP_CELL, MAP_CELL, 1.0f, k_here);
     debugtext_printf(left - 16.0f, top + 5.0f * MAP_CELL + 4.0f, 1, k_text_dim, "loads %4.0f ms",
                      cellslots_load_ms());
 }

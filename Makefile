@@ -215,17 +215,26 @@ $(TOOLS)/.installed: tools/requirements-dev.txt
 # Scripted runs of the game in Dolphin, no Wii needed (tools/autotest.py):
 # a made-up game (tests/game/make_world.py) and every script in tests/game/.
 # Needs Dolphin built headless: DOLPHIN_NOGUI=/path/to/dolphin-emu-nogui
-# (docs/testing.md, "Automated runs").
+# (docs/testing.md, "Automated runs"). autotest-shots runs the scripts in
+# tests/game/shots/ with Dolphin drawing (Vulkan), and saves their
+# screenshots in build/autotest/shots/ as PNGs.
 AUTOTEST := build/autotest
-autotest: $(BUILD)
+autotest-world: $(BUILD)
 	@rm -rf "$(AUTOTEST)/Data Files"
 	python3 tests/game/make_world.py "$(AUTOTEST)/Data Files"
 	@python3 tools/converter/guarconv.py pack build --data "$(AUTOTEST)/Data Files" \
 		--out $(AUTOTEST)/guar.pak > $(AUTOTEST)/pack.log 2>&1 || (cat $(AUTOTEST)/pack.log; exit 1)
+
+autotest: autotest-world
 	python3 tools/autotest.py --pack $(AUTOTEST)/guar.pak --user $(AUTOTEST)/dolphin \
 		--dol $(OUTPUT).dol tests/game/*.txt
 
-.PHONY: doctor test format format-check sdlog wiicheck autotest
+autotest-shots: autotest-world
+	@rm -rf $(AUTOTEST)/shots
+	python3 tools/autotest.py --pack $(AUTOTEST)/guar.pak --user $(AUTOTEST)/dolphin \
+		--dol $(OUTPUT).dol --shots $(AUTOTEST)/shots tests/game/shots/*.txt
+
+.PHONY: doctor test format format-check sdlog wiicheck autotest autotest-world autotest-shots
 doctor:
 	@sh tools/doctor.sh
 

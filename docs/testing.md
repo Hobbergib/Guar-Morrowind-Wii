@@ -61,7 +61,16 @@ Use this every time there's a new build to try. The first-time setup (installing
 
 ## Automated runs
 
-Most checking happens without the Wii: `make test` runs the PC tests, and `make autotest` runs the game in Dolphin with no window, following scripts in `tests/game/` (`doors.txt`, `walk.txt`) in a made-up game that `tests/game/make_world.py` writes (no Morrowind files needed). Each script stands in for the controller: it runs console commands, waits for loads, turns, pushes the stick, presses buttons, and checks what happened ("standing", "in cell X", "facing a door to Y"). The commands are listed in `include/scene/autotest.h`. The game prints "autotest: ok …" or "autotest: FAILED …" for each check, and `tools/autotest.py` reports which scripts passed.
+Most checking happens without the Wii: `make test` runs the PC tests, and `make autotest` runs the game in Dolphin with no window, following scripts in `tests/game/` in a made-up game that `tests/game/make_world.py` writes (no Morrowind files needed):
+
+- `doors.txt`: doors in and out, locked, leading to places the pack doesn't have, swinging, with no collision, onto a floor of 8,192 triangles.
+- `walk.txt`: running, strafing, jumping (OpenMW's speeds).
+- `physics.txt`: steps of 30 (climbed) and 50 (not), snapping down off a step, jumping onto the 50, ramps of 30° (climbed) and 60° (not).
+- `border.txt`: running from one exterior cell into the next and back.
+
+Each script stands in for the controller: it runs console commands, waits for loads, turns, pushes the stick, presses buttons, and checks what happened ("standing", "in cell X", "facing a door to Y", "the feet are in this box"). The commands are listed in `include/scene/autotest.h`. The game prints "autotest: ok …" or "autotest: FAILED …" for each check, and `tools/autotest.py` reports which scripts passed.
+
+`make autotest-shots` runs the scripts in `tests/game/shots/` with Dolphin drawing the game (Vulkan, still with no window), and each `shot <label>` line in them saves a screenshot: they end up as PNGs in `build/autotest/shots/<script>/`, numbered and named after their labels. `tour.txt` walks through the made-up game's places.
 
 It needs a Dolphin built for this (`dolphin-emu-nogui`, headless). Building one takes about 20 minutes:
 
@@ -80,6 +89,7 @@ Then:
 ```sh
 cd ~/Morrowind-Wii
 DOLPHIN_NOGUI=~/dolphin-src/build/Binaries/dolphin-emu-nogui make autotest
+DOLPHIN_NOGUI=~/dolphin-src/build/Binaries/dolphin-emu-nogui make autotest-shots
 ```
 
 A script also runs on the Wii or in your own Dolphin: copy it to the SD card as `guar/autotest.txt` (and the made-up game's pack, `build/autotest/guar.pak`, as `guar/data/guar.pak`, for the scripts in `tests/game/`). The game ignores the controller until the script ends, then exits, so take the file off the card afterwards to play.

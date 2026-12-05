@@ -1,0 +1,10 @@
+# Just over the border into exterior -1, -9 (see tests/game/border.txt).
+run coe -2 -9
+wait loaded
+view 90 0
+stick 1 0 1020
+shot just over the border into -1 -9, looking east
+view 270 -10
+wait 2
+shot looking back west at -2 -9 from -1 -9
+exit

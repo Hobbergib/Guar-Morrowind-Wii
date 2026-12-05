@@ -1,0 +1,82 @@
+# A tour of tests/game/make_world.py's game with screenshots, for looking
+# at (tools/autotest.py --shots DIR; make autotest-shots). Its checks are
+# light: doors.txt and walk.txt test the same places closely.
+
+log outside, facing the door into Test Room
+run coe -2 -9
+wait loaded
+view 0 0
+wait 2
+expect facing Test Room
+shot outside facing the Test Room door
+view 0 -40
+wait 2
+shot outside looking down at the land
+view 135 0
+wait 2
+shot outside looking toward the Dense Room door
+
+log into Test Room
+view 0 0
+wait 2
+press activate
+wait loaded
+expect cell Test Room
+shot Test Room from the middle looking north
+view 90 0
+wait 2
+expect facing Locked Door
+shot facing the locked door
+press activate
+wait 2
+expect message Locked
+shot the locked door's message
+view 45 0
+wait 2
+expect facing Swinging Door
+shot facing the swinging door shut
+press activate
+wait 90
+shot the swinging door open
+view 315 0
+wait 2
+expect facing No Collision Door
+shot facing the door with no collision
+view 270 0
+wait 2
+shot facing the door to Test
+press activate
+wait 2
+shot the missing place's message
+
+log back out, then into Dense Room
+view 0 0
+wait 2
+press activate
+wait loaded
+expect cell -2, -9
+shot back outside at the way out's spot
+view 90 0
+wait 2
+press activate
+wait loaded
+expect cell Dense Room
+expect standing
+shot Dense Room's floor of 8192 triangles
+
+log Step Room: steps of 30 and 50, ramps of 30 and 60 degrees
+run coc "Step Room"
+wait loaded
+view 45 -15
+wait 2
+shot Step Room north-east: the 30 step left, the 50 step right
+view 225 -15
+wait 2
+shot Step Room south-west: the 30 degree ramp left, the 60 right
+view 180 0
+stick 1 0 60
+shot partway up the 30 degree ramp, looking up it
+view 0 -30
+wait 2
+shot partway up the 30 degree ramp, looking back down
+exit
