@@ -447,8 +447,10 @@ int main(int argc, char **argv)
             else
                 modelviewer_draw_2d(TEXT_X, UI_SAFE_Y + 16.0f);
             f32 top = debugoverlay_draw(TEXT_X, PERFBAR_Y + 14.0f);
-            debugtext_printf(TEXT_X, top - 14.0f, 1, k_text_dim,
-                             "Start or +: %s   Exit: HOME or Start+Z", page_name(next_page(page)));
+            if (page != PAGE_CELL || debugoverlay_visible()) /* hidden: a clean view */
+                debugtext_printf(TEXT_X, top - 14.0f, 1, k_text_dim,
+                                 "Start or +: %s   Exit: HOME or Start+Z",
+                                 page_name(next_page(page)));
             draw_pointer();
             consoleview_draw();
             video_end_frame();

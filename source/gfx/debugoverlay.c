@@ -27,7 +27,8 @@ static int s_arena_count;
 
 void debugoverlay_init(void)
 {
-    settings_add_bool("debug.overlay", &s_visible, "show the debug overlay (bottom left)");
+    settings_add_bool("debug.overlay", &s_visible,
+                      "show the debug overlay (bottom left) and the cell page's details and help");
 }
 
 void debugoverlay_track_arena(const Arena *arena)
