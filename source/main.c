@@ -61,6 +61,8 @@
 #include "scene/modelviewer.h"
 #include "scene/perfprobe.h"
 #include "scene/wireframe.h"
+#include "script/scriptrun.h"
+#include "script/scriptstore.h"
 #include "ui/buttonicon.h"
 #include "ui/menu.h"
 #include "world/worldsave.h"
@@ -355,7 +357,8 @@ int main(int argc, char **argv)
     diskbench_init();
     logfile_start();
     gamedata_init();
-    font_init(); /* the game's font, from the pack */
+    font_init();      /* the game's font, from the pack */
+    scriptrun_init(); /* the game's globals and compiled scripts */
 
     input_init();
     keyboard_init();
@@ -383,6 +386,7 @@ int main(int argc, char **argv)
     debugoverlay_track_arena(&frame_arena);
     debugoverlay_track_arena(assets_summary());
     debugoverlay_track_arena(cellview_arena());
+    debugoverlay_track_arena(scriptstore_arena());
     Page page = cellview_has_cells()       ? PAGE_CELL
                 : modelviewer_has_models() ? PAGE_VIEWER
                                            : PAGE_INPUT;

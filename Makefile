@@ -55,7 +55,7 @@ include $(DEVKITPPC)/wii_rules
 #---------------------------------------------------------------------------------
 TARGET    := guar
 BUILD     := build
-SOURCES   := source source/audio source/core source/gfx source/input source/physics source/scene source/world source/ui
+SOURCES   := source source/audio source/core source/gfx source/input source/physics source/scene source/world source/ui source/script
 DATA      := data
 INCLUDES  := include
 
@@ -219,7 +219,7 @@ $(TOOLS)/.installed: tools/requirements-dev.txt
 # tests/game/shots/ with Dolphin drawing (Vulkan), and saves their
 # screenshots in build/autotest/shots/ as PNGs.
 AUTOTEST := build/autotest
-autotest-world: $(BUILD)
+autotest-world: $(BUILD) scriptc
 	@rm -rf "$(AUTOTEST)/Data Files"
 	python3 tests/game/make_world.py "$(AUTOTEST)/Data Files"
 	@python3 tools/converter/guarconv.py pack build --data "$(AUTOTEST)/Data Files" \

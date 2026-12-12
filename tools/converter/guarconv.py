@@ -1403,6 +1403,15 @@ def build_pack(resolved: Resolved, out: Path, models: list[str] | None, max_size
     fonts, font_notes = font.game_fonts(vfs, fallback)
     for pack_name, gfn, _info in fonts:
         writer.add(pack_name, gfn)
+    # The scripts, compiled by OpenMW's compiler (scriptc), and the globals.
+    compiled_scripts: dict[str, bytes] = {}
+    script_results: list = []
+    scriptc = scripts.find_scriptc()
+    if scriptc is not None:
+        script_results, _ = scripts.compile_all(world, scriptc, None, compiled_scripts)
+        for name, gsc in compiled_scripts.items():
+            writer.add(scripts.pack_name(name), gsc)
+    writer.add(scripts.GLOBALS_NAME, scripts.globals_list(world))
     placed = sum(len(p) for c in cell_files for p in c.models.values())
     lights = sum(len(c.lights) for c in cell_files)
     cells_seconds = time.time() - cells_start
@@ -1421,6 +1430,7 @@ def build_pack(resolved: Resolved, out: Path, models: list[str] | None, max_size
         f"cells: {len(cell_files)}",
         f"terrain: {len(terrain_files)}",
         *(f"font: {n} from {i['name']}.fnt" for n, _g, i in fonts),
+        f"scripts: {len(compiled_scripts)}",
         "",
     ]
     writer.add(INFO_NAME, "\n".join(info).encode("utf-8"))
@@ -1482,6 +1492,15 @@ def build_pack(resolved: Resolved, out: Path, models: list[str] | None, max_size
             f"  font: {pack_name} from {i['name']}.fnt, size {i['size']:g}: {i['glyphs']} "
             f"glyphs from a {i['source'][0]} x {i['source'][1]} texture into "
             f"{i['atlas'][0]} x {i['atlas'][1]} IA4, {human_size(len(gfn))}"
+        )
+    if scriptc is None:
+        print("  scripts: none in the pack: build the compiler with `make scriptc`")
+    else:
+        failed = sum(not r.ok for r in script_results)
+        size = sum(len(g) for g in compiled_scripts.values())
+        print(
+            f"  scripts: {len(compiled_scripts)} compiled ({human_size(size)}); {failed} failed "
+            "to compile, as in OpenMW (guarconv scripts check lists them)"
         )
     for note in font_notes:
         print(f"  font: {note}; the Wii uses its debug font there")

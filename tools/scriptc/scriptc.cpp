@@ -24,12 +24,19 @@
 // compiler's own lines ("Error: <script> line L, column C (text): message",
 // "Warning: ..."); and last "total <scripts> <compiled> <failed> <warnings>".
 //
-// Usage: scriptc INPUT [SCRIPT...]   (only those scripts, if named)
+// With --out FILE, the compiled scripts go into FILE as .gsc files (docs/
+// formats.md, ".gsc: compiled script"), one after another: "GSCB", a count
+// (u32), then for each its name's length (u16), its name, the .gsc's length
+// (u32) and the .gsc. Big-endian. Scripts that fail are left out, as OpenMW
+// ignores them.
+//
+// Usage: scriptc INPUT [--out FILE] [SCRIPT...]   (only those scripts, if named)
 //
 // Built with the host's C++ compiler: make scriptc.
 
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <fstream>
 #include <iostream>
 #include <map>
@@ -191,6 +198,66 @@ namespace
         }
     };
 
+    void put16(std::string& out, uint32_t v)
+    {
+        out += static_cast<char>(v >> 8);
+        out += static_cast<char>(v);
+    }
+
+    void put32(std::string& out, uint32_t v)
+    {
+        put16(out, v >> 16);
+        put16(out, v & 0xffff);
+    }
+
+    // A compiled script as a .gsc: a 48-byte header, the instructions, the
+    // integer and float literals, the string literals' offsets and their
+    // text (each ending in NUL), then the local variables' names (shorts,
+    // longs, floats; each ending in NUL).
+    std::string gsc(const Interpreter::Program& program, const Compiler::Locals& locals)
+    {
+        std::string strings;
+        std::vector<uint32_t> offsets;
+        for (const std::string& literal : program.mStrings)
+        {
+            offsets.push_back(static_cast<uint32_t>(strings.size()));
+            strings += literal;
+            strings += '\0';
+        }
+        std::string out = "GSCR";
+        put16(out, 1); // version
+        put16(out, 0);
+        put32(out, static_cast<uint32_t>(program.mInstructions.size()));
+        put32(out, static_cast<uint32_t>(program.mIntegers.size()));
+        put32(out, static_cast<uint32_t>(program.mFloats.size()));
+        put32(out, static_cast<uint32_t>(program.mStrings.size()));
+        put32(out, static_cast<uint32_t>(strings.size()));
+        put16(out, static_cast<uint32_t>(locals.get('s').size()));
+        put16(out, static_cast<uint32_t>(locals.get('l').size()));
+        put16(out, static_cast<uint32_t>(locals.get('f').size()));
+        out.resize(48, '\0');
+        for (uint32_t code : program.mInstructions)
+            put32(out, code);
+        for (int32_t value : program.mIntegers)
+            put32(out, static_cast<uint32_t>(value));
+        for (float value : program.mFloats)
+        {
+            uint32_t bits;
+            std::memcpy(&bits, &value, sizeof bits);
+            put32(out, bits);
+        }
+        for (uint32_t offset : offsets)
+            put32(out, offset);
+        out += strings;
+        for (char type : { 's', 'l', 'f' })
+            for (const std::string& name : locals.get(type))
+            {
+                out += name;
+                out += '\0';
+            }
+        return out;
+    }
+
     void printLine(Debug::Level, const std::string& line)
     {
         std::cout << line << "\n";
@@ -201,9 +268,10 @@ int main(int argc, char** argv)
 {
     if (argc < 2)
     {
-        std::cerr << "usage: scriptc INPUT [SCRIPT...]\n";
+        std::cerr << "usage: scriptc INPUT [--out FILE] [SCRIPT...]\n";
         return 2;
     }
+    std::string outPath;
     std::ifstream in(argv[1], std::ios::binary);
     if (!in)
     {
@@ -219,7 +287,14 @@ int main(int argc, char** argv)
     }
     std::set<std::string> only;
     for (int i = 2; i < argc; i++)
-        only.insert(lowerCase(argv[i]));
+    {
+        if (std::string(argv[i]) == "--out" && i + 1 < argc)
+            outPath = argv[++i];
+        else
+            only.insert(lowerCase(argv[i]));
+    }
+    std::string bundle;
+    uint32_t bundled = 0;
 
     Debug::logSink = printLine;
     Compiler::Extensions extensions;
@@ -263,11 +338,32 @@ int main(int argc, char** argv)
                       << locals.get('s').size() << "\t" << locals.get('l').size() << "\t"
                       << locals.get('f').size() << "\t" << errorHandler.countWarnings() << "\n";
             compiled++;
+            if (!outPath.empty())
+            {
+                std::string file = gsc(parser.getProgram(), locals);
+                put16(bundle, static_cast<uint32_t>(name.size()));
+                bundle += name;
+                put32(bundle, static_cast<uint32_t>(file.size()));
+                bundle += file;
+                bundled++;
+            }
         }
         else
         {
             std::cout << "failed\t" << name << "\t" << errorHandler.countErrors() << "\n";
             failed++;
+        }
+    }
+    if (!outPath.empty())
+    {
+        std::string head = "GSCB";
+        put32(head, bundled);
+        std::ofstream out(outPath, std::ios::binary);
+        out << head << bundle;
+        if (!out)
+        {
+            std::cerr << "scriptc: can't write " << outPath << "\n";
+            return 2;
         }
     }
     std::cout << "total\t" << total << "\t" << compiled << "\t" << failed << "\t" << warnings << "\n";

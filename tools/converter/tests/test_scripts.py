@@ -55,9 +55,25 @@ end
 """
 
 
+def glob(name, kind, value):
+    return Record(
+        "GLOB",
+        0,
+        [
+            sub("NAME", zstring(name)),
+            sub("FNAM", kind.encode()),
+            sub("FLTV", struct.pack("<f", value)),
+        ],
+    )
+
+
 def make_world(tmp: Path):
     records = [
         Record("GLOB", 0, [sub("NAME", zstring("TestGlobal")), sub("FNAM", b"s")]),
+        glob("Wrap", "s", 40000.0),
+        glob("Big", "l", 3e10),
+        glob("Half", "f", 0.5),
+        glob("Cut", "l", -2.75),
         Record("NPC_", 0, [sub("NAME", zstring("My NPC")), sub("SCRI", zstring("NPCScript"))]),
         Record("STAT", 0, [sub("NAME", zstring("rock")), sub("MODL", zstring("r.nif"))]),
         script("MainScript", MAIN),
@@ -96,6 +112,23 @@ class InputTest(unittest.TestCase):
         self.assertEqual(other, ["something else"])
 
 
+class GlobalsTest(unittest.TestCase):
+    def test_globals(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            text = scripts.globals_list(make_world(Path(tmp))).decode()
+        lines = dict(line.split("\t", 1) for line in text.splitlines())
+        self.assertEqual(lines["TestGlobal"], "s\t0")  # no FLTV
+        self.assertEqual(lines["Wrap"], "s\t-25536")  # 40000 as a short
+        self.assertEqual(lines["Big"], "l\t-2147483648")  # outside a long: its lowest
+        self.assertEqual(lines["Half"], "f\t0.5")
+        self.assertEqual(lines["Cut"], "l\t-2")  # toward zero
+
+    def test_float_cast(self):
+        self.assertEqual(scripts.float_cast(float("nan"), 32), -(2**31))
+        self.assertEqual(scripts.float_cast(65535.0, 16), -1)
+        self.assertEqual(scripts.float_cast(1.9, 16), 1)
+
+
 @unittest.skipUnless(scripts.find_scriptc(), "scriptc isn't built (make scriptc)")
 class CompileTest(unittest.TestCase):
     def test_compile(self):
@@ -116,6 +149,20 @@ class CompileTest(unittest.TestCase):
         broken = by_name["Broken"]
         self.assertFalse(broken.ok, broken.messages)
         self.assertTrue(any(m.startswith("Error: Broken line 3") for m in broken.messages))
+
+    def test_compiled(self):
+        compiled = {}
+        with tempfile.TemporaryDirectory() as tmp:
+            scripts.compile_all(make_world(Path(tmp)), scripts.find_scriptc(), None, compiled)
+        self.assertEqual(set(compiled), {"MainScript", "NPCScript", "Lenient"})  # not Broken
+        gsc = compiled["MainScript"]
+        self.assertEqual(gsc[:4], b"GSCR")
+        codes, ints, floats, strings, text = struct.unpack_from(">5I", gsc, 8)
+        self.assertEqual(struct.unpack_from(">3H", gsc, 28), (1, 0, 1))  # x; f
+        self.assertGreater(codes, 10)
+        names = gsc[48 + 4 * (codes + ints + floats + strings) + text :]
+        self.assertEqual(names, b"x\0f\0")
+        self.assertEqual(scripts.pack_name("MainScript"), "scripts/mainscript.gsc")
 
     def test_only_named(self):
         with tempfile.TemporaryDirectory() as tmp:

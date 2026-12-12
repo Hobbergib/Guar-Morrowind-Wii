@@ -69,6 +69,7 @@ Most checking happens without the Wii: `make test` runs the PC tests, and `make 
 - `border.txt`: running from one exterior cell into the next and back.
 - `eye.txt`: the first-person eye, from a made-up first-person skeleton and a race 1.1 tall: where it is facing different ways and looking up and down, and arriving through a door at a cell's border.
 - `menu.txt`: the main menu (the game waits while it's open), Options' tabs, changing and resetting settings, and going to another page and back.
+- `scripts.txt`: compiled scripts on the Wii: the globals from the pack, a script run from the console changing them and showing a message, and one stopping at a game function the Wii doesn't do yet.
 - `font.txt`: the game's font, from a made-up one Morrowind.ini names: its size and how wide some text is, as OpenMW measures it.
 
 Each script stands in for the controller: it runs console commands, waits for loads, turns, pushes the stick, presses buttons, and checks what happened ("standing", "in cell X", "facing a door to Y", "the feet are in this box"). The commands are listed in `include/scene/autotest.h`. The game prints "autotest: ok …" or "autotest: FAILED …" for each check, and `tools/autotest.py` reports which scripts passed.

@@ -7,13 +7,17 @@ input"): every script's text (SCPT's SCTX), every global's type (GLOB's
 FNAM), and every record a script can name, with the script it carries
 (SCRI): the record types MWScript::CompilerContext::isId searches.
 
-For now this checks that every script compiles (guarconv scripts check);
-the Wii will run the compiled scripts in a later step of Phase 7.
+guarconv scripts check reports what fails; pack build puts each compiled
+script in the pack as scripts/<id>.gsc, and the globals with their starting
+values in pack/globals.txt (docs/formats.md), for the Wii's interpreter
+(script/scriptvm.c, a port of OpenMW's).
 """
 
 from __future__ import annotations
 
+import math
 import os
+import struct
 import subprocess
 import sys
 import tempfile
@@ -47,6 +51,7 @@ ID_TYPES = (
 )
 
 EXE = "scriptc.exe" if os.name == "nt" else "scriptc"
+GLOBALS_NAME = "pack/globals.txt"
 
 
 @dataclass
@@ -134,17 +139,79 @@ def parse_output(text: str) -> tuple[list[ScriptResult], list[str]]:
 
 
 def compile_all(
-    world, scriptc: Path, only: list[str] | None = None
+    world, scriptc: Path, only: list[str] | None = None, compiled: dict | None = None
 ) -> tuple[list[ScriptResult], list[str]]:
-    """Compiles the load order's scripts (or only those named)."""
+    """Compiles the load order's scripts (or only those named). With
+    compiled, fills it with each compiled script's .gsc by its name."""
     with tempfile.TemporaryDirectory() as tmp:
         path = Path(tmp) / "scripts.txt"
         path.write_bytes(scriptc_input(world))
+        out = Path(tmp) / "scripts.gscb"
+        extra = ["--out", str(out)] if compiled is not None else []
         run = subprocess.run(
-            [str(scriptc), str(path), *(only or [])],
+            [str(scriptc), str(path), *extra, *(only or [])],
             capture_output=True,
             check=False,
         )
+        if run.returncode == 0 and compiled is not None:
+            compiled.update(read_bundle(out.read_bytes()))
     if run.returncode != 0:
         raise RuntimeError(run.stderr.decode(errors="replace").strip() or "scriptc failed")
     return parse_output(run.stdout.decode(ENCODING, errors="replace"))
+
+
+def read_bundle(data: bytes) -> dict[str, bytes]:
+    """scriptc --out's file: name -> .gsc."""
+    if data[:4] != b"GSCB":
+        raise RuntimeError("scriptc wrote no scripts")
+    (count,) = struct.unpack_from(">I", data, 4)
+    at, found = 8, {}
+    for _ in range(count):
+        (name_len,) = struct.unpack_from(">H", data, at)
+        name = data[at + 2 : at + 2 + name_len].decode(ENCODING, errors="replace")
+        at += 2 + name_len
+        (size,) = struct.unpack_from(">I", data, at)
+        found[name] = data[at + 4 : at + 4 + size]
+        at += 4 + size
+    return found
+
+
+def pack_name(script: str) -> str:
+    return f"scripts/{script.lower()}.gsc"
+
+
+def float_cast(value: float, bits: int) -> int:
+    """OpenMW's floatCast (components/esm3/variantimp.cpp), for a global's
+    FLTV as an integer: through int32 (outside its range, or NaN, its
+    lowest), then cut to the type's size."""
+    if math.isnan(value) or value < -(2**31) or value > 2**31 - 1:
+        v = -(2**31)
+    else:
+        v = int(value)  # toward zero, as a C++ cast
+    if bits == 16:
+        v = (v + 2**15) % 2**16 - 2**15
+    return v
+
+
+def globals_list(world) -> bytes:
+    """pack/globals.txt: a line a global, tab-separated: its name, its type
+    (s, l, f) and starting value, as OpenMW reads them (ESM::Variant)."""
+    lines = []
+    for key, (rec, _file) in world.records.items():
+        if key[0] != "GLOB" or rec.deleted:
+            continue
+        name = _field(rec.string("NAME"))
+        fnam = rec.first("FNAM")
+        kind = chr(fnam.data[0]) if fnam is not None and fnam.data else ""
+        if not name or kind not in ("s", "l", "f"):
+            continue
+        fltv = rec.first("FLTV")
+        value = 0.0
+        if fltv is not None and len(fltv.data) >= 4:
+            value = struct.unpack_from("<f", fltv.data)[0]
+        if kind == "f":
+            text = f"{value:.9g}"
+        else:
+            text = str(float_cast(value, 16 if kind == "s" else 32))
+        lines.append(f"{name}\t{kind}\t{text}\n")
+    return "".join(lines).encode(ENCODING, errors="replace")

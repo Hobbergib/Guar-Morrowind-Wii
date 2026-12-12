@@ -1,0 +1,34 @@
+# Compiled scripts on the Wii (tests/game/make_world.py's): the globals
+# from the pack, a script run from the console changing them and showing a
+# message, run again, and a script stopping at a game function the Wii
+# doesn't do yet.
+
+run coc "Test Room"
+wait loaded
+expect global TestCount 5
+expect global TestFloat 3
+expect global TestLong 70000
+# 40000 as a short, as OpenMW reads it
+expect global TestShortWrap -25536
+
+log TestScript, twice
+run script TestScript
+wait 1
+expect global TestCount 6
+expect global TestFloat 1.5
+expect global TestLong 140000
+expect message Count 6, half 1.50, in Test Room
+run script TestScript
+wait 1
+expect global TestCount 7
+expect global TestFloat 0.75
+
+log a script that stops at Enable
+run script EnableScript
+wait 1
+expect global TestCount 100
+
+log the console's global command
+run global TestCount 3
+expect global TestCount 3
+exit

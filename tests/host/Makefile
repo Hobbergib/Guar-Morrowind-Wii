@@ -6,7 +6,7 @@ CFLAGS  := -std=gnu11 -O1 -g -Wall -Wextra -Werror -iquote ../../include
 ROOT    := ../..
 OUT     := build
 
-TESTS   := test_swing test_pointer test_framepace test_console test_log test_pack test_ima test_checksum test_blockalloc test_worldstate test_mover test_movement test_headbob test_coltree test_eyepoint test_fontlayout test_focus test_mwscript
+TESTS   := test_swing test_pointer test_framepace test_console test_log test_pack test_ima test_checksum test_blockalloc test_worldstate test_mover test_movement test_headbob test_coltree test_eyepoint test_fontlayout test_focus test_mwscript test_scriptvm
 
 .PHONY: all clean
 all: $(addprefix $(OUT)/,$(TESTS))
@@ -99,3 +99,15 @@ $(OUT)/test_mwscript: openmw/main.cpp openmw/testscripts.cpp openmw/testutils.hp
 		$(OPENMW_SRC) $(wildcard $(OPENMW)/components/*/*.hpp)
 	@mkdir -p $(OUT)
 	$(CXX) -std=c++20 -O1 -g -w -I openmw -I $(OPENMW) -o $@ openmw/main.cpp openmw/testscripts.cpp $(OPENMW_SRC)
+
+# The C interpreter (source/script) against OpenMW's, on scripts OpenMW's
+# compiler makes.
+SCRIPTVM_C := $(ROOT)/source/script/scriptvm.c $(ROOT)/source/script/scriptfmt.c
+$(OUT)/scriptvm_c.o: $(SCRIPTVM_C) $(ROOT)/include/script/scriptvm.h $(ROOT)/include/script/scriptfmt.h
+	@mkdir -p $(OUT)
+	$(CC) $(CFLAGS) -c -o $(OUT)/scriptvm.o $(ROOT)/source/script/scriptvm.c
+	$(CC) $(CFLAGS) -c -o $(OUT)/scriptfmt.o $(ROOT)/source/script/scriptfmt.c
+	touch $@
+$(OUT)/test_scriptvm: test_scriptvm.cpp $(OUT)/scriptvm_c.o $(OPENMW_SRC) $(wildcard $(OPENMW)/components/*/*.hpp)
+	$(CXX) -std=c++20 -O1 -g -w -iquote ../../include -I $(OPENMW) -o $@ test_scriptvm.cpp \
+		$(OUT)/scriptvm.o $(OUT)/scriptfmt.o $(OPENMW_SRC)

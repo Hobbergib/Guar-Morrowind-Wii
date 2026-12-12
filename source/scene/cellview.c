@@ -141,7 +141,7 @@ static bool s_facing_door;
 static char s_door_name[64], s_door_label[96];
 static bool s_door_locked;
 /* A short message in the middle of the screen ("Locked"). */
-static char s_message[96];
+static char s_message[256];
 static f32 s_message_time;
 
 static guVector s_eye;
@@ -666,6 +666,12 @@ static void show_message(const char *text)
 {
     snprintf(s_message, sizeof s_message, "%s", text);
     s_message_time = 2.0f;
+}
+
+void cellview_show_message(const char *text, float seconds)
+{
+    snprintf(s_message, sizeof s_message, "%s", text);
+    s_message_time = seconds;
 }
 
 /* Goes through a door, as OpenMW's ActionTeleport: to its destination

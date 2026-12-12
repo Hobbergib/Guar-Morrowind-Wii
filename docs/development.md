@@ -424,7 +424,7 @@ Anything larger than 512×512 is reduced using its own smaller mipmaps (`--max-s
 
 ### Scripts
 
-`guarconv scripts check` compiles every script in the load order with OpenMW's own compiler, as OpenMW does the first time each runs, and lists the ones that fail; `--warnings` also lists those OpenMW compiles with warnings, and naming scripts (`guarconv scripts check fargothscript`) shows their compiler output, size and local variables. It needs `scriptc`, the compiler as a program: `make scriptc` builds it (`tools/scriptc/`, with g++ or clang that know C++20; on CachyOS, `sudo pacman -S gcc`).
+`guarconv scripts check` compiles every script in the load order with OpenMW's own compiler, as OpenMW does the first time each runs, and lists the ones that fail; `--warnings` also lists those OpenMW compiles with warnings, and naming scripts (`guarconv scripts check fargothscript`) shows their compiler output, size and local variables. `pack build` compiles them into the pack too, and the Wii's console runs one with `script <id>` (most of the game's stop at their first game function, which the Wii doesn't do yet) and shows or sets a global with `global <name> [value]`. It needs `scriptc`, the compiler as a program: `make scriptc` builds it (`tools/scriptc/`, with g++ or clang that know C++20; on CachyOS, `sudo pacman -S gcc`).
 
 ## Tests and formatting
 
