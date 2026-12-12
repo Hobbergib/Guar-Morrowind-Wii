@@ -188,7 +188,7 @@ def read_animation(nif: NifFile) -> Animation | None:
             break
         if extra.type == "NiStringExtraData" and ctrl.type == "NiKeyframeController":
             data = nif.get(ctrl.data)
-            if data is not None:
+            if data is not None and data.type == "NiKeyframeData":
                 anim.tracks.setdefault(
                     extra.string.lower(),
                     Track(
@@ -255,6 +255,16 @@ def _tcb_tangents(keys: list, size: int) -> list[tuple[list, list]]:
     return out
 
 
+def _times(keymap: dict) -> list[float]:
+    """The key map's key times, worked out once (kept in the map: a .kf's
+    tracks run through every group, thousands of keys, and a pose looks
+    each up many times)."""
+    times = keymap.get("_times")
+    if times is None:
+        times = keymap["_times"] = [k[0] for k in keymap["keys"]]
+    return times
+
+
 def interp(keymap: dict, time: float, size: int) -> list[float] | None:
     """A float or vector key map's value at time (None: no keys)."""
     keys = keymap["keys"]
@@ -262,7 +272,7 @@ def interp(keymap: dict, time: float, size: int) -> list[float] | None:
         return None
     if time <= keys[0][0]:
         return list(keys[0][1 : 1 + size])
-    i = bisect_left([k[0] for k in keys], time)
+    i = bisect_left(_times(keymap), time)
     if i >= len(keys):
         return list(keys[-1][1 : 1 + size])
     lo, hi = keys[i - 1], keys[i]
@@ -278,7 +288,9 @@ def interp(keymap: dict, time: float, size: int) -> list[float] | None:
             out_tan = lo[1 + 2 * size : 1 + 3 * size]
             in_tan = hi[1 + size : 1 + 2 * size]
         else:
-            tangents = _tcb_tangents(keys, size)
+            tangents = keymap.get("_tangents")
+            if tangents is None:
+                tangents = keymap["_tangents"] = _tcb_tangents(keys, size)
             out_tan, in_tan = tangents[i - 1][1], tangents[i][0]
         f2, f3 = f * f, f * f * f
         b1, b2 = 2 * f3 - 3 * f2 + 1, -2 * f3 + 3 * f2
@@ -309,7 +321,7 @@ def interp_quat(keymap: dict, time: float) -> tuple[float, ...] | None:
         return None
     if time <= keys[0][0]:
         return tuple(keys[0][1:5])
-    i = bisect_left([k[0] for k in keys], time)
+    i = bisect_left(_times(keymap), time)
     if i >= len(keys):
         return tuple(keys[-1][1:5])
     lo, hi = keys[i - 1], keys[i]
@@ -369,13 +381,20 @@ def has_xyz(data) -> bool:
 # --------------------------------------------------------------------------
 
 
-def pose(nif: NifFile, anim: Animation | None, time: float) -> dict[str, Transform]:
+def pose(
+    nif: NifFile,
+    anim: Animation | None,
+    time: float,
+    ancestors: dict[str, tuple[str, ...]] | None = None,
+) -> dict[str, Transform]:
     """Every node's transform in the skeleton's frame at time (the first
     node of each name, lowercase, as OpenMW's node map keeps), with anim's
-    tracks over the nodes' own transforms."""
+    tracks over the nodes' own transforms. ancestors, if given, gets each
+    of those nodes' ancestors' names, the root first."""
     accum = next((n for n in ACCUM_ROOTS if anim is not None and n in anim.tracks), None)
     found: dict[str, Transform] = {}
     visited: set[int] = set()
+    path: list[str] = []
 
     def local(rec) -> Transform:
         rotation, translation, scale = rec.rotation, rec.translation, rec.scale
@@ -405,9 +424,15 @@ def pose(nif: NifFile, anim: Animation | None, time: float) -> dict[str, Transfo
             return
         visited.add(rec.index)
         world = parent.then(local(rec))
-        found.setdefault(getattr(rec, "name", "").lower(), world)
+        name = getattr(rec, "name", "").lower()
+        if name not in found:
+            found[name] = world
+            if ancestors is not None:
+                ancestors[name] = tuple(path)
+        path.append(name)
         for child in getattr(rec, "children", ()):
             walk(child, world)
+        path.pop()
 
     for root in nif.roots:
         walk(root, Transform())
@@ -452,12 +477,14 @@ def first_person_eye(vfs, world) -> Eye | None:
         if times is not None:
             idle_anim, idle_name, idle_times = anim, kf, times
     start = idle_times[0] if idle_times else 0.0
-    nodes = pose(skeleton, idle_anim, start)
+    ancestors: dict[str, tuple[str, ...]] = {}
+    nodes = pose(skeleton, idle_anim, start, ancestors)
     eye_node = next((n for n in EYE_NODES if n in nodes), None)
     if eye_node is None:
         return None
     head = nodes[eye_node].translation
-    neck = nodes[NECK_NODE].translation if NECK_NODE in nodes else head
+    # The neck turns only what's under it: an eye elsewhere stays put.
+    neck = nodes[NECK_NODE].translation if NECK_NODE in ancestors[eye_node] else head
     idle_range = None
     if idle_times is not None:
         heights = []

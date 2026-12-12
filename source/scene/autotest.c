@@ -4,6 +4,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <strings.h>
+#include <sys/stat.h>
 
 #include "core/console.h"
 #include "core/log.h"
@@ -205,8 +206,14 @@ static bool run_line(char *line)
 
 void autotest_init(void)
 {
-    if (!storage_read_text(SCRIPT_NAME, s_script, sizeof s_script - 1))
+    if (!storage_read_text(SCRIPT_NAME, s_script, sizeof s_script - 1)) {
+        char path[256];
+        struct stat st;
+        if (storage_path(path, sizeof path, SCRIPT_NAME) && stat(path, &st) == 0)
+            log_warn("autotest", "%s isn't run: it's %ld bytes (at most %d) or unreadable",
+                     SCRIPT_NAME, (long)st.st_size, SCRIPT_MAX - 2);
         return;
+    }
     s_script[sizeof s_script - 1] = '\0';
     s_running = true;
     s_next = s_script;

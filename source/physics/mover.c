@@ -339,7 +339,7 @@ void mover_move(Mover *m, V3 movement, float dt, const PhysTri *tris, int count)
     if (on_ground && !on_slope) {
         m->inertia = v3(0, 0, 0);
     } else {
-        inertia.z -= dt * MOVER_GRAVITY;
+        inertia.z = fmaxf(inertia.z - dt * MOVER_GRAVITY, MOVER_MAX_FALL);
         m->inertia = inertia;
     }
     m->on_ground = on_ground;

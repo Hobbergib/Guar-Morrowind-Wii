@@ -21,6 +21,13 @@ static bool in_file(const Cell *c, u32 offset, u32 size)
     return offset <= c->file_size && size <= c->file_size - offset;
 }
 
+/* A table of count entries of size bytes at offset is in the file (the
+ * count checked first, so a damaged one can't wrap the multiplication). */
+static bool table_in_file(const Cell *c, u32 offset, u32 count, u32 size)
+{
+    return count <= c->file_size / size && in_file(c, offset, count * size);
+}
+
 static const char *model_name(const Cell *c, int i)
 {
     return (const char *)c->file + c->model_table[i].name_offset;
@@ -37,10 +44,10 @@ bool cell_load(Cell *c, const char *pack_name, Arena *arena)
         return fail(pack_name, "not a .gcl file");
     if (h->version != 3)
         return fail(pack_name, "unsupported .gcl version (build the pack again)");
-    if (!in_file(c, h->models_offset, h->model_count * (u32)sizeof(GclModel)) ||
-        !in_file(c, h->refs_offset, h->ref_count * (u32)sizeof(GclRef)) ||
-        !in_file(c, h->lights_offset, h->light_count * (u32)sizeof(GclLight)) ||
-        !in_file(c, h->ids_offset, h->ref_count * (u32)sizeof(GclRefId)) ||
+    if (!table_in_file(c, h->models_offset, h->model_count, (u32)sizeof(GclModel)) ||
+        !table_in_file(c, h->refs_offset, h->ref_count, (u32)sizeof(GclRef)) ||
+        !table_in_file(c, h->lights_offset, h->light_count, (u32)sizeof(GclLight)) ||
+        !table_in_file(c, h->ids_offset, h->ref_count, (u32)sizeof(GclRefId)) ||
         ((h->refs_offset | h->lights_offset | h->ids_offset) & 3))
         return fail(pack_name, "damaged (a table is outside the file)");
     c->header = h;
