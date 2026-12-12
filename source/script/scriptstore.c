@@ -6,13 +6,18 @@
 
 #include "core/gamedata.h"
 #include "core/log.h"
+#include "script/scriptlocals.h"
 #include "script/scriptstore.h"
 
 #define GSC_HEADER 48
+#define INDEX_SIZE (SCRIPTSTORE_MAX * 2) /* a power of two */
 
 static Arena s_arena;
 static LoadedScript s_loaded[SCRIPTSTORE_MAX];
+static uint32_t s_hash[SCRIPTSTORE_MAX];
+static uint16_t s_index[INDEX_SIZE]; /* loaded script + 1, by hash; 0: empty */
 static int s_count;
+static unsigned s_resets;
 
 static uint32_t be32(const uint8_t *p)
 {
@@ -81,17 +86,59 @@ static bool parse(const uint8_t *file, size_t size, LoadedScript *out)
     return true;
 }
 
-const LoadedScript *scriptstore_get(const char *name)
+_Static_assert((INDEX_SIZE & (INDEX_SIZE - 1)) == 0, "the index's size is a power of two");
+
+static int s_locked; /* runs going on: nothing loaded may go */
+
+/* Where the loaded script is in the index, or the empty entry where it
+ * would go. */
+static uint32_t index_of(const char *name, uint32_t hash, const LoadedScript **found)
 {
-    for (int i = 0; i < s_count; i++)
-        if (strcasecmp(s_loaded[i].name, name) == 0)
-            return &s_loaded[i];
-    char path[64];
-    int n = snprintf(path, sizeof path, "scripts/%s.gsc", name);
-    if (n < 0 || (size_t)n >= sizeof path || strlen(name) >= sizeof s_loaded[0].name)
-        return NULL;
+    uint32_t at = hash & (INDEX_SIZE - 1);
+    for (; s_index[at]; at = (at + 1) & (INDEX_SIZE - 1)) {
+        int i = s_index[at] - 1;
+        if (s_hash[i] == hash && strcasecmp(s_loaded[i].name, name) == 0) {
+            *found = &s_loaded[i];
+            return at;
+        }
+    }
+    *found = NULL;
+    return at;
+}
+
+static bool path_of(const char *name, char *path, size_t size)
+{
+    int n = snprintf(path, size, "scripts/%s.gsc", name);
+    if (n < 0 || (size_t)n >= size || strlen(name) >= sizeof s_loaded[0].name)
+        return false;
     for (char *c = path; *c; c++)
         *c = (char)tolower((unsigned char)*c);
+    return true;
+}
+
+void scriptstore_lock(bool lock)
+{
+    s_locked += lock ? 1 : -1;
+}
+
+bool scriptstore_exists(const char *name)
+{
+    const LoadedScript *found;
+    char path[64];
+    index_of(name, scriptlocals_hash(name), &found);
+    return found || (path_of(name, path, sizeof path) && gamedata_size(path) > 0);
+}
+
+const LoadedScript *scriptstore_get(const char *name)
+{
+    uint32_t hash = scriptlocals_hash(name);
+    const LoadedScript *found;
+    uint32_t at = index_of(name, hash, &found);
+    if (found)
+        return found;
+    char path[64];
+    if (!path_of(name, path, sizeof path))
+        return NULL;
     u32 size = gamedata_size(path);
     if (size == 0)
         return NULL;
@@ -101,8 +148,23 @@ const LoadedScript *scriptstore_get(const char *name)
         return NULL;
     }
     if (s_count >= SCRIPTSTORE_MAX || arena_remaining(&s_arena) < size + 1024) {
-        arena_reset(&s_arena); /* start again (see scriptstore.h) */
+        if (s_locked) {
+            /* A script is running: its program can't go. */
+            log_warn("script", "%s: no room to load it while a script runs (%d scripts loaded)",
+                     name, s_count);
+            return NULL;
+        }
+        /* Start again (see scriptstore.h). Every frame would mean the
+         * scripts in use don't fit: say so now and then. */
+        if (s_resets++ % 64 == 0)
+            log_warn("script",
+                     "the loaded scripts filled their room (%d scripts, %u KB): "
+                     "loading again (%u times)",
+                     s_count, (unsigned)(arena_mark(&s_arena) / 1024), s_resets);
+        arena_reset(&s_arena);
         s_count = 0;
+        memset(s_index, 0, sizeof s_index);
+        at = hash & (INDEX_SIZE - 1); /* where it goes in the emptied index */
     }
     size_t mark = arena_mark(&s_arena);
     const uint8_t *file = gamedata_load(path, &s_arena, NULL);
@@ -113,6 +175,8 @@ const LoadedScript *scriptstore_get(const char *name)
         return NULL;
     }
     snprintf(loaded->name, sizeof loaded->name, "%s", name);
+    s_hash[s_count] = hash;
+    s_index[at] = (uint16_t)(s_count + 1);
     s_count++;
     return loaded;
 }

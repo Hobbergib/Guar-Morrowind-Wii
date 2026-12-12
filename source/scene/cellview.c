@@ -109,6 +109,7 @@ static char s_label[128];      /* the interior's name, or the exterior cell the 
 static char s_interior[256];   /* the interior's pack name */
 static bool s_interior_queued; /* false: waiting for the exteriors to unload */
 static bool s_place_camera;    /* at the interior's door, or on the ground outside */
+static bool s_cell_changed;    /* since the scripts last ran (CellChanged) */
 static int s_center_x, s_center_y;
 static bool s_center_known;
 static int s_stream_timer;
@@ -186,6 +187,7 @@ static void go_interior(const char *pack_name, const char *label)
     snprintf(s_label, sizeof s_label, "%s", label);
     s_interior_queued = false;
     s_place_camera = true;
+    s_cell_changed = true;
     cellslots_unload_all();
 }
 
@@ -201,6 +203,7 @@ static void go_exterior(int x, int y)
     guVector feet = { ((f32)x + 0.5f) * CELL_SIZE, ((f32)y + 0.5f) * CELL_SIZE, 0.0f };
     eye_over(&feet);
     s_place_camera = true;
+    s_cell_changed = true;
     s_center_known = false;
     s_ahead_n = 0;
     s_vel_x = s_vel_y = 0.0f;
@@ -574,8 +577,10 @@ static void stream_exteriors(void)
     if (!moved && --s_stream_timer > 0)
         return;
     s_stream_timer = STREAM_EVERY;
-    if (moved && s_center_known)
+    if (moved && s_center_known) {
         log_crossing(s_center_x, s_center_y, cx, cy);
+        s_cell_changed = true; /* OpenMW's changeCellGrid */
+    }
     s_center_x = cx;
     s_center_y = cy;
     s_center_known = true;
@@ -1088,6 +1093,41 @@ void cellview_set_view(f32 yaw, f32 pitch)
 {
     s_yaw = yaw;
     s_pitch = fmaxf(-MAX_PITCH, fminf(pitch, MAX_PITCH));
+}
+
+bool cellview_in_world(void)
+{
+    return s_mode != MODE_NONE && !s_place_camera;
+}
+
+int cellview_active_cells(CellSlot **out, int max)
+{
+    int n = 0;
+    if (!cellview_in_world())
+        return 0;
+    for (int i = 0; i < cellslots_count() && n < max; i++) {
+        CellSlot *s = cellslots_slot(i);
+        if (s->state != SLOT_SHOWN || !s->cell_ok)
+            continue;
+        if (s_mode == MODE_INTERIOR ? s->interior : !s->interior && s_center_known && in_3x3(s))
+            out[n++] = s;
+    }
+    return n;
+}
+
+void cellview_player_position(guVector *feet)
+{
+    *feet = feet_under_eye();
+}
+
+bool cellview_cell_changed(void)
+{
+    return s_cell_changed;
+}
+
+void cellview_mark_cell_unchanged(void)
+{
+    s_cell_changed = false;
 }
 
 void cellview_eye(guVector *eye)

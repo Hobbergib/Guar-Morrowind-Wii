@@ -61,6 +61,7 @@
 #include "scene/modelviewer.h"
 #include "scene/perfprobe.h"
 #include "scene/wireframe.h"
+#include "script/localscripts.h"
 #include "script/scriptrun.h"
 #include "script/scriptstore.h"
 #include "ui/buttonicon.h"
@@ -433,8 +434,10 @@ int main(int argc, char **argv)
             perfprobe_stop();
         if (page == PAGE_VIEWER && !paused)
             modelviewer_update();
-        if (page == PAGE_CELL && !paused)
+        if (page == PAGE_CELL && !paused) {
             cellview_update();
+            localscripts_update(); /* the objects' scripts, then the global ones */
+        }
 
         update_motion_peak();
 

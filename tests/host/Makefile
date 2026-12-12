@@ -6,7 +6,7 @@ CFLAGS  := -std=gnu11 -O1 -g -Wall -Wextra -Werror -iquote ../../include
 ROOT    := ../..
 OUT     := build
 
-TESTS   := test_swing test_pointer test_framepace test_console test_log test_pack test_ima test_checksum test_blockalloc test_worldstate test_mover test_movement test_headbob test_coltree test_eyepoint test_fontlayout test_focus test_mwscript test_scriptvm
+TESTS   := test_swing test_pointer test_framepace test_console test_log test_pack test_ima test_checksum test_blockalloc test_worldstate test_mover test_movement test_headbob test_coltree test_eyepoint test_fontlayout test_focus test_mwscript test_scriptvm test_scriptlocals test_globalscripts
 
 .PHONY: all clean
 all: $(addprefix $(OUT)/,$(TESTS))
@@ -111,3 +111,11 @@ $(OUT)/scriptvm_c.o: $(SCRIPTVM_C) $(ROOT)/include/script/scriptvm.h $(ROOT)/inc
 $(OUT)/test_scriptvm: test_scriptvm.cpp $(OUT)/scriptvm_c.o $(OPENMW_SRC) $(wildcard $(OPENMW)/components/*/*.hpp)
 	$(CXX) -std=c++20 -O1 -g -w -iquote ../../include -I $(OPENMW) -o $@ test_scriptvm.cpp \
 		$(OUT)/scriptvm.o $(OUT)/scriptfmt.o $(OPENMW_SRC)
+
+$(OUT)/test_scriptlocals: test_scriptlocals.c $(ROOT)/source/script/scriptlocals.c $(ROOT)/include/script/scriptlocals.h
+	@mkdir -p $(OUT)
+	$(CC) $(CFLAGS) -o $@ test_scriptlocals.c $(ROOT)/source/script/scriptlocals.c
+
+$(OUT)/test_globalscripts: test_globalscripts.c $(ROOT)/source/script/globalscripts.c $(ROOT)/source/script/scriptlocals.c $(ROOT)/include/script/globalscripts.h $(ROOT)/include/script/scripttarget.h
+	@mkdir -p $(OUT)
+	$(CC) $(CFLAGS) -o $@ test_globalscripts.c $(ROOT)/source/script/globalscripts.c $(ROOT)/source/script/scriptlocals.c

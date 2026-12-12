@@ -1395,7 +1395,11 @@ def build_pack(resolved: Resolved, out: Path, models: list[str] | None, max_size
     # Cells: the placed objects whose models are in the pack.
     cells_start = time.time()
     fallback, _ini_path, _from_ini = ini.load(resolved.base)
-    cell_files = [c for c in cells.build_cells(world, bounds, attach_points, fallback) if c.models]
+    cell_files = [
+        c
+        for c in cells.build_cells(world, bounds, attach_points, fallback)
+        if c.models or c.scripted
+    ]
     for c in cell_files:
         writer.add(c.pack_name, c.data)
     writer.add(cells.CELLS_LIST_NAME, cells.cells_list(cell_files))
@@ -1417,6 +1421,7 @@ def build_pack(resolved: Resolved, out: Path, models: list[str] | None, max_size
         for name, gsc in compiled_scripts.items():
             writer.add(scripts.pack_name(name), gsc)
     writer.add(scripts.GLOBALS_NAME, scripts.globals_list(world))
+    writer.add(scripts.START_SCRIPTS_NAME, scripts.start_scripts(world))
     placed = sum(len(p) for c in cell_files for p in c.models.values())
     lights = sum(len(c.lights) for c in cell_files)
     cells_seconds = time.time() - cells_start

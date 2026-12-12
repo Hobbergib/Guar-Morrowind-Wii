@@ -42,7 +42,7 @@ bool cell_load(Cell *c, const char *pack_name, Arena *arena)
     const GclHeader *h = (const GclHeader *)c->file;
     if (c->file_size < sizeof *h || memcmp(h->magic, "GCEL", 4) != 0)
         return fail(pack_name, "not a .gcl file");
-    if (h->version != 3)
+    if (h->version != 4)
         return fail(pack_name, "unsupported .gcl version (build the pack again)");
     if (!table_in_file(c, h->models_offset, h->model_count, (u32)sizeof(GclModel)) ||
         !table_in_file(c, h->refs_offset, h->ref_count, (u32)sizeof(GclRef)) ||
@@ -97,6 +97,42 @@ bool cell_load(Cell *c, const char *pack_name, Arena *arena)
                 return fail(pack_name, "damaged (a door's entry)");
             }
             c->ref_door[d->ref] = (u16)(i + 1);
+        }
+    }
+
+    if (h->scripts_offset) {
+        u32 count = 0;
+        if (in_file(c, h->scripts_offset, 8) && !(h->scripts_offset & 3))
+            count = *(const u32 *)(c->file + h->scripts_offset);
+        if (!count || count > c->file_size / (u32)sizeof(GclScripted) ||
+            !in_file(c, h->scripts_offset + 8, count * (u32)sizeof(GclScripted))) {
+            c->header = NULL;
+            return fail(pack_name, "damaged (the scripted objects' table is outside the file)");
+        }
+        c->scripted = (const GclScripted *)(c->file + h->scripts_offset + 8);
+        c->scripted_count = count;
+        for (u32 i = 0; i < count; i++) {
+            const GclScripted *s = &c->scripted[i];
+            if ((s->ref != GCL_NO_REF && s->ref >= c->ref_count) || !cell_string(c, s->object) ||
+                !cell_string(c, s->script)) {
+                c->header = NULL;
+                return fail(pack_name, "damaged (a scripted object's entry)");
+            }
+        }
+    }
+
+    if (h->names_offset) {
+        if ((h->names_offset & 3) ||
+            !table_in_file(c, h->names_offset, c->ref_count, (u32)sizeof(GclRefName))) {
+            c->header = NULL;
+            return fail(pack_name, "damaged (the placed objects' names are outside the file)");
+        }
+        c->ref_names = (const GclRefName *)(c->file + h->names_offset);
+        for (u32 i = 0; i < c->ref_count; i++) {
+            if (!cell_string(c, c->ref_names[i].name)) {
+                c->header = NULL;
+                return fail(pack_name, "damaged (a placed object's name)");
+            }
         }
     }
 

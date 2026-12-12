@@ -65,6 +65,21 @@ const char *cellview_message(void);
 
 /* Shows a message (a script's MessageBox) for so many seconds. */
 void cellview_show_message(const char *text, float seconds);
+/* For scripts (script/localscripts.h). The cells whose objects' scripts
+ * run, as OpenMW's active cells: the interior, or the 3x3 around the
+ * player, shown (a cell's scripts start when it's in); none while a place
+ * is loading. At most max into out; returns how many. */
+struct CellSlot;
+bool cellview_in_world(void); /* a place is in, the player in it */
+int cellview_active_cells(struct CellSlot **out, int max);
+/* Where the player stands (the feet, flying too). */
+void cellview_player_position(guVector *feet);
+/* Whether the player changed cells since the scripts last ran (OpenMW's
+ * CellChanged: another interior, an exterior, or the 3x3 moving); marked
+ * unchanged once they have run. */
+bool cellview_cell_changed(void);
+void cellview_mark_cell_unchanged(void);
+
 /* Where the view is (the eye, without head bobbing). */
 void cellview_eye(guVector *eye);
 
