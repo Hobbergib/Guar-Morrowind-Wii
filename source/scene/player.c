@@ -9,6 +9,7 @@
 #include "physics/mover.h"
 #include "physics/movement.h"
 #include "scene/cell.h"
+#include "scene/eyepoint.h"
 #include "scene/player.h"
 #include "scene/terrain.h"
 #include "world/cellslots.h"
@@ -43,6 +44,9 @@ static bool s_full_warned; /* logged that the triangles near didn't all fit */
 static bool s_settle;      /* trace down onto the ground on the next step */
 /* OpenMW's player box (base_anim.nif's "Bounding Box"), until the pack says. */
 static V3 s_half = { 29.0f, 29.0f, 66.5f };
+/* The first-person eye: 110 up, with no neck to turn about, until the pack
+ * says (from the first-person skeleton). */
+static EyePoint s_eye = { { 0.0f, 0.0f, 110.0f }, { 0.0f, 0.0f, 110.0f } };
 /* OpenMW's "Always Run": no Run button is mapped on the Wii yet, so it's on
  * (OpenMW starts with it off and a Run key). */
 static bool s_always_run = true;
@@ -58,19 +62,24 @@ void player_init(void)
                       "run, rather than walk, with the stick (its push sets the speed)");
     movement_defaults(&s_move);
     char *list = gamedata_load_text(ACTORS_LIST, NULL);
-    bool have_box = false;
+    bool have_box = false, have_eye = false;
     int gmsts = 0;
     for (char *line = list; line && *line;) {
         char *end = strchr(line, '\n');
         if (end)
             *end = '\0';
         V3 half;
+        EyePoint eye;
         char name[48];
         float value;
         if (sscanf(line, "player %f %f %f", &half.x, &half.y, &half.z) == 3 && half.x > 0.0f &&
             half.y > 0.0f && half.z > 0.0f) {
             s_half = half;
             have_box = true;
+        } else if (sscanf(line, "eye %f %f %f %f %f %f", &eye.neck[0], &eye.neck[1], &eye.neck[2],
+                          &eye.head[0], &eye.head[1], &eye.head[2]) == 6) {
+            s_eye = eye;
+            have_eye = true;
         } else if (sscanf(line, "gmst %47s %f", name, &value) == 2) {
             gmsts += movement_set(&s_move, name, value);
         }
@@ -82,6 +91,11 @@ void player_init(void)
     else
         log_info("player", "no player box in the pack (build it again): %.0f x %.0f x %.0f",
                  s_half.x, s_half.y, s_half.z);
+    if (have_eye)
+        log_info("player", "the eye %.1f up and %.1f forward, the neck %.1f below it",
+                 s_eye.head[2], s_eye.head[1], s_eye.head[2] - s_eye.neck[2]);
+    else
+        log_info("player", "no eye in the pack (build it again): %.0f up", s_eye.head[2]);
     log_info("player", "%d game settings from the pack: walks %.0f, runs %.0f, jumps %.0f", gmsts,
              movement_walk_speed(&s_move, &k_fresh), movement_run_speed(&s_move, &k_fresh),
              movement_jump_speed(&s_move, &k_fresh, true));
@@ -260,4 +274,13 @@ f32 player_speed(void)
 bool player_on_ground(void)
 {
     return s_mover.on_ground;
+}
+
+void player_eye_offset(f32 yaw, f32 pitch, guVector *offset)
+{
+    f32 out[3];
+    eyepoint_offset(&s_eye, yaw, pitch, out);
+    offset->x = out[0];
+    offset->y = out[1];
+    offset->z = out[2];
 }

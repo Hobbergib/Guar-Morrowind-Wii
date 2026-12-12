@@ -23,6 +23,8 @@
  *   expect message <text>        the message on screen contains text
  *   expect near <x> <y> <z> <within>  the feet are that close to there
  *   expect in <x0> <y0> <z0> <x1> <y1> <z1>  the feet are in that box
+ *   expect eye <x> <y> <z> <within>  the eye is that far from the feet
+ *                                (east, north, up)
  *   expect changes <n>           the world state holds n changed objects
  *   shot <label>                 a screenshot (gfx/screenshot.h), labeled; waits
  *                                until it's saved

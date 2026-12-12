@@ -260,6 +260,7 @@ Written by `guarconv pack build` (`tools/converter/pack.py`); read by `core/pack
 - `pack/info.txt`: what built the pack: date, converter version, profile, content files, archives, and counts. The console command `pack` shows it.
 - `pack/models.txt`: every model in the pack, one per line, for the model viewer.
 - `pack/cells.txt`: every cell in the pack (see `.gcl` above).
+- `pack/actors.txt`: what the player is made of, a line each (read by `scene/player.c`): `player <x> <y> <z>`, the collision box's half extents (`base_anim.nif`'s "Bounding Box"); `eye <neck x y z> <eye x y z>`, the first-person eye and the neck joint it turns about, from the feet (x right, y forward, z up), scaled by the race's height (`tools/converter/firstperson.py`); `gmst <name> <value>`, a game setting movement uses. A line the Wii doesn't know is skipped.
 - `terrain/<x>,<y>.gtr`: each exterior cell's land (see `.gtr` above).
 
 The converter writes `<name>.tmp` and renames it only when the pack is complete, so a failed build leaves no half-written pack.

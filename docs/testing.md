@@ -67,6 +67,7 @@ Most checking happens without the Wii: `make test` runs the PC tests, and `make 
 - `walk.txt`: running, strafing, jumping (OpenMW's speeds).
 - `physics.txt`: steps of 30 (climbed) and 50 (not), snapping down off a step, jumping onto the 50, ramps of 30° (climbed) and 60° (not).
 - `border.txt`: running from one exterior cell into the next and back.
+- `eye.txt`: the first-person eye, from a made-up first-person skeleton and a race 1.1 tall: where it is facing different ways and looking up and down.
 
 Each script stands in for the controller: it runs console commands, waits for loads, turns, pushes the stick, presses buttons, and checks what happened ("standing", "in cell X", "facing a door to Y", "the feet are in this box"). The commands are listed in `include/scene/autotest.h`. The game prints "autotest: ok …" or "autotest: FAILED …" for each check, and `tools/autotest.py` reports which scripts passed.
 

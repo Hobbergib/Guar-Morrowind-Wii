@@ -16,6 +16,11 @@ Step Room (coc only; you start at 0 0 0 facing north) has, 150 from the
 middle: north, a step 30 high (OpenMW steps up 34); east, one 50 high;
 south, a ramp of 30 degrees (walkable up to 46); west, one of 60.
 
+The player is a man of "Test Race", 1.1 tall, and the first-person
+skeleton (xbase_anim.1st.nif, posed by xbase_anim.1st.kf's idle) has its
+neck 110 up at the start of idle and the head 5 forward and 12 above that:
+OpenMW's eye is then 5.5 forward and 134.2 up, the neck 121 up.
+
 Usage: python3 tests/game/make_world.py OUT_DIR
 """
 
@@ -31,6 +36,7 @@ sys.path.insert(0, str(ROOT / "tools" / "converter" / "tests"))
 from esm import Header, write_content_file, zstring  # noqa: E402
 from test_cells import interior_with_light, placed  # noqa: E402
 from test_collision import string_extra  # noqa: E402
+from test_firstperson import IDLE_KEYS, keyframe_data, kf_nif, skeleton_nif  # noqa: E402
 from test_loadorder import exterior, named, sub  # noqa: E402
 from test_nif import (  # noqa: E402
     boolean,
@@ -187,6 +193,11 @@ def main(out: Path) -> None:
     }
     for stem, data in models.items():
         (meshes / f"{stem}.nif").write_bytes(data)
+    # The first-person skeleton: Bip01 50 up in the file, 60 at the start of
+    # idle (and 64 at its end); the neck 50 above it; the head (0, 5, 12).
+    (out / "meshes" / "xbase_anim.1st.nif").write_bytes(skeleton_nif(head=(0.0, 5.0, 12.0)))
+    idle = keyframe_data(translations=[(0, 5, 7, 60), (2, 5, 7, 64)])
+    (out / "meshes" / "xbase_anim.1st.kf").write_bytes(kf_nif(IDLE_KEYS, [("Bip01", idle)]))
 
     def door_to(obj, number, pos, dest_cell, dest_pos, dest_yaw, lock=0, rot_z=0.0):
         group = placed(
@@ -197,7 +208,14 @@ def main(out: Path) -> None:
         return group
 
     out_dest = (X0, Y0 - 300.0, 0.0)
+    # RADT: skill and attribute bonuses, then height and weight (man,
+    # woman), then flags (1: playable).
+    radt = bytes(120) + struct.pack("<4fi", 1.1, 1.0, 1.0, 1.0, 1)
     records = [
+        named("RACE", "Test Race", sub("FNAM", zstring("Test Race")), sub("RADT", radt)),
+        named(
+            "NPC_", "player", sub("RNAM", zstring("Test Race")), sub("FLAG", struct.pack("<i", 0))
+        ),
         named("STAT", "test_floor", sub("MODL", zstring("t\\floor.nif"))),
         named("STAT", "dense_floor", sub("MODL", zstring("t\\dense.nif"))),
         door_record("door_in", "t\\door.nif", "Front Door"),

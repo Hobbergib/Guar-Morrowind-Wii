@@ -107,6 +107,20 @@ static void expect(char *what)
         snprintf(text, sizeof text, "near %.0f %.0f %.0f (at %.0f %.0f %.0f, %.0f away)", x, y, z,
                  center.x, center.y, fz, d);
         result(d <= within, text);
+    } else if (strncmp(what, "eye ", 4) == 0) {
+        float x, y, z, within;
+        guVector center, half, eye;
+        player_box(&center, &half);
+        cellview_eye(&eye);
+        f32 dx = eye.x - center.x, dy = eye.y - center.y, dz = eye.z - (center.z - half.z);
+        if (sscanf(what + 4, "%f %f %f %f", &x, &y, &z, &within) != 4) {
+            result(false, "expect eye <x> <y> <z> <within>");
+            return;
+        }
+        f32 d = sqrtf((dx - x) * (dx - x) + (dy - y) * (dy - y) + (dz - z) * (dz - z));
+        snprintf(text, sizeof text, "the eye at %.1f %.1f %.1f from the feet (at %.1f %.1f %.1f)",
+                 x, y, z, dx, dy, dz);
+        result(d <= within, text);
     } else if (strncmp(what, "in ", 3) == 0) {
         float lo[3], hi[3];
         guVector center, half;

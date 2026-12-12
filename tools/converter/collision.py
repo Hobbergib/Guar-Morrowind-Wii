@@ -406,13 +406,16 @@ def movement_gmsts(world) -> dict[str, float]:
     return out
 
 
-def actors_list(player_box, gmsts: dict[str, float] | None = None) -> bytes:
+def actors_list(player_box, gmsts: dict[str, float] | None = None, eye: str | None = None) -> bytes:
     """pack/actors.txt: "player" and the box's half extents (x, y, z), if
-    there's a box; then "gmst", a movement setting's name, and its value."""
+    there's a box; the first-person eye's line (firstperson.eye_line), if
+    any; then "gmst", a movement setting's name, and its value."""
     lines = []
     if player_box is not None:
         (hx, hy, hz), _center = player_box
         lines.append(f"player {hx:.3f} {hy:.3f} {hz:.3f}")
+    if eye:
+        lines.append(eye)
     for name, value in (gmsts or {}).items():
         lines.append(f"gmst {name} {value:.6g}")
     return "".join(line + "\n" for line in lines).encode("ascii")

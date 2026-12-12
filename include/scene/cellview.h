@@ -62,6 +62,8 @@ void cellview_set_view(f32 yaw, f32 pitch);
 const char *cellview_label(void);
 bool cellview_facing(char *name, size_t name_size, char *to, size_t to_size);
 const char *cellview_message(void);
+/* Where the view is (the eye, without head bobbing). */
+void cellview_eye(guVector *eye);
 
 /* The camera's position and the unit vector it looks along. */
 void cellview_camera(guVector *eye, guVector *forward);

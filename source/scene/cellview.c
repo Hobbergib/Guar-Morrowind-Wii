@@ -34,8 +34,7 @@
 #define FAST_FACTOR   4.0f
 #define TURN_SPEED    2.2f
 #define MAX_PITCH     1.5f
-#define EYE_HEIGHT    110.0f /* above a door's destination, which is at the feet */
-#define FIELD_OF_VIEW 60.0f  /* vertical, degrees: OpenMW's default */
+#define FIELD_OF_VIEW 60.0f /* vertical, degrees: OpenMW's default */
 #define NEAR_PLANE    5.0f
 
 /* The projection's far plane goes past everything that can be drawn: an
@@ -156,6 +155,24 @@ static void cmd_below(int argc, char **argv);
 static void cmd_face(int argc, char **argv);
 static void forward_vector(guVector *forward, f32 yaw, f32 pitch);
 
+/* The eye over the feet, facing and looking as the view does: the
+ * first-person skeleton's head (player.h, scene/eyepoint.h). */
+static void eye_over(const guVector *feet)
+{
+    guVector offset;
+    player_eye_offset(s_yaw, s_pitch, &offset);
+    s_eye.x = feet->x + offset.x;
+    s_eye.y = feet->y + offset.y;
+    s_eye.z = feet->z + offset.z;
+}
+
+static guVector feet_under_eye(void)
+{
+    guVector offset;
+    player_eye_offset(s_yaw, s_pitch, &offset);
+    return (guVector){ s_eye.x - offset.x, s_eye.y - offset.y, s_eye.z - offset.z };
+}
+
 static void go_interior(const char *pack_name, const char *label)
 {
     s_have_dest = false;
@@ -176,10 +193,9 @@ static void go_exterior(int x, int y)
         cellslots_unload_all();
     s_mode = MODE_EXTERIOR;
     /* coe puts you in the middle of the cell, on the ground once it's in. */
-    s_eye.x = ((f32)x + 0.5f) * CELL_SIZE;
-    s_eye.y = ((f32)y + 0.5f) * CELL_SIZE;
-    s_eye.z = EYE_HEIGHT;
     s_yaw = s_pitch = 0.0f;
+    guVector feet = { ((f32)x + 0.5f) * CELL_SIZE, ((f32)y + 0.5f) * CELL_SIZE, 0.0f };
+    eye_over(&feet);
     s_place_camera = true;
     s_center_known = false;
     s_ahead_n = 0;
@@ -593,7 +609,8 @@ static void stream_exteriors(void)
  * was placed on, so they settle onto it). */
 static void place_player(bool settle)
 {
-    guVector feet = { s_eye.x, s_eye.y, s_eye.z - EYE_HEIGHT + (settle ? 0.0f : 1.0f) };
+    guVector feet = feet_under_eye();
+    feet.z += settle ? 0.0f : 1.0f;
     player_place(&feet, settle);
 }
 
@@ -604,14 +621,14 @@ static void place_camera(void)
         if (!in)
             return;
         if (s_have_dest) {
-            s_eye = s_dest;
             s_yaw = s_dest_yaw;
             s_pitch = 0.0f;
-            s_eye.z += EYE_HEIGHT;
+            eye_over(&s_dest);
         } else if (in->cell_ok) {
-            cell_start(&in->cell, &s_eye, &s_yaw);
+            guVector feet;
+            cell_start(&in->cell, &feet, &s_yaw);
             s_pitch = 0.0f;
-            s_eye.z += EYE_HEIGHT;
+            eye_over(&feet);
         }
         s_place_camera = false;
         s_have_dest = false;
@@ -621,16 +638,14 @@ static void place_camera(void)
     CellSlot *center = cellslots_find_exterior(s_center_x, s_center_y);
     if (!s_center_known || !center || center->state != SLOT_SHOWN)
         return;
+    guVector feet = feet_under_eye();
     f32 ground;
-    bool on_land =
-        center->terrain_ok && terrain_height(&center->terrain, s_eye.x, s_eye.y, &ground);
-    if (s_have_dest) {
-        /* OpenMW: no lower than the land, then traced down (place_player). */
-        if (on_land && s_eye.z - EYE_HEIGHT < ground)
-            s_eye.z = ground + EYE_HEIGHT;
-    } else if (on_land) {
-        s_eye.z = ground + EYE_HEIGHT;
-    }
+    bool on_land = center->terrain_ok && terrain_height(&center->terrain, feet.x, feet.y, &ground);
+    /* A door's destination: OpenMW puts it no lower than the land, then
+     * traces it down (place_player). coe: on the land. */
+    if (on_land && (!s_have_dest || feet.z < ground))
+        feet.z = ground;
+    eye_over(&feet);
     s_place_camera = false;
     s_have_dest = false;
     place_player(true);
@@ -666,9 +681,8 @@ static void use_door(const Cell *c, const GclDoor *door)
             return;
         }
         go_exterior(x, y);
-        s_eye = dest;
-        s_eye.z += EYE_HEIGHT;
         s_yaw = yaw;
+        eye_over(&dest);
         s_last_eye = s_eye;
     } else {
         char pack_name[256], found[128];
@@ -680,10 +694,9 @@ static void use_door(const Cell *c, const GclDoor *door)
         }
         if (s_mode == MODE_INTERIOR && strcmp(pack_name, s_interior) == 0 && shown_interior()) {
             /* Within the same cell: only moved. */
-            s_eye = dest;
-            s_eye.z += EYE_HEIGHT;
             s_yaw = yaw;
             s_pitch = 0.0f;
+            eye_over(&dest);
             place_player(true);
             return;
         }
@@ -738,8 +751,7 @@ static void cmd_below(int argc, char **argv)
 {
     (void)argc;
     (void)argv;
-    guVector at = s_eye;
-    at.z -= s_walking ? EYE_HEIGHT : 0.0f;
+    guVector at = s_walking ? feet_under_eye() : s_eye;
     int found = player_log_below(&at);
     console_printf("%d things collide under %.0f %.0f %.0f: listed in the log", found, at.x, at.y,
                    at.z);
@@ -875,8 +887,7 @@ void cellview_update(void)
         player_walk(fmaxf(-1.0f, fminf(forward_amount, 1.0f)),
                     fmaxf(-1.0f, fminf(side_amount, 1.0f)), s_yaw, dt, input_pressed(ACTION_JUMP),
                     &feet);
-        s_eye = feet;
-        s_eye.z += EYE_HEIGHT;
+        eye_over(&feet);
         headbob_update(&s_bob, player_speed(), player_on_ground(), s_head_bobbing, dt, s_bob_step,
                        s_bob_height, s_bob_roll);
         if (player_fell_away()) {
@@ -1058,6 +1069,11 @@ void cellview_set_view(f32 yaw, f32 pitch)
 {
     s_yaw = yaw;
     s_pitch = fmaxf(-MAX_PITCH, fminf(pitch, MAX_PITCH));
+}
+
+void cellview_eye(guVector *eye)
+{
+    *eye = s_eye;
 }
 
 const char *cellview_label(void)
