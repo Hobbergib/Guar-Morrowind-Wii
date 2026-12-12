@@ -11,7 +11,9 @@ locked one; west, one to "Test" (the pack only has "Test Room"); south, one
 to an exterior the pack doesn't have; north-east, a slab that swings open;
 north-west, one whose model has no collision. Dense Room's floor is 8,192
 collision triangles, with a basement floor 600 below it (placed first, so
-it's gathered first); its door puts you at 100 100 0, on the floor.
+it's gathered first); its door puts you at 100 100 0, on the floor, and
+its Border Door, south of there, out to the west edge of -1, -9, below
+the land and facing west, across the border.
 Step Room (coc only; you start at 0 0 0 facing north) has, 150 from the
 middle: north, a step 30 high (OpenMW steps up 34); east, one 50 high;
 south, a ramp of 30 degrees (walkable up to 46); west, one of 60.
@@ -225,6 +227,7 @@ def main(out: Path) -> None:
         door_record("door_swing", "t\\slab.nif", "Swinging Door"),
         door_record("door_nc", "t\\nc_door.nif", "No Collision Door"),
         door_record("door_dense", "t\\door.nif", "Dense Door"),
+        door_record("door_border", "t\\door.nif", "Border Door"),
         interior_with_light(
             "Test Room",
             0x00404040,
@@ -266,6 +269,16 @@ def main(out: Path) -> None:
             placed(199, "basement", (0.0, 0.0, -600.0)),
             placed(200, "dense_floor"),
             door_to("door_out", 201, (0.0, 300.0, 0.0), None, out_dest, 0.0),
+            # South, 160 from where you arrive: out to 3 units inside -1, -9's
+            # west border, 30 below its land, facing west (the eye over -2, -9).
+            door_to(
+                "door_border",
+                202,
+                (100.0, -60.0, 0.0),
+                None,
+                (-8189.0, Y0, -30.0),
+                1.5 * math.pi,
+            ),
         ),
         exterior(
             -2,

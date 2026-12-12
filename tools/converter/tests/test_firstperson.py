@@ -259,6 +259,34 @@ class EyeTest(unittest.TestCase):
         self.assertEqual(eye.animation, "")
         self.assertIsNone(eye.idle_range)
 
+    def test_an_eye_not_under_the_neck_doesnt_turn(self):
+        # The eye hangs off Bip01, beside the neck: the neck doesn't carry it.
+        skeleton = nif(
+            [
+                ("NiNode", placed_node("1st", [1])),
+                ("NiNode", placed_node("Bip01", [2, 3], translation=(0, 0, 50))),
+                ("NiNode", placed_node("Bip01 Neck", [], translation=(0, 0, 50))),
+                ("NiNode", placed_node("Head", [], translation=(0, 3, 60))),
+            ]
+        )
+        eye = first_person_eye(FakeVfs({"meshes/xbase_anim.1st.nif": skeleton}), None)
+        self.assertEqual(eye.head, (0.0, 3.0, 110.0))
+        self.assertEqual(eye.neck, eye.head)
+
+    def test_only_keyframe_data_makes_a_track(self):
+        data = kf_nif(IDLE_KEYS, [("Bip01", keyframe_data(translations=[(0, 5, 7, 60)]))])
+        model = read_nif(data)
+        model.records[-1].type = "NiFloatData"  # what a damaged file might point at
+        self.assertIsNone(read_animation(model))  # no tracks left: skipped, as OpenMW
+
+    def test_key_times_and_tangents_are_worked_out_once(self):
+        keys = {"interpolation": 3, "keys": [(float(t), t * t, 0, 0, 0) for t in range(2000)]}
+        self.assertAlmostEqual(interp(keys, 1000.0, 1)[0], 1000000.0)
+        times, tangents = keys["_times"], keys["_tangents"]
+        self.assertAlmostEqual(interp(keys, 999.5, 1)[0], 999000.25, places=1)
+        self.assertIs(keys["_times"], times)  # kept, not built again
+        self.assertIs(keys["_tangents"], tangents)
+
     def test_nothing_without_a_skeleton_or_an_eye(self):
         self.assertIsNone(first_person_eye(FakeVfs({}), None))
         files = {"meshes/xbase_anim.1st.nif": skeleton_nif(eye_name="Nose")}

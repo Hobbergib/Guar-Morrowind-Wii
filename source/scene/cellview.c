@@ -556,9 +556,11 @@ static void log_crossing(int old_x, int old_y, int cx, int cy)
 static void stream_exteriors(void)
 {
     int cx = (int)floorf(s_eye.x / CELL_SIZE), cy = (int)floorf(s_eye.y / CELL_SIZE);
-    /* Named as OpenMW names the player's cell: where the camera is, even
-     * before the 3x3 moves. */
-    snprintf(s_label, sizeof s_label, "Exterior %d, %d", cx, cy);
+    /* Named as OpenMW names the player's cell: where the player is (the
+     * feet, walking; the camera, flying), even before the 3x3 moves. */
+    guVector at = s_walking ? feet_under_eye() : s_eye;
+    snprintf(s_label, sizeof s_label, "Exterior %d, %d", (int)floorf(at.x / CELL_SIZE),
+             (int)floorf(at.y / CELL_SIZE));
     if (s_center_known && (cx != s_center_x || cy != s_center_y) &&
         outside_cell(s_center_x, s_center_y, s_eye.x, s_eye.y) < BORDER_MARGIN) {
         cx = s_center_x; /* not far enough past the border yet */
@@ -638,9 +640,16 @@ static void place_camera(void)
     CellSlot *center = cellslots_find_exterior(s_center_x, s_center_y);
     if (!s_center_known || !center || center->state != SLOT_SHOWN)
         return;
+    /* The land under the feet: the eye is a few units from them, so near a
+     * border it can be over the next cell. */
     guVector feet = feet_under_eye();
+    CellSlot *under =
+        cellslots_find_exterior((int)floorf(feet.x / CELL_SIZE), (int)floorf(feet.y / CELL_SIZE));
+    if (under && under->state != SLOT_SHOWN)
+        return; /* its land isn't in yet */
     f32 ground;
-    bool on_land = center->terrain_ok && terrain_height(&center->terrain, feet.x, feet.y, &ground);
+    bool on_land =
+        under && under->terrain_ok && terrain_height(&under->terrain, feet.x, feet.y, &ground);
     /* A door's destination: OpenMW puts it no lower than the land, then
      * traces it down (place_player). coe: on the land. */
     if (on_land && (!s_have_dest || feet.z < ground))

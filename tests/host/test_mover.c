@@ -443,6 +443,22 @@ static void test_room_of_pieces(void)
 /* OpenMW's jumps for a fresh character (Acrobatics 5, full fatigue): 289
  * units a second up, standing; running, 204 up and 204 along, with the
  * stick's movement in the air on top. */
+/* OpenMW caps the fall at Constants::MaxFallSpeed: 4005.5 a second,
+ * reached after about 6.4 s of gravity. */
+static void test_fall_speed(void)
+{
+    s_count = 0;
+    Mover m;
+    mover_init(&m, p(0, 0, 100000), k_half);
+    float before = m.feet.z;
+    for (int i = 0; i < 600; i++) /* 10 s */
+        mover_step(&m, 0, 0, 1.0f / 60.0f, s_tris, s_count);
+    CHECK(fabsf(m.inertia.z - MOVER_MAX_FALL) < 0.01f);
+    before = m.feet.z;
+    mover_step(&m, 0, 0, 1.0f / 60.0f, s_tris, s_count);
+    CHECK(fabsf((before - m.feet.z) - 4005.5f / 60.0f) < 0.5f); /* no faster */
+}
+
 static void test_jumps(void)
 {
     s_count = 0;
@@ -501,6 +517,7 @@ int main(void)
     test_never_under_the_land();
     test_room_of_pieces();
     test_jumps();
+    test_fall_speed();
     if (s_failures) {
         fprintf(stderr, "mover: %d checks failed\n", s_failures);
         return 1;

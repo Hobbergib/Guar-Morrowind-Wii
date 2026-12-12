@@ -25,6 +25,7 @@
 #define MOVER_STEP_DOWN 62.0f
 #define MOVER_MAX_SLOPE 46.0f               /* degrees */
 #define MOVER_GRAVITY   (8.96f * 69.99125f) /* units a second squared */
+#define MOVER_MAX_FALL  (-4005.5f)          /* units a second (Constants::MaxFallSpeed) */
 
 typedef struct Mover {
     V3 feet;    /* relative to the triangles' origin */
