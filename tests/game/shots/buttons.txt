@@ -1,0 +1,34 @@
+# Button prompts: Options' hint bar with each controller's buttons
+# (ui/buttonicon.c): the main menu's, then Options' for a number and an
+# on/off setting.
+
+run coc "Test Room"
+wait loaded
+run set debug.overlay 0
+press menu
+wait 1
+press down
+wait 1
+press activate
+wait 1
+device gamecube
+wait 1
+shot buttons: GameCube controller
+device wiimote
+wait 1
+shot buttons: Wii Remote
+device nunchuk
+wait 1
+shot buttons: Wii Remote and Nunchuk
+device classic
+press down
+wait 1
+press down
+wait 1
+press down
+wait 1
+press down
+wait 1
+shot buttons: Classic Controller, an on/off setting
+device none
+exit

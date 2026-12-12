@@ -89,8 +89,9 @@ static u32 s_gamecube_ports; /* bit n set: a controller is in port n + 1 */
 static int s_gamecube_port;  /* the port used most recently, 0-3 */
 static InputDevice s_wiimote_kind = INPUT_DEVICE_NONE; /* what's on Wii Remote channel 1 */
 static PointerState s_pointer;
-static bool s_overridden;    /* this frame's input came from input_override() */
-static int s_wiimote_frames; /* frames since Wii Remote 1 connected */
+static bool s_overridden;             /* this frame's input came from input_override() */
+static InputDevice s_device_override; /* for scripted runs; NONE: off */
+static int s_wiimote_frames;          /* frames since Wii Remote 1 connected */
 
 /* Wii Remote reports counted over a one-second window. */
 static int s_report_count, s_report_frames, s_reports_per_second;
@@ -503,7 +504,12 @@ bool input_motion_attacks(void)
 
 InputDevice input_last_device(void)
 {
-    return s_last_device;
+    return s_device_override != INPUT_DEVICE_NONE ? s_device_override : s_last_device;
+}
+
+void input_override_device(InputDevice device)
+{
+    s_device_override = device;
 }
 
 int input_wiimote_reports_per_second(void)

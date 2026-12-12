@@ -88,6 +88,10 @@ void input_set_motion_attacks(bool enabled);
 bool input_motion_attacks(void);
 
 InputDevice input_last_device(void);
+
+/* Makes input_last_device() say this device until called with
+ * INPUT_DEVICE_NONE, for scripted runs that show each device's prompts. */
+void input_override_device(InputDevice device);
 InputPointer input_pointer(void);
 
 /* Wii Remote reports received in the last second, for diagnostics. A real

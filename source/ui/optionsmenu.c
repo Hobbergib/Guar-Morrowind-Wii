@@ -444,15 +444,15 @@ void optionsmenu_draw(void)
     const Setting *s = focused_setting();
     static const MenuHint k_setting_hints[] = {
         { ACTION_UI_LEFT, "Less" }, { ACTION_UI_RIGHT, "More" }, { ACTION_JUMP, "Default" },
-        { ACTION_TAB_PREV, "Tab" }, { ACTION_TAB_NEXT, "Tab" },  { ACTION_BACK, "Back" },
+        { ACTION_TAB_PREV, "" },    { ACTION_TAB_NEXT, "Tab" },  { ACTION_BACK, "Back" },
         { ACTION_COUNT, NULL },
     };
     static const MenuHint k_bool_hints[] = {
-        { ACTION_ACTIVATE, "On/off" }, { ACTION_JUMP, "Default" }, { ACTION_TAB_PREV, "Tab" },
+        { ACTION_ACTIVATE, "On/off" }, { ACTION_JUMP, "Default" }, { ACTION_TAB_PREV, "" },
         { ACTION_TAB_NEXT, "Tab" },    { ACTION_BACK, "Back" },    { ACTION_COUNT, NULL },
     };
     static const MenuHint k_content_hints[] = {
-        { ACTION_TAB_PREV, "Tab" },
+        { ACTION_TAB_PREV, "" },
         { ACTION_TAB_NEXT, "Tab" },
         { ACTION_BACK, "Back" },
         { ACTION_COUNT, NULL },

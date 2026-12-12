@@ -4,6 +4,7 @@
 #include <string.h>
 
 #include "gfx/draw2d.h"
+#include "ui/buttonicon.h"
 #include "ui/focus.h"
 #include "ui/menu.h"
 #include "ui/optionsmenu.h"
@@ -186,27 +187,52 @@ void menu_draw_focus(float x, float y, float w, float h)
     draw2d_rect_outline(x, y, w, h, 1.0f, k_ui_over);
 }
 
+/* One hint: the button's icon (or its name, for combos) and what it does.
+ * Returns its width; draws it only with draw. */
+static f32 hint(f32 x, f32 y, f32 icon_h, InputDevice device, const MenuHint *h, bool draw)
+{
+    const f32 gap = 6.0f;
+    f32 w;
+    if (buttonicon_has(device, h->action)) {
+        w = draw ? buttonicon_draw(x, y + 2.0f, icon_h, device, h->action)
+                 : buttonicon_width(device, h->action, icon_h);
+        if (!h->what[0])
+            return w + 3.0f; /* an icon that shares the next one's words */
+        if (draw)
+            uitext_draw(x + w + gap, y + 4.0f, -1.0f, k_ui_normal, h->what);
+        return w + gap + uitext_width(h->what);
+    }
+    char text[64];
+    snprintf(text, sizeof text, "%s: %s", input_button_name(device, h->action), h->what);
+    if (draw)
+        uitext_draw(x, y + 4.0f, -1.0f, k_ui_normal, text);
+    return uitext_width(text);
+}
+
 void menu_draw_hints(const MenuHint *hints)
 {
-    char line[160];
-    size_t at = 0;
-    line[0] = '\0';
+    const f32 spacing = 24.0f;
     InputDevice device = input_last_device();
-    for (const MenuHint *h = hints; h->action != ACTION_COUNT && at < sizeof line; h++) {
-        const char *button = input_button_name(device, h->action);
-        if (!button[0])
-            continue; /* not on this controller */
-        int n =
-            snprintf(line + at, sizeof line - at, "%s%s: %s", at ? "    " : "", button, h->what);
-        if (n < 0)
-            break;
-        at += (size_t)n;
-    }
-    f32 h = uitext_line_height() + 8.0f;
+    f32 h = uitext_line_height() + 8.0f, icon_h = h - 4.0f;
     f32 left = draw2d_left(), right = draw2d_right();
     f32 y = UI_HEIGHT - UI_SAFE_Y - h;
     draw2d_rect(left, y, right - left, h, k_ui_panel);
-    uitext_draw_centered((left + right) * 0.5f, y + 4.0f, k_ui_normal, line);
+
+    /* Measure, then draw centered. */
+    f32 x = 0.0f;
+    for (int pass = 0; pass < 2; pass++) {
+        bool draw = pass == 1;
+        if (draw)
+            x = (left + right) * 0.5f - x * 0.5f; /* x was the total width */
+        bool spaced = false; /* no space before the first, nor after an icon sharing words */
+        for (const MenuHint *m = hints; m->action != ACTION_COUNT; m++) {
+            if (!input_button_name(device, m->action)[0])
+                continue; /* not on this controller */
+            x += spaced ? spacing : 0.0f;
+            x += hint(x, y, icon_h, device, m, draw);
+            spaced = m->what[0] != '\0';
+        }
+    }
 }
 
 static void draw_main(void)
