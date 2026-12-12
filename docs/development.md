@@ -422,10 +422,15 @@ Anything larger than 512×512 is reduced using its own smaller mipmaps (`--max-s
 
 `plugins merge` reports what each file adds, changes, and deletes, and lists records that several plugins change (where load order matters). `--out` writes the merged result as one `.esp` for checking in OpenMW-CS. Listing files after `merge` uses exactly those, in that order, for testing.
 
+### Scripts
+
+`guarconv scripts check` compiles every script in the load order with OpenMW's own compiler, as OpenMW does the first time each runs, and lists the ones that fail; `--warnings` also lists those OpenMW compiles with warnings, and naming scripts (`guarconv scripts check fargothscript`) shows their compiler output, size and local variables. It needs `scriptc`, the compiler as a program: `make scriptc` builds it (`tools/scriptc/`, with g++ or clang that know C++20; on CachyOS, `sudo pacman -S gcc`).
+
 ## Tests and formatting
 
 ```sh
 make test          # converter tests + PC-side engine tests (no devkitPro needed)
+make scriptc       # the converter's script compiler (OpenMW's; any C++20 compiler)
 make format        # format C and Python code with pinned tool versions
 make format-check  # what CI runs
 ```

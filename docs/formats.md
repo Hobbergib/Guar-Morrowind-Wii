@@ -253,6 +253,19 @@ Written by `guarconv pack build` (`tools/converter/font.py`); read by `gfx/fontl
 
 **Texels:** the glyphs' rectangles only, packed in rows a texel apart, as GX's IA4 (alpha in the top four bits, intensity in the bottom four), in 8 × 4 tiles of 32 bytes, left to right, then down. The texels start 32-byte aligned when the file is loaded so.
 
+## Script compiler input
+
+Written by `tools/converter/scripts.py`; read by `tools/scriptc` (OpenMW's script compiler, on the PC). What OpenMW's `MWScript::CompilerContext` asks the game, as text in Windows-1252 with tab-separated fields (record IDs can have spaces):
+
+```
+GUARSCRIPTS 1
+global	<name>	<s|l|f>        a global variable (GLOB) and its type (FNAM)
+object	<id>	<script>       a record scripts can name (isId's types), its script (SCRI), or "-"
+script	<id>	<bytes>        a script (SCHD's name); its text (SCTX) is the next <bytes> bytes
+```
+
+`scriptc` answers, a tab-separated line a script: `ok <script> <instructions> <shorts> <longs> <floats> <warnings>` or `failed <script> <errors>`, each after the compiler's own messages about it (`Error: <script> line L, column C (text): message`), then `total <scripts> <compiled> <failed> <warnings>`.
+
 ## `.pak`: pack
 
 Written by `guarconv pack build` (`tools/converter/pack.py`); read by `core/pack.c`. Every converted file in one file, so the Wii doesn't search FAT folders or make many small reads. The engine reads the header and index once, then finds any file with a binary search and reads it with one seek.

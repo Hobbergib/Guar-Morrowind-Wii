@@ -44,6 +44,11 @@ if command -v cc >/dev/null 2>&1; then
 else
     bad "no host C compiler" "sudo pacman -S --needed base-devel"
 fi
+if command -v c++ >/dev/null 2>&1 && printf '#include <string_view>\nint main(){std::string_view s="a";return !s.starts_with("a");}\n' | c++ -std=c++20 -x c++ -o /dev/null - >/dev/null 2>&1; then
+    ok "host C++20 compiler (for make scriptc and tests/host)"
+else
+    bad "no host C++ compiler that knows C++20" "sudo pacman -S --needed gcc"
+fi
 if command -v git >/dev/null 2>&1; then ok "git"; else bad "git not found" "sudo pacman -S git"; fi
 
 echo "Running (need at least one)"

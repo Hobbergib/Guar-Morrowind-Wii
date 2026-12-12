@@ -90,6 +90,7 @@ Hot data (display lists, collision, the actors being processed) goes in MEM1. Bu
 - `world/`: the cell slots and the loader that streams cells into them (`cellslots.c`)
 - `audio/`: music (IMA ADPCM through ASND)
 - `ui/`: the menus (`menu.c`: the main menu, the hint bar, held directions repeating; `optionsmenu.c`: settings on tabs), the focus model (`focus.c`) and the menus' text and colours (`uitext.c`).
+- `third_party/openmw/`: OpenMW's MWScript compiler and interpreter, unchanged (`tools/scriptc` builds the compiler for the PC).
 - Planned: `script/` (MWScript interpreter), `game/` (stats, dialogue, combat)
 
 ## UI

@@ -44,6 +44,7 @@ import drivesetup  # noqa: E402
 import font  # noqa: E402
 import ini  # noqa: E402
 import music  # noqa: E402
+import scripts  # noqa: E402
 import terrain  # noqa: E402
 from bsa import BsaArchive, BsaError, normalize_name  # noqa: E402
 from collision import (  # noqa: E402
@@ -402,6 +403,52 @@ def cmd_data_uses(args: argparse.Namespace) -> int:
     if len(places) > args.limit:
         print(f"  ...and {len(places) - args.limit} more cells")
     return 0
+
+
+def cmd_scripts_check(args: argparse.Namespace) -> int:
+    """Compiles every script in the load order with OpenMW's compiler, as
+    OpenMW does when it first runs each one, and reports what fails."""
+    scriptc = scripts.find_scriptc()
+    if scriptc is None:
+        print(
+            "error: no scriptc, the script compiler: build it with `make scriptc` "
+            "(it needs a C++ compiler)",
+            file=sys.stderr,
+        )
+        return 1
+    resolved = resolve_game(args)
+    world = merge([ContentFile.load(p) for p in resolved.content])
+    start = time.time()
+    try:
+        results, other = scripts.compile_all(world, scriptc, args.script)
+    except RuntimeError as e:
+        print(f"error: {e}", file=sys.stderr)
+        return 1
+    failed = [r for r in results if not r.ok]
+    warned = [r for r in results if r.ok and r.warnings]
+    for r in failed + (warned if args.warnings or args.script else []):
+        for line in r.messages:
+            print(f"  {line}")
+        print(f"{'FAILED' if not r.ok else 'warned'} {r.name}")
+    for line in other:
+        print(line)
+    if args.script:
+        for r in results:
+            if r.ok:
+                s, l_, f = r.locals
+                print(
+                    f"ok {r.name}: {r.instructions} instructions; locals: {s} short, {l_} long, "
+                    f"{f} float"
+                )
+    instructions = sum(r.instructions for r in results)
+    plural = "" if len(results) == 1 else "s"
+    print(
+        f"{len(results)} script{plural}: {len(results) - len(failed)} compiled "
+        f"({instructions} instructions, {instructions * 4 // 1024} KB), {len(failed)} failed, "
+        f"{len(warned)} with warnings{'' if args.warnings else ' (--warnings lists them)'}; "
+        f"{time.time() - start:.1f} s"
+    )
+    return 1 if failed else 0
 
 
 def cmd_data_start(args: argparse.Namespace) -> int:
@@ -2019,6 +2066,14 @@ def build_parser() -> argparse.ArgumentParser:
 
     p = data_sub.add_parser("find", help="show where Morrowind is installed")
     p.set_defaults(func=cmd_data_find)
+
+    scr = sub.add_parser("scripts", help="the game's scripts (OpenMW's compiler: make scriptc)")
+    scr_sub = scr.add_subparsers(dest="scripts_command", required=True)
+    p = scr_sub.add_parser("check", help="compile every script as OpenMW does; report failures")
+    p.add_argument("script", nargs="*", help="only these scripts (and show their compiler output)")
+    p.add_argument("--warnings", action="store_true", help="also list scripts with warnings")
+    _add_game_args(p)
+    p.set_defaults(func=cmd_scripts_check)
 
     p = sub.add_parser("ini", help="the Morrowind.ini values a build uses (weather, light, ...)")
     p.add_argument("match", nargs="?", help="only show values whose name contains this")

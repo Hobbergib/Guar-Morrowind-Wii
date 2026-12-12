@@ -1,11 +1,12 @@
 # Host-side unit tests for engine code that doesn't depend on libogc.
 # Runs on a PC with any C compiler:  make -C tests/host
 CC      ?= cc
+CXX     ?= c++
 CFLAGS  := -std=gnu11 -O1 -g -Wall -Wextra -Werror -iquote ../../include
 ROOT    := ../..
 OUT     := build
 
-TESTS   := test_swing test_pointer test_framepace test_console test_log test_pack test_ima test_checksum test_blockalloc test_worldstate test_mover test_movement test_headbob test_coltree test_eyepoint test_fontlayout test_focus
+TESTS   := test_swing test_pointer test_framepace test_console test_log test_pack test_ima test_checksum test_blockalloc test_worldstate test_mover test_movement test_headbob test_coltree test_eyepoint test_fontlayout test_focus test_mwscript
 
 .PHONY: all clean
 all: $(addprefix $(OUT)/,$(TESTS))
@@ -87,3 +88,14 @@ $(OUT)/test_fontlayout: test_fontlayout.c $(ROOT)/source/gfx/fontlayout.c $(ROOT
 $(OUT)/test_focus: test_focus.c $(ROOT)/source/ui/focus.c $(ROOT)/include/ui/focus.h
 	@mkdir -p $(OUT)
 	$(CC) $(CFLAGS) -o $@ test_focus.c $(ROOT)/source/ui/focus.c -lm
+
+# OpenMW's script compiler and interpreter (third_party/openmw), with OpenMW's
+# own MWScript tests (openmw/testscripts.cpp) on a small stand-in for gtest.
+OPENMW     := $(ROOT)/third_party/openmw
+OPENMW_SRC := $(wildcard $(OPENMW)/components/compiler/*.cpp) \
+              $(wildcard $(OPENMW)/components/interpreter/*.cpp) \
+              $(OPENMW)/components/misc/messageformatparser.cpp
+$(OUT)/test_mwscript: openmw/main.cpp openmw/testscripts.cpp openmw/testutils.hpp openmw/gtest/gtest.h \
+		$(OPENMW_SRC) $(wildcard $(OPENMW)/components/*/*.hpp)
+	@mkdir -p $(OUT)
+	$(CXX) -std=c++20 -O1 -g -w -I openmw -I $(OPENMW) -o $@ openmw/main.cpp openmw/testscripts.cpp $(OPENMW_SRC)

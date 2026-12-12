@@ -246,6 +246,9 @@ The packaging details (PyInstaller or something else, code signing, whether the 
 ## Phase 7: MWScript and the console (L)
 
 - [ ] **Port OpenMW's script compiler** (C++) as a shared module, built two ways:
+  - [x] OpenMW's compiler and interpreter copied unchanged into `third_party/openmw/` (with stand-ins for two OpenMW headers), passing OpenMW's own 45 MWScript tests on the PC (`make test`); both also build with devkitPPC.
+  - [x] `tools/scriptc`, the PC compiler, and `guarconv scripts check`, which compiles every script in the load order as OpenMW does and reports failures.
+  - [ ] Bundle `scriptc` with each release's setup program (built per OS in CI), once the pack needs compiled scripts.
   - **On the PC**, as a small native command-line tool that the Python converter calls to compile every game script. Full speed, no Wii constraints.
   - **On the Wii**, linked into the engine and used only when a console command is entered. The Makefile already switches to C++ linking when `.cpp` files exist.
 - [ ] **Keep C++ contained.** Only the script module uses C++. On the Wii, route its memory allocations into a dedicated console arena that is reset after each command, so the standard library's allocations can never fragment the main heap.
