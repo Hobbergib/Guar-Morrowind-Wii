@@ -3,11 +3,13 @@
 
 It finds the Morrowind install by itself (or takes --data), and uses only
 the official content unless a profile names extra files (see profiles.py).
-Right now it inspects BSA archives and content files, merges a load order,
-converts textures, and converts static models. Other stages (audio, cell
-packing) get added here as subcommands as the engine grows.
+With no arguments it's Guar's setup (install): it asks which SD card or
+USB drive to use and puts Guar and the converted game on it. The other
+commands convert and inspect the game's files one step at a time.
 
 Examples:
+    python tools/converter/guarconv.py
+    python tools/converter/guarconv.py install --drive /run/media/$USER/WII
     python tools/converter/guarconv.py data find
     python tools/converter/guarconv.py profile show
     python tools/converter/guarconv.py bsa list "Data Files/Morrowind.bsa" --ext .nif
@@ -25,6 +27,7 @@ import concurrent.futures
 import difflib
 import functools
 import io
+import multiprocessing
 import os
 import re
 import sys
@@ -37,6 +40,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import alphareport  # noqa: E402
 import budget  # noqa: E402
 import cells  # noqa: E402
+import drivesetup  # noqa: E402
 import ini  # noqa: E402
 import music  # noqa: E402
 import terrain  # noqa: E402
@@ -49,6 +53,7 @@ from collision import (  # noqa: E402
     attach_collision,
     movement_gmsts,
 )
+from drives import Drive, describe_path, find_drives  # noqa: E402
 from esm import (  # noqa: E402
     ContentFile,
     EsmError,
@@ -1200,6 +1205,12 @@ def _is_cutout(tex) -> bool:
 
 
 def _converter_version() -> str:
+    try:  # a release's setup program: CI writes the version in
+        from release_version import VERSION  # type: ignore[import-not-found]
+
+        return VERSION
+    except ImportError:
+        pass
     try:
         import subprocess
 
@@ -1221,9 +1232,14 @@ def cmd_pack_build(args: argparse.Namespace) -> int:
     resolved = resolve_game(args)
     if not confirm_profile(resolved, args):
         return 1
+    return build_pack(resolved, Path(args.out), args.models, args.max_size)
+
+
+def build_pack(resolved: Resolved, out: Path, models: list[str] | None, max_size: int) -> int:
+    """pack build's work, for the files resolved: writes the pack to out."""
     vfs = vfs_for(resolved)
-    if args.models:
-        names = [model_game_path(m, vfs) for m in args.models]
+    if models:
+        names = [model_game_path(m, vfs) for m in models]
     else:
         names = [n for n in vfs.names() if n.startswith("meshes\\") and n.endswith(".nif")]
     start = time.time()
@@ -1303,7 +1319,7 @@ def cmd_pack_build(args: argparse.Namespace) -> int:
             writer.add(t.pack_name, t.data)
         terrain_seconds = time.time() - terrain_start
 
-        jobs = [(out, src, args.max_size) for out, src in sorted(textures.items())]
+        jobs = [(gtx, src, max_size) for gtx, src in sorted(textures.items())]
         for i, r in enumerate(pool.map(_pack_texture_worker, jobs, chunksize=16), 1):
             if i % 1000 == 0 or i == len(jobs):
                 print(f"  {i}/{len(jobs)} textures...", file=sys.stderr)
@@ -1356,7 +1372,6 @@ def cmd_pack_build(args: argparse.Namespace) -> int:
     ]
     writer.add(INFO_NAME, "\n".join(info).encode("utf-8"))
     writer.add(MODELS_NAME, "".join(m + "\n" for m in model_list).encode("utf-8"))
-    out = Path(args.out)
     writer.write(out)
 
     elapsed = time.time() - start
@@ -1426,12 +1441,16 @@ def cmd_music_build(args: argparse.Namespace) -> int:
     except music.MusicError as e:
         print(f"error: {e}", file=sys.stderr)
         return 1
+    return build_music(resolved, Path(args.out), ffmpeg)
+
+
+def build_music(resolved: Resolved, out_dir: Path, ffmpeg: str) -> int:
+    """music build's work: the tracks into out_dir/music, with their list."""
     vfs = vfs_for(resolved)
     found = music.tracks(vfs.names())
     if not found:
         print("error: no music in the game data (Data Files/Music/*/*.mp3)", file=sys.stderr)
         return 1
-    out_dir = Path(args.out)
     start = time.time()
 
     def convert(item):
@@ -1469,6 +1488,140 @@ def cmd_music_build(args: argparse.Namespace) -> int:
     print(
         f"wrote {len(written)} tracks ({summary}) to {out_dir / 'music'}: "
         f"{human_size(size)} in {time.time() - start:.0f} s"
+    )
+    return 0
+
+
+def _ask(question: str, default: bool, interactive: bool) -> bool:
+    """A yes-or-no question; without someone to answer, the default."""
+    if not interactive:
+        return default
+    answer = input(f"{question} [{'Y/n' if default else 'y/N'}] ").strip().lower()
+    return default if not answer else answer in ("y", "yes")
+
+
+def _drive_folder(text: str) -> Drive | None:
+    path = Path(text.strip().strip('"')).expanduser()
+    if not path.is_dir():
+        print(f"error: {path} isn't a folder", file=sys.stderr)
+        return None
+    return describe_path(path)
+
+
+def _pick_drive(args: argparse.Namespace, interactive: bool) -> Drive | None:
+    """The drive to write to: --drive, one of the removable drives, or (when
+    someone can answer) a folder typed in: some card readers don't say
+    they're removable."""
+    if args.drive:
+        return _drive_folder(args.drive)
+    drives = find_drives()
+    if not drives and not interactive:
+        print(
+            "error: no SD card or USB drive found. Plug one in (and open it in the file "
+            "manager, so it's mounted), then run this again; or give its folder with --drive.",
+            file=sys.stderr,
+        )
+        return None
+    if drives:
+        print("SD cards and USB drives:")
+        for i, d in enumerate(drives, 1):
+            print(f"  {i}. {d.describe()}")
+    if not interactive:
+        if len(drives) > 1:
+            print("error: more than one: choose with --drive", file=sys.stderr)
+            return None
+        return drives[0]
+    if not drives:
+        print("No SD card or USB drive found. Plug one in (on Linux, open it in the file manager).")
+    choice = f"its number (1-{len(drives)}) or " if drives else ""
+    while True:
+        answer = input(f"Which drive? Type {choice}its folder, or Enter to stop: ").strip()
+        if not answer:
+            return None
+        if answer.isdigit() and 1 <= int(answer) <= len(drives):
+            return drives[int(answer) - 1]
+        drive = _drive_folder(answer)
+        if drive is not None:
+            return drive
+
+
+def cmd_install(args: argparse.Namespace) -> int:
+    """Guar and the converted game onto an SD card or USB drive, ready for
+    the Wii: what a player runs (guarconv with no arguments asks the way)."""
+    interactive = sys.stdin.isatty() and not args.yes
+    print("Guar setup: puts Guar and your Morrowind onto an SD card or USB drive for the Wii.\n")
+
+    # Morrowind: found, or asked for.
+    data = args.data
+    while True:
+        try:
+            base, how = data_files(data)
+            break
+        except InstallError as e:
+            if not interactive:
+                raise
+            print(e if data else "Couldn't find Morrowind on this computer by itself.")
+            data = input("Morrowind's folder (or its Data Files), or Enter to stop: ")
+            data = data.strip().strip('"')
+            if not data:
+                return 1
+    print(f"Morrowind: {base}" + ("" if how == "--data" else f" (found: {how})"))
+    resolved = resolve(load_profile(args.profile), base)
+    if not confirm_profile(resolved, args):
+        return 1
+
+    files = drivesetup.app_files()
+    if files is None:
+        print(
+            "error: no Guar build to put on the drive: run this from the release's folder "
+            "(beside its apps/guar), or build Guar first (make)",
+            file=sys.stderr,
+        )
+        return 1
+
+    drive = _pick_drive(args, interactive)
+    if drive is None:
+        return 1
+    if drive.filesystem and not drive.fat:
+        print(
+            f"warning: {drive.path} is {drive.filesystem.upper()}; the Wii's Homebrew Channel "
+            "only reads FAT32 (format it as FAT32 first)"
+        )
+        if not _ask("Use it anyway?", False, interactive):
+            return 1
+    if drive.free < drivesetup.MIN_FREE:
+        print(
+            f"warning: only {drive.free / 1e6:.0f} MB free on {drive.path}; "
+            f"Guar needs about {drivesetup.MIN_FREE / 1e6:.0f} MB"
+        )
+    music_wanted = not args.no_music
+    ffmpeg = None
+    if music_wanted:
+        try:
+            ffmpeg = music.find_ffmpeg(None)
+        except music.MusicError:
+            print("note: no ffmpeg, so no music (install ffmpeg and run this again for it)")
+    if not _ask(
+        f"Write Guar to {drive.path}? It replaces {drivesetup.APP_FOLDER.as_posix()} and "
+        f"{drivesetup.PACK.as_posix()} there.",
+        True,
+        interactive,
+    ):
+        return 1
+
+    target = drivesetup.copy_app(files, drive.path)
+    print(f"Guar's app: {target}")
+    if build_pack(resolved, drive.path / drivesetup.PACK, None, 512) != 0:
+        return 1
+    if ffmpeg:
+        print("The music:")
+        if build_music(resolved, drive.path / drivesetup.DATA_FOLDER, ffmpeg) != 0:
+            print("warning: the music didn't convert; Guar runs without it")
+    print("Writing everything out to the drive...")
+    drivesetup.sync()
+    print(
+        f"\nDone. Eject {drive.path} safely, put it in the Wii, open the Homebrew Channel "
+        "and choose Guar."
     )
     return 0
 
@@ -1859,6 +2012,15 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--data", metavar="DIR", help="Morrowind's Data Files folder")
     p.set_defaults(func=cmd_ini_show)
 
+    p = sub.add_parser(
+        "install",
+        help="put Guar and the converted game on an SD card or USB drive (the default)",
+    )
+    p.add_argument("--drive", metavar="DIR", help="the drive's folder (default: ask)")
+    p.add_argument("--no-music", action="store_true", help="leave the music out")
+    _add_game_args(p, writes=True)
+    p.set_defaults(func=cmd_install)
+
     pk = sub.add_parser("pack", help="build the pack file the Wii reads (guar.pak)")
     pk_sub = pk.add_subparsers(dest="pack_command", required=True)
 
@@ -2024,7 +2186,19 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def main(argv: list[str] | None = None) -> int:
-    args = build_parser().parse_args(argv)
+    if argv is None:
+        argv = sys.argv[1:]
+    guided = not argv  # what a player gets: install, asking the way
+    args = build_parser().parse_args(argv or ["install"])
+    try:
+        result = _run(args)
+    finally:
+        if guided and getattr(sys, "frozen", False) and sys.stdin.isatty():
+            input("\nPress Enter to close.")  # a window opened by double-clicking
+    return result
+
+
+def _run(args: argparse.Namespace) -> int:
     try:
         return args.func(args)
     except BrokenPipeError:
@@ -2049,4 +2223,5 @@ def main(argv: list[str] | None = None) -> int:
 
 
 if __name__ == "__main__":
+    multiprocessing.freeze_support()  # pack build's workers, in a bundled program
     sys.exit(main())

@@ -95,6 +95,16 @@ DOLPHIN_NOGUI=~/dolphin-src/build/Binaries/dolphin-emu-nogui make autotest-shots
 
 A script also runs on the Wii or in your own Dolphin: copy it to the SD card as `guar/autotest.txt` (and the made-up game's pack, `build/autotest/guar.pak`, as `guar/data/guar.pak`, for the scripts in `tests/game/`). The game ignores the controller until the script ends, then exits, so take the file off the card afterwards to play.
 
+## Setting up a card in one step
+
+`guarconv install` does what a player's setup does: it copies the build (`guar.dol`, as `make` leaves it) and `hbc/` to `apps/guar/`, builds the pack straight into `guar/data/`, and converts the music if ffmpeg is installed, so it replaces `make sd` and `make sddata` together. It lists the cards and drives it finds and asks which; or name one:
+
+```sh
+cd ~/Morrowind-Wii
+make
+python3 tools/converter/guarconv.py install --drive /run/media/$USER/WII
+```
+
 ## Sending builds over Wi-Fi
 
 With the Wii on the same network as the PC, a new build can go over Wi-Fi instead of on the SD card. Only the build (`guar.dol`) goes this way. A rebuilt pack still goes on the card with `make sddata`, and so do the logs, read with `make sdlog`.
