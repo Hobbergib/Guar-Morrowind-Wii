@@ -1,0 +1,14 @@
+# The clean view: with the debug overlay off (Z + D-pad Down), the cell
+# page shows only what belongs to playing (a door's name, messages, the
+# dot mid-view), for screenshots.
+
+run coe -2 -9
+wait loaded
+run set debug.overlay 0
+view 0 0
+wait 2
+shot clean view facing a door
+view 180 0
+wait 2
+shot clean view
+exit

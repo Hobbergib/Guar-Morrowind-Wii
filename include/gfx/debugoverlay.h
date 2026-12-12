@@ -6,7 +6,10 @@
  * Shown or hidden with a button combo (ACTION_DEBUG_OVERLAY: Z + D-pad Down
  * on a GameCube controller, 1 + 2 on a Wii Remote, ZL + ZR on a Classic
  * Controller) or "set debug.overlay off" in the console. The choice is saved
- * in settings.cfg.
+ * in settings.cfg. Hidden, the cell page's text goes too (the cell's
+ * details, the help lines, "Start or +"), leaving a clean view for
+ * screenshots; what belongs to playing stays (a door's name, messages, the
+ * dot mid-view).
  */
 #ifndef GUAR_GFX_DEBUGOVERLAY_H
 #define GUAR_GFX_DEBUGOVERLAY_H

@@ -208,6 +208,14 @@ cd ~/Morrowind-Wii && make sdlog SD=/run/media/user/WIIUSB
 
 shows the log, then moves the pictures to `~/Morrowind-Wii/shots/` as PNGs (`shot-001.png`, ...), each listed with what it shows, and removes them from the drive. The first time, it also makes `guar/logs/shots.bin` on the drive (12 MB, room for 16 pictures): The Wii writes pictures in the background while you play (on a slow USB stick that can take several seconds each; loading may be a little slower meanwhile), and the log says when each is saved. If 16 aren't fetched yet, the log says it's full. Attach the PNGs to your message. They're pictures of the game, so they stay out of git (`shots/` is ignored).
 
+**Clean pictures** (for the README, or to show someone): hide the debug overlay first (**Z + D-pad Down** on a GameCube controller, **1 + 2** on a Wii Remote, **ZL + ZR** on a Classic Controller). On the cell page that hides all the text too, apart from a door's name, messages, and the dot mid-view. In Dolphin, **F9** takes a picture at Dolphin's own resolution (sharper than the Wii's), saved in `~/.local/share/dolphin-emu/ScreenShots/`. To play the real game in Dolphin, tick **Config > Wii > SD Card Settings > Enable Folder Synchronization** once, then:
+
+```sh
+cd ~/Morrowind-Wii
+python3 tools/converter/guarconv.py install --drive ~/.local/share/dolphin-emu/Load/WiiSDSync
+make dolphin
+```
+
 ## When a build fails
 
 - **`make` stops with an error:** run `make doctor` first. If it's all `[ ok ]`, paste the full output of `make clean && make`.
