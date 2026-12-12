@@ -5,7 +5,10 @@
   <version>0.0.1</version>
   <release_date>20260930</release_date>
   <short_description>Morrowind engine for Wii (pre-alpha)</short_description>
-  <long_description>An in-development engine for playing The Elder Scrolls III: Morrowind on the Wii using your own game data. Currently an input and rendering test.
+  <long_description>Morrowind on the Wii, from your own copy of the game: guar-setup on your PC puts the converted game on this SD card or USB drive.
 
+Pre-alpha: walk the island from Seyda Neen and go through doors, with the music. No people, quests or menus yet.
+
+Walk: stick. Look: C-stick, or point at the edges. Doors: A. Jump: Y, C or X.
 Exit: HOME, or Start+Z on a GameCube controller.</long_description>
 </app>
