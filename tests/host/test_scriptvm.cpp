@@ -37,6 +37,31 @@ extern "C"
 #include "script/scriptvm.h"
 }
 
+#include "script/opcodes.h"
+
+// The game functions' opcodes (script/scriptops.c) are OpenMW's compiler's.
+static_assert(OP_CELL_CHANGED == Compiler::Cell::opcodeCellChanged);
+static_assert(OP_GET_JOURNAL_INDEX == Compiler::Dialogue::opcodeGetJournalIndex);
+static_assert(OP_ON_ACTIVATE == Compiler::Misc::opcodeOnActivate);
+static_assert(OP_ON_ACTIVATE_EXPLICIT == Compiler::Misc::opcodeOnActivateExplicit);
+static_assert(OP_MENU_MODE == Compiler::Misc::opcodeMenuMode);
+static_assert(OP_RANDOM == Compiler::Misc::opcodeRandom);
+static_assert(OP_SCRIPT_RUNNING == Compiler::Misc::opcodeScriptRunning);
+static_assert(OP_START_SCRIPT == Compiler::Misc::opcodeStartScript);
+static_assert(OP_STOP_SCRIPT == Compiler::Misc::opcodeStopScript);
+static_assert(OP_GET_SECONDS_PASSED == Compiler::Misc::opcodeGetSecondsPassed);
+static_assert(OP_ENABLE == Compiler::Misc::opcodeEnable);
+static_assert(OP_DISABLE == Compiler::Misc::opcodeDisable);
+static_assert(OP_GET_DISABLED == Compiler::Misc::opcodeGetDisabled);
+static_assert(OP_ENABLE_EXPLICIT == Compiler::Misc::opcodeEnableExplicit);
+static_assert(OP_DISABLE_EXPLICIT == Compiler::Misc::opcodeDisableExplicit);
+static_assert(OP_GET_DISABLED_EXPLICIT == Compiler::Misc::opcodeGetDisabledExplicit);
+static_assert(OP_START_SCRIPT_EXPLICIT == Compiler::Misc::opcodeStartScriptExplicit);
+static_assert(OP_GET_POS == Compiler::Transformation::opcodeGetPos);
+static_assert(OP_GET_POS_EXPLICIT == Compiler::Transformation::opcodeGetPosExplicit);
+static_assert(OP_GET_DISTANCE == Compiler::Transformation::opcodeGetDistance);
+static_assert(OP_GET_DISTANCE_EXPLICIT == Compiler::Transformation::opcodeGetDistanceExplicit);
+
 namespace
 {
     using Misc::StringUtils::lowerCase;

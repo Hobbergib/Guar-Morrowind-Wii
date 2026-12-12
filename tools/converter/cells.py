@@ -889,7 +889,8 @@ def read_gcl(data: bytes) -> dict:
 
 def cells_list(cells: list[CellFile]) -> bytes:
     """pack/cells.txt: one cell per line, "int" or "ext", a tab, the pack
-    name, a tab, and the name the console's coc takes (interiors) or x,y."""
+    name, a tab, and the name the console's coc takes (interiors) or x,y.
+    The cells written: those with something to draw or a script to run."""
     lines = sorted(
         (b"int" if c.interior else b"ext")
         + b"\t"
@@ -898,6 +899,6 @@ def cells_list(cells: list[CellFile]) -> bytes:
         + c.label.encode(ENCODING, "replace")
         + b"\n"
         for c in cells
-        if c.models
+        if c.models or c.scripted
     )
     return b"".join(lines)

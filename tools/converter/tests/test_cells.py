@@ -478,6 +478,7 @@ class PackCellsTest(unittest.TestCase):
         self.assertEqual(
             text,
             "ext\tcells/ext/-2,-9.gcl\t-2,-9\n"
+            "ext\tcells/ext/6,6.gcl\t6,6\n"  # only a scripted guard, not drawn
             "int\tcells/int/seyda neen, shop.gcl\tSeyda Neen, Shop\n",
         )
         self.assertRegex(

@@ -3,6 +3,8 @@
 #include <string.h>
 #include <strings.h>
 
+#include <ogc/lwp_watchdog.h>
+
 #include "core/console.h"
 #include "core/gamedata.h"
 #include "core/log.h"
@@ -21,6 +23,9 @@ static bool s_ready;
 static bool s_warned_full;
 static u32 s_warned[WARNED_MAX]; /* hashes of the missing scripts warned about */
 static int s_warned_count;
+static u32 s_last_objects; /* objects whose scripts ran last frame */
+static u32 s_last_us;      /* how long all scripts took last frame */
+static u32 s_peak_us;      /* the longest since the scripts command last showed it */
 
 static void cmd_scripts(int argc, char **argv);
 
@@ -166,8 +171,8 @@ static bool run_global(const char *name, ScriptTarget *target, void *user)
     char error[192];
     if (scriptrun_run(script, target, error, sizeof error))
         return true;
-    log_warn("script", "global %s: %s; it stops", name, error);
-    console_printf("global %s: %s", name, error);
+    log_warn("script", "global script %s", error);
+    console_printf("global script %s", error);
     return false;
 }
 
@@ -175,15 +180,21 @@ void localscripts_update(void)
 {
     if (!s_ready || !cellview_in_world())
         return;
+    u64 start = gettime();
     CellSlot *cells[CELLSLOTS_SLOTS];
     int n = cellview_active_cells(cells, CELLSLOTS_SLOTS);
+    s_last_objects = 0;
     for (int i = 0; i < n; i++) {
         const Cell *c = &cells[i]->cell;
         for (u32 k = 0; k < c->scripted_count; k++)
             run_object(c, &c->scripted[k]);
+        s_last_objects += c->scripted_count;
     }
     globalscripts_run(run_global, NULL);
     cellview_mark_cell_unchanged();
+    s_last_us = (u32)ticks_to_microsecs(gettime() - start);
+    if (s_last_us > s_peak_us)
+        s_peak_us = s_last_us;
 }
 
 static bool deleted(WorldRef ref)
@@ -297,4 +308,10 @@ static void cmd_scripts(int argc, char **argv)
                    globalscripts_count(), running, (unsigned)scriptlocals_count(),
                    (unsigned)(scriptlocals_bytes_used() / 1024),
                    (unsigned)(scriptlocals_bytes_total() / 1024));
+    console_printf("last frame: %u objects' scripts, all scripts %.2f ms (at most %.2f since "
+                   "this was last shown)",
+                   (unsigned)s_last_objects, s_last_us / 1000.0, s_peak_us / 1000.0);
+    log_info("script", "%u objects' scripts, %.2f ms (at most %.2f); %d global scripts running",
+             (unsigned)s_last_objects, s_last_us / 1000.0, s_peak_us / 1000.0, running);
+    s_peak_us = 0;
 }

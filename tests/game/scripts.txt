@@ -1,7 +1,7 @@
 # Compiled scripts on the Wii (tests/game/make_world.py's): the globals
 # from the pack, a script run from the console changing them and showing a
-# message, run again, and a script stopping at a game function the Wii
-# doesn't do yet.
+# message, run again, and a script stopping at a game function that needs
+# an object (the console's runs have none).
 
 run coc "Test Room"
 wait loaded
@@ -23,7 +23,7 @@ wait 1
 expect global TestCount 7
 expect global TestFloat 0.75
 
-log a script that stops at Enable
+log a script that stops at Enable: the console's runs have no object
 run script EnableScript
 wait 1
 expect global TestCount 100

@@ -1,0 +1,55 @@
+# Scripts that run by themselves (tests/game/make_world.py's): "Main" and
+# the start scripts, an object's script every frame with its variables
+# kept, a global script started on an object, explicit references, a
+# failing script, and CellChanged.
+
+run coc "Test Room"
+wait loaded
+wait 30
+log the start scripts: "main", and FrameCounter every frame
+expect global TestMain 1
+expect global TestFrames above 20
+expect global TestPlayerX 0 1
+log a start script asking for an object it doesn't have stops
+expect global TestNoTarget 1
+
+log the box's script, every frame
+expect global TestBoxRuns above 20
+expect global TestCellChanged 1
+expect global TestDistance 400 2
+expect global TestBoxZ 400
+
+log explicit references, and a global script started on the box
+expect global TestTargetDisabled 1
+expect disabled test_target
+expect global TestHelper 5
+expect global TestRunning 0
+expect disabled test_box
+
+log a disabled object's script still runs
+run global TestBoxRuns 0
+wait 5
+expect global TestBoxRuns above 2
+
+log a script that fails stops for good
+expect global TestBad 1
+
+log outside, the box's script doesn't run
+run coe -2 -9
+wait loaded
+run global TestBoxRuns 0
+wait 10
+expect global TestBoxRuns 0
+
+log back in: CellChanged once more, and the box's variables were kept
+run coc "Test Room"
+wait loaded
+wait 10
+expect global TestCellChanged 2
+expect global TestHelper 5
+expect global TestBoxRuns above 5
+expect disabled test_target
+expect global TestBad 1
+log the scripts command: the global scripts, and how long scripts take
+run scripts
+exit

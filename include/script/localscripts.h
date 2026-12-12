@@ -16,8 +16,9 @@
  * The start scripts (pack/startscripts.txt: "main" and the game's start
  * scripts) start when the game does.
  *
- * Console: "scripts" lists the global scripts and what the objects'
- * variables take.
+ * Console: "scripts" lists the global scripts, what the objects' variables
+ * take, and how long the scripts took (the last frame, and the longest
+ * since the last "scripts"; the log has it too).
  *
  * Memory: the objects' variables (LOCALSCRIPTS_OBJECTS objects, and
  * LOCALSCRIPTS_DATA bytes of variables, shared with the global scripts')
