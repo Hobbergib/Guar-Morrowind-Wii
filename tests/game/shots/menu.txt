@@ -1,0 +1,24 @@
+# The menus: the main menu over the game, then Options' Graphics and
+# Controls tabs (the latter scrolls), in the made-up game's font.
+
+run coc "Test Room"
+wait loaded
+run set debug.overlay 0
+press menu
+wait 2
+shot menu: the main menu
+press down
+wait 1
+press activate
+wait 2
+shot menu: Options, Graphics
+press tabnext
+wait 1
+press tabnext
+wait 1
+press tabnext
+wait 1
+press up
+wait 2
+shot menu: Options, Controls, at the end
+exit

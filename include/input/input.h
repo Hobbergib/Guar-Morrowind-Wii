@@ -51,8 +51,9 @@ void input_init(void);
 void input_update(void); /* call once per frame */
 
 /* Replaces this frame's stick, look, and held actions (1 << action) with
- * these, for scripted runs (scene/autotest.h). Call after input_update();
- * presses are worked out against the last frame as usual. */
+ * these, for scripted runs (scene/autotest.h), and hides the pointer. Call
+ * after input_update(); presses are worked out against the last frame as
+ * usual. */
 void input_override(f32 move_x, f32 move_y, f32 look_x, f32 look_y, u32 actions);
 
 bool input_held(InputAction action);
@@ -97,6 +98,9 @@ int input_wiimote_reports_per_second(void);
 
 const char *input_device_name(InputDevice device);
 const char *input_action_name(InputAction action);
+/* The button an action is on, for a device, as its label reads: "A",
+ * "Start", "+", "ZL" ("" if it isn't bound there). For button prompts. */
+const char *input_button_name(InputDevice device, InputAction action);
 
 /* Connection status, for diagnostics. input_gamecube_ports(): bit n is set
  * when a GameCube controller is in port n + 1. input_gamecube_port(): the

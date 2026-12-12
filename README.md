@@ -10,8 +10,9 @@ A Wii engine for *The Elder Scrolls III: Morrowind*, running your own copy of th
 | Models, land, lights, fog, the exploration music | Water, sky, weather, effects |
 | Walking, jumping, stairs and slopes: OpenMW's movement code, ported | Items, combat, magic |
 | Doors: to other cells, swinging, locked | Dialogue, quests, scripts |
-| 60 fps in Vivec and Raven Rock, an even 30 where it can't keep up | Menus, saving |
+| 60 fps in Vivec and Raven Rock, an even 30 where it can't keep up | Inventory, map and journal; saving |
 | GameCube controller, Wii Remote and Nunchuk, Classic Controller | |
+| The game's own font; an Options menu with every setting | |
 
 Behavior follows [OpenMW](https://openmw.org) where it differs from the original game.
 

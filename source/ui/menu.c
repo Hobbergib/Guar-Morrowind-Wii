@@ -1,0 +1,256 @@
+#include <math.h>
+#include <ogc/lwp_watchdog.h>
+#include <stdio.h>
+#include <string.h>
+
+#include "gfx/draw2d.h"
+#include "ui/focus.h"
+#include "ui/menu.h"
+#include "ui/optionsmenu.h"
+#include "ui/uitext.h"
+
+#define REPEAT_DELAY_MS    400 /* holding a direction repeats after this... */
+#define REPEAT_INTERVAL_MS 100 /* ...this often */
+#define BUTTON_WIDTH       260.0f
+#define BUTTON_PAD         10.0f /* above and below a button's text */
+#define BUTTON_GAP         8.0f
+#define MAX_ITEMS          (3 + MENU_MAX_PAGES)
+
+typedef enum Screen { SCREEN_CLOSED, SCREEN_MAIN, SCREEN_OPTIONS } Screen;
+
+typedef enum ItemKind { ITEM_RETURN, ITEM_OPTIONS, ITEM_PAGE, ITEM_EXIT } ItemKind;
+
+typedef struct Item {
+    ItemKind kind;
+    const char *label;
+    int page;
+} Item;
+
+static Screen s_screen;
+static Item s_items[MAX_ITEMS];
+static int s_count;
+static int s_focus;
+static const char *s_page_names[MENU_MAX_PAGES];
+static int s_page_numbers[MENU_MAX_PAGES];
+static int s_pages;
+static char s_focus_text[128];
+
+/* The pointer: where it was, and whether it's in use. */
+static bool s_pointer_active;
+static f32 s_pointer_x, s_pointer_y;
+static bool s_pointer_seen;
+
+/* Repeating held directions. */
+static u64 s_held_since[ACTION_COUNT];
+static u64 s_last_repeat[ACTION_COUNT];
+
+void menu_set_pages(const char *const *names, const int *numbers, int count)
+{
+    s_pages = count < MENU_MAX_PAGES ? count : MENU_MAX_PAGES;
+    for (int i = 0; i < s_pages; i++) {
+        s_page_names[i] = names[i];
+        s_page_numbers[i] = numbers[i];
+    }
+}
+
+void menu_open(void)
+{
+    s_count = 0;
+    s_items[s_count++] = (Item){ ITEM_RETURN, "Return", 0 };
+    s_items[s_count++] = (Item){ ITEM_OPTIONS, "Options", 0 };
+    for (int i = 0; i < s_pages; i++)
+        s_items[s_count++] = (Item){ ITEM_PAGE, s_page_names[i], s_page_numbers[i] };
+    s_items[s_count++] = (Item){ ITEM_EXIT, "Exit", 0 };
+    s_focus = 0;
+    s_screen = SCREEN_MAIN;
+    memset(s_held_since, 0, sizeof s_held_since);
+    s_pointer_active = false;
+    s_pointer_seen = false;
+}
+
+void menu_close(void)
+{
+    s_screen = SCREEN_CLOSED;
+}
+
+bool menu_is_open(void)
+{
+    return s_screen != SCREEN_CLOSED;
+}
+
+bool menu_repeat(InputAction action)
+{
+    u64 now = gettime();
+    if (input_pressed(action)) {
+        s_held_since[action] = now;
+        s_last_repeat[action] = now;
+        return true;
+    }
+    if (!input_held(action) || s_held_since[action] == 0) {
+        s_held_since[action] = 0;
+        return false;
+    }
+    if (ticks_to_millisecs(now - s_held_since[action]) < REPEAT_DELAY_MS ||
+        ticks_to_millisecs(now - s_last_repeat[action]) < REPEAT_INTERVAL_MS)
+        return false;
+    s_last_repeat[action] = now;
+    return true;
+}
+
+#define POINTER_MOVE 8.0f /* pixels from where it rested that count as moving it */
+
+bool menu_pointer(float *x, float *y)
+{
+    InputPointer ptr = input_pointer();
+    if (!ptr.valid || !ptr.on_screen) {
+        s_pointer_seen = false;
+        s_pointer_active = false;
+        return false;
+    }
+    if (!s_pointer_seen || input_pressed(ACTION_UI_UP) || input_pressed(ACTION_UI_DOWN) ||
+        input_pressed(ACTION_UI_LEFT) || input_pressed(ACTION_UI_RIGHT)) {
+        /* Where it rests now; only moving away from here takes focus. */
+        s_pointer_active = false;
+        s_pointer_x = ptr.x;
+        s_pointer_y = ptr.y;
+    }
+    s_pointer_seen = true;
+    if (fabsf(ptr.x - s_pointer_x) > POINTER_MOVE || fabsf(ptr.y - s_pointer_y) > POINTER_MOVE)
+        s_pointer_active = true;
+    *x = ptr.x;
+    *y = ptr.y;
+    return s_pointer_active;
+}
+
+/* The main menu's buttons: a column in the middle of the screen. */
+static void layout(UiRect *rects)
+{
+    f32 h = uitext_line_height() + 2.0f * BUTTON_PAD;
+    f32 total = (f32)s_count * h + (f32)(s_count - 1) * BUTTON_GAP;
+    f32 x = (UI_WIDTH - BUTTON_WIDTH) * 0.5f, y = (UI_HEIGHT - total) * 0.5f;
+    for (int i = 0; i < s_count; i++)
+        rects[i] = (UiRect){ x, y + (f32)i * (h + BUTTON_GAP), BUTTON_WIDTH, h };
+}
+
+static MenuEvent update_main(int *page)
+{
+    UiRect rects[MAX_ITEMS];
+    layout(rects);
+    f32 px, py;
+    if (menu_pointer(&px, &py)) {
+        int at = focus_at(rects, s_count, px, py);
+        if (at >= 0)
+            s_focus = at;
+    }
+    if (menu_repeat(ACTION_UI_DOWN))
+        s_focus = focus_move(rects, s_count, s_focus, 0, 1, true);
+    if (menu_repeat(ACTION_UI_UP))
+        s_focus = focus_move(rects, s_count, s_focus, 0, -1, true);
+    if (input_pressed(ACTION_BACK) || input_pressed(ACTION_MENU)) {
+        menu_close();
+        return MENU_EVENT_NONE;
+    }
+    if (!input_pressed(ACTION_ACTIVATE))
+        return MENU_EVENT_NONE;
+    const Item *item = &s_items[s_focus];
+    switch (item->kind) {
+    case ITEM_RETURN: menu_close(); return MENU_EVENT_NONE;
+    case ITEM_OPTIONS:
+        optionsmenu_open();
+        s_screen = SCREEN_OPTIONS;
+        return MENU_EVENT_NONE;
+    case ITEM_PAGE:
+        menu_close();
+        *page = item->page;
+        return MENU_EVENT_PAGE;
+    case ITEM_EXIT: return MENU_EVENT_EXIT;
+    }
+    return MENU_EVENT_NONE;
+}
+
+MenuEvent menu_update(int *page)
+{
+    switch (s_screen) {
+    case SCREEN_MAIN: return update_main(page);
+    case SCREEN_OPTIONS:
+        if (!optionsmenu_update())
+            s_screen = SCREEN_MAIN;
+        return MENU_EVENT_NONE;
+    default: return MENU_EVENT_NONE;
+    }
+}
+
+void menu_draw_focus(float x, float y, float w, float h)
+{
+    draw2d_rect(x, y, w, h, k_ui_focus);
+    draw2d_rect_outline(x, y, w, h, 1.0f, k_ui_over);
+}
+
+void menu_draw_hints(const MenuHint *hints)
+{
+    char line[160];
+    size_t at = 0;
+    line[0] = '\0';
+    InputDevice device = input_last_device();
+    for (const MenuHint *h = hints; h->action != ACTION_COUNT && at < sizeof line; h++) {
+        const char *button = input_button_name(device, h->action);
+        if (!button[0])
+            continue; /* not on this controller */
+        int n =
+            snprintf(line + at, sizeof line - at, "%s%s: %s", at ? "    " : "", button, h->what);
+        if (n < 0)
+            break;
+        at += (size_t)n;
+    }
+    f32 h = uitext_line_height() + 8.0f;
+    f32 left = draw2d_left(), right = draw2d_right();
+    f32 y = UI_HEIGHT - UI_SAFE_Y - h;
+    draw2d_rect(left, y, right - left, h, k_ui_panel);
+    uitext_draw_centered((left + right) * 0.5f, y + 4.0f, k_ui_normal, line);
+}
+
+static void draw_main(void)
+{
+    UiRect rects[MAX_ITEMS];
+    layout(rects);
+    const f32 margin = 16.0f;
+    f32 top = rects[0].y - margin, bottom = rects[s_count - 1].y + rects[s_count - 1].h + margin;
+    uitext_panel(rects[0].x - margin, top, BUTTON_WIDTH + 2.0f * margin, bottom - top);
+    for (int i = 0; i < s_count; i++) {
+        const UiRect *r = &rects[i];
+        if (i == s_focus)
+            menu_draw_focus(r->x, r->y, r->w, r->h);
+        uitext_draw_centered(r->x + r->w * 0.5f, r->y + BUTTON_PAD,
+                             i == s_focus ? k_ui_over : k_ui_normal, s_items[i].label);
+    }
+    static const MenuHint hints[] = {
+        { ACTION_ACTIVATE, "Select" },
+        { ACTION_BACK, "Return" },
+        { ACTION_COUNT, NULL },
+    };
+    menu_draw_hints(hints);
+}
+
+void menu_draw(void)
+{
+    if (s_screen == SCREEN_CLOSED)
+        return;
+    f32 left = draw2d_left(), right = draw2d_right();
+    draw2d_rect(left, 0.0f, right - left, UI_HEIGHT, (GXColor){ 0, 0, 0, 96 });
+    if (s_screen == SCREEN_MAIN)
+        draw_main();
+    else
+        optionsmenu_draw();
+}
+
+const char *menu_focus_text(void)
+{
+    switch (s_screen) {
+    case SCREEN_MAIN:
+        snprintf(s_focus_text, sizeof s_focus_text, "Main menu: %s", s_items[s_focus].label);
+        break;
+    case SCREEN_OPTIONS: optionsmenu_focus_text(s_focus_text, sizeof s_focus_text); break;
+    default: s_focus_text[0] = '\0'; break;
+    }
+    return s_focus_text;
+}

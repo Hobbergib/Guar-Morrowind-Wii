@@ -37,7 +37,7 @@ Use this every time there's a new build to try. The first-time setup (installing
 5. **Test what's new.** Each pull request, or my message about it, lists what to try.
 
 6. **Always check these too:**
-   - [ ] It boots straight to the test scene (or the model viewer, if `guar/data/models.txt` exists), with no error from Dolphin. Start or + switches between them.
+   - [ ] It boots straight to the test scene (or the model viewer, if `guar/data/models.txt` exists), with no error from Dolphin. Start or + opens the main menu, which goes to the other pages.
    - [ ] The status text lists your controllers as connected. `GameCube ports: -` means no GameCube controller is seen; in Dolphin that usually means it thinks the controller is unplugged (see Troubleshooting in [development.md](development.md)).
    - [ ] Pressing buttons shows them after `Held:`, and the tile for that controller lights up.
    - [ ] Sticks change the `Move` and `Look` numbers; the pointer changes `Pointer`.
@@ -68,11 +68,12 @@ Most checking happens without the Wii: `make test` runs the PC tests, and `make 
 - `physics.txt`: steps of 30 (climbed) and 50 (not), snapping down off a step, jumping onto the 50, ramps of 30° (climbed) and 60° (not).
 - `border.txt`: running from one exterior cell into the next and back.
 - `eye.txt`: the first-person eye, from a made-up first-person skeleton and a race 1.1 tall: where it is facing different ways and looking up and down, and arriving through a door at a cell's border.
+- `menu.txt`: the main menu (the game waits while it's open), Options' tabs, changing and resetting settings, and going to another page and back.
 - `font.txt`: the game's font, from a made-up one Morrowind.ini names: its size and how wide some text is, as OpenMW measures it.
 
 Each script stands in for the controller: it runs console commands, waits for loads, turns, pushes the stick, presses buttons, and checks what happened ("standing", "in cell X", "facing a door to Y", "the feet are in this box"). The commands are listed in `include/scene/autotest.h`. The game prints "autotest: ok …" or "autotest: FAILED …" for each check, and `tools/autotest.py` reports which scripts passed.
 
-`make autotest-shots` runs the scripts in `tests/game/shots/` with Dolphin drawing the game (Vulkan, still with no window), and each `shot <label>` line in them saves a screenshot: they end up as PNGs in `build/autotest/shots/<script>/`, numbered and named after their labels. `tour.txt` walks through the made-up game's places; `font.txt` shows the game's font.
+`make autotest-shots` runs the scripts in `tests/game/shots/` with Dolphin drawing the game (Vulkan, still with no window), and each `shot <label>` line in them saves a screenshot: they end up as PNGs in `build/autotest/shots/<script>/`, numbered and named after their labels. `tour.txt` walks through the made-up game's places; `font.txt` shows the game's font; `menu.txt` the menus.
 
 It needs a Dolphin built for this (`dolphin-emu-nogui`, headless). Building one takes about 20 minutes:
 
