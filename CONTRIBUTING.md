@@ -4,7 +4,7 @@ Thanks for helping. This project is meant to be read and maintained by people, s
 
 ## Getting set up
 
-Follow **Setup** in the [README](README.md), then run:
+Follow **Setup** in [docs/development.md](docs/development.md), then run:
 
 ```sh
 make doctor      # checks your tools
