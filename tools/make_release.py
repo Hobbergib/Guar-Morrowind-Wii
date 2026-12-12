@@ -15,6 +15,7 @@ Usage (CI's release workflow runs it):
 import argparse
 import shutil
 import sys
+import zipfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -37,8 +38,25 @@ def make_release(setup: Path, app: Path, name: str, out: Path) -> Path:
         if f.is_file():
             shutil.copy2(f, folder / "apps" / "guar" / f.name)
     shutil.copyfile(GUIDE, folder / "README.txt")
-    archive = shutil.make_archive(str(out / f"Guar-{name}"), "zip", out, folder.name)
-    return Path(archive)
+    archive = out / f"Guar-{name}.zip"
+    _zip(folder, out, archive, runnable=folder / setup.name)
+    return archive
+
+
+def _zip(folder: Path, root: Path, archive: Path, runnable: Path) -> None:
+    """folder into archive, named from root, with Unix permissions written
+    in whatever system makes it (Windows has none to copy): runnable gets
+    rwxr-xr-x, so it runs once unzipped on Linux and macOS."""
+    with zipfile.ZipFile(archive, "w", zipfile.ZIP_DEFLATED) as z:
+        for path in sorted(folder.rglob("*")):
+            if not path.is_file():
+                continue
+            info = zipfile.ZipInfo.from_file(path, path.relative_to(root).as_posix())
+            info.create_system = 3  # Unix, so unzip tools read the permissions
+            mode = 0o755 if path == runnable else 0o644
+            info.external_attr = (0o100000 | mode) << 16
+            info.compress_type = zipfile.ZIP_DEFLATED
+            z.writestr(info, path.read_bytes())
 
 
 def main(argv=None) -> int:
