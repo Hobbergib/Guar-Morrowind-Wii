@@ -25,6 +25,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from esm import ENCODING
+from pack import normalize
 
 # MWScript::CompilerContext::isId's record types (and scripts themselves).
 ID_TYPES = (
@@ -97,8 +98,8 @@ def scriptc_input(world) -> bytes:
         if key[0] == "GLOB":
             name = _field(rec.string("NAME"))
             fnam = rec.first("FNAM")
-            kind = chr(fnam.data[0]) if fnam is not None and fnam.data else "f"
-            if name and kind in "slf":
+            kind = chr(fnam.data[0]) if fnam is not None and fnam.data else ""
+            if name and kind in ("s", "l", "f"):  # as globals_list; OpenMW refuses others
                 line("global", name, kind)
         elif key[0] in ID_TYPES:
             name = _field(rec.string("NAME"))
@@ -154,6 +155,8 @@ def compile_all(
             check=False,
         )
         if run.returncode == 0 and compiled is not None:
+            if not out.is_file():  # an older scriptc, without --out
+                raise RuntimeError(f"{scriptc} wrote no compiled scripts: rebuild it")
             compiled.update(read_bundle(out.read_bytes()))
     if run.returncode != 0:
         raise RuntimeError(run.stderr.decode(errors="replace").strip() or "scriptc failed")
@@ -168,7 +171,9 @@ def read_bundle(data: bytes) -> dict[str, bytes]:
     at, found = 8, {}
     for _ in range(count):
         (name_len,) = struct.unpack_from(">H", data, at)
-        name = data[at + 2 : at + 2 + name_len].decode(ENCODING, errors="replace")
+        # latin-1: each byte one character, so the pack's name has the
+        # script's own bytes, as the Wii looks it up
+        name = data[at + 2 : at + 2 + name_len].decode("latin-1")
         at += 2 + name_len
         (size,) = struct.unpack_from(">I", data, at)
         found[name] = data[at + 4 : at + 4 + size]
@@ -177,7 +182,9 @@ def read_bundle(data: bytes) -> dict[str, bytes]:
 
 
 def pack_name(script: str) -> str:
-    return f"scripts/{script.lower()}.gsc"
+    """The pack's name for a script: its ASCII letters lowercased, as the
+    Wii lowercases them (script/scriptstore.c, core/pack.c)."""
+    return f"scripts/{normalize(script)}.gsc"
 
 
 def float_cast(value: float, bits: int) -> int:

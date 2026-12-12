@@ -13,6 +13,7 @@
 #include "gfx/debugtext.h"
 #include "gfx/draw2d.h"
 #include "gfx/font.h"
+#include "gfx/fontlayout.h"
 #include "gfx/video.h"
 #include "input/input.h"
 #include "scene/cell.h"
@@ -25,6 +26,7 @@
 #include "scene/model.h"
 #include "scene/player.h"
 #include "scene/terrain.h"
+#include "script/scriptvm.h"
 #include "world/cellslots.h"
 
 #define CELLS_LIST   "pack/cells.txt"
@@ -141,7 +143,7 @@ static bool s_facing_door;
 static char s_door_name[64], s_door_label[96];
 static bool s_door_locked;
 /* A short message in the middle of the screen ("Locked"). */
-static char s_message[256];
+static char s_message[SCRIPTVM_TEXT]; /* as long as a script's MessageBox can be */
 static f32 s_message_time;
 
 static guVector s_eye;
@@ -1205,6 +1207,48 @@ static void draw_game_text(f32 y, int scale, GXColor color, const char *text)
     font_draw_centered(middle, y, color, text);
 }
 
+/* A message's next line, wrapped to the screen at spaces (or at '\n'):
+ * how many bytes it shows; *next is where the line after it starts. */
+#define MESSAGE_WIDTH (UI_WIDTH - 2.0f * UI_SAFE_X - 32.0f)
+static size_t message_line(const char *text, size_t *next)
+{
+    const FontData *font = font_data();
+    if (font)
+        return fontlayout_line(font, text, MESSAGE_WIDTH, next);
+    size_t chars = (size_t)(MESSAGE_WIDTH / 16.0f); /* the debug font at scale 2 */
+    size_t len = strcspn(text, "\n");
+    if (len <= chars) {
+        *next = len + (text[len] == '\n');
+        return len;
+    }
+    size_t cut = chars; /* back to the last space that fits */
+    while (cut > 0 && text[cut] != ' ')
+        cut--;
+    len = cut ? cut : chars;
+    *next = len + (text[len] == ' ');
+    return len;
+}
+
+/* A message, wrapped, each line centered; its last line's top at bottom,
+ * so a longer one grows upwards. */
+static void draw_message(f32 bottom, GXColor color, const char *text)
+{
+    f32 line_height = font_ready() ? font_line_height() : 16.0f;
+    int lines = 0;
+    for (size_t at = 0, next; text[at]; at += next ? next : 1) {
+        message_line(text + at, &next);
+        lines++;
+    }
+    f32 y = bottom - (f32)(lines > 0 ? lines - 1 : 0) * line_height;
+    char line[256];
+    for (size_t at = 0, next; text[at]; at += next ? next : 1) {
+        size_t len = message_line(text + at, &next);
+        snprintf(line, sizeof line, "%.*s", (int)len, text + at);
+        draw_game_text(y, 2, color, line);
+        y += line_height;
+    }
+}
+
 /* While a cell loads (going through a door, coc, coe): a plain screen with
  * where to and how far along, instead of a half-loaded world. */
 static void draw_loading_screen(void)
@@ -1237,7 +1281,7 @@ static void draw_facing(void)
         draw_game_text(UI_HEIGHT * 0.5f + 36.0f, 1, k_text, line);
     }
     if (s_message_time > 0.0f)
-        draw_game_text(UI_HEIGHT * 0.5f - 48.0f, 2, k_warn, s_message);
+        draw_message(UI_HEIGHT * 0.5f - 48.0f, k_warn, s_message);
 }
 
 void cellview_draw_2d(f32 x, f32 y)

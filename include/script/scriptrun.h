@@ -11,7 +11,8 @@
  * page's message, for as long as OpenMW shows it (fMessageTimePerChar a
  * character); Report goes to the console.
  *
- * Memory: the locals of a run, .bss (SCRIPTRUN_LOCALS of each type).
+ * Memory: the locals of a run, .bss (SCRIPTRUN_LOCALS of each type; a
+ * script with more isn't run, and says so).
  */
 #ifndef GUAR_SCRIPT_SCRIPTRUN_H
 #define GUAR_SCRIPT_SCRIPTRUN_H

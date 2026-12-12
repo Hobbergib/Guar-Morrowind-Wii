@@ -421,7 +421,7 @@ def cmd_scripts_check(args: argparse.Namespace) -> int:
     start = time.time()
     try:
         results, other = scripts.compile_all(world, scriptc, args.script)
-    except RuntimeError as e:
+    except (RuntimeError, OSError) as e:
         print(f"error: {e}", file=sys.stderr)
         return 1
     failed = [r for r in results if not r.ok]
@@ -1406,9 +1406,14 @@ def build_pack(resolved: Resolved, out: Path, models: list[str] | None, max_size
     # The scripts, compiled by OpenMW's compiler (scriptc), and the globals.
     compiled_scripts: dict[str, bytes] = {}
     script_results: list = []
+    script_error = None
     scriptc = scripts.find_scriptc()
     if scriptc is not None:
-        script_results, _ = scripts.compile_all(world, scriptc, None, compiled_scripts)
+        try:
+            script_results, _ = scripts.compile_all(world, scriptc, None, compiled_scripts)
+        except (RuntimeError, OSError) as e:
+            # Leave the scripts out rather than lose the whole build.
+            script_error, compiled_scripts, script_results = str(e), {}, []
         for name, gsc in compiled_scripts.items():
             writer.add(scripts.pack_name(name), gsc)
     writer.add(scripts.GLOBALS_NAME, scripts.globals_list(world))
@@ -1493,8 +1498,15 @@ def build_pack(resolved: Resolved, out: Path, models: list[str] | None, max_size
             f"glyphs from a {i['source'][0]} x {i['source'][1]} texture into "
             f"{i['atlas'][0]} x {i['atlas'][1]} IA4, {human_size(len(gfn))}"
         )
-    if scriptc is None:
+    if scriptc is None and getattr(sys, "frozen", False):
+        print("  scripts: none in the pack: this release doesn't include the script compiler yet")
+    elif scriptc is None:
         print("  scripts: none in the pack: build the compiler with `make scriptc`")
+    elif script_error is not None:
+        print(
+            f"  scripts: none in the pack: the compiler failed ({script_error}); "
+            "rebuild it with `make scriptc`"
+        )
     else:
         failed = sum(not r.ok for r in script_results)
         size = sum(len(g) for g in compiled_scripts.values())

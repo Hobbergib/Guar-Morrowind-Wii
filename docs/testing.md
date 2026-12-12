@@ -74,7 +74,7 @@ Most checking happens without the Wii: `make test` runs the PC tests, and `make 
 
 Each script stands in for the controller: it runs console commands, waits for loads, turns, pushes the stick, presses buttons, and checks what happened ("standing", "in cell X", "facing a door to Y", "the feet are in this box"). The commands are listed in `include/scene/autotest.h`. The game prints "autotest: ok …" or "autotest: FAILED …" for each check, and `tools/autotest.py` reports which scripts passed.
 
-`make autotest-shots` runs the scripts in `tests/game/shots/` with Dolphin drawing the game (Vulkan, still with no window), and each `shot <label>` line in them saves a screenshot: they end up as PNGs in `build/autotest/shots/<script>/`, numbered and named after their labels. `tour.txt` walks through the made-up game's places; `font.txt` shows the game's font; `menu.txt` the menus; `buttons.txt` the hint bar's button icons for each controller.
+`make autotest-shots` runs the scripts in `tests/game/shots/` with Dolphin drawing the game (Vulkan, still with no window), and each `shot <label>` line in them saves a screenshot: they end up as PNGs in `build/autotest/shots/<script>/`, numbered and named after their labels. `tour.txt` walks through the made-up game's places; `font.txt` shows the game's font; `menu.txt` the menus; `buttons.txt` the hint bar's button icons for each controller; `message.txt` a long script message, wrapped.
 
 It needs a Dolphin built for this (`dolphin-emu-nogui`, headless). Building one takes about 20 minutes:
 

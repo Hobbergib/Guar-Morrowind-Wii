@@ -7,6 +7,7 @@
 #include "core/console.h"
 #include "core/gamedata.h"
 #include "core/log.h"
+#include "script/scriptvm.h"
 #include "world/globals.h"
 
 #define GLOBALS_NAME "pack/globals.txt"
@@ -95,11 +96,16 @@ void globals_init(void)
         log_info("globals", "no %s in the data", GLOBALS_NAME);
         return;
     }
+    int skipped = 0;
     for (char *line = strtok(s_text, "\n"); line; line = strtok(NULL, "\n")) {
         char *type = strchr(line, '\t');
         char *value = type ? strchr(type + 1, '\t') : NULL;
-        if (!value || s_count >= GLOBALS_MAX)
+        if (!value)
             continue;
+        if (s_count >= GLOBALS_MAX) {
+            skipped++;
+            continue;
+        }
         *type++ = '\0';
         *value++ = '\0';
         Global *g = &s_globals[s_count++];
@@ -113,6 +119,9 @@ void globals_init(void)
     }
     qsort(s_globals, (size_t)s_count, sizeof s_globals[0], by_hash);
     log_info("globals", "%d global variables", s_count);
+    if (skipped)
+        log_warn("globals", "%d more left out: the table holds %d (GLOBALS_MAX)", skipped,
+                 GLOBALS_MAX);
 }
 
 int globals_count(void)
@@ -136,7 +145,7 @@ int globals_get_int(const char *name)
     const Global *g = find(name);
     if (!g)
         return 0;
-    return g->type == 'f' ? (int)g->value.f : g->value.i;
+    return g->type == 'f' ? scriptvm_float_to_int(g->value.f) : g->value.i;
 }
 
 float globals_get_float(const char *name)
@@ -166,5 +175,5 @@ void globals_set_float(const char *name, float value)
     if (g->type == 'f')
         g->value.f = value;
     else
-        g->value.i = (int32_t)value;
+        g->value.i = scriptvm_float_to_int(value);
 }

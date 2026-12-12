@@ -109,6 +109,14 @@ const char *scriptvm_string_literal(ScriptRuntime *rt, int index)
     return rt->program->strings[index];
 }
 
+int32_t scriptvm_float_to_int(float value)
+{
+    double v = value;
+    if (v != v || v < -2147483648.0 || v > 2147483647.0)
+        return INT32_MIN;
+    return (int32_t)v;
+}
+
 /* ---- game opcodes ------------------------------------------------------ */
 
 static uint32_t key_of(int segment, uint32_t opcode)
@@ -167,8 +175,6 @@ void scriptvm_clear(void)
 }
 
 /* ---- the interpreter's own opcodes ------------------------------------- */
-
-typedef int32_t (*ContextGetInt)(void *user, const char *name);
 
 static void store_local(ScriptRuntime *rt, char type)
 {
@@ -407,7 +413,7 @@ static void execute_builtin5(ScriptRuntime *rt, uint32_t opcode)
     case 6: /* OpFloatToInt */
         if (scriptvm_need(rt, 1)) {
             top = scriptvm_at(rt, 0);
-            top->i = (int32_t)top->f;
+            top->i = scriptvm_float_to_int(top->f);
         }
         return;
     case 7: /* OpNegateInt */
@@ -439,7 +445,7 @@ static void execute_builtin5(ScriptRuntime *rt, uint32_t opcode)
     case 18: /* OpFloatToInt1 */
         if (scriptvm_need(rt, 2)) {
             top = scriptvm_at(rt, 1);
-            top->i = (int32_t)top->f;
+            top->i = scriptvm_float_to_int(top->f);
         }
         return;
     case 20: rt->pc = -1; return; /* OpReturn */

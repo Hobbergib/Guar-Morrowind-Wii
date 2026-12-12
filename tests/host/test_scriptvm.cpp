@@ -607,6 +607,25 @@ MessageBox "[%s] [%8s] [%-8s|] [%08s] [%.3s] [%-08s|] [%S]" "abcdef" "ab" "ab" "
 MessageBox "100%% sure, %5.1f%%, %q, %" f
 MessageBox "Choose" "One" "Two" "Three"
 end)" },
+        { "huge widths", R"(begin hugewidths
+float f
+short s
+set f to 2.5
+set s to 7
+MessageBox "[%600.2f] [%-300d|] [%99999999999d] [%.99999999999f] [%0400s]" f s s f "x"
+end)" },
+        { "float to int out of range", R"(begin floattoint
+float f
+long l
+short s
+set f to 3000000000.0
+set l to f
+set f to -3000000000.0
+set s to f
+set f to 100000000000000000000.0
+set f to f * f
+set l to f
+end)" },
         { "defines", R"(begin defines
 MessageBox "^PCName the %PCRace from ^cell; ^PCClass ^Class ^Name ^Race"
 MessageBox "^PCRank ^PCNextRank ^Faction ^Rank bounty ^PCCrimeLevel"

@@ -29,8 +29,8 @@
 
 #define SCRIPTVM_STACK   256  /* values a run can hold; compiled scripts use few */
 #define SCRIPTVM_OPCODES 1024 /* game opcodes that can be added */
-#define SCRIPTVM_TEXT    1024 /* longest formatted message, bytes */
-#define SCRIPTVM_BUTTONS 16   /* most buttons a MessageBox can have */
+#define SCRIPTVM_TEXT    2048 /* longest formatted message, bytes (two on the stack) */
+#define SCRIPTVM_BUTTONS 255  /* most buttons a MessageBox can have (8 bits) */
 
 /* A compiled script: OpenMW's Interpreter::Program. */
 typedef struct ScriptProgram {
@@ -130,6 +130,11 @@ void scriptvm_pop(ScriptRuntime *rt);
 int32_t scriptvm_int_literal(ScriptRuntime *rt, int index);
 float scriptvm_float_literal(ScriptRuntime *rt, int index);
 const char *scriptvm_string_literal(ScriptRuntime *rt, int index);
+
+/* A float as an integer, as OpenMW gets it on its PCs (x86): toward zero,
+ * and INT32_MIN for NaN or anything outside int32 (C's cast is undefined
+ * there, and the Wii's processor saturates instead). */
+int32_t scriptvm_float_to_int(float value);
 
 /* Forget every added game opcode (for tests). */
 void scriptvm_clear(void);

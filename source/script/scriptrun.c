@@ -240,6 +240,18 @@ bool scriptrun_once(const char *name, char *error, size_t error_size)
         snprintf(error, error_size, "no compiled script %s in the pack", name);
         return false;
     }
+    for (int t = 0; t < 3; t++) {
+        if (script->locals[t] > SCRIPTRUN_LOCALS) {
+            snprintf(error, error_size,
+                     "%s has %d %s variables; the Wii holds %d (SCRIPTRUN_LOCALS)", script->name,
+                     script->locals[t],
+                     t == 0   ? "short"
+                     : t == 1 ? "long"
+                              : "float",
+                     SCRIPTRUN_LOCALS);
+            return false;
+        }
+    }
     memset(&s_locals, 0, sizeof s_locals);
     for (int t = 0; t < 3; t++)
         s_locals.count[t] = script->locals[t];

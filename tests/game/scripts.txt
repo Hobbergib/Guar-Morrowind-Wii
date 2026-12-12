@@ -28,6 +28,16 @@ run script EnableScript
 wait 1
 expect global TestCount 100
 
+log message formats with the Wii's own C library
+run script FormatScript
+wait 1
+expect message [1.4p+1] [2.5] [+0007] [inf] [  inf] [2.500000E+00]
+
+log a long message, kept whole
+run script LongScript
+wait 1
+expect message every word of it. THE END
+
 log the console's global command
 run global TestCount 3
 expect global TestCount 3

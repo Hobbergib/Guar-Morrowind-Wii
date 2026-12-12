@@ -69,8 +69,15 @@ static bool parse(const uint8_t *file, size_t size, LoadedScript *out)
     for (int t = 0; t < 3; t++)
         out->locals[t] = be16(file + 28 + 2 * t);
     out->local_names = blob + string_bytes;
-    if (out->locals[0] + out->locals[1] + out->locals[2] > 0 && file[size - 1] != '\0')
-        return false; /* the names must end inside the file */
+    /* as many names as the counts, each ending inside the file */
+    const char *end = (const char *)file + size;
+    const char *at = out->local_names;
+    for (int i = 0; i < out->locals[0] + out->locals[1] + out->locals[2]; i++) {
+        const char *nul = at < end ? memchr(at, '\0', (size_t)(end - at)) : NULL;
+        if (!nul)
+            return false;
+        at = nul + 1;
+    }
     return true;
 }
 
@@ -88,6 +95,11 @@ const LoadedScript *scriptstore_get(const char *name)
     u32 size = gamedata_size(path);
     if (size == 0)
         return NULL;
+    if ((size_t)size + 1024 > SCRIPTSTORE_ARENA) {
+        log_warn("script", "%s: %u bytes, too big for the scripts arena (%d KB)", path,
+                 (unsigned)size, SCRIPTSTORE_ARENA / 1024);
+        return NULL;
+    }
     if (s_count >= SCRIPTSTORE_MAX || arena_remaining(&s_arena) < size + 1024) {
         arena_reset(&s_arena); /* start again (see scriptstore.h) */
         s_count = 0;

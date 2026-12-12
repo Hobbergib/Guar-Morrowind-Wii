@@ -229,6 +229,32 @@ End
 """
 
 
+# Message formats as the Wii's C library prints them (the PC test,
+# tests/host/test_scriptvm.cpp, checks the same against OpenMW's).
+FORMAT_SCRIPT = """Begin FormatScript
+float f
+float inf
+short s
+set f to 2.5
+set s to 7
+set inf to 100000000000000000000.0
+set inf to inf * inf
+MessageBox "[%a] [%g] [%+05d] [%f] [%05.1f] [%E]" f f s inf inf f
+End
+"""
+
+# A long message, to wrap on screen (and not be cut).
+LONG_MESSAGE = (
+    "This message is far longer than one line of the screen, as many of the game's are: "
+    + "it should wrap at spaces and stay inside the screen, every word of it. " * 4
+    + "THE END"
+)
+LONG_SCRIPT = f"""Begin LongScript
+MessageBox "{LONG_MESSAGE}"
+End
+"""
+
+
 def global_record(name, kind, value):
     return named("GLOB", name, sub("FNAM", kind.encode()), sub("FLTV", struct.pack("<f", value)))
 
@@ -299,6 +325,8 @@ def main(out: Path) -> None:
         global_record("TestShortWrap", "s", 40000.0),
         script("TestScript", TEST_SCRIPT),
         script("EnableScript", ENABLE_SCRIPT),
+        script("FormatScript", FORMAT_SCRIPT),
+        script("LongScript", LONG_SCRIPT),
         named("RACE", "Test Race", sub("FNAM", zstring("Test Race")), sub("RADT", radt)),
         named(
             "NPC_", "player", sub("RNAM", zstring("Test Race")), sub("FLAG", struct.pack("<i", 0))

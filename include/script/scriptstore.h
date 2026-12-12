@@ -3,10 +3,10 @@
  * docs/formats.md), loaded when first run and kept.
  *
  * Memory: the "scripts" arena (SCRIPTSTORE_ARENA, one block from the heap
- * at start-up). When it or the table of loaded scripts fills, everything
- * loaded is dropped and loading starts again, so a pointer from
- * scriptstore_get() is good until the next call (scripts don't yet run
- * across frames; they will hold their own when local scripts come).
+ * at start-up; a script bigger than it isn't loaded). When it or the table of loaded scripts fills,
+ * everything loaded is dropped and loading starts again, so a pointer from scriptstore_get() is
+ * good until the next call (scripts don't yet run across frames; they will hold their own when
+ * local scripts come).
  */
 #ifndef GUAR_SCRIPT_SCRIPTSTORE_H
 #define GUAR_SCRIPT_SCRIPTSTORE_H

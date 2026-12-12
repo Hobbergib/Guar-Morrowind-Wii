@@ -26,17 +26,38 @@ static void add_str(Text *t, const char *s)
 /* Misc::MessageFormatParser's flags */
 enum { POSITIVE_SPACE = 1, POSITIVE_SIGN = 2, ALIGN_LEFT = 4, PREPEND_ZERO = 8, ALTERNATE = 16 };
 
+/* OpenMW's parseNumber: digits as an int; past an int's range, the
+ * fallback (std::from_chars fails), the digits still read. */
 static int parse_number(const char *m, size_t *i, int fallback)
 {
     if (!isdigit((unsigned char)m[*i]))
         return fallback;
-    long value = 0;
+    long long value = 0;
+    bool overflow = false;
     while (isdigit((unsigned char)m[*i])) {
-        if (value < 100000000L)
-            value = value * 10 + (m[*i] - '0');
+        value = value * 10 + (m[*i] - '0');
+        if (value > 2147483647LL) {
+            overflow = true;
+            value = 0;
+        }
         (*i)++;
     }
-    return (int)value;
+    return overflow ? fallback : (int)value;
+}
+
+/* Pads to width: fill before (or after, left-aligned), the padding cut to
+ * the space left in the text, so a huge width can't run long. */
+static size_t room(const Text *t)
+{
+    return t->size > t->len + 1 ? t->size - t->len - 1 : 0;
+}
+
+static void pad(Text *t, char fill, size_t count)
+{
+    if (count > room(t))
+        count = room(t);
+    for (size_t i = 0; i < count; i++)
+        add(t, &fill, 1);
 }
 
 /* A string placeholder: std::format("{:[0][<>]{width}}", text cut to
@@ -46,73 +67,64 @@ static void add_string(Text *t, const char *value, int flags, int width, int pre
     size_t len = strlen(value);
     if (precision >= 0 && (size_t)precision < len)
         len = (size_t)precision;
-    size_t pad = width > 0 && (size_t)width > len ? (size_t)width - len : 0;
-    char fill = (flags & PREPEND_ZERO) ? '0' : ' ';
+    size_t fill = width > 0 && (size_t)width > len ? (size_t)width - len : 0;
+    char c = (flags & PREPEND_ZERO) ? '0' : ' ';
     if (!(flags & ALIGN_LEFT))
-        for (size_t i = 0; i < pad; i++)
-            add(t, &fill, 1);
+        pad(t, c, fill);
     add(t, value, len);
     if (flags & ALIGN_LEFT)
-        for (size_t i = 0; i < pad; i++)
-            add(t, &fill, 1);
+        pad(t, c, fill);
 }
 
 /* A number placeholder, as std::format with the same flags: printf takes
  * the same ones, except that '#' does nothing to a decimal integer and
- * std::format's hexadecimal floats never have printf's "0x". */
+ * std::format's hexadecimal floats never have printf's "0x". The number is
+ * formatted without its width, then padded: zeros go after the sign, and
+ * not around inf or nan. */
 static void add_number(Text *t, bool is_float, ScriptData value, int flags, int width,
                        int precision, char notation)
 {
     char spec[16], *p = spec;
     *p++ = '%';
-    if (flags & ALIGN_LEFT)
-        *p++ = '-';
     if (flags & POSITIVE_SIGN)
         *p++ = '+';
     else if (flags & POSITIVE_SPACE)
         *p++ = ' ';
     if ((flags & ALTERNATE) && is_float)
         *p++ = '#';
-    if (flags & PREPEND_ZERO)
-        *p++ = '0';
-    *p++ = '*';
     if (is_float && precision >= 0) {
         *p++ = '.';
         *p++ = '*';
     }
     *p++ = is_float ? notation : 'd';
     *p = '\0';
+    if (precision > 400)
+        precision = 400; /* a float has no more digits to show; cut, not slow */
     char buf[512];
-    bool hex = is_float && (notation == 'a' || notation == 'A');
-    int w = width < 0 || hex ? 0 : width; /* hex: padded below, without the "0x" */
     if (!is_float)
-        snprintf(buf, sizeof buf, spec, w, (int)value.i);
+        snprintf(buf, sizeof buf, spec, (int)value.i);
     else if (precision >= 0)
-        snprintf(buf, sizeof buf, spec, w, precision, (double)value.f);
+        snprintf(buf, sizeof buf, spec, precision, (double)value.f);
     else
-        snprintf(buf, sizeof buf, spec, w, (double)value.f);
-    if (!hex) {
-        add_str(t, buf);
-        return;
+        snprintf(buf, sizeof buf, spec, (double)value.f);
+    if (is_float && (notation == 'a' || notation == 'A')) {
+        char *x = strstr(buf, notation == 'a' ? "0x" : "0X");
+        if (x)
+            memmove(x, x + 2, strlen(x + 2) + 1);
     }
-    char *x = strstr(buf, notation == 'a' ? "0x" : "0X");
-    if (x)
-        memmove(x, x + 2, strlen(x + 2) + 1);
-    size_t len = strlen(buf), pad = width > 0 && (size_t)width > len ? (size_t)width - len : 0;
+    size_t len = strlen(buf);
+    size_t fill = width > 0 && (size_t)width > len ? (size_t)width - len : 0;
     size_t sign = buf[0] == '-' || buf[0] == '+' || buf[0] == ' ';
+    bool finite = !is_float || strpbrk(buf, "0123456789") != NULL;
     if (flags & ALIGN_LEFT) {
         add_str(t, buf);
-        for (size_t i = 0; i < pad; i++)
-            add(t, " ", 1);
-    } else if (flags & PREPEND_ZERO) { /* zeros after the sign, unless it's inf or nan */
-        bool finite = strpbrk(buf, "pP") != NULL;
-        add(t, buf, finite ? sign : 0);
-        for (size_t i = 0; i < pad; i++)
-            add(t, finite ? "0" : " ", 1);
-        add_str(t, buf + (finite ? sign : 0));
+        pad(t, ' ', fill);
+    } else if ((flags & PREPEND_ZERO) && finite) {
+        add(t, buf, sign);
+        pad(t, '0', fill);
+        add_str(t, buf + sign);
     } else {
-        for (size_t i = 0; i < pad; i++)
-            add(t, " ", 1);
+        pad(t, ' ', fill);
         add_str(t, buf);
     }
 }
