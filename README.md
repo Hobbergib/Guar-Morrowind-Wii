@@ -38,3 +38,7 @@ python3 tools/converter/guarconv.py install   # Guar and your converted game ont
 ## License
 
 GPL-3.0-only, like OpenMW, apart from the Homebrew Channel icon (`hbc/icon.png`), which shows the game. Guar contains none of the game's files and isn't affiliated with Bethesda Softworks; you need your own copy of Morrowind.
+
+## AI disclosure
+
+Guar is made with heavy use of AI. Nearly all of its code, tests and documentation are written by Claude Code, Anthropic's AI coding tool, following the maintainer's direction and the project's rules ([CLAUDE.md](CLAUDE.md), [docs/soul.md](docs/soul.md)). The maintainer decides what to build and how it should behave, and tests it on a real Wii; automated tests and scripted runs in Dolphin check the rest.
