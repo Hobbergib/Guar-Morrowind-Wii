@@ -49,6 +49,7 @@
 #include "gfx/debugoverlay.h"
 #include "gfx/debugtext.h"
 #include "gfx/draw2d.h"
+#include "gfx/font.h"
 #include "gfx/screenshot.h"
 #include "gfx/video.h"
 #include "input/input.h"
@@ -343,6 +344,7 @@ int main(int argc, char **argv)
     diskbench_init();
     logfile_start();
     gamedata_init();
+    font_init(); /* the game's font, from the pack */
 
     input_init();
     keyboard_init();

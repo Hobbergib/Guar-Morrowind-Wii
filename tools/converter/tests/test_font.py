@@ -1,0 +1,196 @@
+"""Tests for font.py: the game's bitmap fonts (.fnt and .tex) into .gfn."""
+
+import struct
+import sys
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+import font  # noqa: E402
+from vfs import Vfs  # noqa: E402
+
+
+def make_fnt(size: float, texture: str, glyphs: dict, tex_size: tuple[int, int]) -> bytes:
+    """A .fnt. glyphs: byte -> (x, y, w, h, kerning left, kerning right,
+    ascent), the rectangle in texels of a texture tex_size big; the drawn
+    size is the rectangle's. Other glyphs are empty."""
+    tw, th = tex_size
+    out = struct.pack("<fii", size, 1, 1) + texture.encode().ljust(284, b"\0")
+    for i in range(256):
+        x, y, w, h, kl, kr, ascent = glyphs.get(i, (0, 0, 0, 0, 0.0, 0.0, 0.0))
+        left, top, right, bottom = x / tw, y / th, (x + w) / tw, (y + h) / th
+        out += struct.pack(
+            "<f8f5f", 0.0, left, top, right, top, left, bottom, right, bottom, w, h, kl, kr, ascent
+        )
+    return out
+
+
+def make_tex(width: int, height: int, rgba: bytes) -> bytes:
+    return struct.pack("<ii", width, height) + rgba
+
+
+def solid_tex(width: int, height: int, rects: dict) -> bytes:
+    """A texture, transparent but for rectangles (x, y, w, h) -> RGBA."""
+    pixels = bytearray(width * height * 4)
+    for (x, y, w, h), color in rects.items():
+        for yy in range(y, y + h):
+            for xx in range(x, x + w):
+                pixels[(yy * width + xx) * 4 : (yy * width + xx) * 4 + 4] = bytes(color)
+    return make_tex(width, height, bytes(pixels))
+
+
+def parse_gfn(data: bytes):
+    magic, version, fmt, size, aw, ah, offset, length, cursor = struct.unpack_from(
+        ">4sHBxfHHIIB", data, 0
+    )
+    glyphs = [struct.unpack_from(">4H5f", data, 32 + i * 32) for i in range(256)]
+    return {
+        "magic": magic,
+        "version": version,
+        "format": fmt,
+        "size": size,
+        "atlas": (aw, ah),
+        "offset": offset,
+        "length": length,
+        "cursor": cursor,
+        "glyphs": glyphs,
+        "texels": data[offset : offset + length],
+    }
+
+
+def texel(gfn: dict, x: int, y: int) -> int:
+    """The IA4 byte at (x, y) of the atlas, undoing GX's 8 x 4 tiles."""
+    aw = gfn["atlas"][0]
+    i = ((y // 4) * (aw // 8) + x // 8) * 32 + (y % 4) * 8 + x % 8
+    return gfn["texels"][i]
+
+
+class FontTest(unittest.TestCase):
+    def setUp(self):
+        # A: 6 x 10 at (0, 0), white; B: 4 x 10 at (8, 0), grey; ': 2 x 3.
+        self.glyphs = {
+            ord("A"): (0, 0, 6, 10, 1.0, 1.0, 12.0),
+            ord("B"): (8, 0, 4, 10, 0.0, 2.0, 12.0),
+            ord("'"): (16, 0, 2, 3, 1.0, 1.0, 12.0),
+            0x91: (20, 0, 2, 3, 0.0, 0.0, 12.0),  # its own glyph for ‘
+            0x87: (24, 0, 3, 3, 0.0, 0.0, 12.0),  # ‡'s own glyph
+            216: (28, 0, 3, 3, 0.0, 0.0, 12.0),  # ╫, its later stand-in
+        }
+        self.tex = solid_tex(
+            32,
+            16,
+            {
+                (0, 0, 6, 10): (255, 255, 255, 255),
+                (8, 0, 4, 10): (128, 128, 128, 255),
+                (16, 0, 2, 3): (255, 255, 255, 128),
+            },
+        )
+        self.fnt = make_fnt(16.0, "test_font", self.glyphs, (32, 16))
+
+    def test_header(self):
+        data, info = font.build_gfn(self.fnt, self.tex)
+        gfn = parse_gfn(data)
+        self.assertEqual(gfn["magic"], b"GFNT")
+        self.assertEqual(gfn["version"], 1)
+        self.assertEqual(gfn["format"], font.GX_TF_IA4)
+        self.assertEqual(gfn["size"], 16.0)
+        self.assertEqual(gfn["offset"], 32 + 256 * 32)
+        self.assertEqual(gfn["offset"] % 32, 0)
+        aw, ah = gfn["atlas"]
+        self.assertEqual(gfn["length"], aw * ah)
+        self.assertEqual((aw % 8, ah % 4), (0, 0))
+        self.assertEqual(len(data), gfn["offset"] + gfn["length"])
+        self.assertEqual(gfn["cursor"], ord("|"))
+        self.assertEqual(info["glyphs"], 6)
+        self.assertEqual(info["texture"], "test_font")
+
+    def test_metrics_follow_mygui(self):
+        gfn = parse_gfn(font.build_gfn(self.fnt, self.tex)[0])
+        _x, _y, w, h, width, height, advance, bearing_x, bearing_y = gfn["glyphs"][ord("A")]
+        self.assertEqual((w, h), (6, 10))
+        self.assertEqual((width, height), (6.0, 10.0))
+        self.assertEqual(advance, 7.0)  # width + kerning right
+        self.assertEqual(bearing_x, 1.0)  # kerning left
+        self.assertEqual(bearing_y, 4.0)  # size - ascent
+
+    def test_texels(self):
+        gfn = parse_gfn(font.build_gfn(self.fnt, self.tex)[0])
+        ax, ay, w, h = gfn["glyphs"][ord("A")][:4]
+        self.assertEqual(texel(gfn, ax, ay), 0xFF)
+        self.assertEqual(texel(gfn, ax + w - 1, ay + h - 1), 0xFF)
+        # a texel apart: the one before and after are empty
+        self.assertEqual(texel(gfn, ax - 1, ay), 0)
+        self.assertEqual(texel(gfn, ax + w, ay), 0)
+        bx, by = gfn["glyphs"][ord("B")][:2]
+        self.assertEqual(texel(gfn, bx, by), 0xF0 | font.ia4(128, 128, 128, 255) & 0xF)
+        qx, qy = gfn["glyphs"][ord("'")][:2]
+        self.assertEqual(texel(gfn, qx, qy) >> 4, 8)  # alpha 128 -> 8 of 15
+
+    def test_ia4(self):
+        self.assertEqual(font.ia4(255, 255, 255, 255), 0xFF)
+        self.assertEqual(font.ia4(0, 0, 0, 0), 0x00)
+        self.assertEqual(font.ia4(0, 0, 0, 255), 0xF0)
+
+    def test_stand_ins_only_when_earlier(self):
+        table = font.glyph_for_byte()
+        self.assertEqual(table[0x91], 39)  # ‘ -> ', an earlier glyph
+        self.assertEqual(table[0xC0], 65)  # À -> A
+        self.assertEqual(table[0x87], 0x87)  # ‡ keeps its own: ╫ (216) comes later
+        self.assertEqual(table[0xA6], 0xA6)  # ¦ likewise (▌ is 221)
+        self.assertEqual(table[0x95], 0x95)  # "omitted" •: MyGUI already has it
+        self.assertEqual(table[ord("A")], ord("A"))
+        gfn = parse_gfn(font.build_gfn(self.fnt, self.tex)[0])
+        self.assertEqual(gfn["glyphs"][0x91], gfn["glyphs"][ord("'")])
+        self.assertEqual(gfn["glyphs"][0x87][2:4], (3, 3))
+
+    def test_empty_glyphs(self):
+        gfn = parse_gfn(font.build_gfn(self.fnt, self.tex)[0])
+        self.assertEqual(gfn["glyphs"][ord("z")][:4], (0, 0, 0, 0))
+
+    def test_shared_rectangles_packed_once(self):
+        glyphs = dict(self.glyphs)
+        glyphs[ord("C")] = glyphs[ord("A")]
+        _data, info = font.build_gfn(make_fnt(16.0, "t", glyphs, (32, 16)), self.tex)
+        self.assertEqual(info["glyphs"], 6)
+
+    def test_rectangles_clamped_to_texture(self):
+        glyphs = {ord("A"): (28, 12, 10, 10, 0.0, 0.0, 12.0)}
+        gfn = parse_gfn(font.build_gfn(make_fnt(16.0, "t", glyphs, (32, 16)), self.tex)[0])
+        self.assertEqual(gfn["glyphs"][ord("A")][2:4], (4, 4))
+
+    def test_bad_files(self):
+        with self.assertRaises(font.FontError):
+            font.read_fnt(b"\0" * 10)
+        bad = struct.pack("<fii", 16.0, 2, 1) + self.fnt[12:]
+        with self.assertRaises(font.FontError):
+            font.read_fnt(bad)
+        with self.assertRaises(font.FontError):
+            font.read_tex(struct.pack("<ii", 0, 4))
+        # a short texture is padded, as OpenMW reads what there is
+        w, h, pixels = font.read_tex(struct.pack("<ii", 2, 2) + b"\xff" * 4)
+        self.assertEqual(len(pixels), 16)
+
+    def test_game_fonts(self):
+        import tempfile
+
+        with tempfile.TemporaryDirectory() as tmp:
+            fonts = Path(tmp) / "Fonts"
+            fonts.mkdir()
+            (fonts / "Magic_Cards_Regular.fnt").write_bytes(
+                make_fnt(16.0, "Magic_Cards_Regular", self.glyphs, (32, 16))
+            )
+            (fonts / "magic_cards_regular.tex").write_bytes(self.tex)
+            vfs = Vfs()
+            vfs.add_dir(tmp)
+            found, notes = font.game_fonts(
+                vfs, {"Fonts_Font_0": "magic_cards_regular", "Fonts_Font_2": "daedric_font"}
+            )
+        self.assertEqual([f[0] for f in found], ["fonts/default.gfn"])
+        self.assertEqual(found[0][2]["name"], "magic_cards_regular")
+        self.assertEqual(len(notes), 1)
+        self.assertIn("daedric_font", notes[0])
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -222,7 +222,10 @@ The packaging details (PyInstaller or something else, code signing, whether the 
 
 ## Phase 6: UI framework and settings menu (L)
 
-- [ ] Real font system: FreeType-baked atlases at exact sizes. OpenMW's openly licensed Pelagiad font is an alternative to the original font files.
+- [ ] Real font system.
+  - [x] The game's own bitmap font, as OpenMW uses it (the one Morrowind.ini names, from the player's data), converted into an IA4 atlas and glyph table in the pack (`fonts/default.gfn`), laid out as MyGUI does for OpenMW (bearing, advance, wrapping at spaces), with OpenMW's stand-ins for missing characters. The game's door names, messages and loading screen use it.
+  - [ ] Text shadows and MyGUI's colour tags, with the interface that needs them; the game's font colours (Morrowind.ini's `FontColor_*`, already imported) into the pack.
+  - [ ] A fallback for installs without the game's fonts: OpenMW's MysticCards (OFL 1.1; it replaced Pelagiad), baked offline into the binary. Every copy of the game has the fonts, so the debug font stands in for now.
 - [ ] Oversized Xbox-style layouts on the 640×480 canvas, focus grid, pointer support, button prompts per device.
 - [ ] **Settings menu**, generated from the registry, with tabs:
   - **Graphics:** view distance and fog, water quality (off / shallow wobble / full refraction), bloom, shadows, sharp or filtered video output.

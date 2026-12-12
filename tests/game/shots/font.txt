@@ -1,0 +1,13 @@
+# The game's font on screen (the made-up one in tests/game/make_world.py):
+# a door's name and where it leads, then the "Locked" message.
+
+run coc "Test Room"
+wait loaded
+run set debug.overlay 0
+view 90 0
+wait 2
+shot font: a door's name
+press activate
+wait 2
+shot font: a message
+exit

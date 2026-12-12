@@ -23,10 +23,15 @@ skeleton (xbase_anim.1st.nif, posed by xbase_anim.1st.kf's idle) has its
 neck 110 up at the start of idle and the head 5 forward and 12 above that:
 OpenMW's eye is then 5.5 forward and 134.2 up, the neck 121 up.
 
+The game's font is Fonts/test_font.fnt and .tex, named by a Morrowind.ini
+beside Data Files: debugfont.c's 8 x 8 glyphs at twice the size, each cut
+to the columns it uses, a texel of kerning each side, lines 20 tall.
+
 Usage: python3 tests/game/make_world.py OUT_DIR
 """
 
 import math
+import re
 import struct
 import sys
 from pathlib import Path
@@ -39,6 +44,7 @@ from esm import Header, write_content_file, zstring  # noqa: E402
 from test_cells import interior_with_light, placed  # noqa: E402
 from test_collision import string_extra  # noqa: E402
 from test_firstperson import IDLE_KEYS, keyframe_data, kf_nif, skeleton_nif  # noqa: E402
+from test_font import make_fnt, make_tex  # noqa: E402
 from test_loadorder import exterior, named, sub  # noqa: E402
 from test_nif import (  # noqa: E402
     boolean,
@@ -152,6 +158,48 @@ def color_texture(rgb, other=None):
             r, g, b = other if other and (x // 2 + y // 2) % 2 else rgb
             pixels += bytes([b, g, r, 255])  # the helper's masks: B, G, R, A in memory
     return dds(8, 8, None, [pixels])
+
+
+# The made-up font: debugfont.c's 8 x 8 glyphs (font8x8, public domain),
+# twice the size and cut to the columns they use, so it's proportional.
+FONT_SIZE = 20.0
+FONT_ASCENT = 18.0  # so glyphs are drawn 2 below a line's top
+FONT_SCALE = 2
+FONT_CELL = 20  # each glyph's cell in the texture
+SPACE_ADVANCE = 6.0
+
+
+def debug_glyphs() -> dict[int, list[int]]:
+    """Byte -> the glyph's 8 rows (bit 0 the leftmost pixel)."""
+    text = (ROOT / "source" / "gfx" / "debugfont.c").read_text()
+    rows = re.findall(r"\{((?:\s*0x[0-9A-Fa-f]{2},?){8})\s*\}", text)
+    return {
+        0x20 + i: [int(v, 16) for v in re.findall(r"0x([0-9A-Fa-f]{2})", r)]
+        for i, r in enumerate(rows)
+    }
+
+
+def test_font() -> tuple[bytes, bytes]:
+    """The made-up font's .fnt and .tex: white glyphs on clear."""
+    columns, width, height = 16, 16 * FONT_CELL, 8 * FONT_CELL
+    pixels = bytearray(width * height * 4)
+    glyphs = {}
+    for byte, rows in debug_glyphs().items():
+        used = [x for x in range(8) if any(r >> x & 1 for r in rows)]
+        if not used:  # the space: nothing to draw, only an advance
+            glyphs[byte] = (0, 0, 0, 0, 0.0, SPACE_ADVANCE, FONT_ASCENT)
+            continue
+        cx, cy = (byte % columns) * FONT_CELL, (byte // columns - 2) * FONT_CELL
+        lo, hi = used[0], used[-1]
+        for y in range(8 * FONT_SCALE):
+            for x in range((hi - lo + 1) * FONT_SCALE):
+                if rows[y // FONT_SCALE] >> (lo + x // FONT_SCALE) & 1:
+                    i = ((cy + y) * width + cx + x) * 4
+                    pixels[i : i + 4] = b"\xff\xff\xff\xff"
+        w = (hi - lo + 1) * FONT_SCALE
+        glyphs[byte] = (cx, cy, w, 8 * FONT_SCALE, 1.0, 1.0, FONT_ASCENT)
+    fnt = make_fnt(FONT_SIZE, "test_font", glyphs, (width, height))
+    return fnt, make_tex(width, height, bytes(pixels))
 
 
 def door_record(obj, model, name):
@@ -301,6 +349,12 @@ def main(out: Path) -> None:
             if (cx, cy) != (-2, -9):
                 records.append(exterior(cx, cy))
     write_content_file(out / "Morrowind.esm", Header(), records)
+    # The game's font, named by Morrowind.ini as the game's names its own.
+    (out / "Fonts").mkdir(exist_ok=True)
+    fnt, tex = test_font()
+    (out / "Fonts" / "test_font.fnt").write_bytes(fnt)
+    (out / "Fonts" / "test_font.tex").write_bytes(tex)
+    (out.parent / "Morrowind.ini").write_text("[Fonts]\r\nFont 0=test_font\r\n", encoding="cp1252")
     print(f"wrote a test game to {out}")
 
 
