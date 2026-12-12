@@ -12,7 +12,8 @@
 
 #define GP_FIFO_SIZE (256 * 1024)
 
-static GXRModeObj *s_rmode;
+static GXRModeObj s_mode; /* a copy: the picture's width changes (video.width) */
+static GXRModeObj *s_rmode = &s_mode;
 static void *s_xfb[2];
 static u32 s_current_fb;
 static void *s_gp_fifo;
@@ -28,6 +29,17 @@ static int s_world_fps = 60;
 /* The fail-safe: 60 fps that keeps missing drops to 30 (core/framepace.h). */
 static bool s_fallback = true;
 static FramePace s_pace;
+static f32 s_last_frame_ms; /* the last frame's length (video_pace) */
+/* A frame longer than this (a load's hitch) counts as this long, so nothing
+ * jumps far in one step. */
+#define ELAPSED_MAX_REFRESHES 6
+/* How wide the 640-pixel picture is on the TV, in the video interface's
+ * pixels (720 a line). libogc's modes show it 640 wide, about 91% of the
+ * TV's picture (704), so everything looked narrower than the projection
+ * drew it, and turning while looking down (a rotation on screen) wobbled.
+ * 704 stretches it to the full picture, as the projection assumes. */
+static int s_vi_width = 704;
+static int s_applied_width;
 static bool s_in_world;
 static volatile u32 s_retraces; /* counted in the retrace interrupt */
 static u32 s_last_shown;        /* s_retraces when the last frame was shown */
@@ -35,6 +47,16 @@ static u32 s_last_shown;        /* s_retraces when the last frame was shown */
 static void count_retrace(u32 count)
 {
     s_retraces = count;
+}
+
+/* Configures the video interface for video.width, centered in the line. */
+static void set_width(void)
+{
+    int width = s_vi_width & ~1;
+    s_rmode->viWidth = (u16)width;
+    s_rmode->viXOrigin = (u16)((VI_MAX_WIDTH_NTSC - width) / 2); /* 720 in every mode */
+    VIDEO_Configure(s_rmode);
+    s_applied_width = s_vi_width;
 }
 
 static void apply_copy_filter(void)
@@ -47,7 +69,7 @@ void video_init(void)
 {
     VIDEO_Init();
 
-    s_rmode = VIDEO_GetPreferredMode(NULL);
+    VIDEO_GetPreferredMode(&s_mode);
     s_widescreen = (CONF_GetAspectRatio() == CONF_ASPECT_16_9);
 
     /* Two external framebuffers: display one while GX copies into the other. */
@@ -58,9 +80,11 @@ void video_init(void)
                      "frames a second in the world (30: an even pace where 60 misses)");
     settings_add_bool("video.fallback_30", &s_fallback,
                       "drop to 30 fps while 60 keeps missing, back when there's room");
+    settings_add_int("video.width", &s_vi_width, 640, 720,
+                     "the picture's width on the TV (704: the full picture; 640: narrower)");
     framepace_init(&s_pace);
     VIDEO_SetPostRetraceCallback(count_retrace);
-    VIDEO_Configure(s_rmode);
+    set_width();
     VIDEO_SetNextFramebuffer(s_xfb[0]);
     VIDEO_SetBlack(TRUE); /* hide garbage until the first real frame */
     VIDEO_Flush();
@@ -80,6 +104,16 @@ void video_init(void)
     video_restore_state();
 
     GX_CopyDisp(s_xfb[s_current_fb], GX_TRUE);
+}
+
+void video_log_mode(void)
+{
+    bool progressive = (s_rmode->viTVMode & VI_PROGRESSIVE) != 0;
+    log_info("video",
+             "%d lines %s at %.0f Hz, %s; component cable %s, 480p in the Wii's settings %s",
+             s_rmode->xfbHeight, progressive ? "progressive" : "interlaced", video_refresh_hz(),
+             s_widescreen ? "16:9" : "4:3", VIDEO_HaveComponentCable() ? "yes" : "no",
+             CONF_GetProgressiveScan() > 0 ? "on" : "off");
 }
 
 void video_restore_state(void)
@@ -165,6 +199,13 @@ void video_end_frame(void)
         VIDEO_WaitVSync();
     while ((u32)(s_retraces - s_last_shown) < (u32)refreshes);
     s_last_shown = s_retraces;
+    if (s_vi_width != s_applied_width) {
+        /* Just after a refresh, so the change lands between pictures. */
+        set_width();
+        VIDEO_SetNextFramebuffer(s_xfb[s_current_fb]);
+        VIDEO_Flush();
+        log_info("video", "the picture is %d of 720 pixels wide", s_vi_width & ~1);
+    }
 
     s_current_fb ^= 1;
 }
@@ -191,6 +232,7 @@ int video_refreshes_per_frame(void)
 
 void video_pace(f32 busy_ms, f32 frame_ms)
 {
+    s_last_frame_ms = frame_ms;
     /* Only for 60 (or 50) fps in the world; anything else starts afresh. */
     if (!s_in_world || !s_fallback || wanted_refreshes() != 1 || frame_ms <= 0.0f) {
         framepace_init(&s_pace);
@@ -216,6 +258,20 @@ bool video_fallen_back(void)
 f32 video_frame_seconds(void)
 {
     return (f32)video_refreshes_per_frame() / video_refresh_hz();
+}
+
+f32 video_elapsed_seconds(void)
+{
+    /* Whole refreshes: a frame is on screen for a number of them, and the
+     * timer's jitter shouldn't make movement jitter. */
+    f32 refresh_ms = 1000.0f / video_refresh_hz();
+    int shown = (int)(s_last_frame_ms / refresh_ms + 0.5f);
+    int least = video_refreshes_per_frame();
+    if (shown < least)
+        shown = least;
+    if (shown > ELAPSED_MAX_REFRESHES)
+        shown = ELAPSED_MAX_REFRESHES;
+    return (f32)shown / video_refresh_hz();
 }
 
 void video_set_gpu_done_hook(void (*hook)(void))

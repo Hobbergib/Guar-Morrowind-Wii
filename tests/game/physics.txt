@@ -1,0 +1,55 @@
+# Steps and slopes (tests/game/make_world.py's Step Room), with OpenMW's
+# numbers: the player steps up 34 units, snaps down onto ground up to 62
+# below while walking, walks up slopes to 46 degrees, and jumps about 66
+# high. The player is a box 29 wide either way, its feet kept 1 above the
+# ground (sGroundOffset); coc puts you at 0 0 0 facing north, so each part
+# starts from there.
+
+log north: up a step 30 high, along it, and off its far end
+run coc "Step Room"
+wait loaded
+expect near 0 0 0 3
+stick 1 0 90
+expect standing
+expect in -5 300 30 5 400 32
+stick 1 0 60
+log off the end: snapped down onto the floor, not falling
+expect standing
+expect in -5 550 0 5 700 2
+
+log east: a step 50 high stops you at its face
+run coc "Step Room"
+wait loaded
+view 90 0
+stick 1 0 90
+expect standing
+expect in 110 -5 0 125 5 2
+
+log east again, jumping: onto the step 50 high
+run coc "Step Room"
+wait loaded
+view 90 0
+stick 1 0
+wait 10
+press jump
+wait 50
+stick 0 0
+expect standing
+expect in 150 -5 50 450 5 52
+
+log south: up a ramp of 30 degrees
+run coc "Step Room"
+wait loaded
+view 180 0
+stick 1 0 90
+expect standing
+expect in -5 -400 120 5 -340 160
+
+log west: not up a ramp of 60 degrees
+run coc "Step Room"
+wait loaded
+view 270 0
+stick 1 0 90
+wait 30
+expect in -175 -5 0 -100 5 40
+exit

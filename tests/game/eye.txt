@@ -1,0 +1,51 @@
+# The first-person eye (tests/game/make_world.py's skeleton and race):
+# OpenMW's camera on the first-person skeleton's head, 5.5 forward and
+# 134.2 up from the feet for a race 1.1 tall, with the neck (121 up)
+# turning by three quarters of the pitch.
+
+run coc "Step Room"
+wait loaded
+view 0 0
+wait 2
+expect eye 0 5.5 134.2 0.05
+log facing east: forward is east
+view 90 0
+wait 2
+expect eye 5.5 0 134.2 0.05
+
+log looking 60 degrees down: the neck turns 45, the eye forward and down
+view 0 -60
+wait 2
+expect eye 0 13.22 126.44 0.05
+log looking 60 degrees up: back about the neck, and up
+view 0 60
+wait 2
+expect eye 0 -5.44 134.22 0.05
+
+log arriving through a door: the eye over where the door puts the feet
+run coe -2 -9
+wait loaded
+view 0 0
+wait 2
+expect eye 0 5.5 134.2 0.05
+press activate
+wait loaded
+expect cell Test Room
+expect near 0 0 0 3
+expect eye 0 5.5 134.2 0.05
+
+log a door out to 3 units inside a cell's border, 30 below the land,
+log facing west: the eye is over the next cell, but the land under the
+log feet still counts (OpenMW: no lower than the land, then down onto it)
+run coc "Dense Room"
+wait loaded
+view 180 0
+wait 2
+expect facing Border Door
+press activate
+wait loaded
+expect cell -1, -9
+expect standing
+expect near -8189 -69632 0 3
+expect eye -5.5 0 134.2 0.05
+exit

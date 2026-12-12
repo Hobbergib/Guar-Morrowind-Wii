@@ -7,66 +7,8 @@
 #include "core/log.h"
 #include "scene/assets.h"
 #include "scene/cell.h"
+#include "scene/gcl.h"
 #include "scene/wireframe.h"
-
-#define GCL_FLAG_INTERIOR     0x0001
-#define GCL_FLAG_HAS_ENTRANCE 0x0002
-#define GCL_FLAG_HAS_LIGHTING 0x0004
-#define GCL_FLAG_SNOWY        0x0008
-
-/* The file layout, big-endian like the Wii, so these overlay the file. */
-struct GclHeader {
-    char magic[4];
-    u16 version;
-    u16 flags;
-    u32 model_count;
-    u32 ref_count;
-    u32 models_offset;
-    u32 refs_offset;
-    u8 ambient[4];
-    u8 sunlight[4];
-    u8 fog[4];
-    f32 fog_density;
-    f32 bounds_min[3];
-    f32 bounds_max[3];
-    f32 start[3];
-    f32 start_yaw;
-    u32 light_count;
-    u32 lights_offset;
-    u8 reserved[8];
-};
-
-struct GclModel {
-    u32 name_offset;
-    u32 first_ref;
-    u32 ref_count;
-    u32 reserved;
-};
-
-struct GclRef {
-    f32 matrix[3][4]; /* rotation x scale, then translation: a GX Mtx */
-    f32 center[3];    /* bounding sphere, in world space */
-    f32 radius;
-    u16 lights[8]; /* the cell light in each GX light slot, or NO_LIGHT */
-};
-
-struct GclLight {
-    f32 position[3];
-    f32 reach;
-    f32 attenuation[3]; /* constant, linear, quadratic */
-    u8 color[4];
-    u16 flags;
-    u8 slot; /* 0-6: GX_LIGHT0-6 */
-    u8 reserved[13];
-};
-
-#define NO_LIGHT    0xFFFF
-#define POINT_SLOTS 7 /* GX_LIGHT7 is the sun's (scene/model.c) */
-
-_Static_assert(sizeof(struct GclHeader) == 96, "the .gcl header is 96 bytes");
-_Static_assert(sizeof(struct GclModel) == 16, "a .gcl model entry is 16 bytes");
-_Static_assert(sizeof(struct GclRef) == 80, "a .gcl reference is 80 bytes");
-_Static_assert(sizeof(struct GclLight) == 48, "a .gcl light is 48 bytes");
 
 static bool fail(const char *name, const char *why)
 {
@@ -77,6 +19,13 @@ static bool fail(const char *name, const char *why)
 static bool in_file(const Cell *c, u32 offset, u32 size)
 {
     return offset <= c->file_size && size <= c->file_size - offset;
+}
+
+/* A table of count entries of size bytes at offset is in the file (the
+ * count checked first, so a damaged one can't wrap the multiplication). */
+static bool table_in_file(const Cell *c, u32 offset, u32 count, u32 size)
+{
+    return count <= c->file_size / size && in_file(c, offset, count * size);
 }
 
 static const char *model_name(const Cell *c, int i)
@@ -93,23 +42,27 @@ bool cell_load(Cell *c, const char *pack_name, Arena *arena)
     const GclHeader *h = (const GclHeader *)c->file;
     if (c->file_size < sizeof *h || memcmp(h->magic, "GCEL", 4) != 0)
         return fail(pack_name, "not a .gcl file");
-    if (h->version != 2)
+    if (h->version != 3)
         return fail(pack_name, "unsupported .gcl version (build the pack again)");
-    if (!in_file(c, h->models_offset, h->model_count * (u32)sizeof(GclModel)) ||
-        !in_file(c, h->refs_offset, h->ref_count * (u32)sizeof(GclRef)) ||
-        !in_file(c, h->lights_offset, h->light_count * (u32)sizeof(GclLight)) ||
-        ((h->refs_offset | h->lights_offset) & 3))
+    if (!table_in_file(c, h->models_offset, h->model_count, (u32)sizeof(GclModel)) ||
+        !table_in_file(c, h->refs_offset, h->ref_count, (u32)sizeof(GclRef)) ||
+        !table_in_file(c, h->lights_offset, h->light_count, (u32)sizeof(GclLight)) ||
+        !table_in_file(c, h->ids_offset, h->ref_count, (u32)sizeof(GclRefId)) ||
+        ((h->refs_offset | h->lights_offset | h->ids_offset) & 3))
         return fail(pack_name, "damaged (a table is outside the file)");
     c->header = h;
     c->model_table = (const GclModel *)(c->file + h->models_offset);
     c->refs = (const GclRef *)(c->file + h->refs_offset);
+    c->file_refs = c->refs;
+    c->ref_ids = (const GclRefId *)(c->file + h->ids_offset);
     c->ref_count = h->ref_count;
     c->model_count = (int)h->model_count;
     c->lights = (const GclLight *)(c->file + h->lights_offset);
     c->light_count = h->light_count;
     c->light_objs = arena_alloc(arena, sizeof(GXLightObj) * (c->light_count + 1), 32);
     c->model_ids = arena_alloc(arena, sizeof(AssetId) * (size_t)(c->model_count + 1), 4);
-    if (!c->light_objs || !c->model_ids) {
+    c->ref_hidden = arena_alloc(arena, c->ref_count + 1, 4);
+    if (!c->light_objs || !c->model_ids || !c->ref_hidden) {
         c->header = NULL;
         return fail(pack_name, "no room in the arena for its tables");
     }
@@ -117,6 +70,33 @@ bool cell_load(Cell *c, const char *pack_name, Arena *arena)
         if (c->lights[i].slot >= POINT_SLOTS) {
             c->header = NULL;
             return fail(pack_name, "damaged (a light has no valid slot)");
+        }
+    }
+    if (h->doors_offset) {
+        u32 count = 0;
+        if (in_file(c, h->doors_offset, 8) && !(h->doors_offset & 3))
+            count = *(const u32 *)(c->file + h->doors_offset);
+        if (!count || count >= 0xFFFF || count > c->file_size / (u32)sizeof(GclDoor) ||
+            !in_file(c, h->doors_offset + 8, count * (u32)sizeof(GclDoor))) {
+            c->header = NULL;
+            return fail(pack_name, "damaged (the doors' table is outside the file)");
+        }
+        c->ref_door = arena_alloc(arena, sizeof(u16) * (c->ref_count + 1), 4);
+        if (!c->ref_door) {
+            c->header = NULL;
+            return fail(pack_name, "no room in the arena for its tables");
+        }
+        memset(c->ref_door, 0, sizeof(u16) * c->ref_count);
+        c->doors = (const GclDoor *)(c->file + h->doors_offset + 8);
+        c->door_count = count;
+        for (u32 i = 0; i < count; i++) {
+            const GclDoor *d = &c->doors[i];
+            if (d->ref >= c->ref_count || !cell_string(c, d->interior) ||
+                !cell_string(c, d->name) || !cell_string(c, d->label)) {
+                c->header = NULL;
+                return fail(pack_name, "damaged (a door's entry)");
+            }
+            c->ref_door[d->ref] = (u16)(i + 1);
         }
     }
 
@@ -132,11 +112,26 @@ bool cell_load(Cell *c, const char *pack_name, Arena *arena)
         }
         c->model_ids[i] = assets_want_model(model_name(c, i), pack_name);
     }
+    memset(c->ref_hidden, 0, c->ref_count);
     for (u32 r = 0; r < c->ref_count; r++)
         if (c->refs[r].radius > c->max_radius)
             c->max_radius = c->refs[r].radius;
     c->checksum = checksum_add(CHECKSUM_START, c->file, c->file_size);
     return true;
+}
+
+const char *cell_string(const Cell *c, u32 offset)
+{
+    if (offset >= c->file_size || !memchr(c->file + offset, '\0', c->file_size - offset))
+        return NULL;
+    return (const char *)c->file + offset;
+}
+
+const GclDoor *cell_door(const Cell *c, u32 ref)
+{
+    if (!c->ref_door || ref >= c->ref_count || !c->ref_door[ref])
+        return NULL;
+    return &c->doors[c->ref_door[ref] - 1];
 }
 
 bool cell_assets_complete(const Cell *c)
@@ -436,6 +431,8 @@ void cell_draw(const Cell *c, Mtx view, const Frustum *f, CellDrawStats *stats)
         const GclModel *m = &c->model_table[i];
         for (u32 r = m->first_ref; r < m->first_ref + m->ref_count; r++) {
             const GclRef *ref = &c->refs[r];
+            if (c->ref_hidden[r])
+                continue; /* disabled or deleted (world/worldstate.h) */
             InView v;
             if (!in_view(f, kx, ky, view, ref, culling, &v)) {
                 stats->culled++;

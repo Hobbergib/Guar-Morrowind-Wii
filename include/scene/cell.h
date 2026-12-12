@@ -21,26 +21,38 @@
 #include <gccore.h>
 
 #include "core/arena.h"
+#include "physics/sweep.h"
 #include "scene/model.h"
+#include "world/worldstate.h"
 
 typedef struct GclHeader GclHeader;
 typedef struct GclModel GclModel;
 typedef struct GclRef GclRef;
 typedef struct GclLight GclLight;
+typedef struct GclRefId GclRefId;
+typedef struct GclDoor GclDoor;
 
 typedef struct Cell {
     u8 *file;
     size_t file_size;
     const GclHeader *header;
     const GclModel *model_table;
-    const GclRef *refs;
-    AssetId *model_ids; /* one per model_table entry (ASSET_NONE: damaged) */
+    const GclRef *refs; /* as drawn: file_refs, or moved_refs once something moved */
+    const GclRef *file_refs;
+    GclRef *moved_refs; /* a copy in the cell's arena, made the first time one moves */
+    const GclRefId *ref_ids;
+    u8 *ref_hidden;       /* per ref: 1 if disabled or deleted (world state) */
+    u32 world_generation; /* the world state's generation last applied (0: never) */
+    AssetId *model_ids;   /* one per model_table entry (ASSET_NONE: damaged) */
     int model_count;
     int models_failed; /* these two: cell_count_failures() */
     int missing_textures;
     u32 ref_count;
     const GclLight *lights;
     u32 light_count;
+    const GclDoor *doors; /* the doors that lead somewhere, in the cell's file */
+    u32 door_count;
+    u16 *ref_door;          /* per ref: its door's index + 1, or 0; NULL without doors */
     GXLightObj *light_objs; /* rebuilt each frame in view space */
     u32 checksum;           /* of the file, when it loaded (cell_intact) */
     f32 max_radius;         /* the biggest placed object's bounding sphere */
@@ -132,6 +144,81 @@ void cell_begin_frame(void);
  * Wireframe (a debug setting) draws everything here. Call between
  * cell_begin_frame() and model_end(), after model_begin(). */
 void cell_draw(const Cell *cell, Mtx view, const Frustum *frustum, CellDrawStats *stats);
+
+/* Brings the cell's objects up to date with the world state
+ * (world/worldstate.h), if it changed since the last call: disabled and
+ * deleted objects aren't drawn, moved ones are drawn where they are now
+ * (the first move copies the placed objects into the cell's arena: 80
+ * bytes each). Moved objects keep their cell and their lights for now.
+ * Main loop, before drawing; scene/cellstate.c. */
+void cell_apply_world_state(Cell *cell, Arena *arena);
+
+/* A placed object's identity, model pack name, and sphere (as drawn), or
+ * NULL if there's no such object. */
+const char *cell_ref_info(const Cell *cell, u32 index, WorldRef *ref, f32 center[3], f32 *radius);
+
+/* Where a placed object is now: its world-state placement if moved, else
+ * the cell's, worked back from its matrix. */
+void cell_ref_placement(const Cell *cell, u32 index, WorldPlacement *out);
+
+/* Where the cell file placed the object, whatever the world state says. */
+void cell_ref_file_placement(const Cell *cell, u32 index, WorldPlacement *out);
+
+/* One placed object's collision triangles inside the box lo..hi (world
+ * units), relative to origin, as it's placed now: at most max into out.
+ * scene/cellcollide.c. */
+int cell_ref_collision(const Cell *cell, u32 index, const f32 lo[3], const f32 hi[3],
+                       const f32 origin[3], PhysTri *out, int max);
+
+/* The nearest shown object whose bounding sphere the line from eye along
+ * dir (a unit vector) passes through; a sphere around the eye counts at its
+ * center. False if none. */
+bool cell_pick(const Cell *cell, const guVector *eye, const guVector *dir, f32 *distance,
+               u32 *index);
+
+/* The door placed object ref is, if it leads somewhere; else NULL. */
+const GclDoor *cell_door(const Cell *cell, u32 ref);
+
+/* A string in the cell's file (a door's names). */
+const char *cell_string(const Cell *cell, u32 offset);
+
+/* What a line meets in a cell (cell_ray). */
+typedef struct CellRayHits {
+    bool hit; /* the nearest placed object */
+    u32 ref;
+    f32 distance;
+    bool door_hit; /* the nearest door, which may be behind the nearest object */
+    u32 door_ref;
+    f32 door_distance;
+} CellRayHits;
+
+/* The nearest of the cell's placed objects whose collision the line from
+ * from along dir (a unit vector) meets within max units, and the nearest
+ * door, in one pass. A door whose model has no collision counts where the
+ * line goes into its sphere (ray_hits_sphere). Memory: 256 triangles at a
+ * time, .bss (9 KB). scene/cellcollide.c. */
+void cell_ray(const Cell *cell, const f32 from[3], const f32 dir[3], f32 max, CellRayHits *out);
+
+/* For finding why something can't be faced: logs each of the cell's
+ * placed objects whose sphere the line crosses within max, with its model,
+ * whether it's a door, and where the line hits its collision (or why not).
+ * Returns how many. Memory: 256 triangles at a time, .bss (9 KB).
+ * scene/cellcollide.c. */
+int cell_log_ray(const Cell *cell, const f32 from[3], const f32 dir[3], f32 max);
+
+/* The cell's placed objects' collision triangles inside the box lo..hi
+ * (world units), relative to origin, for walking (physics/sweep.h): at most
+ * max into out; returns how many. Objects the world state hides are left
+ * out; moved ones are where they are now. Models still loading have none
+ * yet. scene/cellcollide.c. */
+int cell_collect_collision(const Cell *cell, const f32 lo[3], const f32 hi[3], const f32 origin[3],
+                           PhysTri *out, int max);
+
+/* For finding holes in the floor: logs each triangle of the cell's placed
+ * objects' collision right under (x, y), from z + 16 down to 2048 below,
+ * with its model and height. Returns how many. Memory: 256 triangles at a
+ * time, .bss (9 KB). scene/cellcollide.c. */
+int cell_log_below(const Cell *cell, f32 x, f32 y, f32 z);
 
 /* Draws the queued blended objects of every cell, farthest first (by their
  * bounding spheres' centers). Up to 2048 a frame (.bss, 32 KB). */

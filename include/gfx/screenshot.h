@@ -34,6 +34,9 @@ void screenshot_shutdown(void);
  * why goes into the log beside its name (copied). */
 void screenshot_request(const char *why);
 
+/* Whether a picture is asked for or still being written. */
+bool screenshot_busy(void);
+
 /* video_end_frame(), once the GPU has copied the frame to xfb. */
 void screenshot_frame_done(const void *xfb, u16 width, u16 height, bool widescreen);
 

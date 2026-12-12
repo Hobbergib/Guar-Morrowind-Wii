@@ -313,6 +313,7 @@ static void cmd_view(int argc, char **argv)
     }
     int n = atoi(argv[1]);
     if (n < 1 || n > s_model_count) {
+        n = 0;
         /* Not a number: the next model whose name contains the text. */
         for (int i = 1; i <= s_model_count && n < 1; i++) {
             int candidate = (s_current + i) % s_model_count;

@@ -1,6 +1,6 @@
 # Testing a new build
 
-Use this every time there's a new build to try. The first-time setup (installing tools and cloning) is under **Setup** in the [README](../README.md).
+Use this every time there's a new build to try. The first-time setup (installing tools and cloning) is under **Setup** in [development.md](development.md).
 
 ## Checklist
 
@@ -38,7 +38,7 @@ Use this every time there's a new build to try. The first-time setup (installing
 
 6. **Always check these too:**
    - [ ] It boots straight to the test scene (or the model viewer, if `guar/data/models.txt` exists), with no error from Dolphin. Start or + switches between them.
-   - [ ] The status text lists your controllers as connected. `GameCube ports: -` means no GameCube controller is seen; in Dolphin that usually means it thinks the controller is unplugged (see Troubleshooting in the README).
+   - [ ] The status text lists your controllers as connected. `GameCube ports: -` means no GameCube controller is seen; in Dolphin that usually means it thinks the controller is unplugged (see Troubleshooting in [development.md](development.md)).
    - [ ] Pressing buttons shows them after `Held:`, and the tile for that controller lights up.
    - [ ] Sticks change the `Move` and `Look` numbers; the pointer changes `Pointer`.
    - [ ] The frame-time bar (bottom left) stays left of the white tick, and `missed` stays 0.
@@ -48,7 +48,7 @@ Use this every time there's a new build to try. The first-time setup (installing
 
    Dolphin only reads input while its game window has focus, so click it first.
 
-7. **Optional: test on your Wii.** Mount the SD card (open it in the file manager), then run `make sd`. It prints the build version; check the same version is at the bottom of the screen on the Wii, so you know you're testing the new build. Eject the card before taking it out. Or open the Homebrew Channel and use `make run` with `WIILOAD` set (see the README).
+7. **Optional: test on your Wii.** Mount the SD card (open it in the file manager), then run `make sd`. It prints the build version; check the same version is at the bottom of the screen on the Wii, so you know you're testing the new build. Eject the card before taking it out. Or open the Homebrew Channel and use `make run` with `WIILOAD` set (see "Sending builds over Wi-Fi" below).
 
    After testing, put the card back in your PC and run `make sdlog` to see the log.
 
@@ -58,6 +58,83 @@ Use this every time there's a new build to try. The first-time setup (installing
    - if a command failed, paste its **whole** output
    - the build version from the bottom of the screen
    - for problems on the Wii, the output of `make sdlog` (the log from the SD card)
+
+## Automated runs
+
+Most checking happens without the Wii: `make test` runs the PC tests, and `make autotest` runs the game in Dolphin with no window, following scripts in `tests/game/` in a made-up game that `tests/game/make_world.py` writes (no Morrowind files needed):
+
+- `doors.txt`: doors in and out, locked, leading to places the pack doesn't have, swinging, with no collision, onto a floor of 8,192 triangles.
+- `walk.txt`: running, strafing, jumping (OpenMW's speeds).
+- `physics.txt`: steps of 30 (climbed) and 50 (not), snapping down off a step, jumping onto the 50, ramps of 30° (climbed) and 60° (not).
+- `border.txt`: running from one exterior cell into the next and back.
+- `eye.txt`: the first-person eye, from a made-up first-person skeleton and a race 1.1 tall: where it is facing different ways and looking up and down, and arriving through a door at a cell's border.
+
+Each script stands in for the controller: it runs console commands, waits for loads, turns, pushes the stick, presses buttons, and checks what happened ("standing", "in cell X", "facing a door to Y", "the feet are in this box"). The commands are listed in `include/scene/autotest.h`. The game prints "autotest: ok …" or "autotest: FAILED …" for each check, and `tools/autotest.py` reports which scripts passed.
+
+`make autotest-shots` runs the scripts in `tests/game/shots/` with Dolphin drawing the game (Vulkan, still with no window), and each `shot <label>` line in them saves a screenshot: they end up as PNGs in `build/autotest/shots/<script>/`, numbered and named after their labels. `tour.txt` walks through the made-up game's places.
+
+It needs a Dolphin built for this (`dolphin-emu-nogui`, headless). Building one takes about 20 minutes:
+
+```sh
+cd ~
+git clone --depth 1 --recurse-submodules --shallow-submodules https://github.com/dolphin-emu/dolphin dolphin-src
+cd ~/dolphin-src && mkdir -p build && cd build
+cmake .. -G Ninja -DCMAKE_BUILD_TYPE=Release -DENABLE_QT=OFF -DENABLE_NOGUI=ON -DENABLE_HEADLESS=ON \
+  -DENABLE_X11=OFF -DENABLE_EGL=OFF -DENABLE_TESTS=OFF -DUSE_DISCORD_PRESENCE=OFF -DENABLE_AUTOUPDATE=OFF \
+  -DUSE_RETRO_ACHIEVEMENTS=OFF -DENABLE_ANALYTICS=OFF
+ninja dolphin-emu-nogui
+```
+
+Then:
+
+```sh
+cd ~/Morrowind-Wii
+DOLPHIN_NOGUI=~/dolphin-src/build/Binaries/dolphin-emu-nogui make autotest
+DOLPHIN_NOGUI=~/dolphin-src/build/Binaries/dolphin-emu-nogui make autotest-shots
+```
+
+A script also runs on the Wii or in your own Dolphin: copy it to the SD card as `guar/autotest.txt` (and the made-up game's pack, `build/autotest/guar.pak`, as `guar/data/guar.pak`, for the scripts in `tests/game/`). The game ignores the controller until the script ends, then exits, so take the file off the card afterwards to play.
+
+## Setting up a card in one step
+
+`guarconv install` does what a player's setup does: it copies the build (`guar.dol`, as `make` leaves it) and `hbc/` to `apps/guar/`, builds the pack straight into `guar/data/`, and converts the music if ffmpeg is installed, so it replaces `make sd` and `make sddata` together. It lists the cards and drives it finds and asks which; or name one:
+
+```sh
+cd ~/Morrowind-Wii
+make
+python3 tools/converter/guarconv.py install --drive /run/media/$USER/WII
+```
+
+## Sending builds over Wi-Fi
+
+With the Wii on the same network as the PC, a new build can go over Wi-Fi instead of on the SD card. Only the build (`guar.dol`) goes this way. A rebuilt pack still goes on the card with `make sddata`, and so do the logs, read with `make sdlog`.
+
+1. Find the Wii's IP address in your router's list of connected devices (the Homebrew Channel may also show it along the bottom of its screen once its network is up). Giving the Wii a fixed address in the router's settings saves looking it up again. Then open the Homebrew Channel on the Wii.
+2. Once, on the PC, save the address (use your Wii's):
+
+   ```sh
+   echo 'export WIILOAD=tcp:192.168.1.50' >> ~/.bashrc
+   source ~/.bashrc
+   ```
+
+3. Each time, with the Homebrew Channel open:
+
+   ```sh
+   cd ~/Morrowind-Wii
+   git pull
+   make run
+   ```
+
+   It starts on the Wii straight away. The build sent this way isn't kept: next time the Homebrew Channel starts the copy on the card (`make sd` updates that).
+
+`make wiicheck` checks the Homebrew Channel is listening without sending anything (it answers in a few seconds). If `make run` stops at "connecting to ..." (it gives up after a minute), check these in order:
+
+1. The Homebrew Channel is open on its main screen, not inside an app, and has been open a few seconds (it starts its network after it opens).
+2. The address answers: `ping -c 3 192.168.1.50` (your Wii's address). No answer means the address is wrong or has changed (look in the router's device list again), or the two can't see each other.
+3. The PC and the Wii are on the same network: `ip -4 addr | grep inet` shows the PC's address, and the first three numbers should match the Wii's (192.168.2.x and 192.168.2.y). A guest network, or a second router or mesh point, can keep them apart.
+4. If ping answers but sending still hangs, the Homebrew Channel isn't listening: restart it, or the Wii.
+
+A weak signal makes sending slow, not stuck at connecting. Until it works, `make sd` still does the job.
 
 ## Places to go
 
@@ -89,6 +166,26 @@ Open the console (` on the USB keyboard) and type one of these. `coe x y` goes t
 On the PC, `python3 tools/converter/guarconv.py budget` lists the heaviest places with their commands.
 
 Finding the way outside: the cell page's title shows the cell and which way you face ("Exterior -2, -9, facing north"). Going north raises the second number, going east the first; one cell is 8192 units. From Seyda Neen (-2, -9), Balmora (-3, -2) is 7 cells north and 1 west.
+
+## The picture's width
+
+`video.width` (704) is how wide the picture is on the TV, out of the 720 pixels of a TV line. At 704 it fills the picture as the 3D view assumes. libogc's own 640 is about 9% narrower, which squeezed everything a little and made turning while looking down wobble. If the sides of the picture are cut off on your TV, try `set video.width 680`; `set video.width 640` shows the old width, to compare.
+
+## Walking and flying
+
+The cell page walks: the stick (or D-pad) moves, and the C-stick or the pointer looks. As in OpenMW, you run or walk by a switch (`input.always_run`, on; `set input.always_run 0` walks) and the stick's push sets the speed. Jump with Y on the GameCube controller, C on the Nunchuk, or X on the Classic Controller. Face a door (the dot in the middle of the screen on it, within a few steps): its name and where it leads show under the dot, and A goes through. Doors inside that lead nowhere swing open with A, and shut with A again. Locked doors say "Locked". If a door can't be used, look at it, type `face` in the console, and send the log: it lists everything the middle of the view passes. The view bobs a little with each step, as OpenMW's head bobbing (`set camera.head_bobbing 0` turns it off; `camera.head_bobbing_height`, `_step`, and `_roll` tune it). `tcl` in the console turns collision off to fly (R/L or 2/1 up and down, hold A for speed) and on again to walk. After `coe` or `coc` you stand once the cell has loaded. The line under the stats says "Walking" (or "falling") and how many triangles are near you.
+
+**A hole in the floor:** if you fall through somewhere, fly back with `tcl` to just above the spot and type `below` in the console. The log (`make sdlog`) then lists what collides under you: the land's height, and each object's triangles with its model and height. Falling for 2 seconds logs the same for where you last stood.
+
+## What a cell collides with
+
+`python3 tools/converter/guarconv.py pack collision converted/data/guar.pak "Census and Excise"` lists a cell's models with their collision triangles (or why they have none) and the objects near where the cell starts, from the pack alone. For an exterior: `... guar.pak -- -2,-9`.
+
+`python3 tools/converter/guarconv.py data start "Census and Excise"` says where an interior starts (a new game, `coc`) as OpenMW finds it, which door that comes from, and every door leading in and out. It reads the game's files, like `data uses`.
+
+## Changing objects (world state)
+
+Until scripts and the player can, debug commands change placed objects through the world state. Aim the middle of the screen at an object, then: `pick` says which object it is; `disable` hides it; `enable` shows the last picked object again; `nudge x y z` moves it by that many units (`nudge 0 0 200`: up 200); `unmove` puts it back. `ws` says how many objects are changed; `ws save` writes them to `guar/saves/world.gws` on the data drive, `ws load` reads them back, `ws clear` forgets them all.
 
 ## Measuring a slow place
 

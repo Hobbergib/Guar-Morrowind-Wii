@@ -24,6 +24,7 @@
 #include <gccore.h>
 
 #include "core/arena.h"
+#include "physics/coltree.h"
 
 /* A model or texture in the shared asset cache (scene/assets.h). */
 typedef u16 AssetId;
@@ -59,6 +60,14 @@ void model_forget_gpu_caches(void);
 int model_batch_count(const Model *model);
 int model_texture_count(const Model *model);
 u32 model_triangle_count(const Model *model);
+
+/* A model's collision (its .gmd's collision section): CollisionNode and
+ * ModelCollision, in physics/coltree.h. The pointers last until the asset
+ * cache moves the file (the start of the next frame), so look them up each
+ * frame. */
+/* False if the model has no collision (nothing collides, or the converter
+ * left it out: tools/converter/collision.py). */
+bool model_collision(const Model *model, ModelCollision *out);
 
 /* The model's bounding sphere, in its own space. */
 void model_bounds(const Model *model, guVector *center, f32 *radius);

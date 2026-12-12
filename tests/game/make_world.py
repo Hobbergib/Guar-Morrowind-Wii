@@ -1,0 +1,308 @@
+"""Makes a small made-up game for the automated runs (tools/autotest.py):
+no Morrowind files needed. Writes a "Data Files" folder (Morrowind.esm,
+meshes, textures) that guarconv pack build turns into a pack.
+
+Outside, Seyda Neen's cell (-2, -9), flat land, with two doors near where
+coe puts you (the middle of the cell, -12288 -69632): north, one into "Test
+Room"; and, once back out, east of where its way out leads, one into "Dense
+Room". In Test Room, you stand at 0 0 0 facing north with doors all round,
+about 150 away: north, the way out (to -12288 -69932, facing south); east, a
+locked one; west, one to "Test" (the pack only has "Test Room"); south, one
+to an exterior the pack doesn't have; north-east, a slab that swings open;
+north-west, one whose model has no collision. Dense Room's floor is 8,192
+collision triangles, with a basement floor 600 below it (placed first, so
+it's gathered first); its door puts you at 100 100 0, on the floor, and
+its Border Door, south of there, out to the west edge of -1, -9, below
+the land and facing west, across the border.
+Step Room (coc only; you start at 0 0 0 facing north) has, 150 from the
+middle: north, a step 30 high (OpenMW steps up 34); east, one 50 high;
+south, a ramp of 30 degrees (walkable up to 46); west, one of 60.
+
+The player is a man of "Test Race", 1.1 tall, and the first-person
+skeleton (xbase_anim.1st.nif, posed by xbase_anim.1st.kf's idle) has its
+neck 110 up at the start of idle and the head 5 forward and 12 above that:
+OpenMW's eye is then 5.5 forward and 134.2 up, the neck 121 up.
+
+Usage: python3 tests/game/make_world.py OUT_DIR
+"""
+
+import math
+import struct
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "tools" / "converter"))
+sys.path.insert(0, str(ROOT / "tools" / "converter" / "tests"))
+
+from esm import Header, write_content_file, zstring  # noqa: E402
+from test_cells import interior_with_light, placed  # noqa: E402
+from test_collision import string_extra  # noqa: E402
+from test_firstperson import IDLE_KEYS, keyframe_data, kf_nif, skeleton_nif  # noqa: E402
+from test_loadorder import exterior, named, sub  # noqa: E402
+from test_nif import (  # noqa: E402
+    boolean,
+    f32,
+    links,
+    material_property,
+    nif,
+    node,
+    object_net,
+    shape,
+    source_texture,
+    texturing_property,
+    tri_shape_data,
+    u16,
+)
+from test_terrain import land, ltex  # noqa: E402
+from test_texture import dds  # noqa: E402
+
+X0, Y0 = -12288.0, -69632.0  # the middle of exterior -2, -9
+IDENTITY = (1, 0, 0, 0, 1, 0, 0, 0, 1)
+
+
+def textured(name, vertices, triangles, extra_text=None, texture="tx_test.tga"):
+    """A model of one textured shape; extra_text: a string on its root
+    ("NC": no collision). Its texture coordinates are all one point, so it
+    shows as one color (its texture's), which tells things apart in
+    screenshots."""
+    records = []
+    if extra_text is None:
+        records.append(("NiNode", node(name, children=[1])))
+    else:
+        root = object_net(name, extra=5) + u16(0x0C) + f32(0, 0, 0) + f32(*IDENTITY)
+        root += f32(1) + f32(0, 0, 0) + links() + boolean(False) + links(1) + links()
+        records.append(("NiNode", root))
+    records += [
+        ("NiTriShape", shape("Tri " + name, 2, properties=[3, 4])),
+        ("NiTriShapeData", tri_shape_data(vertices, triangles)),
+        ("NiTexturingProperty", texturing_property(6 if extra_text else 5)),
+        ("NiMaterialProperty", material_property()),
+    ]
+    if extra_text is not None:
+        records.append(("NiStringExtraData", string_extra(extra_text)))
+    records.append(("NiSourceTexture", source_texture(texture)))
+    return nif(records)
+
+
+def box(name, lo, hi, extra_text=None, texture="tx_test.tga"):
+    """A box from corner lo to corner hi, in the model's own space."""
+    v = [(x, y, z) for z in (lo[2], hi[2]) for y in (lo[1], hi[1]) for x in (lo[0], hi[0])]
+    faces = [(0, 2, 3, 1), (4, 5, 7, 6), (0, 1, 5, 4), (2, 6, 7, 3), (0, 4, 6, 2), (1, 3, 7, 5)]
+    tris = [t for a, b, c, d in faces for t in ((a, b, c), (a, c, d))]
+    return textured(name, v, tris, extra_text, texture)
+
+
+def solid(name, vertices, faces, texture):
+    """A closed convex shape from its corners and faces (lists of corner
+    indexes, in any order round the face); each face is turned to face
+    out, as the box's are."""
+    center = [sum(v[i] for v in vertices) / len(vertices) for i in range(3)]
+    tris = []
+    for face in faces:
+        a, b, c = (vertices[i] for i in face[:3])
+        u = [b[i] - a[i] for i in range(3)]
+        w = [c[i] - a[i] for i in range(3)]
+        normal = (u[1] * w[2] - u[2] * w[1], u[2] * w[0] - u[0] * w[2], u[0] * w[1] - u[1] * w[0])
+        mid = [sum(vertices[i][k] for i in face) / len(face) - center[k] for k in range(3)]
+        if sum(normal[k] * mid[k] for k in range(3)) < 0:
+            face = face[::-1]
+        tris += [(face[0], face[i], face[i + 1]) for i in range(1, len(face) - 1)]
+    return textured(name, vertices, tris, texture=texture)
+
+
+def ramp(name, foot, top, half_width, height, texture):
+    """A wedge rising from its foot edge (z 0) to its top edge (z height),
+    both centered on the given (x, y) points, half_width either side."""
+    dx, dy = top[0] - foot[0], top[1] - foot[1]
+    length = math.hypot(dx, dy)
+    sx, sy = -dy / length * half_width, dx / length * half_width  # across the ramp
+    v = [
+        (foot[0] - sx, foot[1] - sy, 0.0),
+        (foot[0] + sx, foot[1] + sy, 0.0),
+        (top[0] - sx, top[1] - sy, 0.0),
+        (top[0] + sx, top[1] + sy, 0.0),
+        (top[0] - sx, top[1] - sy, height),
+        (top[0] + sx, top[1] + sy, height),
+    ]
+    faces = [(0, 1, 5, 4), (2, 3, 5, 4), (0, 1, 3, 2), (0, 2, 4), (1, 3, 5)]
+    return solid(name, v, faces, texture)
+
+
+def grid_floor(name, quads, size):
+    """A flat floor at z 0: quads x quads squares of size units, two
+    triangles each, centered on the origin."""
+    half = quads * size / 2
+    v = [
+        (x * size - half, y * size - half, 0.0) for y in range(quads + 1) for x in range(quads + 1)
+    ]
+    tris = []
+    for y in range(quads):
+        for x in range(quads):
+            a = y * (quads + 1) + x
+            tris += [(a, a + 1, a + quads + 2), (a, a + quads + 2, a + quads + 1)]
+    return textured(name, v, tris, texture="tx_dense.tga")
+
+
+def color_texture(rgb, other=None):
+    """An 8 x 8 DDS of one color, or checkered with other (2 x 2 squares)."""
+    pixels = b""
+    for y in range(8):
+        for x in range(8):
+            r, g, b = other if other and (x // 2 + y // 2) % 2 else rgb
+            pixels += bytes([b, g, r, 255])  # the helper's masks: B, G, R, A in memory
+    return dds(8, 8, None, [pixels])
+
+
+def door_record(obj, model, name):
+    return named("DOOR", obj, sub("MODL", zstring(model)), sub("FNAM", zstring(name)))
+
+
+def main(out: Path) -> None:
+    meshes = out / "meshes" / "t"
+    meshes.mkdir(parents=True, exist_ok=True)
+    (out / "textures").mkdir(exist_ok=True)
+    textures = {
+        "tx_test": color_texture((200, 140, 90), (150, 100, 60)),  # the land, checkered
+        # where there's no land (blended into at the edges of the land there is)
+        "_land_default": color_texture((120, 150, 90)),
+        "tx_floor": color_texture((110, 110, 120)),
+        "tx_door": color_texture((150, 90, 40)),
+        "tx_slab": color_texture((60, 170, 80)),
+        "tx_nc": color_texture((200, 60, 60)),
+        "tx_dense": color_texture((150, 90, 200)),
+    }
+    for stem, data in textures.items():
+        (out / "textures" / f"{stem}.dds").write_bytes(data)
+    models = {
+        "floor": box("Floor", (-1024, -1024, -64), (1024, 1024, 0), texture="tx_floor.tga"),
+        "door": box("Door", (-48, -8, 0), (48, 8, 160), texture="tx_door.tga"),
+        # its hinge is the origin
+        "slab": box("Slab", (0, -4, 0), (70, 4, 140), texture="tx_slab.tga"),
+        "nc_door": box(
+            "NoCollision", (-48, -8, 0), (48, 8, 160), extra_text="NC", texture="tx_nc.tga"
+        ),
+        "dense": grid_floor("Dense", 64, 32.0),
+        # Step Room's, placed at its middle (tests/game/physics.txt)
+        "step30": box("Step30", (-60, 150, 0), (60, 450, 30), texture="tx_slab.tga"),
+        "step50": box("Step50", (150, -60, 0), (450, 60, 50), texture="tx_nc.tga"),
+        "ramp30": ramp(
+            "Ramp30", (0, -150), (0, -450), 60, 300 * math.tan(math.radians(30)), "tx_dense.tga"
+        ),
+        "ramp60": ramp(
+            "Ramp60", (-150, 0), (-250, 0), 60, 100 * math.tan(math.radians(60)), "tx_door.tga"
+        ),
+    }
+    for stem, data in models.items():
+        (meshes / f"{stem}.nif").write_bytes(data)
+    # The first-person skeleton: Bip01 50 up in the file, 60 at the start of
+    # idle (and 64 at its end); the neck 50 above it; the head (0, 5, 12).
+    (out / "meshes" / "xbase_anim.1st.nif").write_bytes(skeleton_nif(head=(0.0, 5.0, 12.0)))
+    idle = keyframe_data(translations=[(0, 5, 7, 60), (2, 5, 7, 64)])
+    (out / "meshes" / "xbase_anim.1st.kf").write_bytes(kf_nif(IDLE_KEYS, [("Bip01", idle)]))
+
+    def door_to(obj, number, pos, dest_cell, dest_pos, dest_yaw, lock=0, rot_z=0.0):
+        group = placed(
+            number, obj, pos, rot=(0.0, 0.0, rot_z), door_to=(dest_cell, dest_pos, dest_yaw)
+        )
+        if lock:
+            group.append(sub("FLTV", struct.pack("<i", lock)))
+        return group
+
+    out_dest = (X0, Y0 - 300.0, 0.0)
+    # RADT: skill and attribute bonuses, then height and weight (man,
+    # woman), then flags (1: playable).
+    radt = bytes(120) + struct.pack("<4fi", 1.1, 1.0, 1.0, 1.0, 1)
+    records = [
+        named("RACE", "Test Race", sub("FNAM", zstring("Test Race")), sub("RADT", radt)),
+        named(
+            "NPC_", "player", sub("RNAM", zstring("Test Race")), sub("FLAG", struct.pack("<i", 0))
+        ),
+        named("STAT", "test_floor", sub("MODL", zstring("t\\floor.nif"))),
+        named("STAT", "dense_floor", sub("MODL", zstring("t\\dense.nif"))),
+        door_record("door_in", "t\\door.nif", "Front Door"),
+        door_record("door_out", "t\\door.nif", "Way Out"),
+        door_record("door_locked", "t\\door.nif", "Locked Door"),
+        door_record("door_nowhere", "t\\door.nif", "Door to Nowhere"),
+        door_record("door_swing", "t\\slab.nif", "Swinging Door"),
+        door_record("door_nc", "t\\nc_door.nif", "No Collision Door"),
+        door_record("door_dense", "t\\door.nif", "Dense Door"),
+        door_record("door_border", "t\\door.nif", "Border Door"),
+        interior_with_light(
+            "Test Room",
+            0x00404040,
+            0x00FFFFFF,
+            placed(100, "test_floor"),
+            door_to("door_out", 101, (0.0, 150.0, 0.0), None, out_dest, math.pi),
+            door_to("door_locked", 102, (150.0, 0.0, 0.0), None, out_dest, 0.0, lock=50),
+            door_to("door_nowhere", 103, (-150.0, 0.0, 0.0), "Test", (0.0, 0.0, 0.0), 0.0),
+            door_to(
+                "door_nowhere",
+                104,
+                (0.0, -150.0, 0.0),
+                None,
+                (30 * 8192.0 + 100, 30 * 8192.0 + 100, 0.0),
+                0.0,
+            ),
+            placed(105, "door_swing", (70.0, 100.0, 0.0)),
+            door_to("door_nc", 106, (-110.0, 110.0, 0.0), None, out_dest, 0.0),
+        ),
+        named("STAT", "basement", sub("MODL", zstring("t\\floor.nif"))),
+        *[
+            named("STAT", stem, sub("MODL", zstring(f"t\\{stem}.nif")))
+            for stem in ("step30", "step50", "ramp30", "ramp60")
+        ],
+        interior_with_light(
+            "Step Room",
+            0x00404040,
+            0x00FFFFFF,
+            placed(400, "test_floor"),  # the first static: where coc puts you
+            placed(401, "step30"),
+            placed(402, "step50"),
+            placed(403, "ramp30"),
+            placed(404, "ramp60"),
+        ),
+        interior_with_light(
+            "Dense Room",
+            0x00404040,
+            0x00FFFFFF,
+            placed(199, "basement", (0.0, 0.0, -600.0)),
+            placed(200, "dense_floor"),
+            door_to("door_out", 201, (0.0, 300.0, 0.0), None, out_dest, 0.0),
+            # South, 160 from where you arrive: out to 3 units inside -1, -9's
+            # west border, 30 below its land, facing west (the eye over -2, -9).
+            door_to(
+                "door_border",
+                202,
+                (100.0, -60.0, 0.0),
+                None,
+                (-8189.0, Y0, -30.0),
+                1.5 * math.pi,
+            ),
+        ),
+        exterior(
+            -2,
+            -9,
+            door_to("door_in", 300, (X0, Y0 + 150.0, 0.0), "Test Room", (0.0, 0.0, 0.0), 0.0),
+            door_to(
+                "door_dense",
+                301,
+                (X0 + 150.0, Y0 - 300.0, 0.0),
+                "Dense Room",
+                (100.0, 100.0, 50.0),
+                0.0,
+            ),
+        ),
+    ]
+    records.append(ltex("test", 0, "tx_test.dds"))
+    for cy in range(-10, -7):
+        for cx in range(-3, 0):
+            records.append(land(cx, cy, vtex=[1] * 256))
+            if (cx, cy) != (-2, -9):
+                records.append(exterior(cx, cy))
+    write_content_file(out / "Morrowind.esm", Header(), records)
+    print(f"wrote a test game to {out}")
+
+
+if __name__ == "__main__":
+    main(Path(sys.argv[1]))

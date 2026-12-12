@@ -691,14 +691,22 @@ static void cmd_assets(int argc, char **argv)
 {
     (void)argc;
     (void)argv;
+    assets_report();
+}
+
+void assets_report(void)
+{
     if (!s_region) {
         console_print("no asset cache (the log says why)");
         return;
     }
     int used = 0, unused = 0, failed = 0, waiting = 0;
+    u32 in_use = 0;
     lock();
     for (int i = 0; i < ASSETS_MAX; i++) {
         const Asset *a = &s_assets[i];
+        if (a->state == ASSET_READY && a->refs > 0)
+            in_use += a->size;
         used += a->state == ASSET_READY && a->refs > 0;
         unused += a->state == ASSET_READY && a->refs == 0;
         failed += a->state == ASSET_FAILED;
@@ -709,12 +717,12 @@ static void cmd_assets(int argc, char **argv)
     SlideStats slid = s_slide_total;
     unlock();
     /* In the log too, so a log from the Wii has them. */
-    char line[3][160];
+    char line[3][192];
     snprintf(line[0], sizeof line[0],
-             "%u of %u KB used (largest gap %u KB): %d files in use, %d kept unused, %d failed, "
-             "%d waiting",
+             "%u of %u KB used (largest gap %u KB): %d files in use (%u KB), %d kept unused, %d "
+             "failed, %d waiting",
              (unsigned)(bytes / 1024), (unsigned)(ASSETS_REGION_SIZE / 1024),
-             (unsigned)(gap / 1024), used, unused, failed, waiting);
+             (unsigned)(gap / 1024), used, (unsigned)(in_use / 1024), unused, failed, waiting);
     snprintf(line[1], sizeof line[1],
              "since start: %u wanted (%u found cached), %u read (%u KB, %u ms), %u evicted",
              (unsigned)st.wants, (unsigned)st.cached, (unsigned)st.reads,

@@ -85,7 +85,7 @@ Hot data (display lists, collision, actors being processed) goes in MEM1; bulk d
 
 ### World streaming
 
-Follow the original engine's structure: a 3×3 grid of exterior cells around the player, and interiors as fully separate cells. Preload approaching cells from SD in a low-priority libogc thread. Keep a tight AI processing range, as OpenMW does. AI moves along the ESM pathgrids, so no navmeshes. Physics is essentially a capsule over static geometry.
+Follow the original engine's structure: a 3×3 grid of exterior cells around the player, and interiors as fully separate cells. Preload approaching cells from SD in a low-priority libogc thread. Keep a tight AI processing range, as OpenMW does. AI moves along the ESM pathgrids, so no navmeshes. Physics is OpenMW's actor box moved by a port of its movement solver over static geometry.
 
 ## Rendering on the Wii
 
@@ -148,14 +148,17 @@ Scope cuts to reach for if needed: main quest only, no spellmaking or enchanting
 - Host: CachyOS (Arch-based), pacman, bash as the default shell.
 - Toolchain: devkitPro `wii-dev` (devkitPPC + libogc), installed through devkitPro's pacman repository.
 - Build: `make`, `make dolphin`, `make run` (wiiload, needs `WIILOAD=tcp:<wii-ip>`), `make package` (SD-ready `dist/apps/<name>/`).
-- Dolphin is the main dev environment (fast iteration, debugger). Real hardware reveals what Dolphin hides, especially memory and timing, so test on the console regularly.
+- Dolphin is the main dev environment (fast iteration, debugger), and the scripted runs (`make autotest`) run in it without a screen. Real hardware reveals what Dolphin hides, especially memory and timing, so test on the console at milestones, in batches.
 
 ## Working agreements for AI assistance
+
+- **Do what's already established and works: follow OpenMW.** For behavior, mechanics, and how a system is built (its algorithms, numbers, and order of steps), port what OpenMW does rather than inventing something new, and prefer OpenMW over the original game where they differ: the original didn't have time to balance its mechanics, and many are broken. Change something only for a Wii-specific reason (memory, the single CPU core, the fixed-function GPU, the controllers), and record the reason in status.md under Deviations. (The maintainer's rule, after a home-made player body didn't match OpenMW's box.)
 
 - **Verify libogc/GX APIs against the actual headers** (`$DEVKITPRO/libogc/include`) and libogc examples before using them. libogc is niche and easy to hallucinate. Don't guess function names, struct fields, or enum values.
 - **You can't see the screen.** Rendering bugs get described or screenshotted by the user. Ask for that rather than assuming output is correct.
 - **Keep modules small and focused.** Work with relevant headers and files in context, not the whole codebase.
 - **Budget memory explicitly.** Any new system should say which arena or pool it lives in. No streamed allocations on the general heap.
 - **Prefer offline work.** If something can move into the converter, it should.
+- **Test automatically first; batch the Wii tests.** Check work with the PC tests (`make test`) and scripted runs of the game in Dolphin (`make autotest`: tests/game/), adding a test or a script for each fix and feature, so the maintainer isn't pulling the SD card out every few minutes. Ask for hardware testing once there's significant progress, as one batch, and for what only the Wii can tell: speed, memory, and how it feels to play. (The maintainer's request.)
 - **Put testing and verification requests in one consolidated list at the end of a response**, not scattered through it.
 - Be honest about difficulty and scope. This is a long project; realistic estimates beat encouraging ones.

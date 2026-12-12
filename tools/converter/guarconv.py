@@ -3,11 +3,13 @@
 
 It finds the Morrowind install by itself (or takes --data), and uses only
 the official content unless a profile names extra files (see profiles.py).
-Right now it inspects BSA archives and content files, merges a load order,
-converts textures, and converts static models. Other stages (audio, cell
-packing) get added here as subcommands as the engine grows.
+With no arguments it's Guar's setup (install): it asks which SD card or
+USB drive to use and puts Guar and the converted game on it. The other
+commands convert and inspect the game's files one step at a time.
 
 Examples:
+    python tools/converter/guarconv.py
+    python tools/converter/guarconv.py install --drive /run/media/$USER/WII
     python tools/converter/guarconv.py data find
     python tools/converter/guarconv.py profile show
     python tools/converter/guarconv.py bsa list "Data Files/Morrowind.bsa" --ext .nif
@@ -25,6 +27,7 @@ import concurrent.futures
 import difflib
 import functools
 import io
+import multiprocessing
 import os
 import re
 import sys
@@ -37,10 +40,20 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import alphareport  # noqa: E402
 import budget  # noqa: E402
 import cells  # noqa: E402
+import drivesetup  # noqa: E402
 import ini  # noqa: E402
 import music  # noqa: E402
 import terrain  # noqa: E402
 from bsa import BsaArchive, BsaError, normalize_name  # noqa: E402
+from collision import (  # noqa: E402
+    ACTORS_NAME,
+    PLAYER_MODEL,
+    actor_box,
+    actors_list,
+    attach_collision,
+    movement_gmsts,
+)
+from drives import Drive, describe_path, find_drives  # noqa: E402
 from esm import (  # noqa: E402
     ContentFile,
     EsmError,
@@ -50,6 +63,7 @@ from esm import (  # noqa: E402
     write_content_file,
     write_record,
 )
+from firstperson import eye_line, first_person_eye  # noqa: E402
 from install import InstallError, data_files, find_installs, parse_openmw_cfg  # noqa: E402, F401
 from loadorder import LoadOrderError, flatten, merge  # noqa: E402
 from mesh import (  # noqa: E402
@@ -386,6 +400,54 @@ def cmd_data_uses(args: argparse.Namespace) -> int:
         print(f"  {count:>3}  {label:<48} {command}")
     if len(places) > args.limit:
         print(f"  ...and {len(places) - args.limit} more cells")
+    return 0
+
+
+def cmd_data_start(args: argparse.Namespace) -> int:
+    """Where an interior starts (a new game, coc, the Wii's cell page), as
+    OpenMW finds it, and every door leading in and out, to see why."""
+    resolved = resolve_game(args)
+    world = merge([ContentFile.load(p) for p in resolved.content])
+    wanted = args.cell.lower()
+    names = [c.header.string("NAME") or "" for k, c in world.cells.items() if k[1] == "int"]
+    match = [n for n in names if n.lower() == wanted] or [n for n in names if wanted in n.lower()]
+    if not match:
+        print(f"no interior named like {args.cell!r}")
+        return 1
+    name = sorted(match, key=len)[0]
+    kinds = cells.object_kinds(world)
+    found = cells.interior_position(world, name, kinds)
+    if found is None:
+        print(f"{name}: no door leads in and it has no statics: OpenMW starts at 0 0 0")
+    else:
+        pos, yaw, how = found
+        print(f"{name}: starts at {pos[0]:.0f} {pos[1]:.0f} {pos[2]:.0f}, facing {yaw:.2f}: {how}")
+    want = ("CELL", "int", name.lower())
+
+    def door_rows(cell):
+        for ref in cell.refs.values():
+            if any(s.tag == "DELE" for s in ref.subrecords):
+                continue
+            obj = next((s.zstring() for s in ref.subrecords if s.tag == "NAME"), "")
+            if kinds.get(obj.lower()) != "DOOR":
+                continue
+            dest = cells._door_destination(ref)
+            if dest is not None:
+                yield obj, dest
+
+    print("its doors that lead somewhere:")
+    for obj, (key, pos, _yaw) in door_rows(world.cells[want]):
+        where = key[2] if key[1] == "int" else f"exterior {key[2]},{key[3]}"
+        print(f"  {obj} -> {where} at {pos[0]:.0f} {pos[1]:.0f} {pos[2]:.0f}")
+    print("doors into it:")
+    for cell in world.cells.values():
+        for obj, (key, pos, _yaw) in door_rows(cell):
+            if key == want:
+                label, _command = _cell_label(cell)
+                hidden = (
+                    " (a hidden marker: not used)" if obj.lower() in cells.HIDDEN_MARKERS else ""
+                )
+                print(f"  {obj} in {label} -> {pos[0]:.0f} {pos[1]:.0f} {pos[2]:.0f}{hidden}")
     return 0
 
 
@@ -990,13 +1052,15 @@ def cmd_mesh_convert(args: argparse.Namespace) -> int:
         missing: list[str] = []
         try:
             game_path = model_game_path(name, vfs)
-            flat = flatten_model(read_nif(vfs.read(game_path), game_path))
+            nif = read_nif(vfs.read(game_path), game_path)
+            flat = flatten_model(nif)
             model = build_model(
                 flat,
                 functools.partial(
                     _output_texture_path, vfs=vfs, missing=missing, sources=texture_sources
                 ),
             )
+            collision = attach_collision(model, nif)
         except (OSError, NifError, MeshError) as e:
             # Keep going, so one wrong name doesn't lose the others.
             print(f"error: {name}: {e}" if name not in str(e) else f"error: {e}")
@@ -1013,6 +1077,13 @@ def cmd_mesh_convert(args: argparse.Namespace) -> int:
         )
         for reason, n in sorted(flat.skipped.items()):
             print(f"  left out: {n} {reason} shapes")
+        if collision["none"]:
+            print(f"  collision: none ({collision['none']})")
+        else:
+            print(
+                f"  collision: {collision['triangles']} triangles "
+                f"({human_size(collision['bytes'])})"
+            )
         for note in sorted(set(flat.notes)):
             print(f"  note: {note}")
         for texture in missing:
@@ -1102,11 +1173,13 @@ def _pack_model_worker(name: str) -> dict:
                 _output_texture_path, vfs=_worker_vfs, missing=missing, sources=sources
             ),
         )
+        collision = attach_collision(model, nif)
     except (NifError, MeshError) as e:
         return {"name": name, "error": str(e)}
     return {
         "name": name,
         "gmd": write_gmd(model),
+        "collision": collision,
         "textures": model.textures,
         "sources": sources,
         "missing": missing,
@@ -1132,6 +1205,12 @@ def _is_cutout(tex) -> bool:
 
 
 def _converter_version() -> str:
+    try:  # a release's setup program: CI writes the version in
+        from release_version import VERSION  # type: ignore[import-not-found]
+
+        return VERSION
+    except ImportError:
+        pass
     try:
         import subprocess
 
@@ -1153,9 +1232,14 @@ def cmd_pack_build(args: argparse.Namespace) -> int:
     resolved = resolve_game(args)
     if not confirm_profile(resolved, args):
         return 1
+    return build_pack(resolved, Path(args.out), args.models, args.max_size)
+
+
+def build_pack(resolved: Resolved, out: Path, models: list[str] | None, max_size: int) -> int:
+    """pack build's work, for the files resolved: writes the pack to out."""
     vfs = vfs_for(resolved)
-    if args.models:
-        names = [model_game_path(m, vfs) for m in args.models]
+    if models:
+        names = [model_game_path(m, vfs) for m in models]
     else:
         names = [n for n in vfs.names() if n.startswith("meshes\\") and n.endswith(".nif")]
     start = time.time()
@@ -1168,6 +1252,8 @@ def cmd_pack_build(args: argparse.Namespace) -> int:
     not_dds: dict[str, str] = {}
     errors: list[dict] = []
     empty = 0
+    collision_models = collision_triangles = collision_bytes = 0
+    no_collision: dict[str, int] = {}  # why -> models
     gmds: dict[str, bytes] = {}  # model pack name -> .gmd, added once textures are known
     cutouts: set[str] = set()  # textures that became 1-bit cut-outs
 
@@ -1188,6 +1274,14 @@ def cmd_pack_build(args: argparse.Namespace) -> int:
                 continue
             gmds[rel] = r["gmd"]
             model_list.append(rel)
+            col = r["collision"]
+            if col["none"]:
+                why = col["none"].split(" (")[0]
+                no_collision[why] = no_collision.get(why, 0) + 1
+            else:
+                collision_models += 1
+                collision_triangles += col["triangles"]
+                collision_bytes += col["bytes"]
             bounds[normalize(rel)] = cells.model_bounds(r["gmd"])
             for tex in r["missing"]:
                 missing.setdefault(tex, r["name"])
@@ -1211,11 +1305,21 @@ def cmd_pack_build(args: argparse.Namespace) -> int:
             return gtx_path(found)
 
         terrain_files = terrain.build_terrain(world, content_files, terrain_texture)
+
+        # The player's collision box, from the skeleton OpenMW gives NPCs.
+        player_box = None
+        try:
+            player_box = actor_box(read_nif(vfs.read(PLAYER_MODEL), PLAYER_MODEL))
+        except (OSError, KeyError, NifError):
+            pass
+        # Where the first-person camera is: the first-person skeleton's head.
+        eye = first_person_eye(vfs, world)
+        writer.add(ACTORS_NAME, actors_list(player_box, movement_gmsts(world), eye_line(eye)))
         for t in terrain_files:
             writer.add(t.pack_name, t.data)
         terrain_seconds = time.time() - terrain_start
 
-        jobs = [(out, src, args.max_size) for out, src in sorted(textures.items())]
+        jobs = [(gtx, src, max_size) for gtx, src in sorted(textures.items())]
         for i, r in enumerate(pool.map(_pack_texture_worker, jobs, chunksize=16), 1):
             if i % 1000 == 0 or i == len(jobs):
                 print(f"  {i}/{len(jobs)} textures...", file=sys.stderr)
@@ -1268,7 +1372,6 @@ def cmd_pack_build(args: argparse.Namespace) -> int:
     ]
     writer.add(INFO_NAME, "\n".join(info).encode("utf-8"))
     writer.add(MODELS_NAME, "".join(m + "\n" for m in model_list).encode("utf-8"))
-    out = Path(args.out)
     writer.write(out)
 
     elapsed = time.time() - start
@@ -1294,6 +1397,33 @@ def cmd_pack_build(args: argparse.Namespace) -> int:
         f"  cut-outs: {tested} blended batches with 1-bit cut-out textures drawn as "
         "alpha-tested (with the solid ones, writing depth)"
     )
+    print(
+        f"  collision: {collision_models} models, {collision_triangles} triangles, "
+        f"{human_size(collision_bytes)}; without: "
+        + (", ".join(f"{n} {why}" for why, n in sorted(no_collision.items())) or "none")
+    )
+    if player_box is not None:
+        print(
+            "  player: a box of half extents "
+            + " x ".join(f"{e:.1f}" for e in player_box[0])
+            + f" (from {PLAYER_MODEL})"
+        )
+    else:
+        print(f"  player: no box in {PLAYER_MODEL}; the Wii uses its own")
+    if eye is not None:
+        where = f"at the start of idle in {eye.animation}" if eye.animation else "unposed"
+        print(
+            f"  player: eye {eye.head[2]:.1f} above the feet, {eye.head[1]:.1f} forward "
+            f"({eye.node} of {eye.skeleton} {where}; {eye.body.race or 'no player record'}, "
+            f"height {eye.body.height:.2f}); neck {eye.head[2] - eye.neck[2]:.1f} below it"
+        )
+        if eye.idle_range is not None:
+            print(
+                f"  player: idle moves the eye between {eye.idle_range[0]:.1f} and "
+                f"{eye.idle_range[1]:.1f} (the Wii keeps the start)"
+            )
+    else:
+        print("  player: no first-person skeleton with a head; the Wii's eye is 110 up")
     if missing:
         print(f"  textures named by models but missing from the game: {len(missing)}")
     for source in sorted(not_dds.values())[:10]:
@@ -1311,12 +1441,16 @@ def cmd_music_build(args: argparse.Namespace) -> int:
     except music.MusicError as e:
         print(f"error: {e}", file=sys.stderr)
         return 1
+    return build_music(resolved, Path(args.out), ffmpeg)
+
+
+def build_music(resolved: Resolved, out_dir: Path, ffmpeg: str) -> int:
+    """music build's work: the tracks into out_dir/music, with their list."""
     vfs = vfs_for(resolved)
     found = music.tracks(vfs.names())
     if not found:
         print("error: no music in the game data (Data Files/Music/*/*.mp3)", file=sys.stderr)
         return 1
-    out_dir = Path(args.out)
     start = time.time()
 
     def convert(item):
@@ -1358,6 +1492,140 @@ def cmd_music_build(args: argparse.Namespace) -> int:
     return 0
 
 
+def _ask(question: str, default: bool, interactive: bool) -> bool:
+    """A yes-or-no question; without someone to answer, the default."""
+    if not interactive:
+        return default
+    answer = input(f"{question} [{'Y/n' if default else 'y/N'}] ").strip().lower()
+    return default if not answer else answer in ("y", "yes")
+
+
+def _drive_folder(text: str) -> Drive | None:
+    path = Path(text.strip().strip('"')).expanduser()
+    if not path.is_dir():
+        print(f"error: {path} isn't a folder", file=sys.stderr)
+        return None
+    return describe_path(path)
+
+
+def _pick_drive(args: argparse.Namespace, interactive: bool) -> Drive | None:
+    """The drive to write to: --drive, one of the removable drives, or (when
+    someone can answer) a folder typed in: some card readers don't say
+    they're removable."""
+    if args.drive:
+        return _drive_folder(args.drive)
+    drives = find_drives()
+    if not drives and not interactive:
+        print(
+            "error: no SD card or USB drive found. Plug one in (and open it in the file "
+            "manager, so it's mounted), then run this again; or give its folder with --drive.",
+            file=sys.stderr,
+        )
+        return None
+    if drives:
+        print("SD cards and USB drives:")
+        for i, d in enumerate(drives, 1):
+            print(f"  {i}. {d.describe()}")
+    if not interactive:
+        if len(drives) > 1:
+            print("error: more than one: choose with --drive", file=sys.stderr)
+            return None
+        return drives[0]
+    if not drives:
+        print("No SD card or USB drive found. Plug one in (on Linux, open it in the file manager).")
+    choice = f"its number (1-{len(drives)}) or " if drives else ""
+    while True:
+        answer = input(f"Which drive? Type {choice}its folder, or Enter to stop: ").strip()
+        if not answer:
+            return None
+        if answer.isdigit() and 1 <= int(answer) <= len(drives):
+            return drives[int(answer) - 1]
+        drive = _drive_folder(answer)
+        if drive is not None:
+            return drive
+
+
+def cmd_install(args: argparse.Namespace) -> int:
+    """Guar and the converted game onto an SD card or USB drive, ready for
+    the Wii: what a player runs (guarconv with no arguments asks the way)."""
+    interactive = sys.stdin.isatty() and not args.yes
+    print("Guar setup: puts Guar and your Morrowind onto an SD card or USB drive for the Wii.\n")
+
+    # Morrowind: found, or asked for.
+    data = args.data
+    while True:
+        try:
+            base, how = data_files(data)
+            break
+        except InstallError as e:
+            if not interactive:
+                raise
+            print(e if data else "Couldn't find Morrowind on this computer by itself.")
+            data = input("Morrowind's folder (or its Data Files), or Enter to stop: ")
+            data = data.strip().strip('"')
+            if not data:
+                return 1
+    print(f"Morrowind: {base}" + ("" if how == "--data" else f" (found: {how})"))
+    resolved = resolve(load_profile(args.profile), base)
+    if not confirm_profile(resolved, args):
+        return 1
+
+    files = drivesetup.app_files()
+    if files is None:
+        print(
+            "error: no Guar build to put on the drive: run this from the release's folder "
+            "(beside its apps/guar), or build Guar first (make)",
+            file=sys.stderr,
+        )
+        return 1
+
+    drive = _pick_drive(args, interactive)
+    if drive is None:
+        return 1
+    if drive.filesystem and not drive.fat:
+        print(
+            f"warning: {drive.path} is {drive.filesystem.upper()}; the Wii's Homebrew Channel "
+            "only reads FAT32 (format it as FAT32 first)"
+        )
+        if not _ask("Use it anyway?", False, interactive):
+            return 1
+    if drive.free < drivesetup.MIN_FREE:
+        print(
+            f"warning: only {drive.free / 1e6:.0f} MB free on {drive.path}; "
+            f"Guar needs about {drivesetup.MIN_FREE / 1e6:.0f} MB"
+        )
+    music_wanted = not args.no_music
+    ffmpeg = None
+    if music_wanted:
+        try:
+            ffmpeg = music.find_ffmpeg(None)
+        except music.MusicError:
+            print("note: no ffmpeg, so no music (install ffmpeg and run this again for it)")
+    if not _ask(
+        f"Write Guar to {drive.path}? It replaces {drivesetup.APP_FOLDER.as_posix()} and "
+        f"{drivesetup.PACK.as_posix()} there.",
+        True,
+        interactive,
+    ):
+        return 1
+
+    target = drivesetup.copy_app(files, drive.path)
+    print(f"Guar's app: {target}")
+    if build_pack(resolved, drive.path / drivesetup.PACK, None, 512) != 0:
+        return 1
+    if ffmpeg:
+        print("The music:")
+        if build_music(resolved, drive.path / drivesetup.DATA_FOLDER, ffmpeg) != 0:
+            print("warning: the music didn't convert; Guar runs without it")
+    print("Writing everything out to the drive...")
+    drivesetup.sync()
+    print(
+        f"\nDone. Eject {drive.path} safely, put it in the Wii, open the Homebrew Channel "
+        "and choose Guar."
+    )
+    return 0
+
+
 def cmd_pack_info(args: argparse.Namespace) -> int:
     reader = PackReader(args.file)
     info = reader.find(INFO_NAME)
@@ -1376,6 +1644,81 @@ def cmd_pack_list(args: argparse.Namespace) -> int:
     for e in sorted(PackReader(args.file).entries, key=lambda e: e.name):
         if not args.match or args.match.lower() in e.name:
             print(f"{e.size:>10}  {e.name}")
+    return 0
+
+
+def cmd_pack_collision(args: argparse.Namespace) -> int:
+    """What a cell's placed objects collide with, from the pack alone: each
+    model's collision triangles (or why there are none), and the objects
+    near where the cell starts (an interior's door destination)."""
+    from collision import SECTION_HEADER
+    from mesh import GMD_HEADER
+
+    reader = PackReader(args.file)
+    if not reader.find(cells.CELLS_LIST_NAME):
+        print(f"{args.file} has no cells: build it with pack build")
+        return 1
+    wanted = args.cell.lower()
+    rows = [
+        line.split("\t")
+        for line in reader.read(cells.CELLS_LIST_NAME).decode("latin-1").splitlines()
+        if line.count("\t") == 2
+    ]
+    match = [r for r in rows if r[2].lower() == wanted] or [
+        r for r in rows if wanted in r[2].lower()
+    ]
+    if not match:
+        print(f"no cell named like {args.cell!r} (interiors by name, exteriors as x,y)")
+        return 1
+    kind, pack_name, label = match[0]
+    gcl = cells.read_gcl(reader.read(pack_name))
+    start = gcl["start"]
+    print(
+        f"{label} ({pack_name}): {len(gcl['refs'])} placed objects; starts at "
+        + " ".join(f"{c:.0f}" for c in start)
+    )
+    with_collision = without = 0
+    rows_out = []
+    near = []
+    for model, first, count in gcl["models"]:
+        entry = reader.find(model)
+        tris, why = 0, ""
+        if entry is None:
+            why = "model not in the pack"
+        else:
+            data = reader.read(model)
+            fields = GMD_HEADER.unpack_from(data)
+            if fields[1] != 2:
+                why = f"old .gmd version {fields[1]} (build the pack again)"
+            elif not fields[19]:
+                why = "none"
+            else:
+                section = SECTION_HEADER.unpack_from(data, fields[18])
+                tris = section[9]
+        ids = gcl["ids"][first : first + count]
+        if tris and all(i[2] & cells.REF_ID_NO_COLLISION for i in ids):
+            tris, why = 0, "items (OpenMW gives them none)"
+        if tris:
+            with_collision += count
+        else:
+            without += count
+        rows_out.append((model, count, tris, why))
+        for ref in gcl["refs"][first : first + count]:
+            center, radius = ref[12:15], ref[15]
+            dx, dy = center[0] - start[0], center[1] - start[1]
+            if (dx * dx + dy * dy) ** 0.5 < radius + 200:
+                near.append((model, center, radius, tris))
+    for model, count, tris, why in sorted(rows_out, key=lambda r: (r[2] == 0, r[0])):
+        what = f"{tris} triangles" if tris else f"no collision: {why}"
+        print(f"  {count:>4} x {model}: {what}")
+    print(f"objects with collision: {with_collision}; without: {without}")
+    print("near the start (sphere reaching within 200 units across):")
+    for model, center, radius, tris in near:
+        print(
+            f"  {model}: middle at {center[0]:.0f} {center[1]:.0f} {center[2]:.0f}, "
+            f"radius {radius:.0f}, z {center[2] - radius:.0f} to {center[2] + radius:.0f}, "
+            + (f"{tris} triangles" if tris else "no collision")
+        )
     return 0
 
 
@@ -1653,6 +1996,13 @@ def build_parser() -> argparse.ArgumentParser:
     _add_game_args(p)
     p.set_defaults(func=cmd_data_uses)
 
+    p = data_sub.add_parser(
+        "start", help="where an interior starts, as OpenMW finds it, and its doors"
+    )
+    p.add_argument("cell", help='an interior\'s name, or part of it ("Census and Excise")')
+    _add_game_args(p)
+    p.set_defaults(func=cmd_data_start)
+
     p = data_sub.add_parser("find", help="show where Morrowind is installed")
     p.set_defaults(func=cmd_data_find)
 
@@ -1661,6 +2011,15 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--all", action="store_true", help="show every value")
     p.add_argument("--data", metavar="DIR", help="Morrowind's Data Files folder")
     p.set_defaults(func=cmd_ini_show)
+
+    p = sub.add_parser(
+        "install",
+        help="put Guar and the converted game on an SD card or USB drive (the default)",
+    )
+    p.add_argument("--drive", metavar="DIR", help="the drive's folder (default: ask)")
+    p.add_argument("--no-music", action="store_true", help="leave the music out")
+    _add_game_args(p, writes=True)
+    p.set_defaults(func=cmd_install)
 
     pk = sub.add_parser("pack", help="build the pack file the Wii reads (guar.pak)")
     pk_sub = pk.add_subparsers(dest="pack_command", required=True)
@@ -1691,6 +2050,17 @@ def build_parser() -> argparse.ArgumentParser:
     p = pk_sub.add_parser("info", help="what built a pack, and its contents by kind")
     p.add_argument("file")
     p.set_defaults(func=cmd_pack_info)
+
+    p = pk_sub.add_parser(
+        "collision", help="what a cell's objects collide with (from the pack alone)"
+    )
+    p.add_argument("file")
+    p.add_argument(
+        "cell",
+        help="an interior's name (or part of it), "
+        'or "x,y" after -- (pack collision FILE -- -2,-9)',
+    )
+    p.set_defaults(func=cmd_pack_collision)
 
     p = pk_sub.add_parser("list", help="list the files in a pack")
     p.add_argument("file")
@@ -1816,7 +2186,19 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def main(argv: list[str] | None = None) -> int:
-    args = build_parser().parse_args(argv)
+    if argv is None:
+        argv = sys.argv[1:]
+    guided = not argv  # what a player gets: install, asking the way
+    args = build_parser().parse_args(argv or ["install"])
+    try:
+        result = _run(args)
+    finally:
+        if guided and getattr(sys, "frozen", False) and sys.stdin.isatty():
+            input("\nPress Enter to close.")  # a window opened by double-clicking
+    return result
+
+
+def _run(args: argparse.Namespace) -> int:
     try:
         return args.func(args)
     except BrokenPipeError:
@@ -1841,4 +2223,5 @@ def main(argv: list[str] | None = None) -> int:
 
 
 if __name__ == "__main__":
+    multiprocessing.freeze_support()  # pack build's workers, in a bundled program
     sys.exit(main())

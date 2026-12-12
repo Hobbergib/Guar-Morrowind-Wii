@@ -1,0 +1,527 @@
+/* Host tests for physics/sweep.c and physics/mover.c: falling onto a floor,
+ * walls, sliding, stairs up and down, slopes, ledges. */
+#include <math.h>
+#include <stdio.h>
+
+#include "physics/mover.h"
+
+static int s_failures;
+
+#define CHECK(cond)                                                                  \
+    do {                                                                             \
+        if (!(cond)) {                                                               \
+            fprintf(stderr, "%s:%d: CHECK failed: %s\n", __FILE__, __LINE__, #cond); \
+            s_failures++;                                                            \
+        }                                                                            \
+    } while (0)
+
+#define MAX_TRIS 2048
+static PhysTri s_tris[MAX_TRIS];
+static int s_count;
+
+static V3 p(float x, float y, float z)
+{
+    V3 v = { x, y, z };
+    return v;
+}
+
+static V3 normalized_p(float x, float y, float z)
+{
+    float l = sqrtf(x * x + y * y + z * z);
+    return p(x / l, y / l, z / l);
+}
+
+/* A player-sized box (OpenMW's base_anim.nif box is about this). */
+static const V3 k_half = { 29.0f, 29.0f, 66.5f };
+
+/* A quad a b c d (in order round its edge) as two triangles. */
+static void quad(V3 a, V3 b, V3 c, V3 d)
+{
+    if (s_count + 2 > MAX_TRIS)
+        return;
+    s_tris[s_count++] = (PhysTri){ { a, b, c } };
+    s_tris[s_count++] = (PhysTri){ { a, c, d } };
+}
+
+/* A level floor at height z over x0..x1, y -1000..1000. */
+static void floor_at(float z, float x0, float x1)
+{
+    quad(p(x0, -1000, z), p(x1, -1000, z), p(x1, 1000, z), p(x0, 1000, z));
+}
+
+/* A wall across x = x0, from z0 to z1. */
+static void wall_x(float x0, float z0, float z1)
+{
+    quad(p(x0, -1000, z0), p(x0, 1000, z0), p(x0, 1000, z1), p(x0, -1000, z1));
+}
+
+static void run(Mover *m, float vx, float vy, float seconds)
+{
+    for (float t = 0.0f; t < seconds; t += 1.0f / 60.0f)
+        mover_step(m, vx, vy, 1.0f / 60.0f, s_tris, s_count);
+}
+
+static void test_ray(void)
+{
+    PhysTri t = { { p(-10, 50, -10), p(10, 50, -10), p(0, 50, 10) } };
+    float d;
+    CHECK(ray_hits_triangle(p(0, 1, 0), &t, &d) && fabsf(d - 50.0f) < 1e-4f);
+    CHECK(!ray_hits_triangle(p(0, -1, 0), &t, &d));           /* behind */
+    CHECK(!ray_hits_triangle(p(1, 0, 0), &t, &d));            /* along */
+    CHECK(!ray_hits_triangle(normalized_p(1, 1, 0), &t, &d)); /* beside */
+    PhysTri back = { { p(-10, 50, -10), p(0, 50, 10), p(10, 50, -10) } };
+    CHECK(ray_hits_triangle(p(0, 1, 0), &back, &d)); /* from the other side too */
+
+    /* A box 10 each way against a wall 12 away, then 8 away. */
+    PhysTri wall = { { p(12, -50, -50), p(12, 50, -50), p(12, 0, 50) } };
+    CHECK(box_triangle_depth(p(10, 10, 10), &wall) == 0.0f);
+    PhysTri near_wall = { { p(8, -50, -50), p(8, 50, -50), p(8, 0, 50) } };
+    CHECK(box_triangle_depth(p(10, 10, 10), &near_wall) > 0.0f);
+    /* Diagonal, missing the box's corner: apart along the normal only. */
+    PhysTri slant = { { p(30, 0, -50), p(0, 30, -50), p(15, 15, 50) } };
+    CHECK(box_triangle_depth(p(10, 10, 10), &slant) == 0.0f);
+
+    /* Depth: the wall 8 away is 2 deep (10 - 8); 6 away, 4. */
+    CHECK(fabsf(box_triangle_depth(p(10, 10, 10), &near_wall) - 2.0f) < 1e-4f);
+    PhysTri deeper = { { p(6, -50, -50), p(6, 50, -50), p(6, 0, 50) } };
+    CHECK(fabsf(box_triangle_depth(p(10, 10, 10), &deeper) - 4.0f) < 1e-4f);
+
+    /* Spheres: ahead, from outside; behind; beside; from inside. */
+    CHECK(ray_hits_sphere(p(0, 1, 0), p(0, 100, 0), 20, &d) && fabsf(d - 80.0f) < 1e-3f);
+    CHECK(!ray_hits_sphere(p(0, -1, 0), p(0, 100, 0), 20, &d));
+    CHECK(!ray_hits_sphere(p(1, 0, 0), p(0, 100, 0), 20, &d));
+    CHECK(ray_hits_sphere(p(0, 1, 0), p(0, 30, 0), 50, &d) && d == 0.0f); /* inside, at it */
+    CHECK(!ray_hits_sphere(p(0, -1, 0), p(0, 30, 0), 50, &d));            /* inside, looking away */
+    CHECK(!ray_hits_sphere(p(1, 0, 0), p(0, 30, 0), 50, &d)); /* inside, looking aside */
+}
+
+static void test_traced_down(void)
+{
+    s_count = 0;
+    floor_at(0, -1000, 1000);
+    floor_at(300, -1000, 1000); /* a floor above: the trace starts under it */
+    Mover m;
+    mover_init(&m, p(0, 0, 120), k_half);
+    CHECK(mover_trace_down(&m, 8192.0f, s_tris, s_count));
+    CHECK(m.on_ground && fabsf(m.feet.z - 1.0f) < 0.01f);
+    s_count = 0;
+    mover_init(&m, p(0, 0, 120), k_half);
+    CHECK(!mover_trace_down(&m, 8192.0f, s_tris, s_count)); /* nothing below */
+    CHECK(!m.on_ground && m.feet.z == 120.0f);
+}
+
+static void test_falls_onto_a_floor(void)
+{
+    s_count = 0;
+    floor_at(0, -1000, 1000);
+    Mover m;
+    mover_init(&m, p(0, 0, 300), k_half);
+    run(&m, 0, 0, 2.0f);
+    CHECK(m.on_ground);
+    CHECK(fabsf(m.feet.z - 1.0f) < 0.5f); /* OpenMW's ground offset */
+    /* It stays there. */
+    run(&m, 0, 0, 1.0f);
+    CHECK(m.on_ground && fabsf(m.feet.z - 1.0f) < 0.5f);
+}
+
+static void test_wall_stops_and_slides(void)
+{
+    s_count = 0;
+    floor_at(0, -1000, 1000);
+    wall_x(200, -10, 300);
+    Mover m;
+    mover_init(&m, p(0, 0, 1), k_half);
+    run(&m, 0, 0, 0.5f);
+    run(&m, 300, 0, 2.0f);
+    CHECK(m.feet.x < 200.0f - 28.0f && m.feet.x > 200.0f - 31.0f); /* its radius away */
+    CHECK(m.on_ground);
+    /* At an angle: stopped across, sliding along. */
+    float y0 = m.feet.y;
+    run(&m, 300, 300, 1.0f);
+    CHECK(m.feet.x < 200.0f - 28.0f);
+    CHECK(m.feet.y > y0 + 250.0f);
+}
+
+/* Steps of rise high, 40 deep, starting at x = 100. */
+static void stairs(float rise, int steps)
+{
+    s_count = 0;
+    floor_at(0, -1000, 100);
+    for (int i = 0; i < steps; i++) {
+        float x = 100.0f + 40.0f * (float)i, z = rise * (float)(i + 1);
+        wall_x(x, z - rise, z);
+        quad(p(x, -1000, z), p(x + 40, -1000, z), p(x + 40, 1000, z), p(x, 1000, z));
+    }
+    float top = rise * (float)steps, end = 100.0f + 40.0f * (float)steps;
+    floor_at(top, end, 2000);
+}
+
+static void test_climbs_stairs(void)
+{
+    stairs(20.0f, 8);
+    Mover m;
+    mover_init(&m, p(0, 0, 1), k_half);
+    run(&m, 0, 0, 0.5f);
+    run(&m, 200, 0, 4.0f);
+    CHECK(m.feet.x > 600.0f);
+    CHECK(fabsf(m.feet.z - 160.0f) < 2.0f);
+    CHECK(m.on_ground);
+}
+
+static void test_too_high_to_step(void)
+{
+    stairs(50.0f, 1); /* one 50-unit block: over OpenMW's 34 */
+    Mover m;
+    mover_init(&m, p(0, 0, 1), k_half);
+    run(&m, 0, 0, 0.5f);
+    run(&m, 200, 0, 2.0f);
+    CHECK(m.feet.x < 100.0f - 28.0f); /* the box, its half width from the block */
+    CHECK(m.feet.z < 2.0f);
+}
+
+static void test_walks_down_stairs_on_the_ground(void)
+{
+    stairs(20.0f, 8);
+    Mover m;
+    mover_init(&m, p(800, 0, 161), k_half);
+    run(&m, 0, 0, 0.5f);
+    CHECK(m.on_ground && fabsf(m.feet.z - 161.0f) < 0.5f);
+    int airborne = 0;
+    for (int i = 0; i < 240; i++) {
+        mover_step(&m, -200, 0, 1.0f / 60.0f, s_tris, s_count);
+        airborne += !m.on_ground;
+    }
+    CHECK(m.feet.x < 50.0f);
+    CHECK(fabsf(m.feet.z - 1.0f) < 0.5f); /* OpenMW's ground offset */
+    CHECK(airborne == 0);                 /* kept to the steps, not falling down them */
+}
+
+/* A ramp rising at angle degrees from x = 0 for x1 units across. */
+static void ramp(float degrees, float x1)
+{
+    s_count = 0;
+    float h = tanf(degrees * 3.14159265f / 180.0f) * x1;
+    floor_at(0, -1000, 0);
+    quad(p(0, -1000, 0), p(x1, -1000, h), p(x1, 1000, h), p(0, 1000, 0));
+    floor_at(h, x1, 2000);
+}
+
+static void test_slopes(void)
+{
+    ramp(30.0f, 300.0f);
+    Mover m;
+    mover_init(&m, p(-100, 0, 1), k_half);
+    run(&m, 0, 0, 0.5f);
+    run(&m, 200, 0, 3.0f);
+    CHECK(m.feet.x > 300.0f); /* up a 30-degree ramp */
+    CHECK(fabsf(m.feet.z - tanf(30.0f * 3.14159265f / 180.0f) * 300.0f) < 2.0f);
+
+    ramp(60.0f, 300.0f);
+    mover_init(&m, p(-100, 0, 1), k_half);
+    run(&m, 0, 0, 0.5f);
+    run(&m, 200, 0, 3.0f);
+    CHECK(m.feet.x < 60.0f); /* not up a 60-degree one */
+    CHECK(m.feet.z < 80.0f);
+
+    /* Dropped onto the steep one, it slides off it. */
+    mover_init(&m, p(150, 0, 400), k_half);
+    run(&m, 0, 0, 4.0f);
+    CHECK(m.feet.x < 20.0f);
+    CHECK(m.on_ground);
+}
+
+static void test_walks_off_a_ledge(void)
+{
+    s_count = 0;
+    floor_at(200, -1000, 300); /* a platform 200 up, ending at x = 300 */
+    wall_x(300, 0, 200);
+    floor_at(0, 300, 2000);
+    Mover m;
+    mover_init(&m, p(0, 0, 201), k_half);
+    run(&m, 0, 0, 0.5f);
+    CHECK(m.on_ground && fabsf(m.feet.z - 201.0f) < 0.5f);
+    bool fell = false;
+    for (int i = 0; i < 180; i++) {
+        mover_step(&m, 200, 0, 1.0f / 60.0f, s_tris, s_count);
+        fell |= !m.on_ground;
+    }
+    CHECK(fell);
+    CHECK(m.on_ground && fabsf(m.feet.z - 1.0f) < 0.5f);
+    CHECK(m.feet.x > 400.0f);
+}
+
+static void test_box_trace(void)
+{
+    s_count = 0;
+    floor_at(0, -1000, 1000);
+    Trace t;
+    sweep_box(k_half, p(0, 0, 166.5f), p(0, 0, -33.5f), s_tris, s_count, &t);
+    CHECK(t.hit);
+    CHECK(fabsf(t.fraction - 0.5f) < 0.001f); /* 100 down to touch, of 200 */
+    CHECK(fabsf(t.end.z - 66.5f) < 0.01f);
+    CHECK(t.normal.z > 0.99f);
+    sweep_box(k_half, p(0, 0, 166.5f), p(0, 0, 216.5f), s_tris, s_count, &t);
+    CHECK(!t.hit && t.fraction == 1.0f); /* moving away */
+    /* Sideways along the floor, just touching it: nothing stops it. */
+    sweep_box(k_half, p(0, 0, 66.5f), p(100, 0, 66.5f), s_tris, s_count, &t);
+    CHECK(!t.hit);
+    /* A wall: the box's side touches it, a half width away. */
+    wall_x(200, -10, 300);
+    sweep_box(k_half, p(0, 0, 100), p(400, 0, 100), s_tris, s_count, &t);
+    CHECK(t.hit && fabsf(t.end.x - (200.0f - 29.0f)) < 0.01f && t.normal.x < -0.99f);
+}
+
+static void test_placed_under_a_floor_lands_on_it(void)
+{
+    s_count = 0;
+    floor_at(0, -1000, 1000);
+    Mover m;
+    mover_init(&m, p(0, 0, -20), k_half); /* a door's marker a little under the floor */
+    run(&m, 0, 0, 1.0f);
+    CHECK(m.on_ground);
+    CHECK(fabsf(m.feet.z - 1.0f) < 0.5f);
+}
+
+/* Steep, bumpy land (slopes up to about 65 degrees), split as the Wii
+ * splits it: 16 x 16 quads of 128 units round the origin. */
+static float hill(float x, float y)
+{
+    return 160.0f * sinf(x / 150.0f) * cosf(y / 190.0f) + 60.0f * sinf((x + y) / 90.0f);
+}
+
+static void hills(void)
+{
+    s_count = 0;
+    for (int qy = -8; qy < 8; qy++)
+        for (int qx = -8; qx < 8; qx++) {
+            float x0 = qx * 128.0f, y0 = qy * 128.0f, x1 = x0 + 128.0f, y1 = y0 + 128.0f;
+            V3 a = p(x0, y0, hill(x0, y0)), b = p(x1, y0, hill(x1, y0));
+            V3 c = p(x0, y1, hill(x0, y1)), d = p(x1, y1, hill(x1, y1));
+            s_tris[s_count++] = (PhysTri){ { a, d, c } };
+            s_tris[s_count++] = (PhysTri){ { a, b, d } };
+        }
+}
+
+/* The land's height under (x, y), on its triangles. */
+static float land(float x, float y)
+{
+    float fx = x / 128.0f, fy = y / 128.0f;
+    float qx = floorf(fx), qy = floorf(fy), u = fx - qx, v = fy - qy;
+    float x0 = qx * 128.0f, y0 = qy * 128.0f;
+    float h00 = hill(x0, y0), h10 = hill(x0 + 128, y0), h01 = hill(x0, y0 + 128);
+    float h11 = hill(x0 + 128, y0 + 128);
+    return v > u ? h00 + (h11 - h01) * u + (h01 - h00) * v
+                 : h00 + (h10 - h00) * u + (h11 - h10) * v;
+}
+
+static void test_never_under_the_land(void)
+{
+    hills();
+    Mover m;
+    mover_init(&m, p(0, 0, land(0, 0) + 1), k_half);
+    unsigned seed = 7;
+    float lowest = 1e9f;
+    for (int i = 0; i < 60 * 60; i++) {
+        if (i % 40 == 0)
+            seed = seed * 1103515245u + 12345u;
+        float angle = (float)(seed >> 16) / 65536.0f * 6.2831853f;
+        float vx = sinf(angle) * 252.0f, vy = cosf(angle) * 252.0f;
+        if (fabsf(m.feet.x) > 700.0f)
+            vx = -copysignf(252.0f, m.feet.x); /* turn back before the edge */
+        if (fabsf(m.feet.y) > 700.0f)
+            vy = -copysignf(252.0f, m.feet.y);
+        mover_step(&m, vx, vy, 1.0f / 60.0f, s_tris, s_count);
+        float below = m.feet.z - land(m.feet.x, m.feet.y);
+        if (below < lowest)
+            lowest = below;
+    }
+    printf("  hills: lowest the feet got, against the land: %.2f\n", lowest);
+    CHECK(lowest > -2.0f);
+}
+
+/* A room built as Morrowind's interiors are: floor pieces 256 units across,
+ * each its own model, so their edges don't quite meet (up to 0.3 units
+ * apart, a little higher or lower), with walls round it and crates (one low
+ * enough to step onto, one not). */
+static PhysTri s_room[MAX_TRIS];
+static int s_room_count;
+
+static void room_quad(V3 a, V3 b, V3 c, V3 d, bool flip)
+{
+    if (s_room_count + 2 > MAX_TRIS)
+        return;
+    if (flip) {
+        s_room[s_room_count++] = (PhysTri){ { a, b, d } };
+        s_room[s_room_count++] = (PhysTri){ { b, c, d } };
+    } else {
+        s_room[s_room_count++] = (PhysTri){ { a, b, c } };
+        s_room[s_room_count++] = (PhysTri){ { a, c, d } };
+    }
+}
+
+static void crate(float x, float y, float size, float height)
+{
+    float x0 = x - size, x1 = x + size, y0 = y - size, y1 = y + size;
+    room_quad(p(x0, y0, height), p(x1, y0, height), p(x1, y1, height), p(x0, y1, height), false);
+    room_quad(p(x0, y0, 0), p(x1, y0, 0), p(x1, y0, height), p(x0, y0, height), false);
+    room_quad(p(x0, y1, 0), p(x1, y1, 0), p(x1, y1, height), p(x0, y1, height), false);
+    room_quad(p(x0, y0, 0), p(x0, y1, 0), p(x0, y1, height), p(x0, y0, height), false);
+    room_quad(p(x1, y0, 0), p(x1, y1, 0), p(x1, y1, height), p(x1, y0, height), false);
+}
+
+static void room_of_pieces(void)
+{
+    s_room_count = 0;
+    unsigned seed = 11;
+    for (int qy = -4; qy < 4; qy++)
+        for (int qx = -4; qx < 4; qx++) {
+            seed = seed * 1103515245u + 12345u;
+            float gap = ((float)((seed >> 8) & 255) / 255.0f - 0.5f) * 0.6f; /* -0.3..0.3 */
+            float z = ((float)((seed >> 16) & 255) / 255.0f - 0.5f) * 0.6f;
+            float x0 = qx * 256.0f + gap, y0 = qy * 256.0f + gap;
+            float x1 = x0 + 256.0f - gap, y1 = y0 + 256.0f - gap;
+            room_quad(p(x0, y0, z), p(x1, y0, z), p(x1, y1, z), p(x0, y1, z), (qx + qy) & 1);
+        }
+    float e = 1024.0f, h = 400.0f;
+    room_quad(p(-e, -e, 0), p(e, -e, 0), p(e, -e, h), p(-e, -e, h), false);
+    room_quad(p(-e, e, 0), p(e, e, 0), p(e, e, h), p(-e, e, h), false);
+    room_quad(p(-e, -e, 0), p(-e, e, 0), p(-e, e, h), p(-e, -e, h), false);
+    room_quad(p(e, -e, 0), p(e, e, 0), p(e, e, h), p(e, -e, h), false);
+    crate(300, 300, 40, 30);   /* stepped onto */
+    crate(-300, 200, 40, 50);  /* too high: walked round */
+    crate(-200, -400, 60, 25); /* stepped onto */
+}
+
+/* As the Wii walks: the triangles are moved to be relative to the feet
+ * every frame (scene/player.c), so their numbers stay small. */
+static void step_from_feet(Mover *m, V3 *feet, float vx, float vy)
+{
+    s_count = 0;
+    for (int i = 0; i < s_room_count; i++) {
+        PhysTri t = s_room[i];
+        for (int k = 0; k < 3; k++) {
+            t.v[k].x -= feet->x;
+            t.v[k].y -= feet->y;
+            t.v[k].z -= feet->z;
+        }
+        s_tris[s_count++] = t;
+    }
+    m->feet = p(0, 0, 0);
+    mover_step(m, vx, vy, 1.0f / 60.0f, s_tris, s_count);
+    feet->x += m->feet.x;
+    feet->y += m->feet.y;
+    feet->z += m->feet.z;
+}
+
+static void test_room_of_pieces(void)
+{
+    room_of_pieces();
+    V3 feet = p(10, 10, 60);
+    Mover m;
+    mover_init(&m, p(0, 0, 0), k_half);
+    unsigned seed = 5;
+    float lowest = 1e9f, airborne = 0.0f, longest = 0.0f;
+    for (int i = 0; i < 60 * 120; i++) {
+        if (i % 50 == 0)
+            seed = seed * 1103515245u + 12345u;
+        float angle = (float)(seed >> 16) / 65536.0f * 6.2831853f;
+        float speed = (seed & 1) ? 252.0f : 140.0f;
+        step_from_feet(&m, &feet, sinf(angle) * speed, cosf(angle) * speed);
+        if (feet.z < lowest)
+            lowest = feet.z;
+        airborne = m.on_ground ? 0.0f : airborne + 1.0f / 60.0f;
+        if (i > 60 && airborne > longest)
+            longest = airborne;
+    }
+    printf("  room of pieces: lowest the feet got %.2f, longest off the ground %.2f s\n", lowest,
+           longest);
+    CHECK(lowest > -1.0f); /* never through the floor */
+    CHECK(longest < 0.5f); /* only off the crates' edges, never falling */
+    CHECK(fabsf(feet.x) < 1000.0f && fabsf(feet.y) < 1000.0f); /* never through the walls */
+}
+
+/* OpenMW's jumps for a fresh character (Acrobatics 5, full fatigue): 289
+ * units a second up, standing; running, 204 up and 204 along, with the
+ * stick's movement in the air on top. */
+/* OpenMW caps the fall at Constants::MaxFallSpeed: 4005.5 a second,
+ * reached after about 6.4 s of gravity. */
+static void test_fall_speed(void)
+{
+    s_count = 0;
+    Mover m;
+    mover_init(&m, p(0, 0, 100000), k_half);
+    float before = m.feet.z;
+    for (int i = 0; i < 600; i++) /* 10 s */
+        mover_step(&m, 0, 0, 1.0f / 60.0f, s_tris, s_count);
+    CHECK(fabsf(m.inertia.z - MOVER_MAX_FALL) < 0.01f);
+    before = m.feet.z;
+    mover_step(&m, 0, 0, 1.0f / 60.0f, s_tris, s_count);
+    CHECK(fabsf((before - m.feet.z) - 4005.5f / 60.0f) < 0.5f); /* no faster */
+}
+
+static void test_jumps(void)
+{
+    s_count = 0;
+    floor_at(0, -2000, 2000);
+    Mover m;
+    mover_init(&m, p(0, 0, 1), k_half);
+    run(&m, 0, 0, 0.5f);
+    CHECK(m.on_ground);
+
+    float peak = 0.0f, air = 0.0f;
+    mover_move(&m, p(0, 0, 289.0f), 1.0f / 60.0f, s_tris, s_count);
+    for (int i = 0; i < 120 && !m.on_ground; i++) {
+        air += 1.0f / 60.0f;
+        if (m.feet.z > peak)
+            peak = m.feet.z;
+        mover_step(&m, 0, 0, 1.0f / 60.0f, s_tris, s_count);
+    }
+    printf("  standing jump: %.1f high, %.2f s in the air\n", peak, air);
+    CHECK(peak > 60.0f && peak < 72.0f); /* 289^2 / (2 x 627) = 67 */
+    CHECK(m.on_ground && air > 0.8f && air < 1.0f);
+    CHECK(fabsf(m.feet.x) < 0.01f && fabsf(m.feet.z - 1.0f) < 0.5f);
+
+    /* Running: 204 up and along, then the stick at 132 in the air. */
+    m.feet = p(0, 0, 1);
+    mover_move(&m, p(204.0f, 0, 204.0f), 1.0f / 60.0f, s_tris, s_count);
+    for (int i = 0; i < 120 && !m.on_ground; i++)
+        mover_step(&m, 132.0f, 0, 1.0f / 60.0f, s_tris, s_count);
+    printf("  running jump: %.0f along\n", m.feet.x);
+    CHECK(m.on_ground && m.feet.x > 200.0f && m.feet.x < 240.0f); /* 336 x 0.65 s */
+
+    /* A standing jump gets onto a box too high to step onto (50). */
+    s_count = 0;
+    floor_at(0, -2000, 2000);
+    quad(p(40, -100, 50), p(200, -100, 50), p(200, 100, 50), p(40, 100, 50));
+    quad(p(40, -100, 0), p(40, 100, 0), p(40, 100, 50), p(40, -100, 50));
+    mover_init(&m, p(0, 0, 1), k_half);
+    run(&m, 0, 0, 0.5f);
+    mover_move(&m, p(0, 0, 289.0f), 1.0f / 60.0f, s_tris, s_count);
+    run(&m, 140.0f, 0, 1.0f);
+    CHECK(m.on_ground && m.feet.z > 49.0f && m.feet.x > 70.0f);
+}
+
+int main(void)
+{
+    test_box_trace();
+    test_ray();
+    test_traced_down();
+    test_falls_onto_a_floor();
+    test_wall_stops_and_slides();
+    test_climbs_stairs();
+    test_too_high_to_step();
+    test_walks_down_stairs_on_the_ground();
+    test_slopes();
+    test_walks_off_a_ledge();
+    test_placed_under_a_floor_lands_on_it();
+    test_never_under_the_land();
+    test_room_of_pieces();
+    test_jumps();
+    test_fall_speed();
+    if (s_failures) {
+        fprintf(stderr, "mover: %d checks failed\n", s_failures);
+        return 1;
+    }
+    printf("mover: all tests passed\n");
+    return 0;
+}

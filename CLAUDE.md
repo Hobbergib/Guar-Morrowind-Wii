@@ -11,8 +11,11 @@ Read these before making design decisions:
 
 ## Working agreements (from soul.md)
 
+- Do what's already established and works: follow OpenMW, for behavior and mechanics and for how systems are built (port its algorithms and numbers), preferring OpenMW over the original game. Deviate only for Wii-specific reasons, and record them in status.md.
+
 - Verify every libogc/GX function, struct field, and enum against the headers in `$DEVKITPRO/libogc/include` (and the libogc sources) before using it. Don't guess.
-- You can't see the screen. Ask the maintainer to describe or screenshot rendering results, and to test on real hardware, which reveals memory and timing problems Dolphin hides.
+- Test automatically first: `make test` (PC) and `make autotest` (scripted runs of the game in Dolphin, tests/game/). Add a test or a script for each fix and feature. Batch the maintainer's Wii testing for significant progress, and for what only the Wii shows (speed, memory, feel).
+- You can't see the screen. Ask the maintainer to describe or screenshot rendering results, and to test on real hardware (in batches), which reveals memory and timing problems Dolphin hides.
 - Say which arena or memory pool any new system lives in. No streamed allocations on the general heap.
 - If work can move into the converter, it goes there.
 - Keep modules small and focused. Every `.c` file needs a unique name, because object files share one build folder.
@@ -28,6 +31,7 @@ Read these before making design decisions:
 make doctor        # check the toolchain
 make               # build guar.dol (needs devkitPro: DEVKITPRO, DEVKITPPC)
 make test          # converter tests + host-side engine tests (no devkitPro needed)
+make autotest      # scripted runs in headless Dolphin (DOLPHIN_NOGUI=...; docs/testing.md)
 make format        # clang-format + ruff with pinned versions (CI runs make format-check)
 make dolphin       # build and run in Dolphin
 ```

@@ -1,17 +1,18 @@
 #---------------------------------------------------------------------------------
 # guar - Wii engine build (devkitPPC + libogc)
 #
-#   make doctor     check that everything needed is installed (see README.md)
+#   make doctor     check that everything needed is installed (see docs/development.md)
 #   make test       run the converter and host-side tests
 #   make format     format C (clang-format) and Python (ruff) code
 #   make            build guar.dol
 #   make clean      remove build output
 #   make dolphin    build and launch in Dolphin (override with DOLPHIN=...)
 #   make run        build and send to the Homebrew Channel over Wi-Fi (needs WIILOAD)
+#   make wiicheck   check the Homebrew Channel answers on WIILOAD, without sending
 #   make package    build dist/apps/guar/ ready to copy to an SD card
 #   make sd         build and copy to the SD card (override with SD=...)
 #   make sdlog      show the log of the last run from the SD card, and fetch
-#                   its screenshots into shots/
+#                   its screenshots into shots/ (PREV=1: the run before)
 #---------------------------------------------------------------------------------
 .SUFFIXES:
 
@@ -29,7 +30,7 @@ DATA ?= converted/data
 # These goals work without devkitPro. When only they are requested, the Wii
 # build setup below is skipped entirely. They are defined at the bottom of
 # the file so none of them becomes the default goal.
-NO_TOOLCHAIN_GOALS := doctor test format format-check sdlog sddata
+NO_TOOLCHAIN_GOALS := doctor test format format-check sdlog sddata wiicheck
 ifneq ($(MAKECMDGOALS),)
 ifeq ($(filter-out $(NO_TOOLCHAIN_GOALS),$(MAKECMDGOALS)),)
 SKIP_WII_BUILD := 1
@@ -39,10 +40,10 @@ endif
 ifndef SKIP_WII_BUILD
 
 ifeq ($(strip $(DEVKITPRO)),)
-$(error DEVKITPRO is not set. Install devkitPro (see "Setup" in README.md), then log out and back in, or run: source /etc/profile.d/devkit-env.sh)
+$(error DEVKITPRO is not set. Install devkitPro (see "Setup" in docs/development.md), then log out and back in, or run: source /etc/profile.d/devkit-env.sh)
 endif
 ifeq ($(strip $(DEVKITPPC)),)
-$(error DEVKITPPC is not set. Install devkitPro (see "Setup" in README.md), then log out and back in, or run: source /etc/profile.d/devkit-env.sh)
+$(error DEVKITPPC is not set. Install devkitPro (see "Setup" in docs/development.md), then log out and back in, or run: source /etc/profile.d/devkit-env.sh)
 endif
 
 include $(DEVKITPPC)/wii_rules
@@ -54,7 +55,7 @@ include $(DEVKITPPC)/wii_rules
 #---------------------------------------------------------------------------------
 TARGET    := guar
 BUILD     := build
-SOURCES   := source source/audio source/core source/gfx source/input source/scene source/world
+SOURCES   := source source/audio source/core source/gfx source/input source/physics source/scene source/world
 DATA      := data
 INCLUDES  := include
 
@@ -117,12 +118,20 @@ clean:
 	@echo clean ...
 	@rm -fr $(BUILD) $(OUTPUT).elf $(OUTPUT).dol dist
 
+RUN_TIMEOUT ?= 60
 run: $(BUILD)
 	@if [ -z "$$WIILOAD" ]; then \
 		echo "Set WIILOAD to your Wii's address first, e.g.: export WIILOAD=tcp:192.168.1.50"; \
 		exit 1; \
 	fi
-	wiiload $(OUTPUT).dol
+	@echo "Sending $(OUTPUT).dol to $$WIILOAD (the Homebrew Channel must be open on the Wii)..."
+	@timeout $(RUN_TIMEOUT) $(DEVKITPRO)/tools/bin/wiiload $(OUTPUT).dol || { \
+		echo "No answer from the Wii in $(RUN_TIMEOUT) s. Check that:"; \
+		echo "  - the Homebrew Channel is open on its main screen (not inside an app);"; \
+		echo "  - $$WIILOAD is the Wii's address now (ping it: ping -c 3 $${WIILOAD#tcp:});"; \
+		echo "  - the PC and the Wii are on the same network (not a guest network)."; \
+		echo "docs/testing.md, \"Sending builds over Wi-Fi\", has more. make sd still works."; \
+		exit 1; }
 
 dolphin: $(BUILD)
 	$(DOLPHIN) -e $(OUTPUT).dol
@@ -203,7 +212,29 @@ $(TOOLS)/.installed: tools/requirements-dev.txt
 	$(TOOLS)/bin/pip install --quiet --requirement tools/requirements-dev.txt
 	@touch $@
 
-.PHONY: doctor test format format-check sdlog
+# Scripted runs of the game in Dolphin, no Wii needed (tools/autotest.py):
+# a made-up game (tests/game/make_world.py) and every script in tests/game/.
+# Needs Dolphin built headless: DOLPHIN_NOGUI=/path/to/dolphin-emu-nogui
+# (docs/testing.md, "Automated runs"). autotest-shots runs the scripts in
+# tests/game/shots/ with Dolphin drawing (Vulkan), and saves their
+# screenshots in build/autotest/shots/ as PNGs.
+AUTOTEST := build/autotest
+autotest-world: $(BUILD)
+	@rm -rf "$(AUTOTEST)/Data Files"
+	python3 tests/game/make_world.py "$(AUTOTEST)/Data Files"
+	@python3 tools/converter/guarconv.py pack build --data "$(AUTOTEST)/Data Files" \
+		--out $(AUTOTEST)/guar.pak > $(AUTOTEST)/pack.log 2>&1 || (cat $(AUTOTEST)/pack.log; exit 1)
+
+autotest: autotest-world
+	python3 tools/autotest.py --pack $(AUTOTEST)/guar.pak --user $(AUTOTEST)/dolphin \
+		--dol $(OUTPUT).dol tests/game/*.txt
+
+autotest-shots: autotest-world
+	@rm -rf $(AUTOTEST)/shots
+	python3 tools/autotest.py --pack $(AUTOTEST)/guar.pak --user $(AUTOTEST)/dolphin \
+		--dol $(OUTPUT).dol --shots $(AUTOTEST)/shots tests/game/shots/*.txt
+
+.PHONY: doctor test format format-check sdlog wiicheck autotest autotest-world autotest-shots
 doctor:
 	@sh tools/doctor.sh
 
@@ -217,7 +248,7 @@ sddata:
 		exit 1; \
 	fi
 	@if [ ! -f "$(DATA)/guar.pak" ] && [ ! -f "$(DATA)/models.txt" ]; then \
-		echo "Nothing converted in $(DATA) yet. See \"Model viewer\" in README.md."; \
+		echo "Nothing converted in $(DATA) yet. See \"Model viewer\" in docs/development.md."; \
 		exit 1; \
 	fi
 	@mkdir -p "$(SD)/guar/data"
@@ -228,18 +259,37 @@ sddata:
 	else echo "Copied $$(wc -l < "$(DATA)/models.txt") models (and their textures)."; fi
 	@echo "Eject the card in the file manager before taking it out."
 
+# Whether the Homebrew Channel answers on WIILOAD (port 4299), in 3 s.
+wiicheck:
+	@if [ -z "$$WIILOAD" ]; then \
+		echo "Set WIILOAD to your Wii's address first, e.g.: export WIILOAD=tcp:192.168.1.50"; \
+		exit 1; \
+	fi
+	@host=$${WIILOAD#tcp:}; host=$${host%%:*}; \
+	if timeout 3 bash -c "exec 3<>/dev/tcp/$$host/4299" 2>/dev/null; then \
+		echo "The Homebrew Channel at $$host is listening: make run will send the build."; \
+	else \
+		echo "No answer from $$host on port 4299: is the Homebrew Channel open on its main"; \
+		echo "screen, and is the PC on the Wii's network? (ping -c 3 $$host)"; \
+		exit 1; \
+	fi
+
+# PREV=1: the run before the last (each start-up moves guar.log to guar.prev.log).
+SDLOG := $(SD)/guar/logs/$(if $(PREV),guar.prev.log,guar.log)
 sdlog:
-	@if [ -f "$(SD)/guar/logs/guar.log" ]; then cat "$(SD)/guar/logs/guar.log"; \
-	else echo "No log at $(SD)/guar/logs/guar.log. Is the card mounted, and has this build run on the Wii?"; \
+	@if [ -f "$(SDLOG)" ]; then cat "$(SDLOG)"; \
+	else echo "No log at $(SDLOG). Is the card mounted, and has this build run on the Wii?"; \
 	exit 1; fi
+	@if [ -z "$(PREV)" ] && [ -f "$(SD)/guar/logs/guar.prev.log" ]; then \
+	echo "(The run before this one: make sdlog PREV=1)"; fi
 	@python3 tools/converter/shots.py "$(SD)/guar/logs" shots
 
 format: $(TOOLS)/.installed
 	$(CLANG_FORMAT) -i $(C_SOURCES)
-	$(RUFF) format tools
-	$(RUFF) check --fix tools
+	$(RUFF) format tools tests/game
+	$(RUFF) check --fix tools tests/game
 
 format-check: $(TOOLS)/.installed
 	$(CLANG_FORMAT) --dry-run -Werror $(C_SOURCES)
-	$(RUFF) format --check tools
-	$(RUFF) check tools
+	$(RUFF) format --check tools tests/game
+	$(RUFF) check tools tests/game

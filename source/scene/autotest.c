@@ -1,0 +1,289 @@
+#include <ctype.h>
+#include <math.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <strings.h>
+#include <sys/stat.h>
+
+#include "core/console.h"
+#include "core/log.h"
+#include "core/storage.h"
+#include "gfx/screenshot.h"
+#include "input/input.h"
+#include "scene/autotest.h"
+#include "scene/cellview.h"
+#include "scene/player.h"
+#include "world/worldstate.h"
+
+#define SCRIPT_NAME   "autotest.txt"
+#define SCRIPT_MAX    8192
+#define LOADED_FRAMES 1800 /* "wait loaded" gives up after this (30 s) */
+#define SHOT_FRAMES   1800 /* "shot" gives up on the picture being saved after this */
+
+static char s_script[SCRIPT_MAX];
+static bool s_running, s_finished;
+static char *s_next; /* the next line */
+static int s_line;
+static int s_wait;         /* frames left to wait */
+static bool s_wait_loaded; /* waiting for the cell */
+static bool s_wait_shot;   /* waiting for a picture to be saved */
+static int s_stick_frames; /* frames left holding the stick */
+static f32 s_forward, s_side;
+static bool s_hold; /* the stick stays where "stick" left it, with no frame count */
+static u32 s_press; /* actions to press this frame, then let go */
+static bool s_release;
+static int s_passed, s_failed;
+
+static void result(bool ok, const char *what)
+{
+    if (ok) {
+        s_passed++;
+        log_info("autotest", "ok: %s (line %d)", what, s_line);
+    } else {
+        s_failed++;
+        log_warn("autotest", "FAILED: %s (line %d)", what, s_line);
+    }
+}
+
+static bool contains(const char *text, const char *part)
+{
+    size_t n = strlen(part);
+    for (const char *p = text; *p; p++)
+        if (strncasecmp(p, part, n) == 0)
+            return true;
+    return n == 0;
+}
+
+static void finish(void)
+{
+    if (s_finished)
+        return;
+    s_finished = true;
+    log_info("autotest", "done: %d passed, %d failed", s_passed, s_failed);
+}
+
+static void expect(char *what)
+{
+    char text[320];
+    if (strcmp(what, "standing") == 0) {
+        result(player_on_ground(), "standing");
+    } else if (strcmp(what, "airborne") == 0) {
+        result(!player_on_ground(), "in the air");
+    } else if (strncmp(what, "cell ", 5) == 0) {
+        const char *label = cellview_label();
+        snprintf(text, sizeof text, "in a cell named like \"%.60s\" (in \"%.100s\")", what + 5,
+                 label);
+        result(contains(label, what + 5), text);
+    } else if (strcmp(what, "facing nothing") == 0) {
+        char name[64], to[96];
+        bool facing = cellview_facing(name, sizeof name, to, sizeof to);
+        snprintf(text, sizeof text, "facing no door (facing \"%.60s\")", facing ? name : "");
+        result(!facing, text);
+    } else if (strncmp(what, "facing ", 7) == 0) {
+        char name[64], to[96];
+        bool facing = cellview_facing(name, sizeof name, to, sizeof to);
+        snprintf(text, sizeof text, "facing a door like \"%.60s\" (\"%.60s\" to \"%.90s\")",
+                 what + 7, facing ? name : "", facing ? to : "");
+        result(facing && (contains(name, what + 7) || contains(to, what + 7)), text);
+    } else if (strncmp(what, "message ", 8) == 0) {
+        const char *message = cellview_message();
+        snprintf(text, sizeof text, "the message \"%.60s\" (shown: \"%.90s\")", what + 8, message);
+        result(contains(message, what + 8), text);
+    } else if (strncmp(what, "changes ", 8) == 0) {
+        unsigned want = (unsigned)atoi(what + 8), have = (unsigned)worldstate_count();
+        snprintf(text, sizeof text, "%u objects changed in the world state (%u)", want, have);
+        result(have == want, text);
+    } else if (strncmp(what, "near ", 5) == 0) {
+        float x, y, z, within;
+        guVector center, half;
+        player_box(&center, &half);
+        f32 fz = center.z - half.z;
+        if (sscanf(what + 5, "%f %f %f %f", &x, &y, &z, &within) != 4) {
+            result(false, "expect near <x> <y> <z> <within>");
+            return;
+        }
+        f32 d = sqrtf((center.x - x) * (center.x - x) + (center.y - y) * (center.y - y) +
+                      (fz - z) * (fz - z));
+        snprintf(text, sizeof text, "near %.0f %.0f %.0f (at %.0f %.0f %.0f, %.0f away)", x, y, z,
+                 center.x, center.y, fz, d);
+        result(d <= within, text);
+    } else if (strncmp(what, "eye ", 4) == 0) {
+        float x, y, z, within;
+        guVector center, half, eye;
+        player_box(&center, &half);
+        cellview_eye(&eye);
+        f32 dx = eye.x - center.x, dy = eye.y - center.y, dz = eye.z - (center.z - half.z);
+        if (sscanf(what + 4, "%f %f %f %f", &x, &y, &z, &within) != 4) {
+            result(false, "expect eye <x> <y> <z> <within>");
+            return;
+        }
+        f32 d = sqrtf((dx - x) * (dx - x) + (dy - y) * (dy - y) + (dz - z) * (dz - z));
+        snprintf(text, sizeof text, "the eye at %.1f %.1f %.1f from the feet (at %.1f %.1f %.1f)",
+                 x, y, z, dx, dy, dz);
+        result(d <= within, text);
+    } else if (strncmp(what, "in ", 3) == 0) {
+        float lo[3], hi[3];
+        guVector center, half;
+        player_box(&center, &half);
+        f32 at[3] = { center.x, center.y, center.z - half.z };
+        if (sscanf(what + 3, "%f %f %f %f %f %f", &lo[0], &lo[1], &lo[2], &hi[0], &hi[1], &hi[2]) !=
+            6) {
+            result(false, "expect in <x0> <y0> <z0> <x1> <y1> <z1>");
+            return;
+        }
+        bool inside = true;
+        for (int i = 0; i < 3; i++)
+            inside = inside && at[i] >= lo[i] && at[i] <= hi[i];
+        snprintf(text, sizeof text, "in %.0f..%.0f, %.0f..%.0f, %.0f..%.0f (at %.1f %.1f %.1f)",
+                 lo[0], hi[0], lo[1], hi[1], lo[2], hi[2], at[0], at[1], at[2]);
+        result(inside, text);
+    } else {
+        snprintf(text, sizeof text, "a known expectation (\"%.60s\")", what);
+        result(false, text);
+    }
+}
+
+/* Runs one line; false if it makes the script wait. */
+static bool run_line(char *line)
+{
+    while (isspace((unsigned char)*line))
+        line++;
+    size_t len = strlen(line);
+    while (len && isspace((unsigned char)line[len - 1]))
+        line[--len] = '\0';
+    if (!*line || *line == '#')
+        return true;
+    if (strncmp(line, "run ", 4) == 0) {
+        log_info("autotest", "run %s (line %d)", line + 4, s_line);
+        console_run(line + 4);
+    } else if (strcmp(line, "wait loaded") == 0) {
+        s_wait_loaded = true;
+        s_wait = LOADED_FRAMES;
+        return false;
+    } else if (strncmp(line, "wait ", 5) == 0) {
+        s_wait = atoi(line + 5);
+        return s_wait <= 0;
+    } else if (strncmp(line, "view ", 5) == 0) {
+        float yaw = 0.0f, pitch = 0.0f;
+        sscanf(line + 5, "%f %f", &yaw, &pitch);
+        cellview_set_view(yaw * (f32)M_PI / 180.0f, pitch * (f32)M_PI / 180.0f);
+    } else if (strncmp(line, "stick ", 6) == 0) {
+        float forward = 0.0f, side = 0.0f;
+        int frames = 0;
+        int n = sscanf(line + 6, "%f %f %d", &forward, &side, &frames);
+        s_forward = forward;
+        s_side = side;
+        s_hold = n == 2 && (forward != 0.0f || side != 0.0f);
+        s_stick_frames = n == 3 ? frames : 0;
+        return s_stick_frames <= 0;
+    } else if (strcmp(line, "press activate") == 0) {
+        s_press = 1u << ACTION_ACTIVATE;
+        return false;
+    } else if (strcmp(line, "press jump") == 0) {
+        s_press = 1u << ACTION_JUMP;
+        return false;
+    } else if (strncmp(line, "expect ", 7) == 0) {
+        expect(line + 7);
+    } else if (strncmp(line, "shot ", 5) == 0) {
+        log_info("autotest", "shot %s (line %d)", line + 5, s_line);
+        screenshot_request(line + 5);
+        s_wait_shot = true;
+        s_wait = SHOT_FRAMES;
+        return false;
+    } else if (strncmp(line, "log ", 4) == 0) {
+        log_info("autotest", "%s", line + 4);
+    } else if (strcmp(line, "exit") == 0) {
+        finish();
+        return false;
+    } else {
+        char text[96];
+        snprintf(text, sizeof text, "a known command (\"%.60s\")", line);
+        result(false, text);
+    }
+    return true;
+}
+
+void autotest_init(void)
+{
+    if (!storage_read_text(SCRIPT_NAME, s_script, sizeof s_script - 1)) {
+        char path[256];
+        struct stat st;
+        if (storage_path(path, sizeof path, SCRIPT_NAME) && stat(path, &st) == 0)
+            log_warn("autotest", "%s isn't run: it's %ld bytes (at most %d) or unreadable",
+                     SCRIPT_NAME, (long)st.st_size, SCRIPT_MAX - 2);
+        return;
+    }
+    s_script[sizeof s_script - 1] = '\0';
+    s_running = true;
+    s_next = s_script;
+    log_info("autotest", "running %s: the controller is ignored until it ends", SCRIPT_NAME);
+}
+
+void autotest_frame(void)
+{
+    if (!s_running || s_finished)
+        return;
+    u32 actions = 0;
+    if (s_release) {
+        s_release = false; /* a frame with the button up after a press */
+    } else if (s_press) {
+        actions = s_press;
+        s_press = 0;
+        s_release = true;
+    }
+    f32 forward = 0.0f, side = 0.0f;
+    if (s_stick_frames > 0 || s_hold) {
+        forward = s_forward;
+        side = s_side;
+        if (s_stick_frames > 0)
+            s_stick_frames--;
+    }
+    input_override(side, forward, 0.0f, 0.0f, actions);
+
+    if (s_wait_loaded) {
+        if (!cellview_busy() && player_on_ground()) {
+            s_wait_loaded = false;
+            s_wait = 0;
+        } else if (--s_wait <= 0) {
+            s_wait_loaded = false;
+            result(false, "loaded in time");
+        }
+        return;
+    }
+    if (s_wait_shot) {
+        if (!screenshot_busy()) {
+            s_wait_shot = false;
+            s_wait = 0;
+        } else if (--s_wait <= 0) {
+            s_wait_shot = false;
+            result(false, "the picture saved in time");
+        }
+        return;
+    }
+    if (s_wait > 0) {
+        s_wait--;
+        return;
+    }
+    if (s_stick_frames > 0 || s_press || s_release)
+        return;
+    while (s_next && *s_next && !s_finished) {
+        char *line = s_next;
+        char *end = strchr(line, '\n');
+        if (end) {
+            *end = '\0';
+            s_next = end + 1;
+        } else {
+            s_next = line + strlen(line);
+        }
+        s_line++;
+        if (!run_line(line))
+            return;
+    }
+    finish();
+}
+
+bool autotest_finished(void)
+{
+    return s_finished;
+}

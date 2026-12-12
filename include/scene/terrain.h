@@ -22,6 +22,7 @@
 
 #include "core/arena.h"
 #include "scene/cell.h"
+#include "physics/sweep.h"
 #include "scene/model.h"
 
 typedef struct GtrHeader GtrHeader;
@@ -64,6 +65,12 @@ bool terrain_intact(const Terrain *terrain);
 
 /* The ground's height under a point (world units), or false off the cell. */
 bool terrain_height(const Terrain *terrain, f32 x, f32 y, f32 *height);
+
+/* The land's triangles inside the box lo..hi (world units), relative to
+ * origin, for walking (physics/sweep.h): at most max into out; returns how
+ * many. They're split as the land is drawn. */
+int terrain_collect_collision(const Terrain *terrain, const f32 lo[3], const f32 hi[3],
+                              const f32 origin[3], PhysTri *out, int max);
 
 /* Draws the visible chunks. Call between model_begin() and model_end(),
  * before the cell's objects. */

@@ -50,6 +50,11 @@ typedef struct InputPointer {
 void input_init(void);
 void input_update(void); /* call once per frame */
 
+/* Replaces this frame's stick, look, and held actions (1 << action) with
+ * these, for scripted runs (scene/autotest.h). Call after input_update();
+ * presses are worked out against the last frame as usual. */
+void input_override(f32 move_x, f32 move_y, f32 look_x, f32 look_y, u32 actions);
+
 bool input_held(InputAction action);
 bool input_pressed(InputAction action); /* went down this frame */
 

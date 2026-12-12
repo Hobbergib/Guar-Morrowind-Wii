@@ -36,12 +36,12 @@ Written by `guarconv mesh convert` (`tools/converter/mesh.py`). One model, flatt
 
 The file is meant to be loaded whole into one 32-byte-aligned buffer (then `DCFlushRange`): every array and display list starts on a 32-byte boundary, and all offsets count from the start of the file.
 
-### Header (64 bytes)
+### Header (96 bytes)
 
 | Offset | Size | Field |
 |---|---|---|
 | 0 | 4 | Magic `GMDL` |
-| 4 | 2 | Version: 1 |
+| 4 | 2 | Version: 2 (1 had no collision; the engine needs a rebuilt pack) |
 | 6 | 2 | Number of batches |
 | 8 | 2 | Number of textures |
 | 10 | 1 | Fractional bits of texture coordinates (`frac` for `GX_VA_TEX0`) |
@@ -53,8 +53,10 @@ The file is meant to be loaded whole into one 32-byte-aligned buffer (then `DCFl
 | 40 | 8 | Normals: offset, count |
 | 48 | 8 | Colors: offset, count |
 | 56 | 8 | Texture coordinates: offset, count |
+| 64 | 8 | Collision section: offset (a multiple of 32), size; both 0 if the model has none |
+| 72 | 24 | Reserved, zero |
 
-An array with a count of 0 has offset 0. The batch table follows the header at offset 64.
+An array with a count of 0 has offset 0. The batch table follows the header at offset 96.
 
 ### Batch table (32 bytes per batch)
 
@@ -100,6 +102,21 @@ Each batch's list is a series of `GX_TRIANGLESTRIP` commands (byte `0x9A`: strip
 
 Before `GX_CallDispList`, set the vertex descriptor to match the batch (`GX_SetVtxDesc(GX_VA_POS, GX_INDEX16)` and so on; `GX_NONE` for attributes the batch lacks), the arrays with `GX_SetArray`, and `GX_VTXFMT2`'s attribute formats.
 
+### Collision section
+
+Written by `tools/converter/collision.py`; read by `scene/model.c` and `scene/cellcollide.c`. The triangles the player bumps into, in the model's own space, chosen as OpenMW chooses them (`components/nifbullet/bulletnifloader.cpp`): a RootCollisionNode's shapes if the model has one (an empty one: none, "the camera only"), else every shape, hidden ones included; none with an `NC` string on the root; `MRK` leaves out "Tri EditorMarker" shapes; AvoidNode shapes and switched-off NiCollisionSwitch children are left out; switch nodes count their first child only. Both faces of a triangle count once (collision is two-sided). Header (64 bytes):
+
+| Offset | Size | Field |
+|---|---|---|
+| 0 | 12 | Center (3 × f32): a position is `center + scale × p` |
+| 12 | 4 | Scale (f32) |
+| 16 | 16 | Bounding sphere: center (3 × f32), radius (f32), model space |
+| 32 | 8 | Counts (u16): vertices, triangles, tree nodes, then flags (0) |
+| 40 | 12 | Offsets from the section's start (u32): vertices, triangles, nodes |
+| 52 | 12 | Reserved, zero |
+
+Vertices are 3 × s16 (6 bytes each, padded to 4 at the end), triangles 3 × u16 vertex indices (padded to 4), and the tree's nodes 16 bytes each: the box's minimum and maximum (3 × s16 each, in the same steps as the vertices), then two u16. A leaf has `count` (the second u16) triangles from `first` (the first); an inner node has `count` 0, its first child is the next node and `first` is its second child. Node 0 is the root; the triangles are ordered so each leaf's are together, at most 8 to a leaf, split at the median along the longest side.
+
 ## `.gcl`: cell
 
 Written by `guarconv pack build` (`tools/converter/cells.py`); read by `scene/cell.c`. One cell's placed objects, ready to draw: every object whose model is in the pack, with its world matrix and bounding sphere worked out by the converter, grouped by model. Big-endian; offsets count from the start of the file. In the pack as `cells/int/<name>.gcl` (the name as in the game, lowercased) and `cells/ext/<x>,<y>.gcl`; cells with nothing to draw aren't written.
@@ -109,8 +126,8 @@ Written by `guarconv pack build` (`tools/converter/cells.py`); read by `scene/ce
 | Offset | Size | Field |
 |---|---|---|
 | 0 | 4 | Magic `GCEL` |
-| 4 | 2 | Version: 2 (1 had no lights; the engine needs a rebuilt pack) |
-| 6 | 2 | Flags: 1 interior, 2 the start is a door's destination, 4 has its own lighting, 8 an exterior in a snowy region (its region's weather has snow or blizzards: Solstheim's), where the engine sees less far |
+| 4 | 2 | Version: 3 (2 had no identities, 1 no lights; the engine needs a rebuilt pack) |
+| 6 | 2 | Flags: 1 interior, 2 the start is where OpenMW puts the player in an interior (World::findInteriorPosition: a door's destination, or the first static), 4 has its own lighting, 8 an exterior in a snowy region (its region's weather has snow or blizzards: Solstheim's), where the engine sees less far |
 | 8 | 4 | Number of models |
 | 12 | 4 | Number of placed objects |
 | 16 | 4 | Model table offset (96: right after the header) |
@@ -121,11 +138,12 @@ Written by `guarconv pack build` (`tools/converter/cells.py`); read by `scene/ce
 | 36 | 4 | Fog density, f32 |
 | 40 | 12 | Bounds of all the objects' spheres: minimum x, y, z (f32) |
 | 52 | 12 | Maximum x, y, z |
-| 64 | 12 | Start position (f32): where a door into this interior puts the player (their feet), else the middle of the bounds |
+| 64 | 12 | Start position (f32): where OpenMW puts the player going to this interior (their feet; flag 2), else the middle of the bounds |
 | 76 | 4 | Start direction: rotation about Z in radians (0 faces +Y, clockwise) |
 | 80 | 4 | Number of lights |
 | 84 | 4 | Lights' offset |
-| 88 | 8 | Reserved, zero |
+| 88 | 4 | Identities' offset (one per placed object, after the lights) |
+| 92 | 4 | Doors' offset (after the identities), or 0: no doors |
 
 ### Model table (16 bytes per model)
 
@@ -155,6 +173,31 @@ The rotation is OpenMW's (`Misc::Convert::makeOsgQuat`): about Z, then Y, then X
 | 35 | 13 | Reserved, zero |
 
 The converter picks each object's lights (those that reach its sphere, strongest first, at most seven) and colours the lights so that two lights an object needs never share a slot. Negative lights and lights that start off aren't written.
+
+### Identities (8 bytes each)
+
+One per placed object, in the same order: who the object is, for the world state (`world/worldstate.h`), as Morrowind and OpenMW name placed objects.
+
+| Offset | Size | Field |
+|---|---|---|
+| 0 | 4 | Its number in the content file that created it (the low 24 bits of `FRMR`) |
+| 4 | 2 | That file's place in the load order: the `content:` lines of `pack/info.txt`, from 0. A plugin that changes a master's object keeps the master's file and number |
+| 6 | 2 | Flags: 1 an actor (turns about Z only), 2 no collision (an item that can be picked up: OpenMW gives them none) |
+
+### Doors
+
+The placed doors: those that lead somewhere (teleport doors, with `DODT`) and those that swing open: a u32 count and a reserved u32, then 44 bytes for each, then their strings (NUL-terminated, the game's bytes: Windows-1252).
+
+| Offset | Size | Field |
+|---|---|---|
+| 0 | 4 | The door: an index into the placed objects |
+| 4 | 12 | Where it puts the player (their feet), f32, as `DODT` has it |
+| 16 | 12 | The player's rotation there: about X, Y, Z in radians, as `DODT` has it (the engine uses Z) |
+| 28 | 2 | Flags: 1 it leads outside (the exterior cell is the one the position is in), 2 locked, 4 it leads nowhere: it swings open (the position, rotation and destination strings are empty) |
+| 30 | 2 | Lock level (`FLTV`; 65535 when only a key opens it, as OpenMW reads a key without a level) |
+| 32 | 4 | Offset of the destination interior's name (as `coc` takes it; empty outside) |
+| 36 | 4 | Offset of the door's name (`FNAM`) |
+| 40 | 4 | Offset of the destination's name to show, as OpenMW's `World::getCellName`: an interior's name, an exterior's own name, else its region's, else `sDefaultCellname` |
 
 **`pack/cells.txt`** lists the cells: one per line, `int` or `ext`, a tab, the pack name, a tab, and the cell's name (interiors, as the console's `coc` takes it) or `x,y`. Names keep the game's bytes (Windows-1252).
 
@@ -217,9 +260,14 @@ Written by `guarconv pack build` (`tools/converter/pack.py`); read by `core/pack
 - `pack/info.txt`: what built the pack: date, converter version, profile, content files, archives, and counts. The console command `pack` shows it.
 - `pack/models.txt`: every model in the pack, one per line, for the model viewer.
 - `pack/cells.txt`: every cell in the pack (see `.gcl` above).
+- `pack/actors.txt`: what the player is made of, a line each (read by `scene/player.c`): `player <x> <y> <z>`, the collision box's half extents (`base_anim.nif`'s "Bounding Box"); `eye <neck x y z> <eye x y z>`, the first-person eye and the neck joint it turns about, from the feet (x right, y forward, z up), scaled by the race's height (`tools/converter/firstperson.py`); `gmst <name> <value>`, a game setting movement uses. A line the Wii doesn't know is skipped.
 - `terrain/<x>,<y>.gtr`: each exterior cell's land (see `.gtr` above).
 
 The converter writes `<name>.tmp` and renames it only when the pack is complete, so a failed build leaves no half-written pack.
+
+## `.gws`: world state
+
+Written and read by `world/worldstate.c` (`worldstate_write`, `worldstate_read`); for now only by the debug `ws save` and `ws load`, as `saves/world.gws` on the data drive. Saved games will carry it (Phase 10), with the load order's file names, so the file numbers can be matched up when the load order changes. Big-endian. Header (12 bytes): magic `GWST`, version u16 (1), reserved u16, number of objects u32. Then 48 bytes per changed object: its number u32 and file u16 (as in a cell's identities), flags u16 (1 disabled, 2 deleted, 4 moved), then where a moved object is: position (3 f32), rotation in radians as a reference's `DATA` has it (3 f32), scale f32, and 12 reserved bytes.
 
 ## `.gsh`: screenshot
 

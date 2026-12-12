@@ -5,7 +5,7 @@ CFLAGS  := -std=gnu11 -O1 -g -Wall -Wextra -Werror -iquote ../../include
 ROOT    := ../..
 OUT     := build
 
-TESTS   := test_swing test_pointer test_framepace test_console test_log test_pack test_ima test_checksum test_blockalloc
+TESTS   := test_swing test_pointer test_framepace test_console test_log test_pack test_ima test_checksum test_blockalloc test_worldstate test_mover test_movement test_headbob test_coltree test_eyepoint
 
 .PHONY: all clean
 all: $(addprefix $(OUT)/,$(TESTS))
@@ -52,3 +52,30 @@ $(OUT)/test_checksum: test_checksum.c $(ROOT)/source/core/checksum.c $(ROOT)/inc
 $(OUT)/test_blockalloc: test_blockalloc.c $(ROOT)/source/core/blockalloc.c $(ROOT)/include/core/blockalloc.h
 	@mkdir -p $(OUT)
 	$(CC) $(CFLAGS) -o $@ test_blockalloc.c $(ROOT)/source/core/blockalloc.c
+
+$(OUT)/test_worldstate: test_worldstate.c $(ROOT)/source/world/worldstate.c $(ROOT)/include/world/worldstate.h
+	@mkdir -p $(OUT)
+	$(CC) $(CFLAGS) -o $@ test_worldstate.c $(ROOT)/source/world/worldstate.c
+
+$(OUT)/test_mover: test_mover.c $(ROOT)/source/physics/sweep.c $(ROOT)/source/physics/mover.c \
+		$(ROOT)/include/physics/sweep.h $(ROOT)/include/physics/mover.h
+	@mkdir -p $(OUT)
+	$(CC) $(CFLAGS) -o $@ test_mover.c $(ROOT)/source/physics/sweep.c $(ROOT)/source/physics/mover.c -lm
+
+$(OUT)/test_movement: test_movement.c $(ROOT)/source/physics/movement.c \
+		$(ROOT)/include/physics/movement.h $(ROOT)/include/physics/mover.h
+	@mkdir -p $(OUT)
+	$(CC) $(CFLAGS) -o $@ test_movement.c $(ROOT)/source/physics/movement.c -lm
+
+$(OUT)/test_headbob: test_headbob.c $(ROOT)/source/scene/headbob.c $(ROOT)/include/scene/headbob.h
+	@mkdir -p $(OUT)
+	$(CC) $(CFLAGS) -o $@ test_headbob.c $(ROOT)/source/scene/headbob.c -lm
+
+$(OUT)/test_eyepoint: test_eyepoint.c $(ROOT)/source/scene/eyepoint.c $(ROOT)/include/scene/eyepoint.h
+	@mkdir -p $(OUT)
+	$(CC) $(CFLAGS) -o $@ test_eyepoint.c $(ROOT)/source/scene/eyepoint.c -lm
+
+$(OUT)/test_coltree: test_coltree.c $(ROOT)/source/physics/coltree.c \
+		$(ROOT)/include/physics/coltree.h $(ROOT)/include/physics/sweep.h
+	@mkdir -p $(OUT)
+	$(CC) $(CFLAGS) -o $@ test_coltree.c $(ROOT)/source/physics/coltree.c -lm

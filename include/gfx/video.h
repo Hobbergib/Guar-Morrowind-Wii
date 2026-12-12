@@ -8,6 +8,10 @@
 
 void video_init(void);
 
+/* Logs the video mode: lines, interlaced or progressive, refresh rate,
+ * shape, and whether 480p could be had (once the log is up). */
+void video_log_mode(void);
+
 /* Sets up the GPU state that's only set at start-up (and the GX_Init()
  * defaults no drawing code changes) again: the gxreset console command, to
  * test whether something left the GPU in a bad state. */
@@ -36,6 +40,11 @@ void video_set_in_world(bool in_world);
  * and the time that makes: for movement and the frame timer. */
 int video_refreshes_per_frame(void);
 f32 video_frame_seconds(void);
+
+/* How long the last frame really took, in whole refreshes (at least the
+ * planned ones, at most 6: 0.1 s): a frame that missed its refresh counts
+ * twice. For moving the world on, as OpenMW steps by the real frame time. */
+f32 video_elapsed_seconds(void);
 
 /* The fail-safe (video.fallback_30, core/framepace.h): at 60 fps in the
  * world, frames that keep taking longer than a refresh switch to an even

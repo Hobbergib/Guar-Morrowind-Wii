@@ -434,6 +434,15 @@ void input_update(void)
     update_button_attack();
 }
 
+void input_override(f32 move_x, f32 move_y, f32 look_x, f32 look_y, u32 actions)
+{
+    s_move_x = move_x;
+    s_move_y = move_y;
+    s_look_x = look_x;
+    s_look_y = look_y;
+    s_actions_now = actions;
+}
+
 bool input_held(InputAction action)
 {
     return (s_actions_now >> action) & 1u;

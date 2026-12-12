@@ -165,7 +165,9 @@ static bool read_file(const char *path, char *buf, size_t size)
     if (!f)
         return false;
     size_t len = fread(buf, 1, size - 1, f);
-    bool ok = !ferror(f) && feof(f); /* fails if the file didn't fit */
+    /* Fits if the file ended: a file exactly size - 1 long fills the
+     * buffer without reaching the end, so look for one more byte. */
+    bool ok = !ferror(f) && (feof(f) || (len == size - 1 && fgetc(f) == EOF && feof(f)));
     fclose(f);
     buf[ok ? len : 0] = '\0';
     return ok;
