@@ -1,4 +1,4 @@
-# Guar
+# Guar 🦖
 
 A Wii engine for *The Elder Scrolls III: Morrowind*, running your own copy of the game. A converter on your PC turns the game's files into Wii formats; the Wii streams the world from an SD card or USB drive.
 
