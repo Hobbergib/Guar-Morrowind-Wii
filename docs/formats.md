@@ -231,6 +231,28 @@ Written by `guarconv music build` (`tools/converter/music.py`, with ffmpeg); rea
 
 Header (32 bytes, big-endian): magic `GMUS`, version u16 (1), channels u16 (2), sample rate u32 (48000; the engine refuses other rates), block size u32 (1024), frames per block u32 (1017), block count u32, frames u32 (the track's length), 4 reserved bytes. Then the blocks, as in Microsoft's IMA ADPCM WAV: per channel a 4-byte header (the first sample, s16 little-endian, then the step index), then 4-byte groups of 8 samples (low nibble first), the channels taking turns. The engine decodes with ffmpeg's exact step formula, `((2 × delta + 1) × step) >> 3`, and matches ffmpeg's decoding sample for sample (`tests/host/test_ima.c`).
 
+## `.gfn`: font
+
+Written by `guarconv pack build` (`tools/converter/font.py`); read by `gfx/fontlayout.c` and drawn by `gfx/font.c`. The game's own bitmap font, which OpenMW uses for its interface: the one Morrowind.ini names (`Fonts_Font_0`, the game's `magic_cards_regular`), from `Fonts/<name>.fnt` and its `.tex` in the player's data. In the pack as `fonts/default.gfn` (and `fonts/scroll.gfn` from `Fonts_Font_2`, the Daedric one, for later).
+
+| Offset | Size | Field |
+|---|---|---|
+| 0 | 4 | Magic `GFNT` |
+| 4 | 2 | Version: 1 |
+| 6 | 1 | GX texture format: `GX_TF_IA4` (0x02) |
+| 7 | 1 | Reserved, zero |
+| 8 | 4 | The font's size (f32): a line's height in pixels |
+| 12 | 2 | Atlas width, texels (a multiple of 8) |
+| 14 | 2 | Atlas height, texels (a multiple of 4) |
+| 16 | 4 | Offset of the texels (8224: after the glyphs) |
+| 20 | 4 | Size of the texels in bytes (width × height) |
+| 24 | 1 | The glyph for a text cursor (124, `|`, as OpenMW) |
+| 25 | 7 | Reserved, zero |
+
+**Glyphs:** 256 of 32 bytes, one per byte of the game's Windows-1252 text: the glyph's rectangle in the atlas (x, y, width, height: u16 texels; 0 × 0 when there's nothing to draw), then f32s: the drawn width and height (the `.fnt`'s, cut to whole pixels), the advance (width plus kerning right), and the bearing x and y (kerning left; the font's size less the glyph's ascent). As MyGUI lays text out for OpenMW, a glyph is drawn at the pen plus its bearing, from the line's top, and the pen moves on by bearing x plus advance. The converter has already applied OpenMW's stand-ins for characters the game's fonts lack (‘ shows as ', À as A), as MyGUI ends up applying them: only where the stand-in's glyph comes before the character's own.
+
+**Texels:** the glyphs' rectangles only, packed in rows a texel apart, as GX's IA4 (alpha in the top four bits, intensity in the bottom four), in 8 × 4 tiles of 32 bytes, left to right, then down. The texels start 32-byte aligned when the file is loaded so.
+
 ## `.pak`: pack
 
 Written by `guarconv pack build` (`tools/converter/pack.py`); read by `core/pack.c`. Every converted file in one file, so the Wii doesn't search FAT folders or make many small reads. The engine reads the header and index once, then finds any file with a binary search and reads it with one seek.
@@ -262,6 +284,7 @@ Written by `guarconv pack build` (`tools/converter/pack.py`); read by `core/pack
 - `pack/cells.txt`: every cell in the pack (see `.gcl` above).
 - `pack/actors.txt`: what the player is made of, a line each (read by `scene/player.c`): `player <x> <y> <z>`, the collision box's half extents (`base_anim.nif`'s "Bounding Box"); `eye <neck x y z> <eye x y z>`, the first-person eye and the neck joint it turns about, from the feet (x right, y forward, z up), scaled by the race's height (`tools/converter/firstperson.py`); `gmst <name> <value>`, a game setting movement uses. A line the Wii doesn't know is skipped.
 - `terrain/<x>,<y>.gtr`: each exterior cell's land (see `.gtr` above).
+- `fonts/default.gfn`, `fonts/scroll.gfn`: the game's fonts (see `.gfn` above), when the data has them.
 
 The converter writes `<name>.tmp` and renames it only when the pack is complete, so a failed build leaves no half-written pack.
 

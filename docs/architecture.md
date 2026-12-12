@@ -97,7 +97,7 @@ Hot data (display lists, collision, the actors being processed) goes in MEM1. Bu
 - Keep important content inside the title-safe area (`UI_SAFE_X`, `UI_SAFE_Y`).
 - Oversized by design: fewer, larger elements per screen, and a fixed info panel instead of hover tooltips.
 - One focus model: the D-pad moves focus through a grid of neighbors, and the Wii Remote pointer focuses whatever it's over. A activates either way.
-- Fonts are rendered offline at exact pixel sizes into IA4/IA8 atlases.
+- Fonts are the game's own bitmap fonts, converted offline into IA4 atlases (`fonts/*.gfn`, `gfx/font.c`); text is laid out as MyGUI does for OpenMW (`gfx/fontlayout.c`).
 - Prompt text uses action tokens like `{Activate} Take`, resolved to the icon for the last-used device.
 - Reference for layouts and controller mappings: OpenMW's "Enable Controller Menus" setting, which mostly follows the Xbox version. It has a hint bar of the current menu's buttons, L2/R2 to switch the Map, Inventory, Magic, and Stats tabs, and L1/R1 for filters.
 - Build order: the HUD and dialogue window first, then inventory and the four-tab menu.

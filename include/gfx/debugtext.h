@@ -3,8 +3,8 @@
  *
  * Uses a built-in 8x8 pixel font (see debugfont.c) covering printable ASCII,
  * and for the console Go Mono Bold, anti-aliased (consolefont.c).
- * This is for developers, not for the game's own UI, which will use proper
- * fonts rendered by the converter.
+ * This is for developers; the game's own text uses the game's font
+ * (gfx/font.h).
  */
 #ifndef GUAR_GFX_DEBUGTEXT_H
 #define GUAR_GFX_DEBUGTEXT_H

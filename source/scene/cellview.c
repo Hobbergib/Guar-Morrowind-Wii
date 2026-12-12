@@ -12,6 +12,7 @@
 #include "gfx/debugoverlay.h"
 #include "gfx/debugtext.h"
 #include "gfx/draw2d.h"
+#include "gfx/font.h"
 #include "gfx/video.h"
 #include "input/input.h"
 #include "scene/cell.h"
@@ -1186,6 +1187,18 @@ static void draw_centered(f32 y, int scale, GXColor color, const char *text)
     debugtext_draw(middle - (f32)strlen(text) * 4.0f * (f32)scale, y, scale, color, text);
 }
 
+/* The game's text (names, messages): centered at y in the game's font, or
+ * the debug font at scale without one. */
+static void draw_game_text(f32 y, int scale, GXColor color, const char *text)
+{
+    if (!font_ready()) {
+        draw_centered(y, scale, color, text);
+        return;
+    }
+    f32 middle = (draw2d_left() + draw2d_right()) * 0.5f;
+    font_draw_centered(middle, y, color, text);
+}
+
 /* While a cell loads (going through a door, coc, coe): a plain screen with
  * where to and how far along, instead of a half-loaded world. */
 static void draw_loading_screen(void)
@@ -1194,7 +1207,7 @@ static void draw_loading_screen(void)
     draw2d_rect(left, 0.0f, right - left, UI_HEIGHT, (GXColor){ 0, 0, 0, 255 });
     char line[160];
     snprintf(line, sizeof line, "Loading %s", s_label);
-    draw_centered(UI_HEIGHT * 0.5f - 24.0f, 2, k_text, line);
+    draw_game_text(UI_HEIGHT * 0.5f - 24.0f, 2, k_text, line);
     int pending = cellslots_pending();
     if (pending)
         snprintf(line, sizeof line, "%d %s to go", pending, pending == 1 ? "cell" : "cells");
@@ -1212,13 +1225,13 @@ static void draw_facing(void)
     }
     if (s_facing_door) {
         char line[160];
-        draw_centered(UI_HEIGHT * 0.5f + 16.0f, 2, k_text, s_door_name[0] ? s_door_name : "Door");
+        draw_game_text(UI_HEIGHT * 0.5f + 16.0f, 2, k_text, s_door_name[0] ? s_door_name : "Door");
         snprintf(line, sizeof line, "%s%s%s", s_door_label[0] ? "to " : "", s_door_label,
                  s_door_locked ? (s_door_label[0] ? " (locked)" : "(locked)") : "");
-        draw_centered(UI_HEIGHT * 0.5f + 36.0f, 1, k_text, line);
+        draw_game_text(UI_HEIGHT * 0.5f + 36.0f, 1, k_text, line);
     }
     if (s_message_time > 0.0f)
-        draw_centered(UI_HEIGHT * 0.5f - 48.0f, 2, k_warn, s_message);
+        draw_game_text(UI_HEIGHT * 0.5f - 48.0f, 2, k_warn, s_message);
 }
 
 void cellview_draw_2d(f32 x, f32 y)

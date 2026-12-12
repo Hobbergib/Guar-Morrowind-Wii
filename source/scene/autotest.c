@@ -9,6 +9,7 @@
 #include "core/console.h"
 #include "core/log.h"
 #include "core/storage.h"
+#include "gfx/font.h"
 #include "gfx/screenshot.h"
 #include "input/input.h"
 #include "scene/autotest.h"
@@ -138,6 +139,20 @@ static void expect(char *what)
         snprintf(text, sizeof text, "in %.0f..%.0f, %.0f..%.0f, %.0f..%.0f (at %.1f %.1f %.1f)",
                  lo[0], hi[0], lo[1], hi[1], lo[2], hi[2], at[0], at[1], at[2]);
         result(inside, text);
+    } else if (strncmp(what, "font ", 5) == 0) {
+        float want = (float)atof(what + 5);
+        snprintf(text, sizeof text, "the game's font, size %.0f (%s, size %.0f)", (double)want,
+                 font_ready() ? "loaded" : "not loaded", (double)font_line_height());
+        result(font_ready() && font_line_height() == want, text);
+    } else if (strncmp(what, "textwidth ", 10) == 0) {
+        char *rest;
+        float want = strtof(what + 10, &rest);
+        while (*rest == ' ')
+            rest++;
+        float have = font_text_width(rest);
+        snprintf(text, sizeof text, "\"%.60s\" %.0f wide in the game's font (%.1f)", rest,
+                 (double)want, (double)have);
+        result(font_ready() && have == want, text);
     } else {
         snprintf(text, sizeof text, "a known expectation (\"%.60s\")", what);
         result(false, text);
