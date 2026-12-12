@@ -55,7 +55,7 @@ include $(DEVKITPPC)/wii_rules
 #---------------------------------------------------------------------------------
 TARGET    := guar
 BUILD     := build
-SOURCES   := source source/audio source/core source/gfx source/input source/physics source/scene source/world
+SOURCES   := source source/audio source/core source/gfx source/input source/physics source/scene source/world source/ui
 DATA      := data
 INCLUDES  := include
 

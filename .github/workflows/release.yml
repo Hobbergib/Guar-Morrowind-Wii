@@ -17,8 +17,18 @@ jobs:
     container: devkitpro/devkitppc:latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # the tags, for the version
       - name: Allow git in the container
         run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
+      # The Homebrew Channel shows them: v0.1.0 becomes 0.1.0 (between
+      # tags, the commit).
+      - name: The release's version and date, in meta.xml
+        run: |
+          v="$(git describe --tags --always)"
+          d="$(date -u +%Y%m%d)"
+          sed -i "s|<version>.*</version>|<version>${v#v}</version>|; s|<release_date>.*</release_date>|<release_date>$d</release_date>|" hbc/meta.xml
+          grep -E "<version>|<release_date>" hbc/meta.xml
       - name: Build guar.dol
         run: make -j"$(nproc)" package
       - uses: actions/upload-artifact@v4

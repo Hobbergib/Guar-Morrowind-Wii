@@ -61,6 +61,7 @@
 #include "scene/modelviewer.h"
 #include "scene/perfprobe.h"
 #include "scene/wireframe.h"
+#include "ui/menu.h"
 #include "world/worldsave.h"
 
 #define FRAME_ARENA_SIZE (256 * 1024)
@@ -295,7 +296,7 @@ static void cmd_gxreset(int argc, char **argv)
     console_print("the GPU's start-up state is set again");
 }
 
-/* The pages Start or + steps through, skipping those with nothing to show. */
+/* Guar's pages; the main menu (Start or +) goes to the others. */
 typedef enum Page { PAGE_CELL, PAGE_VIEWER, PAGE_INPUT, PAGE_COUNT } Page;
 
 static bool page_available(Page page)
@@ -307,21 +308,29 @@ static bool page_available(Page page)
     }
 }
 
-static Page next_page(Page page)
-{
-    do
-        page = (Page)((page + 1) % PAGE_COUNT);
-    while (!page_available(page));
-    return page;
-}
-
 static const char *page_name(Page page)
 {
     switch (page) {
-    case PAGE_CELL: return "cell";
-    case PAGE_VIEWER: return "model viewer";
-    default: return "input test page";
+    case PAGE_CELL: return "Cell view";
+    case PAGE_VIEWER: return "Model viewer";
+    default: return "Input test";
     }
+}
+
+/* Opens the main menu, offering the pages besides this one. */
+static void open_menu(Page current)
+{
+    const char *names[PAGE_COUNT];
+    int numbers[PAGE_COUNT];
+    int count = 0;
+    for (int p = 0; p < PAGE_COUNT; p++) {
+        if (p == (int)current || !page_available((Page)p))
+            continue;
+        names[count] = page_name((Page)p);
+        numbers[count++] = p;
+    }
+    menu_set_pages(names, numbers, count);
+    menu_open();
 }
 
 int main(int argc, char **argv)
@@ -396,8 +405,19 @@ int main(int argc, char **argv)
 
         if (input_pressed(ACTION_SYSTEM_EXIT) || autotest_finished())
             break;
-        if (input_pressed(ACTION_MENU))
-            page = next_page(page);
+        /* The menu: the page waits while it's open, and on the frame it
+         * closes, so the button that closed it doesn't reach the game. */
+        bool paused = menu_is_open();
+        if (menu_is_open()) {
+            int to = 0;
+            MenuEvent event = menu_update(&to);
+            if (event == MENU_EVENT_EXIT)
+                break;
+            if (event == MENU_EVENT_PAGE)
+                page = (Page)to;
+        } else if (input_pressed(ACTION_MENU) && !console_is_open()) {
+            open_menu(page);
+        }
         video_set_in_world(page == PAGE_CELL);
         video_pace(frametime_get()->busy_ms, frametime_get()->frame_ms);
         frametime_set_refreshes(video_refreshes_per_frame());
@@ -405,9 +425,9 @@ int main(int argc, char **argv)
             perfprobe_frame(); /* before anything draws */
         else
             perfprobe_stop();
-        if (page == PAGE_VIEWER)
+        if (page == PAGE_VIEWER && !paused)
             modelviewer_update();
-        if (page == PAGE_CELL)
+        if (page == PAGE_CELL && !paused)
             cellview_update();
 
         update_motion_peak();
@@ -420,8 +440,10 @@ int main(int argc, char **argv)
             attack_flash--;
         }
 
-        px += input_move_x() * speed;
-        py -= input_move_y() * speed; /* stick up = screen up */
+        if (!paused) {
+            px += input_move_x() * speed;
+            py -= input_move_y() * speed; /* stick up = screen up */
+        }
 
         /* Keep the square inside the safe area. */
         f32 min_x = UI_SAFE_X, max_x = UI_WIDTH - UI_SAFE_X - player_size;
@@ -444,15 +466,17 @@ int main(int argc, char **argv)
             else
                 modelviewer_draw_3d();
             draw2d_begin();
-            if (page == PAGE_CELL)
+            if (menu_is_open())
+                ; /* the menu hides the page's own text, as OpenMW's hides the HUD */
+            else if (page == PAGE_CELL)
                 cellview_draw_2d(TEXT_X, UI_SAFE_Y + 16.0f);
             else
                 modelviewer_draw_2d(TEXT_X, UI_SAFE_Y + 16.0f);
             f32 top = debugoverlay_draw(TEXT_X, PERFBAR_Y + 14.0f);
             if (page != PAGE_CELL || debugoverlay_visible()) /* hidden: a clean view */
-                debugtext_printf(TEXT_X, top - 14.0f, 1, k_text_dim,
-                                 "Start or +: %s   Exit: HOME or Start+Z",
-                                 page_name(next_page(page)));
+                debugtext_draw(TEXT_X, top - 14.0f, 1, k_text_dim,
+                               "Start or +: menu   Exit: HOME or Start+Z");
+            menu_draw();
             draw_pointer();
             consoleview_draw();
             video_end_frame();
@@ -469,13 +493,14 @@ int main(int argc, char **argv)
         draw_status(&last_attack);
         draw_look_indicator();
         f32 overlay_top = debugoverlay_draw(TEXT_X, PERFBAR_Y + 14.0f);
-        debugtext_printf(TEXT_X, overlay_top - 14.0f, 1, k_text_dim,
-                         "Start or +: %s   Exit: HOME or Start+Z", page_name(next_page(page)));
+        debugtext_draw(TEXT_X, overlay_top - 14.0f, 1, k_text_dim,
+                       "Start or +: menu   Exit: HOME or Start+Z");
         draw_attack_flash(&last_attack, attack_flash);
 
         draw2d_rect(px, py, player_size, player_size,
                     input_held(ACTION_ACTIVATE) ? k_player_on : k_player);
 
+        menu_draw();
         draw_pointer();
         consoleview_draw();
 

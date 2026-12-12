@@ -80,6 +80,35 @@ static void test_registry(void)
     CHECK(strcmp(buf, "on") == 0, "format bool: %s", buf);
 }
 
+/* Steps for the settings menu. */
+static void test_step(void)
+{
+    static int volume = 50, lights = 3, width = 640;
+    static float distance = 4096.0f, smoothing = 0.5f;
+    static bool flag = true;
+    settings_clear();
+    settings_add_int("t.volume", &volume, 0, 100, "");
+    settings_add_int("t.lights", &lights, 0, 7, "");
+    settings_add_int("t.width", &width, 640, 720, "");
+    settings_add_float("t.distance", &distance, 1024.0f, 16384.0f, "");
+    settings_add_float("t.smoothing", &smoothing, 0.0f, 1.0f, "");
+    settings_add_bool("t.flag", &flag, "");
+    CHECK(settings_step_size(settings_find("t.volume")) == 5.0f, "volume steps by 5");
+    CHECK(settings_step_size(settings_find("t.lights")) == 1.0f, "a small int steps by 1");
+    CHECK(settings_step_size(settings_find("t.width")) == 2.0f, "80 / 20: steps by 2");
+    CHECK(settings_step_size(settings_find("t.distance")) == 500.0f, "distance steps by 500");
+    CHECK(fabsf(settings_step_size(settings_find("t.smoothing")) - 0.05f) < 1e-6f,
+          "0..1 steps by 0.05 (%f)", settings_step_size(settings_find("t.smoothing")));
+    CHECK(settings_step(settings_find("t.volume"), 1) && volume == 55, "up (%d)", volume);
+    CHECK(settings_step(settings_find("t.volume"), -1) && volume == 50, "down (%d)", volume);
+    volume = 98;
+    CHECK(settings_step(settings_find("t.volume"), 1) && volume == 100, "clamped (%d)", volume);
+    CHECK(!settings_step(settings_find("t.volume"), 1) && volume == 100, "at the top: no change");
+    CHECK(settings_step(settings_find("t.flag"), 1) && !flag, "a bool toggles");
+    CHECK(settings_step(settings_find("t.flag"), -1) && flag, "either way");
+    CHECK(settings_step(settings_find("t.distance"), -1) && distance == 3596.0f, "float down");
+}
+
 static void test_registry_full(void)
 {
     static float values[SETTINGS_MAX + 1];
@@ -334,6 +363,7 @@ int main(void)
     test_quoted_arguments();
     test_registry();
     test_registry_full();
+    test_step();
     test_set_and_get();
     test_typing_and_history();
     test_cursor_editing();

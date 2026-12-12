@@ -89,6 +89,7 @@ static u32 s_gamecube_ports; /* bit n set: a controller is in port n + 1 */
 static int s_gamecube_port;  /* the port used most recently, 0-3 */
 static InputDevice s_wiimote_kind = INPUT_DEVICE_NONE; /* what's on Wii Remote channel 1 */
 static PointerState s_pointer;
+static bool s_overridden;    /* this frame's input came from input_override() */
 static int s_wiimote_frames; /* frames since Wii Remote 1 connected */
 
 /* Wii Remote reports counted over a one-second window. */
@@ -325,6 +326,7 @@ void input_update(void)
 
     s_actions_prev = s_actions_now;
     s_actions_now = 0;
+    s_overridden = false;
 
     /* ---- GameCube controllers, ports 1-4 ----
      * Every port works, so the player can use any socket (handy when one is
@@ -441,6 +443,7 @@ void input_override(f32 move_x, f32 move_y, f32 look_x, f32 look_y, u32 actions)
     s_look_x = look_x;
     s_look_y = look_y;
     s_actions_now = actions;
+    s_overridden = true; /* no pointer either: the script stands in for all of it */
 }
 
 bool input_held(InputAction action)
@@ -513,6 +516,8 @@ InputPointer input_pointer(void)
     /* Only show the cursor while a Wii Remote is the active device. Past the
      * screen edges it's shown at the edge. */
     InputPointer p = { 0 };
+    if (s_overridden)
+        return p;
     if (s_last_device != INPUT_DEVICE_WIIMOTE && s_last_device != INPUT_DEVICE_WIIMOTE_NUNCHUK)
         return p;
     f32 extra = canvas_extra_x();
@@ -568,4 +573,43 @@ const char *input_device_name(InputDevice device)
     case INPUT_DEVICE_CLASSIC: return "Classic Controller";
     default: return "None";
     }
+}
+
+const char *input_button_name(InputDevice device, InputAction action)
+{
+    /* clang-format off */
+    static const char *const k_gamecube[ACTION_COUNT] = {
+        [ACTION_ACTIVATE] = "A", [ACTION_BACK] = "B", [ACTION_MENU] = "Start",
+        [ACTION_JUMP] = "Y", [ACTION_TAB_PREV] = "L", [ACTION_TAB_NEXT] = "R",
+        [ACTION_UI_UP] = "Up", [ACTION_UI_DOWN] = "Down", [ACTION_UI_LEFT] = "Left",
+        [ACTION_UI_RIGHT] = "Right", [ACTION_ATTACK] = "R", [ACTION_SYSTEM_EXIT] = "Start+Z",
+        [ACTION_DEBUG_OVERLAY] = "Z+Down",
+    };
+    static const char *const k_wiimote[ACTION_COUNT] = {
+        [ACTION_ACTIVATE] = "A", [ACTION_BACK] = "B", [ACTION_MENU] = "+",
+        [ACTION_JUMP] = "", [ACTION_TAB_PREV] = "1", [ACTION_TAB_NEXT] = "2",
+        [ACTION_UI_UP] = "Up", [ACTION_UI_DOWN] = "Down", [ACTION_UI_LEFT] = "Left",
+        [ACTION_UI_RIGHT] = "Right", [ACTION_ATTACK] = "B", [ACTION_SYSTEM_EXIT] = "HOME",
+        [ACTION_DEBUG_OVERLAY] = "1+2",
+    };
+    static const char *const k_classic[ACTION_COUNT] = {
+        [ACTION_ACTIVATE] = "a", [ACTION_BACK] = "b", [ACTION_MENU] = "+",
+        [ACTION_JUMP] = "x", [ACTION_TAB_PREV] = "ZL", [ACTION_TAB_NEXT] = "ZR",
+        [ACTION_UI_UP] = "Up", [ACTION_UI_DOWN] = "Down", [ACTION_UI_LEFT] = "Left",
+        [ACTION_UI_RIGHT] = "Right", [ACTION_ATTACK] = "R", [ACTION_SYSTEM_EXIT] = "HOME",
+        [ACTION_DEBUG_OVERLAY] = "ZL+ZR",
+    };
+    /* clang-format on */
+    if (action < 0 || action >= ACTION_COUNT)
+        return "";
+    const char *name;
+    switch (device) {
+    case INPUT_DEVICE_WIIMOTE: name = k_wiimote[action]; break;
+    case INPUT_DEVICE_WIIMOTE_NUNCHUK:
+        name = action == ACTION_JUMP ? "C" : k_wiimote[action];
+        break;
+    case INPUT_DEVICE_CLASSIC: name = k_classic[action]; break;
+    default: name = k_gamecube[action]; break;
+    }
+    return name ? name : "";
 }

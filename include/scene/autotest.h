@@ -14,7 +14,9 @@
  *   stick <forward> <side> <frames>  hold the stick (-1 to 1) for frames
  *   stick <forward> <side>       leave the stick there while the next lines
  *                                run (stick 0 0 lets go)
- *   press activate|jump          press the button for one frame
+ *   press <action>               press an action's button for one frame:
+ *                                activate, jump, menu, back, up, down, left,
+ *                                right, tabprev, tabnext (input_action_name)
  *   expect standing              the player is on the ground
  *   expect airborne              the player is in the air (jumping, falling)
  *   expect cell <text>           the cell's name contains text
@@ -28,6 +30,10 @@
  *   expect changes <n>           the world state holds n changed objects
  *   expect font <size>           the game's font is loaded, lines size tall
  *   expect textwidth <n> <text>  text is n pixels wide in the game's font
+ *   expect menu <text>           what the menu has focused contains text
+ *                                ("Main menu: Options", "Options, Audio: Music")
+ *   expect menu closed           no menu is open
+ *   expect setting <key> <value> a setting's value, as "get" shows it
  *   shot <label>                 a screenshot (gfx/screenshot.h), labeled; waits
  *                                until it's saved
  *   log <text>                   a line in the log, to find a place in it

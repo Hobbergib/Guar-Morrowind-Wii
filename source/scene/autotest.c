@@ -8,6 +8,7 @@
 
 #include "core/console.h"
 #include "core/log.h"
+#include "core/settings.h"
 #include "core/storage.h"
 #include "gfx/font.h"
 #include "gfx/screenshot.h"
@@ -15,6 +16,7 @@
 #include "scene/autotest.h"
 #include "scene/cellview.h"
 #include "scene/player.h"
+#include "ui/menu.h"
 #include "world/worldstate.h"
 
 #define SCRIPT_NAME   "autotest.txt"
@@ -153,6 +155,25 @@ static void expect(char *what)
         snprintf(text, sizeof text, "\"%.60s\" %.0f wide in the game's font (%.1f)", rest,
                  (double)want, (double)have);
         result(font_ready() && have == want, text);
+    } else if (strcmp(what, "menu closed") == 0) {
+        snprintf(text, sizeof text, "no menu open (\"%.100s\")", menu_focus_text());
+        result(!menu_is_open(), text);
+    } else if (strncmp(what, "menu ", 5) == 0) {
+        const char *focus = menu_focus_text();
+        snprintf(text, sizeof text, "the menu at \"%.60s\" (at \"%.100s\")", what + 5, focus);
+        result(contains(focus, what + 5), text);
+    } else if (strncmp(what, "setting ", 8) == 0) {
+        char key[64], want[32], have[32] = "";
+        if (sscanf(what + 8, "%63s %31s", key, want) != 2) {
+            result(false, "expect setting <key> <value>");
+            return;
+        }
+        const Setting *setting = settings_find(key);
+        if (setting)
+            settings_format(setting, have, sizeof have);
+        snprintf(text, sizeof text, "%.60s is %.30s (%.30s)", key, want,
+                 setting ? have : "no such setting");
+        result(setting && strcmp(have, want) == 0, text);
     } else {
         snprintf(text, sizeof text, "a known expectation (\"%.60s\")", what);
         result(false, text);
@@ -192,12 +213,14 @@ static bool run_line(char *line)
         s_hold = n == 2 && (forward != 0.0f || side != 0.0f);
         s_stick_frames = n == 3 ? frames : 0;
         return s_stick_frames <= 0;
-    } else if (strcmp(line, "press activate") == 0) {
-        s_press = 1u << ACTION_ACTIVATE;
-        return false;
-    } else if (strcmp(line, "press jump") == 0) {
-        s_press = 1u << ACTION_JUMP;
-        return false;
+    } else if (strncmp(line, "press ", 6) == 0) {
+        for (int a = 0; a < ACTION_COUNT; a++) {
+            if (strcasecmp(line + 6, input_action_name((InputAction)a)) == 0) {
+                s_press = 1u << a;
+                return false;
+            }
+        }
+        log_warn("autotest", "line %d: no action \"%s\" (input_action_name)", s_line, line + 6);
     } else if (strncmp(line, "expect ", 7) == 0) {
         expect(line + 7);
     } else if (strncmp(line, "shot ", 5) == 0) {

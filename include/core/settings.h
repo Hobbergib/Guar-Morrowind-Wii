@@ -51,6 +51,15 @@ const Setting *settings_find(const char *key);
 bool settings_parse(const Setting *setting, const char *text);
 
 void settings_reset(const Setting *setting);
+
+/* Moves a setting one step up (direction 1) or down (-1), clamped to its
+ * range, for the settings menu: a bool toggles; numbers move by 1, 2 or 5
+ * times a power of ten, the largest no more than a twentieth of the range
+ * (whole numbers by at least 1). Returns whether the value changed. */
+bool settings_step(const Setting *setting, int direction);
+
+/* The step settings_step() uses (1 for a bool). */
+float settings_step_size(const Setting *setting);
 bool settings_is_default(const Setting *setting);
 
 /* The current value as text: "1.50", "12", "on". */

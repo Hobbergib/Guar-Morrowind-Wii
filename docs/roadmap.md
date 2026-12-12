@@ -210,7 +210,7 @@ The tech demo is when other people will want to try it, so installing has to be 
 
 - The converter writes a complete, ready-to-run layout straight to the chosen drive: the Homebrew Channel app folder (`apps/guar/` with `boot.dol`, `meta.xml`, icon) plus the data pack. *Done (`guarconv install`): the app, the pack, and the music with ffmpeg. Not yet tried on a real card.*
 - Running the converter with no arguments starts a short guided mode. Command-line flags stay for advanced users and scripts. *Done: it finds Morrowind or asks, lists the drives (warning about ones that aren't FAT32), and asks which.*
-- No "install Python first": ship the converter as one self-contained executable per OS for Windows, macOS, and Linux, built by CI. *Done in CI's release workflow (PyInstaller, one file; Linux, Windows, and Macs with Apple and Intel chips), with the guide in each zip; not yet run on GitHub. Where players download it is open (the repository is private).*
+- No "install Python first": ship the converter as one self-contained executable per OS for Windows, macOS, and Linux, built by CI. *Done in CI's release workflow (PyInstaller, one file; Linux, Windows, and Macs with Apple and Intel chips), with the guide in each zip; it runs on GitHub (each OS's program tried on a made-up game). Where players download it is open (the repository is private).*
 - Auto-detection of the game on each OS, verified on real installs rather than trusted from documentation.
 - **Clean up the repository's front page and guides** (the maintainer's request): the README and docs are written for development and read as scattered. Players get simple steps: a guide for each main Linux distribution first (Arch/CachyOS, Debian/Ubuntu, Fedora), then Windows and macOS, even where the maintainer can't test them. Developer notes move out of the player's way. *Started: the README is a short front page (what works, what doesn't, how to build), the developer notes moved unchanged to `docs/development.md`, and `docs/install.md` is the player's guide (with each OS's steps and each main distribution's ffmpeg command).*
 
@@ -227,7 +227,10 @@ The packaging details (PyInstaller or something else, code signing, whether the 
   - [ ] Text shadows and MyGUI's colour tags, with the interface that needs them; the game's font colours (Morrowind.ini's `FontColor_*`, already imported) into the pack.
   - [ ] A fallback for installs without the game's fonts: OpenMW's MysticCards (OFL 1.1; it replaced Pelagiad), baked offline into the binary. Every copy of the game has the fonts, so the debug font stands in for now.
 - [ ] Oversized Xbox-style layouts on the 640×480 canvas, focus grid, pointer support, button prompts per device.
-- [ ] **Settings menu**, generated from the registry, with tabs:
+  - [x] One focus model for every menu (`ui/focus.c`): the D-pad moves to the nearest item that way, the pointer focuses what it's over once it moves; a hint bar names each device's buttons in text.
+  - [x] A main menu (Start or +): Return, Options, Guar's other pages, Exit.
+  - [ ] Button icons per device instead of their names.
+- [x] **Settings menu**, generated from the registry, with tabs (Options; done in Dolphin, the Wii to confirm, and each tab fills as its systems arrive):
   - **Graphics:** view distance and fog, water quality (off / shallow wobble / full refraction), bloom, shadows, sharp or filtered video output.
   - **Gameplay / QoL:** OpenMW's optional game mechanics and interface settings (see "Behavior baseline"), added as the systems they affect exist, plus subtitles, text size, and autosave options.
   - **Content (read-only):** the load order and patches this pack was built with. Changing them happens in the converter, not in the game.

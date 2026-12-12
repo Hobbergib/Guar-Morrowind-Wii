@@ -125,6 +125,44 @@ void settings_reset(const Setting *setting)
     store(setting, setting->default_value);
 }
 
+float settings_step_size(const Setting *setting)
+{
+    if (setting->type == SETTING_BOOL)
+        return 1.0f;
+    float most = (setting->max - setting->min) / 20.0f;
+    float step = 1.0f;
+    if (most >= 1.0f) {
+        while (step * 10.0f <= most)
+            step *= 10.0f;
+    } else {
+        while (step > most && step > 1e-6f)
+            step /= 10.0f;
+    }
+    if (step * 5.0f <= most)
+        step *= 5.0f;
+    else if (step * 2.0f <= most)
+        step *= 2.0f;
+    if (setting->type == SETTING_INT && step < 1.0f)
+        step = 1.0f;
+    return step;
+}
+
+bool settings_step(const Setting *setting, int direction)
+{
+    float before = current(setting);
+    if (setting->type == SETTING_BOOL) {
+        store(setting, before != 0.0f ? 0.0f : 1.0f);
+        return true;
+    }
+    float value = before + (float)direction * settings_step_size(setting);
+    if (value < setting->min)
+        value = setting->min;
+    if (value > setting->max)
+        value = setting->max;
+    store(setting, value);
+    return current(setting) != before;
+}
+
 bool settings_is_default(const Setting *setting)
 {
     return current(setting) == setting->default_value;

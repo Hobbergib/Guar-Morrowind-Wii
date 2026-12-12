@@ -89,7 +89,8 @@ Hot data (display lists, collision, the actors being processed) goes in MEM1. Bu
 - `scene/`: converted models (`model.c`: checking `.gmd` files and drawing their display lists), the shared asset cache that loads models and textures (`assets.c`), cells and land (`cell.c`, `terrain.c`), the cell and model viewer pages (`cellview.c`, `modelviewer.c`), and wireframe lines (`wireframe.c`); later skinning
 - `world/`: the cell slots and the loader that streams cells into them (`cellslots.c`)
 - `audio/`: music (IMA ADPCM through ASND)
-- Planned: `ui/` (layouts, focus, fonts, prompts), `script/` (MWScript interpreter), `game/` (stats, dialogue, combat)
+- `ui/`: the menus (`menu.c`: the main menu, the hint bar, held directions repeating; `optionsmenu.c`: settings on tabs), the focus model (`focus.c`) and the menus' text and colours (`uitext.c`).
+- Planned: `script/` (MWScript interpreter), `game/` (stats, dialogue, combat)
 
 ## UI
 

@@ -1,0 +1,105 @@
+# The menus: Start or + opens the main menu (the game waits), Options lists
+# the settings on tabs, and the main menu goes to the other pages. Every
+# setting changed here is put back to its default before Options closes
+# (settings.cfg is saved then, and the next scripts read it).
+
+run coc "Test Room"
+wait loaded
+expect menu closed
+
+log the main menu, and the game waits while it's open
+press menu
+wait 1
+expect menu Main menu: Return
+stick 1 0 30
+expect near 0 0 0 3
+press down
+wait 1
+expect menu Main menu: Options
+press up
+wait 1
+press up
+wait 1
+expect menu Main menu: Exit
+press down
+wait 1
+expect menu Main menu: Return
+
+log Options: Graphics
+press down
+wait 1
+press activate
+wait 1
+expect menu Options, Graphics: View distance
+press right
+wait 1
+expect setting view.distance 6644.00
+press left
+wait 1
+press left
+wait 1
+expect setting view.distance 5644.00
+press jump
+wait 1
+expect setting view.distance 6144.00
+
+log Options: Audio, two tabs on
+press tabnext
+wait 1
+press tabnext
+wait 1
+expect menu Options, Audio: Music
+press activate
+wait 1
+expect setting music.enabled off
+press activate
+wait 1
+expect setting music.enabled on
+press down
+wait 1
+expect menu Options, Audio: Music volume
+press left
+wait 1
+expect setting music.volume 55
+press jump
+wait 1
+expect setting music.volume 60
+press tabprev
+wait 1
+expect menu Options, Gameplay: Always run
+press tabprev
+wait 1
+press tabprev
+wait 1
+expect menu Options, Content: built
+
+log back out
+press back
+wait 1
+expect menu Main menu: Options
+press back
+wait 1
+expect menu closed
+
+log the other pages
+press menu
+wait 1
+press down
+wait 1
+press down
+wait 1
+expect menu Main menu: Model viewer
+press activate
+wait 2
+expect menu closed
+press menu
+wait 1
+press down
+wait 1
+press down
+wait 1
+expect menu Main menu: Cell view
+press activate
+wait 2
+expect cell Test Room
+exit

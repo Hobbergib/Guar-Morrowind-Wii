@@ -1,6 +1,6 @@
 # Playing Guar on your Wii
 
-Guar runs Morrowind on a Wii, using your own copy of the game. It's an early test version: you can walk around the world, go through doors, and listen to the music, but there are no people, quests or menus yet.
+Guar runs Morrowind on a Wii, using your own copy of the game. It's an early test version: you can walk around the world, go through doors, and listen to the music, but there are no people, quests, inventory or saving yet.
 
 ## What you need
 
