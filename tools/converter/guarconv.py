@@ -58,6 +58,7 @@ from esm import (  # noqa: E402
     write_content_file,
     write_record,
 )
+from firstperson import eye_line, first_person_eye  # noqa: E402
 from install import InstallError, data_files, find_installs, parse_openmw_cfg  # noqa: E402, F401
 from loadorder import LoadOrderError, flatten, merge  # noqa: E402
 from mesh import (  # noqa: E402
@@ -1295,7 +1296,9 @@ def cmd_pack_build(args: argparse.Namespace) -> int:
             player_box = actor_box(read_nif(vfs.read(PLAYER_MODEL), PLAYER_MODEL))
         except (OSError, KeyError, NifError):
             pass
-        writer.add(ACTORS_NAME, actors_list(player_box, movement_gmsts(world)))
+        # Where the first-person camera is: the first-person skeleton's head.
+        eye = first_person_eye(vfs, world)
+        writer.add(ACTORS_NAME, actors_list(player_box, movement_gmsts(world), eye_line(eye)))
         for t in terrain_files:
             writer.add(t.pack_name, t.data)
         terrain_seconds = time.time() - terrain_start
@@ -1392,6 +1395,20 @@ def cmd_pack_build(args: argparse.Namespace) -> int:
         )
     else:
         print(f"  player: no box in {PLAYER_MODEL}; the Wii uses its own")
+    if eye is not None:
+        where = f"at the start of idle in {eye.animation}" if eye.animation else "unposed"
+        print(
+            f"  player: eye {eye.head[2]:.1f} above the feet, {eye.head[1]:.1f} forward "
+            f"({eye.node} of {eye.skeleton} {where}; {eye.body.race or 'no player record'}, "
+            f"height {eye.body.height:.2f}); neck {eye.head[2] - eye.neck[2]:.1f} below it"
+        )
+        if eye.idle_range is not None:
+            print(
+                f"  player: idle moves the eye between {eye.idle_range[0]:.1f} and "
+                f"{eye.idle_range[1]:.1f} (the Wii keeps the start)"
+            )
+    else:
+        print("  player: no first-person skeleton with a head; the Wii's eye is 110 up")
     if missing:
         print(f"  textures named by models but missing from the game: {len(missing)}")
     for source in sorted(not_dds.values())[:10]:

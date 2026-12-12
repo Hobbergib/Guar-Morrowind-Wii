@@ -10,7 +10,8 @@
  * up) until the player has a character (Phase 10). As in OpenMW, running
  * or walking is a switch (input.always_run, on: no Run button is mapped
  * yet) and the stick's push scales the speed. The box is the one the pack
- * names (pack/actors.txt, from base_anim.nif, as OpenMW's).
+ * names (pack/actors.txt, from base_anim.nif, as OpenMW's), and so is the
+ * first-person eye (scene/eyepoint.h: the first-person skeleton's head).
  *
  * Memory: the triangles near the player, 2,048 at most (72 KB, .bss),
  * gathered again each frame.
@@ -56,6 +57,10 @@ bool player_on_ground(void);
 
 /* The player's box: its center (world units) and half sizes. */
 void player_box(guVector *center, guVector *half);
+
+/* From the feet to the first-person eye, facing yaw and looking pitch
+ * (scene/eyepoint.h); 110 straight up if the pack doesn't say. */
+void player_eye_offset(f32 yaw, f32 pitch, guVector *offset);
 
 /* How fast the stick moved the player last frame, in units a second (for
  * head bobbing). */
