@@ -41,6 +41,7 @@ import alphareport  # noqa: E402
 import budget  # noqa: E402
 import cells  # noqa: E402
 import drivesetup  # noqa: E402
+import font  # noqa: E402
 import ini  # noqa: E402
 import music  # noqa: E402
 import terrain  # noqa: E402
@@ -1351,6 +1352,10 @@ def build_pack(resolved: Resolved, out: Path, models: list[str] | None, max_size
     for c in cell_files:
         writer.add(c.pack_name, c.data)
     writer.add(cells.CELLS_LIST_NAME, cells.cells_list(cell_files))
+    # The game's bitmap fonts, for the Wii's text.
+    fonts, font_notes = font.game_fonts(vfs, fallback)
+    for pack_name, gfn, _info in fonts:
+        writer.add(pack_name, gfn)
     placed = sum(len(p) for c in cell_files for p in c.models.values())
     lights = sum(len(c.lights) for c in cell_files)
     cells_seconds = time.time() - cells_start
@@ -1368,6 +1373,7 @@ def build_pack(resolved: Resolved, out: Path, models: list[str] | None, max_size
         f"textures: {len(textures)}",
         f"cells: {len(cell_files)}",
         f"terrain: {len(terrain_files)}",
+        *(f"font: {n} from {i['name']}.fnt" for n, _g, i in fonts),
         "",
     ]
     writer.add(INFO_NAME, "\n".join(info).encode("utf-8"))
@@ -1424,6 +1430,14 @@ def build_pack(resolved: Resolved, out: Path, models: list[str] | None, max_size
             )
     else:
         print("  player: no first-person skeleton with a head; the Wii's eye is 110 up")
+    for pack_name, gfn, i in fonts:
+        print(
+            f"  font: {pack_name} from {i['name']}.fnt, size {i['size']:g}: {i['glyphs']} "
+            f"glyphs from a {i['source'][0]} x {i['source'][1]} texture into "
+            f"{i['atlas'][0]} x {i['atlas'][1]} IA4, {human_size(len(gfn))}"
+        )
+    for note in font_notes:
+        print(f"  font: {note}; the Wii uses its debug font there")
     if missing:
         print(f"  textures named by models but missing from the game: {len(missing)}")
     for source in sorted(not_dds.values())[:10]:

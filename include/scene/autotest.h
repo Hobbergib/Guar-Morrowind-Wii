@@ -26,6 +26,8 @@
  *   expect eye <x> <y> <z> <within>  the eye is that far from the feet
  *                                (east, north, up)
  *   expect changes <n>           the world state holds n changed objects
+ *   expect font <size>           the game's font is loaded, lines size tall
+ *   expect textwidth <n> <text>  text is n pixels wide in the game's font
  *   shot <label>                 a screenshot (gfx/screenshot.h), labeled; waits
  *                                until it's saved
  *   log <text>                   a line in the log, to find a place in it

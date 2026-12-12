@@ -1,0 +1,23 @@
+# The game's font (tests/game/make_world.py's made-up one: font8x8 glyphs
+# twice the size, cut to the columns they use, a texel of kerning each
+# side, lines 20 tall): converted from Fonts/test_font.fnt and .tex, which
+# Morrowind.ini names, and measured as MyGUI measures text for OpenMW.
+
+expect font 20
+# "i" is 4 columns: 8 wide, plus 1 and 1
+expect textwidth 10 i
+expect textwidth 90 Locked
+expect textwidth 156 Locked Door
+# a space is only an advance (6)
+expect textwidth 96 Way Out
+
+log the game's font on screen: a door's name and a message
+run coc "Test Room"
+wait loaded
+view 90 0
+wait 2
+expect facing Locked Door
+press activate
+wait 2
+expect message Locked
+exit

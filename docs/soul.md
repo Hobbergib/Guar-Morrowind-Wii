@@ -50,7 +50,7 @@ Reads BSA/ESM/ESP/NIF/DDS/MP3 and emits Wii-native formats:
 - Audio (music and voice MP3s) → **DSP ADPCM**, decoded free by the audio DSP. Don't decode MP3 on the CPU.
 - MWScript → compiled offline to bytecode; the Wii runs an interpreter.
 - Books and scrolls → the HTML-like markup simplified offline so the Wii only handles line breaks, fonts, and images.
-- Fonts → rendered with FreeType at the exact pixel sizes used, baked into IA4/IA8 atlases with a glyph metrics table. OpenMW ships an openly licensed Morrowind-style font, Pelagiad, as an alternative to the original font files.
+- Fonts → the game's own bitmap fonts, as OpenMW uses them, converted into IA4 atlases with a glyph metrics table. OpenMW's openly licensed Morrowind-style font, MysticCards (it replaced Pelagiad), is the fallback for installs without them.
 - UI layouts → authored as text on PC, baked to compact binaries.
 
 What exists so far:
