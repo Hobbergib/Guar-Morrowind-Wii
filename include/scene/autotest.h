@@ -14,6 +14,8 @@
  *   stick <forward> <side> <frames>  hold the stick (-1 to 1) for frames
  *   stick <forward> <side>       leave the stick there while the next lines
  *                                run (stick 0 0 lets go)
+ *   device <name>                show prompts for gamecube, wiimote, nunchuk or
+ *                                classic (none: the one last used)
  *   press <action>               press an action's button for one frame:
  *                                activate, jump, menu, back, up, down, left,
  *                                right, tabprev, tabnext (input_action_name)

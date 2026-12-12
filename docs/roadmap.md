@@ -229,7 +229,7 @@ The packaging details (PyInstaller or something else, code signing, whether the 
 - [ ] Oversized Xbox-style layouts on the 640×480 canvas, focus grid, pointer support, button prompts per device.
   - [x] One focus model for every menu (`ui/focus.c`): the D-pad moves to the nearest item that way, the pointer focuses what it's over once it moves; a hint bar names each device's buttons in text.
   - [x] A main menu (Start or +): Return, Options, Guar's other pages, Exit.
-  - [ ] Button icons per device instead of their names.
+  - [x] Button icons per device instead of their names (`ui/buttonicon.c`: each button's shape and color with its label, drawn from one circle texture and rectangles).
 - [x] **Settings menu**, generated from the registry, with tabs (Options; done in Dolphin, the Wii to confirm, and each tab fills as its systems arrive):
   - **Graphics:** view distance and fog, water quality (off / shallow wobble / full refraction), bloom, shadows, sharp or filtered video output.
   - **Gameplay / QoL:** OpenMW's optional game mechanics and interface settings (see "Behavior baseline"), added as the systems they affect exist, plus subtitles, text size, and autosave options.

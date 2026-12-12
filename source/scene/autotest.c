@@ -213,6 +213,15 @@ static bool run_line(char *line)
         s_hold = n == 2 && (forward != 0.0f || side != 0.0f);
         s_stick_frames = n == 3 ? frames : 0;
         return s_stick_frames <= 0;
+    } else if (strncmp(line, "device ", 7) == 0) {
+        static const char *const k_devices[] = { "none", "gamecube", "wiimote", "nunchuk",
+                                                 "classic" };
+        for (int d = 0; d < (int)(sizeof k_devices / sizeof k_devices[0]); d++)
+            if (strcasecmp(line + 7, k_devices[d]) == 0) {
+                input_override_device((InputDevice)d);
+                return true;
+            }
+        log_warn("autotest", "line %d: no device \"%s\"", s_line, line + 7);
     } else if (strncmp(line, "press ", 6) == 0) {
         for (int a = 0; a < ACTION_COUNT; a++) {
             if (strcasecmp(line + 6, input_action_name((InputAction)a)) == 0) {

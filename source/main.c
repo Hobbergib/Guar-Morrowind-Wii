@@ -61,6 +61,7 @@
 #include "scene/modelviewer.h"
 #include "scene/perfprobe.h"
 #include "scene/wireframe.h"
+#include "ui/buttonicon.h"
 #include "ui/menu.h"
 #include "world/worldsave.h"
 
@@ -340,6 +341,7 @@ int main(int argc, char **argv)
 
     video_init();
     debugtext_init();
+    buttonicon_init();
     console_reset();
     console_print("Guar debug console. Type help for commands; Esc or ` closes it.");
 
