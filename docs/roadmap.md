@@ -208,9 +208,9 @@ The tech demo is when other people will want to try it, so installing has to be 
 
 **To get there:**
 
-- The converter writes a complete, ready-to-run layout straight to the chosen drive: the Homebrew Channel app folder (`apps/guar/` with `boot.dol`, `meta.xml`, icon) plus the data pack.
-- Running the converter with no arguments starts a short guided mode. Command-line flags stay for advanced users and scripts.
-- No "install Python first": ship the converter as one self-contained executable per OS for Windows, macOS, and Linux, built by CI.
+- The converter writes a complete, ready-to-run layout straight to the chosen drive: the Homebrew Channel app folder (`apps/guar/` with `boot.dol`, `meta.xml`, icon) plus the data pack. *Done (`guarconv install`): the app, the pack, and the music with ffmpeg. Not yet tried on a real card.*
+- Running the converter with no arguments starts a short guided mode. Command-line flags stay for advanced users and scripts. *Done: it finds Morrowind or asks, lists the drives (warning about ones that aren't FAT32), and asks which.*
+- No "install Python first": ship the converter as one self-contained executable per OS for Windows, macOS, and Linux, built by CI. *Done in CI's release workflow (PyInstaller, one file; Linux, Windows, and Macs with Apple and Intel chips), with the guide in each zip; not yet run on GitHub. Where players download it is open (the repository is private).*
 - Auto-detection of the game on each OS, verified on real installs rather than trusted from documentation.
 - **Clean up the repository's front page and guides** (the maintainer's request): the README and docs are written for development and read as scattered. Players get simple steps: a guide for each main Linux distribution first (Arch/CachyOS, Debian/Ubuntu, Fedora), then Windows and macOS, even where the maintainer can't test them. Developer notes move out of the player's way.
 

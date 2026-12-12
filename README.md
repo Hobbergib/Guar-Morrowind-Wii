@@ -2,7 +2,9 @@
 
 An in-development engine for playing *The Elder Scrolls III: Morrowind* on the Nintendo Wii, using your own copy of the game data.
 
-**Status: pre-alpha.** The current build is a video and input test. It renders a 2D scene with GX and responds to GameCube controllers, Wii Remotes (pointer and swings), Nunchuks, and Classic Controllers.
+**Status: pre-alpha.** You can walk around the island, starting in Seyda Neen's Census and Excise Office, go through doors, and hear the music, with movement, jumping and doors as OpenMW has them. There are no people, creatures, quests or menus yet.
+
+**To play it:** [docs/install.md](docs/install.md) is the player's guide: download the release for your computer, run guar-setup, and it puts Guar and your converted game on an SD card or USB drive. The rest of this page is for working on Guar.
 
 Goals:
 
