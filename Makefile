@@ -1,7 +1,7 @@
 #---------------------------------------------------------------------------------
 # guar - Wii engine build (devkitPPC + libogc)
 #
-#   make doctor     check that everything needed is installed (see README.md)
+#   make doctor     check that everything needed is installed (see docs/development.md)
 #   make test       run the converter and host-side tests
 #   make format     format C (clang-format) and Python (ruff) code
 #   make            build guar.dol
@@ -40,10 +40,10 @@ endif
 ifndef SKIP_WII_BUILD
 
 ifeq ($(strip $(DEVKITPRO)),)
-$(error DEVKITPRO is not set. Install devkitPro (see "Setup" in README.md), then log out and back in, or run: source /etc/profile.d/devkit-env.sh)
+$(error DEVKITPRO is not set. Install devkitPro (see "Setup" in docs/development.md), then log out and back in, or run: source /etc/profile.d/devkit-env.sh)
 endif
 ifeq ($(strip $(DEVKITPPC)),)
-$(error DEVKITPPC is not set. Install devkitPro (see "Setup" in README.md), then log out and back in, or run: source /etc/profile.d/devkit-env.sh)
+$(error DEVKITPPC is not set. Install devkitPro (see "Setup" in docs/development.md), then log out and back in, or run: source /etc/profile.d/devkit-env.sh)
 endif
 
 include $(DEVKITPPC)/wii_rules
@@ -248,7 +248,7 @@ sddata:
 		exit 1; \
 	fi
 	@if [ ! -f "$(DATA)/guar.pak" ] && [ ! -f "$(DATA)/models.txt" ]; then \
-		echo "Nothing converted in $(DATA) yet. See \"Model viewer\" in README.md."; \
+		echo "Nothing converted in $(DATA) yet. See \"Model viewer\" in docs/development.md."; \
 		exit 1; \
 	fi
 	@mkdir -p "$(SD)/guar/data"

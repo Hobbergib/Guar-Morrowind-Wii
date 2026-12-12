@@ -13,7 +13,7 @@ if [ -n "$DEVKITPRO" ] && [ -d "$DEVKITPRO" ]; then
     ok "DEVKITPRO=$DEVKITPRO"
 else
     bad "DEVKITPRO is not set or doesn't exist" \
-        "install devkitPro's wii-dev (README.md, Setup), then log out and back in, or: source /etc/profile.d/devkit-env.sh"
+        "install devkitPro's wii-dev (docs/development.md, Setup), then log out and back in, or: source /etc/profile.d/devkit-env.sh"
 fi
 if [ -n "$DEVKITPPC" ] && [ -x "$DEVKITPPC/bin/powerpc-eabi-gcc" ]; then
     ok "devkitPPC compiler: $("$DEVKITPPC/bin/powerpc-eabi-gcc" --version | head -n 1)"

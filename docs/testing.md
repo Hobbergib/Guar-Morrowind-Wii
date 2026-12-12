@@ -1,6 +1,6 @@
 # Testing a new build
 
-Use this every time there's a new build to try. The first-time setup (installing tools and cloning) is under **Setup** in the [README](../README.md).
+Use this every time there's a new build to try. The first-time setup (installing tools and cloning) is under **Setup** in [development.md](development.md).
 
 ## Checklist
 
@@ -38,7 +38,7 @@ Use this every time there's a new build to try. The first-time setup (installing
 
 6. **Always check these too:**
    - [ ] It boots straight to the test scene (or the model viewer, if `guar/data/models.txt` exists), with no error from Dolphin. Start or + switches between them.
-   - [ ] The status text lists your controllers as connected. `GameCube ports: -` means no GameCube controller is seen; in Dolphin that usually means it thinks the controller is unplugged (see Troubleshooting in the README).
+   - [ ] The status text lists your controllers as connected. `GameCube ports: -` means no GameCube controller is seen; in Dolphin that usually means it thinks the controller is unplugged (see Troubleshooting in [development.md](development.md)).
    - [ ] Pressing buttons shows them after `Held:`, and the tile for that controller lights up.
    - [ ] Sticks change the `Move` and `Look` numbers; the pointer changes `Pointer`.
    - [ ] The frame-time bar (bottom left) stays left of the white tick, and `missed` stays 0.
@@ -48,7 +48,7 @@ Use this every time there's a new build to try. The first-time setup (installing
 
    Dolphin only reads input while its game window has focus, so click it first.
 
-7. **Optional: test on your Wii.** Mount the SD card (open it in the file manager), then run `make sd`. It prints the build version; check the same version is at the bottom of the screen on the Wii, so you know you're testing the new build. Eject the card before taking it out. Or open the Homebrew Channel and use `make run` with `WIILOAD` set (see the README).
+7. **Optional: test on your Wii.** Mount the SD card (open it in the file manager), then run `make sd`. It prints the build version; check the same version is at the bottom of the screen on the Wii, so you know you're testing the new build. Eject the card before taking it out. Or open the Homebrew Channel and use `make run` with `WIILOAD` set (see "Sending builds over Wi-Fi" below).
 
    After testing, put the card back in your PC and run `make sdlog` to see the log.
 
