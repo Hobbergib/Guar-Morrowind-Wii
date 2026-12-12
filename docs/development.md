@@ -15,7 +15,7 @@ source/            engine code (Wii), C
   audio/           music
 include/           engine headers, mirroring source/
 data/              small files embedded into the binary
-hbc/               Homebrew Channel metadata (meta.xml; a local icon.png is packaged if present)
+hbc/               Homebrew Channel metadata: meta.xml, and icon.png (128×48) once it's added
 tools/converter/   the converter (Python, standard library only)
 tools/autotest.py  scripted runs of the game in Dolphin
 tests/host/        PC-side unit tests for engine code (C)
@@ -167,7 +167,7 @@ Your Wii needs the **Homebrew Channel**. If it doesn't have it yet, follow <http
 
 After a run, `make sdlog` shows the log from the card (`guar/logs/guar.log`).
 
-**App icon:** the Homebrew Channel shows `hbc/icon.png` if you save a 128×48 PNG there; `make sd` says whether it found one. It's not in the repository (git ignores it), so a placeholder made from the game's art stays on your PC. An original icon comes before any public release.
+**App icon:** the Homebrew Channel shows `hbc/icon.png`, a 128×48 PNG; `make sd` says whether it found one. It goes in the repository, so every build and release carries it (it's made from a screenshot of the game: the maintainer's call, see `docs/status.md`).
 
 **Over Wi-Fi** (faster for testing changes):
 
