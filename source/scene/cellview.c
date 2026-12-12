@@ -9,6 +9,7 @@
 #include "core/log.h"
 #include "core/pack.h"
 #include "core/settings.h"
+#include "gfx/debugoverlay.h"
 #include "gfx/debugtext.h"
 #include "gfx/draw2d.h"
 #include "gfx/video.h"
@@ -1233,6 +1234,8 @@ void cellview_draw_2d(f32 x, f32 y)
         return;
     }
     draw_facing();
+    if (!debugoverlay_visible())
+        return; /* a clean view: only what belongs to playing */
     if (s_mode == MODE_EXTERIOR)
         debugtext_printf(x, y, 2, k_text, "%s, facing %s", s_label, compass());
     else
