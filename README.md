@@ -37,4 +37,4 @@ python3 tools/converter/guarconv.py install   # Guar and your converted game ont
 
 ## License
 
-GPL-3.0-only, like OpenMW. Guar contains no game assets and isn't affiliated with Bethesda Softworks; you need your own copy of Morrowind.
+GPL-3.0-only, like OpenMW, apart from the Homebrew Channel icon (`hbc/icon.png`), which shows the game. Guar contains none of the game's files and isn't affiliated with Bethesda Softworks; you need your own copy of Morrowind.
