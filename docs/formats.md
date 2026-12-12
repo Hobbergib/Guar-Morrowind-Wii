@@ -253,6 +253,44 @@ Written by `guarconv pack build` (`tools/converter/font.py`); read by `gfx/fontl
 
 **Texels:** the glyphs' rectangles only, packed in rows a texel apart, as GX's IA4 (alpha in the top four bits, intensity in the bottom four), in 8 × 4 tiles of 32 bytes, left to right, then down. The texels start 32-byte aligned when the file is loaded so.
 
+## Script compiler input
+
+Written by `tools/converter/scripts.py`; read by `tools/scriptc` (OpenMW's script compiler, on the PC). What OpenMW's `MWScript::CompilerContext` asks the game, as text in Windows-1252 with tab-separated fields (record IDs can have spaces):
+
+```
+GUARSCRIPTS 1
+global	<name>	<s|l|f>        a global variable (GLOB) and its type (FNAM)
+object	<id>	<script>       a record scripts can name (isId's types), its script (SCRI), or "-"
+script	<id>	<bytes>        a script (SCHD's name); its text (SCTX) is the next <bytes> bytes
+```
+
+`scriptc` answers, a tab-separated line a script: `ok <script> <instructions> <shorts> <longs> <floats> <warnings>` or `failed <script> <errors>`, each after the compiler's own messages about it (`Error: <script> line L, column C (text): message`), then `total <scripts> <compiled> <failed> <warnings>`.
+
+## `.gsc`: compiled script
+
+Written by `tools/scriptc` (OpenMW's compiler; `pack build` puts each as `scripts/<id>.gsc`, the ID lowercased); read by `script/scriptstore.c` and run by `script/scriptvm.c` (a port of OpenMW's interpreter). One script's `Interpreter::Program` and its local variables. Scripts that fail to compile aren't in the pack, as OpenMW ignores them. Big-endian.
+
+| Offset | Size | Field |
+|---|---|---|
+| 0 | 4 | Magic `GSCR` |
+| 4 | 2 | Version: 1 |
+| 6 | 2 | Reserved, zero |
+| 8 | 4 | Instructions |
+| 12 | 4 | Integer literals |
+| 16 | 4 | Float literals |
+| 20 | 4 | String literals |
+| 24 | 4 | Size of the string literals' text, bytes |
+| 28 | 2 | Local shorts |
+| 30 | 2 | Local longs |
+| 32 | 2 | Local floats |
+| 34 | 14 | Reserved, zero |
+
+Then, each 4 bytes: the instructions (OpenMW's 32-bit codes: segment, opcode and argument), the integer literals (s32), the float literals (f32), the offset of each string literal into the text; then the text (each literal ending in NUL); then the local variables' names, each ending in NUL: the shorts', then the longs', then the floats', in the order the script declares them.
+
+## `pack/globals.txt`: global variables
+
+Written by `tools/converter/scripts.py`; read by `world/globals.c`. A line a global (GLOB record), tab-separated: its name, its type (`s`, `l` or `f`) and its starting value. OpenMW reads FLTV as a float; for a short or long, the converter converts it as OpenMW's `floatCast` does (through a 32-bit integer, its lowest value if out of range; a short then keeps the low 16 bits: 40000 starts as -25536).
+
 ## `.pak`: pack
 
 Written by `guarconv pack build` (`tools/converter/pack.py`); read by `core/pack.c`. Every converted file in one file, so the Wii doesn't search FAT folders or make many small reads. The engine reads the header and index once, then finds any file with a binary search and reads it with one seek.
@@ -285,6 +323,7 @@ Written by `guarconv pack build` (`tools/converter/pack.py`); read by `core/pack
 - `pack/actors.txt`: what the player is made of, a line each (read by `scene/player.c`): `player <x> <y> <z>`, the collision box's half extents (`base_anim.nif`'s "Bounding Box"); `eye <neck x y z> <eye x y z>`, the first-person eye and the neck joint it turns about, from the feet (x right, y forward, z up), scaled by the race's height (`tools/converter/firstperson.py`); `gmst <name> <value>`, a game setting movement uses. A line the Wii doesn't know is skipped.
 - `terrain/<x>,<y>.gtr`: each exterior cell's land (see `.gtr` above).
 - `fonts/default.gfn`, `fonts/scroll.gfn`: the game's fonts (see `.gfn` above), when the data has them.
+- `scripts/<id>.gsc`: each compiled script (see `.gsc` above); `pack/globals.txt`: the global variables.
 
 The converter writes `<name>.tmp` and renames it only when the pack is complete, so a failed build leaves no half-written pack.
 

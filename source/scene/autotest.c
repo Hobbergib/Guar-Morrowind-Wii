@@ -17,6 +17,7 @@
 #include "scene/cellview.h"
 #include "scene/player.h"
 #include "ui/menu.h"
+#include "world/globals.h"
 #include "world/worldstate.h"
 
 #define SCRIPT_NAME   "autotest.txt"
@@ -155,6 +156,18 @@ static void expect(char *what)
         snprintf(text, sizeof text, "\"%.60s\" %.0f wide in the game's font (%.1f)", rest,
                  (double)want, (double)have);
         result(font_ready() && have == want, text);
+    } else if (strncmp(what, "global ", 7) == 0) {
+        char name[64];
+        float want;
+        if (sscanf(what + 7, "%63s %f", name, &want) != 2) {
+            result(false, "expect global <name> <value>");
+            return;
+        }
+        char type = globals_type(name);
+        float have = type == 'f' ? globals_get_float(name) : (float)globals_get_int(name);
+        snprintf(text, sizeof text, "global %.60s is %g (%s %g)", name, (double)want,
+                 type == ' ' ? "no such global," : "it's", (double)have);
+        result(type != ' ' && fabsf(have - want) <= 1e-4f * fmaxf(1.0f, fabsf(want)), text);
     } else if (strcmp(what, "menu closed") == 0) {
         snprintf(text, sizeof text, "no menu open (\"%.100s\")", menu_focus_text());
         result(!menu_is_open(), text);

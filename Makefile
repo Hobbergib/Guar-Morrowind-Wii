@@ -30,7 +30,7 @@ DATA ?= converted/data
 # These goals work without devkitPro. When only they are requested, the Wii
 # build setup below is skipped entirely. They are defined at the bottom of
 # the file so none of them becomes the default goal.
-NO_TOOLCHAIN_GOALS := doctor test format format-check sdlog sddata wiicheck
+NO_TOOLCHAIN_GOALS := doctor scriptc test format format-check sdlog sddata wiicheck
 ifneq ($(MAKECMDGOALS),)
 ifeq ($(filter-out $(NO_TOOLCHAIN_GOALS),$(MAKECMDGOALS)),)
 SKIP_WII_BUILD := 1
@@ -55,7 +55,7 @@ include $(DEVKITPPC)/wii_rules
 #---------------------------------------------------------------------------------
 TARGET    := guar
 BUILD     := build
-SOURCES   := source source/audio source/core source/gfx source/input source/physics source/scene source/world source/ui
+SOURCES   := source source/audio source/core source/gfx source/input source/physics source/scene source/world source/ui source/script
 DATA      := data
 INCLUDES  := include
 
@@ -219,7 +219,7 @@ $(TOOLS)/.installed: tools/requirements-dev.txt
 # tests/game/shots/ with Dolphin drawing (Vulkan), and saves their
 # screenshots in build/autotest/shots/ as PNGs.
 AUTOTEST := build/autotest
-autotest-world: $(BUILD)
+autotest-world: $(BUILD) scriptc
 	@rm -rf "$(AUTOTEST)/Data Files"
 	python3 tests/game/make_world.py "$(AUTOTEST)/Data Files"
 	@python3 tools/converter/guarconv.py pack build --data "$(AUTOTEST)/Data Files" \
@@ -234,11 +234,15 @@ autotest-shots: autotest-world
 	python3 tools/autotest.py --pack $(AUTOTEST)/guar.pak --user $(AUTOTEST)/dolphin \
 		--dol $(OUTPUT).dol --shots $(AUTOTEST)/shots tests/game/shots/*.txt
 
-.PHONY: doctor test format format-check sdlog wiicheck autotest autotest-world autotest-shots
+.PHONY: doctor scriptc test format format-check sdlog wiicheck autotest autotest-world autotest-shots
 doctor:
 	@sh tools/doctor.sh
 
-test:
+# The converter's script compiler (OpenMW's, tools/scriptc), for the PC.
+scriptc:
+	@$(MAKE) --no-print-directory -C tools/scriptc
+
+test: scriptc
 	python3 -m unittest discover -s tools/converter/tests
 	$(MAKE) --no-print-directory -C tests/host
 

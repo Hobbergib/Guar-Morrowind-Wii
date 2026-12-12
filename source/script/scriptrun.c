@@ -1,0 +1,288 @@
+#include <stdint.h>
+#include <stdio.h>
+#include <string.h>
+
+#include "core/console.h"
+#include "core/log.h"
+#include "input/input.h"
+#include "scene/cellview.h"
+#include "script/scriptrun.h"
+#include "script/scriptstore.h"
+#include "world/globals.h"
+
+/* Morrowind.esm's fMessageTimePerChar (the GMST OpenMW times message boxes
+ * by); from the pack once its GMSTs are. */
+#define MESSAGE_TIME_PER_CHAR 0.1f
+
+typedef struct Locals {
+    int count[3];
+    int16_t shorts[SCRIPTRUN_LOCALS]; /* OpenMW's Locals keep shorts as 16 bits */
+    int32_t longs[SCRIPTRUN_LOCALS];
+    float floats[SCRIPTRUN_LOCALS];
+} Locals;
+
+static Locals s_locals;
+
+static bool in_range(const Locals *l, int type, int index)
+{
+    return index >= 0 && index < l->count[type] && index < SCRIPTRUN_LOCALS;
+}
+
+static int get_local_short(void *user, int i)
+{
+    Locals *l = user;
+    return in_range(l, 0, i) ? l->shorts[i] : 0;
+}
+
+static int get_local_long(void *user, int i)
+{
+    Locals *l = user;
+    return in_range(l, 1, i) ? l->longs[i] : 0;
+}
+
+static float get_local_float(void *user, int i)
+{
+    Locals *l = user;
+    return in_range(l, 2, i) ? l->floats[i] : 0.0f;
+}
+
+static void set_local_short(void *user, int i, int v)
+{
+    Locals *l = user;
+    if (in_range(l, 0, i))
+        l->shorts[i] = (int16_t)v;
+}
+
+static void set_local_long(void *user, int i, int v)
+{
+    Locals *l = user;
+    if (in_range(l, 1, i))
+        l->longs[i] = v;
+}
+
+static void set_local_float(void *user, int i, float v)
+{
+    Locals *l = user;
+    if (in_range(l, 2, i))
+        l->floats[i] = v;
+}
+
+static void message_box(void *user, const char *message, const char *const *buttons, int count)
+{
+    (void)user;
+    log_info("script", "MessageBox: %s", message);
+    for (int i = 0; i < count; i++)
+        log_info("script", "  button %d: %s (choosing comes with the game's menus)", i, buttons[i]);
+    console_printf("MessageBox: %s", message);
+    cellview_show_message(message, (float)strlen(message) * MESSAGE_TIME_PER_CHAR);
+}
+
+static void report(void *user, const char *message)
+{
+    (void)user;
+    console_print(message);
+}
+
+static int get_global_int(void *user, const char *name)
+{
+    (void)user;
+    return globals_get_int(name);
+}
+
+static float get_global_float(void *user, const char *name)
+{
+    (void)user;
+    return globals_get_float(name);
+}
+
+static void set_global_int(void *user, const char *name, int value)
+{
+    (void)user;
+    globals_set_int(name, value);
+}
+
+static void set_global_float(void *user, const char *name, float value)
+{
+    (void)user;
+    globals_set_float(name, value);
+}
+
+static int global_count(void *user)
+{
+    (void)user;
+    return globals_count();
+}
+
+static const char *global_name(void *user, int index)
+{
+    (void)user;
+    return globals_name(index);
+}
+
+static char global_type(void *user, const char *name)
+{
+    (void)user;
+    return globals_type(name);
+}
+
+/* OpenMW names the key bound to an action; here the button, on the
+ * controller in use. */
+static void action_binding(void *user, const char *action, char *out, size_t size)
+{
+    (void)user;
+    static const struct {
+        const char *name;
+        InputAction action;
+    } k_actions[] = {
+        { "#{sActivate}", ACTION_ACTIVATE },
+        { "#{sJump}", ACTION_JUMP },
+        { "#{sReady_Weapon}", ACTION_ATTACK },
+        { "#{sInventory}", ACTION_MENU },
+    };
+    out[0] = '\0';
+    for (size_t i = 0; i < sizeof k_actions / sizeof k_actions[0]; i++)
+        if (strcmp(action, k_actions[i].name) == 0)
+            snprintf(out, size, "%s", input_button_name(input_last_device(), k_actions[i].action));
+}
+
+static const char *nothing(void *user)
+{
+    (void)user;
+    return ""; /* no actor, and no character yet (character creation, Phase 10) */
+}
+
+static const char *cell_name(void *user)
+{
+    (void)user;
+    return cellview_label();
+}
+
+static int bounty(void *user)
+{
+    (void)user;
+    return 0;
+}
+
+/* Other scripts' variables need objects with scripts running: not yet. */
+static int no_member_int(void *user, const char *id, const char *name, bool global)
+{
+    (void)user;
+    (void)global;
+    log_warn("script", "%s.%s: other scripts' variables come with local scripts", id, name);
+    return 0;
+}
+
+static float no_member_float(void *user, const char *id, const char *name, bool global)
+{
+    return (float)no_member_int(user, id, name, global);
+}
+
+static void set_no_member_int(void *user, const char *id, const char *name, int v, bool global)
+{
+    (void)v;
+    no_member_int(user, id, name, global);
+}
+
+static void set_no_member_float(void *user, const char *id, const char *name, float v, bool global)
+{
+    (void)v;
+    no_member_int(user, id, name, global);
+}
+
+static ScriptContext context_for(Locals *locals)
+{
+    ScriptContext c = {
+        .user = locals,
+        .get_local_short = get_local_short,
+        .get_local_long = get_local_long,
+        .get_local_float = get_local_float,
+        .set_local_short = set_local_short,
+        .set_local_long = set_local_long,
+        .set_local_float = set_local_float,
+        .message_box = message_box,
+        .report = report,
+        .get_global_short = get_global_int,
+        .get_global_long = get_global_int,
+        .get_global_float = get_global_float,
+        .set_global_short = set_global_int,
+        .set_global_long = set_global_int,
+        .set_global_float = set_global_float,
+        .global_count = global_count,
+        .global_name = global_name,
+        .get_global_type = global_type,
+        .get_action_binding = action_binding,
+        .get_actor_name = nothing,
+        .get_npc_race = nothing,
+        .get_npc_class = nothing,
+        .get_npc_faction = nothing,
+        .get_npc_rank = nothing,
+        .get_pc_name = nothing,
+        .get_pc_race = nothing,
+        .get_pc_class = nothing,
+        .get_pc_rank = nothing,
+        .get_pc_next_rank = nothing,
+        .get_pc_bounty = bounty,
+        .get_current_cell_name = cell_name,
+        .get_member_short = no_member_int,
+        .get_member_long = no_member_int,
+        .get_member_float = no_member_float,
+        .set_member_short = set_no_member_int,
+        .set_member_long = set_no_member_int,
+        .set_member_float = set_no_member_float,
+    };
+    return c;
+}
+
+bool scriptrun_once(const char *name, char *error, size_t error_size)
+{
+    const LoadedScript *script = scriptstore_get(name);
+    if (!script) {
+        snprintf(error, error_size, "no compiled script %s in the pack", name);
+        return false;
+    }
+    for (int t = 0; t < 3; t++) {
+        if (script->locals[t] > SCRIPTRUN_LOCALS) {
+            snprintf(error, error_size,
+                     "%s has %d %s variables; the Wii holds %d (SCRIPTRUN_LOCALS)", script->name,
+                     script->locals[t],
+                     t == 0   ? "short"
+                     : t == 1 ? "long"
+                              : "float",
+                     SCRIPTRUN_LOCALS);
+            return false;
+        }
+    }
+    memset(&s_locals, 0, sizeof s_locals);
+    for (int t = 0; t < 3; t++)
+        s_locals.count[t] = script->locals[t];
+    ScriptContext c = context_for(&s_locals);
+    char why[128];
+    if (!scriptvm_run(&script->program, &c, why, sizeof why)) {
+        snprintf(error, error_size, "%s stopped: %s", script->name, why);
+        return false;
+    }
+    return true;
+}
+
+static void cmd_script(int argc, char **argv)
+{
+    if (argc < 2) {
+        console_print("script <id>: run a compiled script once");
+        return;
+    }
+    char error[192];
+    if (scriptrun_once(argv[1], error, sizeof error)) {
+        console_printf("%s ran", argv[1]);
+        log_info("script", "%s ran", argv[1]);
+    } else {
+        console_print(error);
+        log_warn("script", "%s", error);
+    }
+}
+
+void scriptrun_init(void)
+{
+    scriptstore_init();
+    globals_init();
+    console_add_command("script", "script <id>       run a compiled script once", cmd_script);
+}

@@ -23,6 +23,12 @@ skeleton (xbase_anim.1st.nif, posed by xbase_anim.1st.kf's idle) has its
 neck 110 up at the start of idle and the head 5 forward and 12 above that:
 OpenMW's eye is then 5.5 forward and 134.2 up, the neck 121 up.
 
+Scripts (tests/game/scripts.txt runs them with the console's "script"):
+TestScript counts TestCount up, halves TestFloat, doubles TestLong and
+shows a message; EnableScript sets TestCount to 100, then stops at Enable
+(the Wii doesn't do that yet), before setting it to 200. TestShortWrap
+starts at 40000, which a short holds as -25536 (OpenMW's floatCast).
+
 The game's font is Fonts/test_font.fnt and .tex, named by a Morrowind.ini
 beside Data Files: debugfont.c's 8 x 8 glyphs at twice the size, each cut
 to the columns it uses, a texel of kerning each side, lines 20 tall.
@@ -60,6 +66,7 @@ from test_nif import (  # noqa: E402
     tri_shape_data,
     u16,
 )
+from test_scripts import script  # noqa: E402
 from test_terrain import land, ltex  # noqa: E402
 from test_texture import dds  # noqa: E402
 
@@ -202,6 +209,56 @@ def test_font() -> tuple[bytes, bytes]:
     return fnt, make_tex(width, height, bytes(pixels))
 
 
+TEST_SCRIPT = """Begin TestScript
+short count
+float half
+set count to TestCount + 1
+set TestCount to count
+set half to TestFloat / 2
+set TestFloat to half
+set TestLong to TestLong * 2
+MessageBox "Count %d, half %.2f, in ^cell" count half
+End
+"""
+
+ENABLE_SCRIPT = """Begin EnableScript
+set TestCount to 100
+Enable
+set TestCount to 200
+End
+"""
+
+
+# Message formats as the Wii's C library prints them (the PC test,
+# tests/host/test_scriptvm.cpp, checks the same against OpenMW's).
+FORMAT_SCRIPT = """Begin FormatScript
+float f
+float inf
+short s
+set f to 2.5
+set s to 7
+set inf to 100000000000000000000.0
+set inf to inf * inf
+MessageBox "[%a] [%g] [%+05d] [%f] [%05.1f] [%E]" f f s inf inf f
+End
+"""
+
+# A long message, to wrap on screen (and not be cut).
+LONG_MESSAGE = (
+    "This message is far longer than one line of the screen, as many of the game's are: "
+    + "it should wrap at spaces and stay inside the screen, every word of it. " * 4
+    + "THE END"
+)
+LONG_SCRIPT = f"""Begin LongScript
+MessageBox "{LONG_MESSAGE}"
+End
+"""
+
+
+def global_record(name, kind, value):
+    return named("GLOB", name, sub("FNAM", kind.encode()), sub("FLTV", struct.pack("<f", value)))
+
+
 def door_record(obj, model, name):
     return named("DOOR", obj, sub("MODL", zstring(model)), sub("FNAM", zstring(name)))
 
@@ -262,6 +319,14 @@ def main(out: Path) -> None:
     # woman), then flags (1: playable).
     radt = bytes(120) + struct.pack("<4fi", 1.1, 1.0, 1.0, 1.0, 1)
     records = [
+        global_record("TestCount", "s", 5.0),
+        global_record("TestFloat", "f", 3.0),
+        global_record("TestLong", "l", 70000.0),
+        global_record("TestShortWrap", "s", 40000.0),
+        script("TestScript", TEST_SCRIPT),
+        script("EnableScript", ENABLE_SCRIPT),
+        script("FormatScript", FORMAT_SCRIPT),
+        script("LongScript", LONG_SCRIPT),
         named("RACE", "Test Race", sub("FNAM", zstring("Test Race")), sub("RADT", radt)),
         named(
             "NPC_", "player", sub("RNAM", zstring("Test Race")), sub("FLAG", struct.pack("<i", 0))

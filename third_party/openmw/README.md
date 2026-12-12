@@ -1,0 +1,31 @@
+# OpenMW's script compiler and interpreter
+
+From [OpenMW](https://gitlab.com/OpenMW/openmw) at commit
+`d48d4f0e705354661d6817fe54ec8f9e583f34ec` (2026-12-12), under the GNU
+GPL version 3 (OpenMW's license, the same as Guar's).
+
+Copied unchanged, in OpenMW's own layout so they can be compared with new
+OpenMW versions file by file:
+
+- `components/compiler/`: MWScript's compiler (all of it).
+- `components/interpreter/`: its interpreter (the sources; not its docs).
+- `components/misc/messageformatparser.*`, `components/misc/strings/lower.hpp`,
+  `algorithm.hpp`, `conversion.hpp`: what those two use from OpenMW's misc.
+
+Guar's own stand-ins for two OpenMW headers they include, with only what
+they use:
+
+- `components/esm/refid.hpp`: `ESM::RefId`, a record ID from a string,
+  compared without regard to case.
+- `components/debug/debuglog.hpp`: `Log(level) << ...`, sent to
+  `Debug::logSink`, which the program sets.
+
+OpenMW's tests for these (`apps/openmw_tests/mwscript/`) are in
+`tests/host/openmw/`, also unchanged, run by `make test` on a small stand-in
+for GoogleTest.
+
+Used by `tools/scriptc` (the converter's script compiler, on the PC); the Wii
+will build the same files for its console (roadmap, Phase 7).
+
+To update: copy those files again from a newer OpenMW, run `make test`, and
+record the commit here.

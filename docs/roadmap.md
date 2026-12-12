@@ -246,10 +246,16 @@ The packaging details (PyInstaller or something else, code signing, whether the 
 ## Phase 7: MWScript and the console (L)
 
 - [ ] **Port OpenMW's script compiler** (C++) as a shared module, built two ways:
+  - [x] OpenMW's compiler and interpreter copied unchanged into `third_party/openmw/` (with stand-ins for two OpenMW headers), passing OpenMW's own 45 MWScript tests on the PC (`make test`); both also build with devkitPPC.
+  - [x] `tools/scriptc`, the PC compiler, and `guarconv scripts check`, which compiles every script in the load order as OpenMW does and reports failures.
+  - [ ] Bundle `scriptc` with each release's setup program (built per OS in CI), once the pack needs compiled scripts.
   - **On the PC**, as a small native command-line tool that the Python converter calls to compile every game script. Full speed, no Wii constraints.
   - **On the Wii**, linked into the engine and used only when a console command is entered. The Makefile already switches to C++ linking when `.cpp` files exist.
 - [ ] **Keep C++ contained.** Only the script module uses C++. On the Wii, route its memory allocations into a dedicated console arena that is reset after each command, so the standard library's allocations can never fragment the main heap.
 - [ ] **Interpreter** on the Wii, modeled on OpenMW's, running bytecode whose IDs the converter has already resolved to indices. Start with the functions the main quest's early scripts need.
+  - [x] OpenMW's interpreter ported to C (`script/scriptvm.c`, `scriptfmt.c`), running OpenMW's own bytecode exactly as OpenMW's interpreter does (checked against it on 68 scripts in `make test`). Names stay names for now, as in OpenMW's bytecode.
+  - [x] Compiled scripts and the globals in the pack; the console's `script <id>` runs one once, and `global` shows or sets a global.
+  - [ ] Local scripts on objects in the shown cells and global scripts, run every frame (OpenMW's LocalScripts and GlobalScripts), and the game's functions they call, system by system.
 - [ ] **Objects that scripts hide.** Some placed objects (quest props, like the ones by the door of the Census and Excise Office) are disabled by their scripts until a quest needs them. Until scripts run, the cell page draws every placed object, so these show (seen on the Wii in Phase 4). Raven Rock is the big case: every stage of the Bloodmoon colony is placed at once and scripts show each as the quest builds it, so Guar draws all of them (a snowy tree through the finished outpost at -25, 19, where OpenMW at the start of the game shows only forest). Its triangle count, the heaviest in the game, is inflated by this: measure it again once scripts run.
 - [ ] **Measure** the compiler's code size and per-command memory use on hardware. Speed isn't a concern: it runs once per typed command, never per frame.
 - [ ] **Console**, ported from OpenMW's console and script extensions. Console output goes to the log as well.

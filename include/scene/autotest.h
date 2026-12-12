@@ -36,6 +36,7 @@
  *                                ("Main menu: Options", "Options, Audio: Music")
  *   expect menu closed           no menu is open
  *   expect setting <key> <value> a setting's value, as "get" shows it
+ *   expect global <name> <value> a global variable's value
  *   shot <label>                 a screenshot (gfx/screenshot.h), labeled; waits
  *                                until it's saved
  *   log <text>                   a line in the log, to find a place in it

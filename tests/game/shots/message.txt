@@ -1,0 +1,10 @@
+# A long script message, wrapped on screen (tests/game/make_world.py's
+# LongScript).
+
+run coc "Test Room"
+wait loaded
+run set debug.overlay 0
+run script LongScript
+wait 2
+shot message: a long one, wrapped
+exit

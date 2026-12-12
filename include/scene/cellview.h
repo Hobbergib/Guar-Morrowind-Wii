@@ -62,6 +62,9 @@ void cellview_set_view(f32 yaw, f32 pitch);
 const char *cellview_label(void);
 bool cellview_facing(char *name, size_t name_size, char *to, size_t to_size);
 const char *cellview_message(void);
+
+/* Shows a message (a script's MessageBox) for so many seconds. */
+void cellview_show_message(const char *text, float seconds);
 /* Where the view is (the eye, without head bobbing). */
 void cellview_eye(guVector *eye);
 
