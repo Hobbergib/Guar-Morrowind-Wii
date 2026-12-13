@@ -21,6 +21,8 @@ What's left out, following OpenMW's loader (components/nifosg/nifloader.cpp):
   reported separately, since controllers aren't converted yet.
 * Shapes named "shadow..." or "tri shadow...", and editor markers ("tri
   editormarker..." in models marked with an "MRK" string).
+* All but one child of a switch node (its initial one) and of a level of
+  detail node (NiLODNode: the level shown up close, lod_near_children).
 * For now: skinned shapes, particles, and lines. Animated nodes are frozen in
   their rest pose, and billboards don't turn to face the camera yet.
 
@@ -299,6 +301,24 @@ def _has_marker_string(nif: NifFile, rec: Record) -> bool:
     return False
 
 
+def lod_near_children(rec: Record) -> tuple[int, ...]:
+    """An NiLODNode's level that OpenMW shows up close, as the only one
+    drawn: the last child whose range holds distance 0 (where ranges
+    overlap, OpenMW's nifloader keeps the last child's), else the one that
+    starts nearest. A child without a range is never shown. Guar draws it
+    at every distance (levels switch further out than the Wii sees, mostly:
+    the Optimization Patch's trees at 12,000 units); collision keeps every
+    level, as OpenMW's does."""
+    levels = list(zip(rec.children, getattr(rec, "lod_levels", ())))
+    if not levels:
+        return ()
+    near = [child for child, (lo, hi) in levels if lo <= 0.0 < hi]
+    if near:
+        return (near[-1],)
+    nearest = min(lo for _child, (lo, _hi) in levels)
+    return ([child for child, (lo, _hi) in levels if lo == nearest][-1],)
+
+
 def flatten_model(nif: NifFile) -> FlattenResult:
     result = FlattenResult()
     visited: set[int] = set()
@@ -359,6 +379,8 @@ def flatten_model(nif: NifFile) -> FlattenResult:
 
         if rec.type == "NiSwitchNode":
             children = rec.children[rec.initial_index : rec.initial_index + 1]
+        elif rec.type == "NiLODNode":
+            children = lod_near_children(rec)
         else:
             children = getattr(rec, "children", ())
         for child in children:
