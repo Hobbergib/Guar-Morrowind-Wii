@@ -419,8 +419,10 @@ def cmd_scripts_check(args: argparse.Namespace) -> int:
     resolved = resolve_game(args)
     world = merge([ContentFile.load(p) for p in resolved.content])
     start = time.time()
+    compiled: dict[str, bytes] = {}
     try:
-        results, other = scripts.compile_all(world, scriptc, args.script)
+        results, other = scripts.compile_all(world, scriptc, args.script, compiled)
+        table = scripts.functions(scriptc)
     except (RuntimeError, OSError) as e:
         print(f"error: {e}", file=sys.stderr)
         return 1
@@ -448,7 +450,31 @@ def cmd_scripts_check(args: argparse.Namespace) -> int:
         f"{len(warned)} with warnings{'' if args.warnings else ' (--warnings lists them)'}; "
         f"{time.time() - start:.1f} s"
     )
+    report_functions(compiled, table, args.functions)
     return 1 if failed else 0
+
+
+def report_functions(compiled: dict[str, bytes], table: list, list_all: bool) -> None:
+    """Which game functions the scripts call that Guar doesn't have yet,
+    the most called first."""
+    have = scripts.guar_functions(table)
+    if have is None:
+        return  # no engine source beside the converter (a bundled setup program)
+    c = scripts.coverage(compiled, table, have)
+    print(
+        f"game functions: the scripts call {c['used']}; Guar has {c['have']} of them; "
+        f"{c['complete']} of {c['scripts']} compiled scripts call only those"
+    )
+    if not c["missing"]:
+        return
+    shown = c["missing"] if list_all else c["missing"][:20]
+    print(
+        "not in Guar yet, by how many scripts call them"
+        + ("" if list_all or len(shown) == len(c["missing"]) else " (--functions lists them all)")
+        + ":"
+    )
+    for name, count in shown:
+        print(f"  {name:<24} {count}")
 
 
 def cmd_data_start(args: argparse.Namespace) -> int:
@@ -1420,6 +1446,13 @@ def build_pack(resolved: Resolved, out: Path, models: list[str] | None, max_size
             script_error, compiled_scripts, script_results = str(e), {}, []
         for name, gsc in compiled_scripts.items():
             writer.add(scripts.pack_name(name), gsc)
+    function_table: list = []
+    if compiled_scripts:
+        try:
+            function_table = scripts.functions(scriptc)
+            writer.add(scripts.FUNCTIONS_NAME, scripts.functions_list(function_table))
+        except (RuntimeError, OSError):
+            function_table = []  # an older scriptc: the Wii names functions by number
     writer.add(scripts.GLOBALS_NAME, scripts.globals_list(world))
     writer.add(scripts.START_SCRIPTS_NAME, scripts.start_scripts(world))
     placed = sum(len(p) for c in cell_files for p in c.models.values())
@@ -1519,6 +1552,14 @@ def build_pack(resolved: Resolved, out: Path, models: list[str] | None, max_size
             f"  scripts: {len(compiled_scripts)} compiled ({human_size(size)}); {failed} failed "
             "to compile, as in OpenMW (guarconv scripts check lists them)"
         )
+        have = scripts.guar_functions(function_table) if function_table else None
+        if have is not None:
+            c = scripts.coverage(compiled_scripts, function_table, have)
+            print(
+                f"  script functions: the scripts call {c['used']}, Guar has {c['have']}; "
+                f"{c['complete']} of {c['scripts']} scripts call only those"
+                + (" (guarconv scripts check lists the rest)" if c["missing"] else "")
+            )
     for note in font_notes:
         print(f"  font: {note}; the Wii uses its debug font there")
     if missing:
@@ -2108,6 +2149,11 @@ def build_parser() -> argparse.ArgumentParser:
     p = scr_sub.add_parser("check", help="compile every script as OpenMW does; report failures")
     p.add_argument("script", nargs="*", help="only these scripts (and show their compiler output)")
     p.add_argument("--warnings", action="store_true", help="also list scripts with warnings")
+    p.add_argument(
+        "--functions",
+        action="store_true",
+        help="list every game function the scripts call that Guar doesn't have yet",
+    )
     _add_game_args(p)
     p.set_defaults(func=cmd_scripts_check)
 

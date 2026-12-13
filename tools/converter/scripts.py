@@ -7,10 +7,13 @@ input"): every script's text (SCPT's SCTX), every global's type (GLOB's
 FNAM), and every record a script can name, with the script it carries
 (SCRI): the record types MWScript::CompilerContext::isId searches.
 
-guarconv scripts check reports what fails; pack build puts each compiled
-script in the pack as scripts/<id>.gsc, and the globals with their starting
-values in pack/globals.txt (docs/formats.md), for the Wii's interpreter
-(script/scriptvm.c, a port of OpenMW's).
+guarconv scripts check reports what fails, and which of the game's
+functions the scripts use that Guar doesn't have yet; pack build puts each
+compiled script in the pack as scripts/<id>.gsc, the globals with their
+starting values in pack/globals.txt, the start scripts in
+pack/startscripts.txt and the functions' names in pack/functions.txt
+(docs/formats.md), for the Wii's interpreter (script/scriptvm.c, a port of
+OpenMW's).
 """
 
 from __future__ import annotations
@@ -54,6 +57,10 @@ ID_TYPES = (
 EXE = "scriptc.exe" if os.name == "nt" else "scriptc"
 GLOBALS_NAME = "pack/globals.txt"
 START_SCRIPTS_NAME = "pack/startscripts.txt"
+FUNCTIONS_NAME = "pack/functions.txt"
+# The game functions Guar has: their opcodes (all in segment 5)
+OPCODES_H = Path(__file__).resolve().parents[2] / "include" / "script" / "opcodes.h"
+GSC_HEADER = 48
 
 
 @dataclass
@@ -237,3 +244,105 @@ def start_scripts(world) -> bytes:
             if name and name.lower() not in (n.lower() for n in names):
                 names.append(name)
     return "".join(n + "\n" for n in names).encode(ENCODING, errors="replace")
+
+
+@dataclass
+class Function:
+    """A game function the compiler knows (an extension): its keyword and
+    opcodes."""
+
+    name: str  # the keyword, lowercase
+    kind: str  # "function" (gives a value) or "instruction"
+    segment: int  # 3 or 5
+    opcode: int
+    explicit: int | None  # with an explicit reference ("x"->Enable), if it has one
+
+
+def functions(scriptc: Path) -> list[Function]:
+    """scriptc --functions: every game function OpenMW's compiler knows."""
+    run = subprocess.run([str(scriptc), "--functions"], capture_output=True, check=False)
+    if run.returncode != 0 or not run.stdout.startswith((b"function", b"instruction")):
+        raise RuntimeError(f"{scriptc} doesn't list functions (--functions): rebuild it")
+    table = []
+    for line in run.stdout.decode().splitlines():
+        kind, name, segment, opcode, explicit = line.split("\t")
+        table.append(
+            Function(
+                name,
+                kind,
+                int(segment),
+                int(opcode, 16),
+                None if explicit == "-" else int(explicit, 16),
+            )
+        )
+    return table
+
+
+def functions_list(table: list[Function]) -> bytes:
+    """pack/functions.txt: a line per opcode, segment, opcode (hexadecimal)
+    and the function's name, so the Wii can name one it doesn't have."""
+    lines = set()
+    for f in table:
+        lines.add((f.segment, f.opcode, f.name))
+        if f.explicit is not None:
+            lines.add((f.segment, f.explicit, f.name))
+    return "".join(f"{seg}\t{op:#x}\t{name}\n" for seg, op, name in sorted(lines)).encode()
+
+
+def opcodes_used(gsc: bytes) -> set[tuple[int, int]]:
+    """The game functions' (segment, opcode) a compiled script calls."""
+    (count,) = struct.unpack_from(">I", gsc, 8)
+    used = set()
+    for (word,) in struct.iter_unpack(">I", gsc[GSC_HEADER : GSC_HEADER + 4 * count]):
+        if word >> 26 == 0x32:
+            used.add((5, word & 0x3FFFFFF))
+        elif word >> 26 == 0x30:
+            used.add((3, (word >> 8) & 0x3FFFF))
+    return used
+
+
+def function_usage(compiled: dict[str, bytes], table: list[Function]) -> dict[str, set[str]]:
+    """Each game function the scripts call -> the scripts that call it."""
+    by_opcode = {}
+    for f in table:
+        by_opcode[(f.segment, f.opcode)] = f.name
+        if f.explicit is not None:
+            by_opcode[(f.segment, f.explicit)] = f.name
+    usage: dict[str, set[str]] = {}
+    for script, gsc in compiled.items():
+        for key in opcodes_used(gsc):
+            if key in by_opcode:
+                usage.setdefault(by_opcode[key], set()).add(script)
+    return usage
+
+
+def guar_functions(table: list[Function], header: Path = OPCODES_H) -> set[str] | None:
+    """The functions Guar has (include/script/opcodes.h), or None without
+    the engine's source (a bundled setup program)."""
+    if not header.is_file():
+        return None
+    import re
+
+    opcodes = {
+        int(v, 16) for v in re.findall(r"#define OP_\w+\s+(0x[0-9a-fA-F]+)", header.read_text())
+    }
+    return {
+        f.name
+        for f in table
+        if f.segment == 5
+        and (f.opcode in opcodes or (f.explicit is not None and f.explicit in opcodes))
+    }
+
+
+def coverage(compiled: dict[str, bytes], table: list[Function], have: set[str]) -> dict:
+    """What Guar has of what the scripts call."""
+    usage = function_usage(compiled, table)
+    missing = {name: len(users) for name, users in usage.items() if name not in have}
+    blocked = set().union(*(usage[name] for name in missing)) if missing else set()
+    return {
+        "used": len(usage),
+        "have": len(usage) - len(missing),
+        "missing": sorted(missing.items(), key=lambda kv: (-kv[1], kv[0])),
+        "scripts": len(compiled),
+        "complete": len(compiled) - len(blocked),  # scripts calling only functions Guar has
+    }

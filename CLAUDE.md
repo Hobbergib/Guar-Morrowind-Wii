@@ -24,6 +24,7 @@ Read these before making design decisions:
 - Work in roadmap order; new ideas go in the roadmap's parking lot, not into the current phase.
 - At the end of a session that changes anything, update docs/status.md (done, measured, deviations, open questions).
 - Never commit game data.
+- Keep session links private: no "Claude-Session:" lines or claude.ai session URLs in commit messages or pull request descriptions (the maintainer's request).
 
 ## Commands
 

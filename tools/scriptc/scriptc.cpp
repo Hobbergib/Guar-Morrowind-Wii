@@ -32,6 +32,11 @@
 //
 // Usage: scriptc INPUT [--out FILE] [SCRIPT...]   (only those scripts, if named)
 //
+// scriptc --functions lists the game's functions the compiler knows (its
+// extensions), a line each: "function" or "instruction", the keyword, the
+// segment, the opcode, and the opcode with an explicit reference ("-" if
+// there's none), opcodes in hexadecimal, tab-separated.
+//
 // Built with the host's C++ compiler: make scriptc.
 
 #include <cstdio>
@@ -50,6 +55,7 @@
 #include <components/compiler/extensions.hpp>
 #include <components/compiler/extensions0.hpp>
 #include <components/compiler/fileparser.hpp>
+#include <components/compiler/literals.hpp>
 #include <components/compiler/locals.hpp>
 #include <components/compiler/quickfileparser.hpp>
 #include <components/compiler/scanner.hpp>
@@ -264,11 +270,80 @@ namespace
     }
 }
 
+namespace
+{
+    // The segment and opcode of the last instruction OpenMW generates for a
+    // keyword (with an explicit reference, the ID's literal comes first).
+    std::string opcodeOf(const std::vector<Interpreter::Type_Code>& code, int* segment)
+    {
+        const Interpreter::Type_Code c = code.back();
+        char text[16];
+        if ((c >> 26) == 0x32)
+        {
+            *segment = 5;
+            std::snprintf(text, sizeof text, "0x%x", c & 0x3ffffffu);
+        }
+        else
+        {
+            *segment = 3;
+            std::snprintf(text, sizeof text, "0x%x", (c >> 8) & 0x3ffffu);
+        }
+        return text;
+    }
+
+    int listFunctions()
+    {
+        Compiler::Extensions extensions;
+        Compiler::registerExtensions(extensions);
+        std::vector<std::string> keywords;
+        extensions.listKeywords(keywords);
+        for (const std::string& name : keywords)
+        {
+            const int keyword = extensions.searchKeyword(name);
+            for (int kind = 0; kind < 2; kind++)
+            {
+                Compiler::ScriptArgs arguments;
+                char returnType = 0;
+                bool explicitReference = true;
+                const bool is = kind == 0
+                    ? extensions.isFunction(keyword, returnType, arguments, explicitReference)
+                    : extensions.isInstruction(keyword, arguments, explicitReference);
+                if (!is)
+                    continue;
+                Compiler::Literals literals;
+                std::vector<Interpreter::Type_Code> code;
+                if (kind == 0)
+                    extensions.generateFunctionCode(keyword, code, literals, "", 0);
+                else
+                    extensions.generateInstructionCode(keyword, code, literals, "", 0);
+                int segment = 0;
+                const std::string implicitCode = opcodeOf(code, &segment);
+                std::string explicitCode = "-";
+                if (explicitReference)
+                {
+                    code.clear();
+                    if (kind == 0)
+                        extensions.generateFunctionCode(keyword, code, literals, "x", 0);
+                    else
+                        extensions.generateInstructionCode(keyword, code, literals, "x", 0);
+                    int unused = 0;
+                    explicitCode = opcodeOf(code, &unused);
+                }
+                std::cout << (kind == 0 ? "function" : "instruction") << "\t" << name << "\t" << segment
+                          << "\t" << implicitCode << "\t" << explicitCode << "\n";
+            }
+        }
+        return 0;
+    }
+}
+
 int main(int argc, char** argv)
 {
+    if (argc == 2 && std::string(argv[1]) == "--functions")
+        return listFunctions();
     if (argc < 2)
     {
-        std::cerr << "usage: scriptc INPUT [--out FILE] [SCRIPT...]\n";
+        std::cerr << "usage: scriptc INPUT [--out FILE] [SCRIPT...], or scriptc --functions\n";
         return 2;
     }
     std::string outPath;
