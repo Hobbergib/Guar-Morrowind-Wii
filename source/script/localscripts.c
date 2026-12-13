@@ -102,22 +102,8 @@ void localscripts_init(void)
     start_scripts();
 }
 
-/* Where an object is now: its world-state placement if it moved, else
- * where the cell placed it. */
-static void position_of(const Cell *c, const GclScripted *s, const WorldChange *change,
-                        float pos[3])
-{
-    if (change && (change->flags & WS_MOVED)) {
-        memcpy(pos, change->placement.pos, sizeof change->placement.pos);
-    } else if (s->ref != GCL_NO_REF) {
-        WorldPlacement p;
-        cell_ref_placement(c, s->ref, &p);
-        memcpy(pos, p.pos, sizeof p.pos);
-    } else {
-        memcpy(pos, s->pos, sizeof s->pos);
-    }
-}
-
+/* A scripted object: where its cell placed it (DATA, exactly), and where
+ * it is now (its world-state placement if it moved). */
 static void target_of(const Cell *c, const GclScripted *s, const WorldChange *change,
                       ScriptTarget *out)
 {
@@ -125,7 +111,29 @@ static void target_of(const Cell *c, const GclScripted *s, const WorldChange *ch
     out->has_ref = true;
     out->ref = (WorldRef){ s->number, s->file };
     snprintf(out->object, sizeof out->object, "%s", cell_string(c, s->object));
-    position_of(c, s, change, out->pos);
+    memcpy(out->start_pos, s->pos, sizeof s->pos);
+    memcpy(out->start_rot, s->rot, sizeof s->rot);
+    bool moved = change && (change->flags & WS_MOVED);
+    memcpy(out->pos, moved ? change->placement.pos : s->pos, sizeof out->pos);
+    memcpy(out->rot, moved ? change->placement.rot : s->rot, sizeof out->rot);
+}
+
+/* A placed object without a script: as its cell file has it (the turn
+ * worked back from its matrix), and where it is now. */
+static void target_of_ref(const Cell *c, u32 r, WorldRef ref, ScriptTarget *out)
+{
+    memset(out, 0, sizeof *out);
+    out->has_ref = true;
+    out->ref = ref;
+    if (c->ref_names)
+        snprintf(out->object, sizeof out->object, "%s", cell_string(c, c->ref_names[r].name));
+    WorldPlacement p;
+    cell_ref_file_placement(c, r, &p);
+    memcpy(out->start_pos, p.pos, sizeof p.pos);
+    memcpy(out->start_rot, p.rot, sizeof p.rot);
+    cell_ref_placement(c, r, &p);
+    memcpy(out->pos, p.pos, sizeof p.pos);
+    memcpy(out->rot, p.rot, sizeof p.rot);
 }
 
 static void run_object(const Cell *c, const GclScripted *s)
@@ -173,8 +181,10 @@ static bool run_global(const char *name, ScriptTarget *target, void *user)
         ScriptTarget now;
         bool found = target->is_player ? (scriptrun_player(&now), true)
                                        : localscripts_find_ref(target->ref, &now);
-        if (found)
+        if (found) {
             memcpy(target->pos, now.pos, sizeof now.pos);
+            memcpy(target->rot, now.rot, sizeof now.rot);
+        }
     }
     char error[192];
     if (scriptrun_run(script, target, error, sizeof error))
@@ -241,13 +251,7 @@ bool localscripts_find(const char *id, ScriptTarget *out)
             WorldRef ref = { c->ref_ids[r].number, c->ref_ids[r].file };
             if (deleted(ref))
                 continue;
-            memset(out, 0, sizeof *out);
-            out->has_ref = true;
-            out->ref = ref;
-            snprintf(out->object, sizeof out->object, "%s", cell_string(c, c->ref_names[r].name));
-            WorldPlacement p;
-            cell_ref_placement(c, r, &p);
-            memcpy(out->pos, p.pos, sizeof p.pos);
+            target_of_ref(c, r, ref, out);
             return true;
         }
     }
@@ -270,15 +274,7 @@ bool localscripts_find_ref(WorldRef ref, ScriptTarget *out)
         for (u32 r = 0; r < c->ref_count; r++) {
             if (c->ref_ids[r].number != ref.number || c->ref_ids[r].file != ref.file)
                 continue;
-            memset(out, 0, sizeof *out);
-            out->has_ref = true;
-            out->ref = ref;
-            if (c->ref_names)
-                snprintf(out->object, sizeof out->object, "%s",
-                         cell_string(c, c->ref_names[r].name));
-            WorldPlacement p;
-            cell_ref_placement(c, r, &p);
-            memcpy(out->pos, p.pos, sizeof p.pos);
+            target_of_ref(c, r, ref, out);
             return true;
         }
     }

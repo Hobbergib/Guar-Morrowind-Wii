@@ -35,7 +35,9 @@ the start scripts FrameCounter (counts frames in TestFrames, and keeps the
 player's x in TestPlayerX) and NoTarget (counts once, then stops: it asks
 for an object it doesn't have). In Test Room, test_box (400 above where you
 start) runs BoxScript every frame: counts its runs and the CellChanged it
-sees, keeps its distance to the player and its height, and the first time
+sees, keeps its distance to the player, its height and its turn (0.5
+radians), the player's heading and test_target's (0.25) and where it was
+placed, and the first time
 disables test_target (a static, high up to the north-east) and starts HelperScript on
 itself, which counts five runs, disables the box and stops. test_bad's
 BadScript counts once and stops for good at Random -1, and test_missing's
@@ -293,6 +295,10 @@ if ( CellChanged == 1 )
 endif
 set TestDistance to GetDistance player
 set TestBoxZ to GetPos z
+set TestBoxAngle to GetAngle z
+set TestTargetStartX to "test_target"->GetStartingPos x
+set TestTargetAngle to "test_target"->GetStartingAngle z
+set TestPlayerAngle to player->GetAngle z
 set TestRunning to ScriptRunning HelperScript
 if ( state == 0 )
     set state to 1
@@ -418,6 +424,10 @@ def main(out: Path) -> None:
                 ("TestHelper", "s"),
                 ("TestBad", "s"),
                 ("TestMissing", "s"),
+                ("TestBoxAngle", "f"),
+                ("TestTargetStartX", "f"),
+                ("TestTargetAngle", "f"),
+                ("TestPlayerAngle", "f"),
             )
         ],
         # The calendar, as Morrowind.esm starts it: 9 in the morning,
@@ -488,8 +498,8 @@ def main(out: Path) -> None:
             ),
             placed(105, "door_swing", (70.0, 100.0, 0.0)),
             door_to("door_nc", 106, (-110.0, 110.0, 0.0), None, out_dest, 0.0),
-            placed(107, "test_box", (0.0, 0.0, 400.0)),
-            placed(108, "test_target", (300.0, 300.0, 800.0)),
+            placed(107, "test_box", (0.0, 0.0, 400.0), rot=(0.0, 0.0, 0.5)),
+            placed(108, "test_target", (300.0, 300.0, 800.0), rot=(0.0, 0.0, 0.25)),
             placed(109, "test_bad", (-300.0, 300.0, 600.0)),
             placed(110, "test_missing", (300.0, -300.0, 600.0)),
         ),

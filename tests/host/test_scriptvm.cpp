@@ -59,6 +59,13 @@ static_assert(OP_GET_DISABLED_EXPLICIT == Compiler::Misc::opcodeGetDisabledExpli
 static_assert(OP_START_SCRIPT_EXPLICIT == Compiler::Misc::opcodeStartScriptExplicit);
 static_assert(OP_GET_POS == Compiler::Transformation::opcodeGetPos);
 static_assert(OP_GET_POS_EXPLICIT == Compiler::Transformation::opcodeGetPosExplicit);
+static_assert(OP_GET_ANGLE == Compiler::Transformation::opcodeGetAngle);
+static_assert(OP_GET_ANGLE_EXPLICIT == Compiler::Transformation::opcodeGetAngleExplicit);
+static_assert(OP_GET_STARTING_POS == Compiler::Transformation::opcodeGetStartingPos);
+static_assert(OP_GET_STARTING_POS_EXPLICIT == Compiler::Transformation::opcodeGetStartingPosExplicit);
+static_assert(OP_GET_STARTING_ANGLE == Compiler::Transformation::opcodeGetStartingAngle);
+static_assert(
+    OP_GET_STARTING_ANGLE_EXPLICIT == Compiler::Transformation::opcodeGetStartingAngleExplicit);
 static_assert(OP_GET_DISTANCE == Compiler::Transformation::opcodeGetDistance);
 static_assert(OP_GET_DISTANCE_EXPLICIT == Compiler::Transformation::opcodeGetDistanceExplicit);
 

@@ -72,8 +72,11 @@ void cellview_show_message(const char *text, float seconds);
 struct CellSlot;
 bool cellview_in_world(void); /* a place is in, the player in it */
 int cellview_active_cells(struct CellSlot **out, int max);
-/* Where the player stands (the feet, flying too). */
+/* Where the player stands (the feet, flying too), and how they're turned
+ * as OpenMW keeps it: radians about x (positive looking down), y (0) and
+ * z (the heading: 0 north, clockwise; -pi to pi). */
 void cellview_player_position(guVector *feet);
+void cellview_player_rotation(float rot[3]);
 /* Whether the player changed cells since the scripts last ran (OpenMW's
  * CellChanged: another interior, an exterior, or the 3x3 moving); marked
  * unchanged once they have run. */

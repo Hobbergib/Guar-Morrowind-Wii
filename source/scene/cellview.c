@@ -1120,6 +1120,16 @@ void cellview_player_position(guVector *feet)
     *feet = feet_under_eye();
 }
 
+void cellview_player_rotation(float rot[3])
+{
+    /* OpenMW's camera pitch is the player's -rot[0]; its heading is kept
+     * by Misc::normalizeAngle */
+    double turns = s_yaw / (2.0 * M_PI) + 0.5;
+    rot[0] = -s_pitch;
+    rot[1] = 0.0f;
+    rot[2] = (float)((turns - floor(turns) - 0.5) * 2.0 * M_PI);
+}
+
 bool cellview_cell_changed(void)
 {
     return s_cell_changed;

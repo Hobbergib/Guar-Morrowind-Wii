@@ -276,6 +276,10 @@ void scriptrun_player(ScriptTarget *out)
     out->pos[0] = feet.x;
     out->pos[1] = feet.y;
     out->pos[2] = feet.z;
+    cellview_player_rotation(out->rot);
+    /* the player's own reference: placed where it is (no cell placed it) */
+    memcpy(out->start_pos, out->pos, sizeof out->pos);
+    memcpy(out->start_rot, out->rot, sizeof out->rot);
 }
 
 bool scriptrun_find(const char *id, ScriptTarget *out)
