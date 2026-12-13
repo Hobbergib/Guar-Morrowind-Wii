@@ -1675,6 +1675,25 @@ def build_music(resolved: Resolved, out_dir: Path, ffmpeg: str) -> int:
     return 0
 
 
+def _install_pack(resolved: Resolved, out: Path, recommended: bool) -> tuple[int, Resolved]:
+    """The install's pack. Should a build with the recommended mods fail
+    (a mod's file the converter can't take: it writes no pack, rule 6),
+    the game alone is built instead, so they can never stop an install.
+    Returns the status and what was built."""
+    try:
+        status = build_pack(resolved, out, None, 512)
+    except Exception as e:  # anything a mod's files could set off
+        if not recommended:
+            raise
+        print(f"warning: building with the recommended mods failed: {e}")
+        status = 1
+    if status == 0 or not recommended:
+        return status, resolved
+    print("warning: the build with the recommended mods failed; building the game alone instead")
+    alone = resolve(load_profile(None), resolved.base)
+    return build_pack(alone, out, None, 512), alone
+
+
 def _recommended_profile(args: argparse.Namespace, interactive: bool) -> tuple[str | None, bool]:
     """The profile an install builds with, and whether it's the recommended
     set the player just said yes to (optin.py): offered with one question
@@ -1811,7 +1830,8 @@ def cmd_install(args: argparse.Namespace) -> int:
 
     target = drivesetup.copy_app(files, drive.path)
     print(f"Guar's app: {target}")
-    if build_pack(resolved, drive.path / drivesetup.PACK, None, 512) != 0:
+    status, resolved = _install_pack(resolved, drive.path / drivesetup.PACK, chose_recommended)
+    if status != 0:
         return 1
     if ffmpeg:
         print("The music:")
