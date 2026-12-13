@@ -34,6 +34,10 @@ f32 font_line_height(void);
 /* How wide text is on one line (to its first '\n'), pixels. */
 f32 font_text_width(const char *text);
 
+/* How big text is when drawn with max_width (as font_draw): the widest
+ * line's width, and the height of its lines. */
+void font_text_size(const char *text, f32 max_width, f32 *width, f32 *height);
+
 /*
  * Draws text with its first line's top-left corner at (x, y) on the UI
  * canvas, tinted by color; '\n' starts a new line. With max_width >= 0,

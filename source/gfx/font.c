@@ -106,6 +106,24 @@ static int lay_out(f32 x, f32 y, f32 max_width, GXColor color, const char *text,
     return count;
 }
 
+void font_text_size(const char *text, f32 max_width, f32 *width, f32 *height)
+{
+    *width = 0.0f;
+    *height = 0.0f;
+    if (!s_ready)
+        return;
+    size_t at = 0;
+    for (;;) {
+        size_t next;
+        size_t len = fontlayout_line(&s_font, text + at, max_width, &next);
+        *width = fmaxf(*width, fontlayout_width(&s_font, text + at, len));
+        *height += s_font.size;
+        if (text[at + next] == '\0')
+            break;
+        at += next;
+    }
+}
+
 f32 font_draw(f32 x, f32 y, f32 max_width, GXColor color, const char *text)
 {
     if (!s_ready)

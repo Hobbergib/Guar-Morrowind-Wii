@@ -437,6 +437,41 @@ set TestFarDist to "far_crate"->GetDistance player
 End
 """
 
+# A MessageBox with buttons, answered with the controller: MenuMode while
+# it's open, game time and the player waiting, and GetButtonPressed giving
+# the button once (tests/game/scripts.txt).
+BUTTON_CHECK = """Begin ButtonCheck
+short state
+short pressed
+float x0
+float y0
+float dx
+float dy
+if ( state == 0 )
+    MessageBox "Which way, outlander?" "North" "South" "East" "West"
+    set state to 1
+    set TestButtonHour to GameHour
+    set x0 to player->GetPos x
+    set y0 to player->GetPos y
+    return
+endif
+set pressed to GetButtonPressed
+if ( pressed == -1 )
+    set TestButtonMenu to MenuMode
+    return
+endif
+set TestButton to pressed
+set TestButtonAgain to GetButtonPressed
+set TestButtonWait to GameHour - TestButtonHour
+set dx to player->GetPos x
+set dx to dx - x0
+set dy to player->GetPos y
+set dy to dy - y0
+set TestButtonMoved to dx * dx + dy * dy
+StopScript ButtonCheck
+End
+"""
+
 # Teleporting as MWScript (tests/game/console.txt runs them).
 CONSOLE_COC = """Begin ConsoleCoc
 COC "Step Room"
@@ -569,6 +604,12 @@ def main(out: Path) -> None:
                 ("TestFarZ", "f"),
                 ("TestFarDist", "f"),
                 ("TestReports", "s"),
+                ("TestButton", "s"),
+                ("TestButtonAgain", "s"),
+                ("TestButtonMenu", "s"),
+                ("TestButtonHour", "f"),
+                ("TestButtonWait", "f"),
+                ("TestButtonMoved", "f"),
             )
         ],
         # The calendar, as Morrowind.esm starts it: 9 in the morning,
@@ -596,6 +637,7 @@ def main(out: Path) -> None:
         *[script(f"Fill{i:03}", fill_script(i)) for i in range(FILL_SCRIPTS)],
         script("ReportEvery", REPORT_EVERY),
         script("FarCheck", FAR_CHECK),
+        script("ButtonCheck", BUTTON_CHECK),
         named("STAT", "far_crate", sub("MODL", zstring("t\\door.nif"))),
         script("ConsoleCoc", CONSOLE_COC),
         script("ConsoleCoe", CONSOLE_COE),

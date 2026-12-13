@@ -47,6 +47,7 @@ static_assert(OP_COC == Compiler::Cell::opcodeCOC);
 static_assert(OP_COE == Compiler::Cell::opcodeCOE);
 static_assert(OP_TOGGLE_COLLISION == Compiler::Control::opcodeToggleCollision);
 static_assert(OP_GET_JOURNAL_INDEX == Compiler::Dialogue::opcodeGetJournalIndex);
+static_assert(OP_GET_BUTTON_PRESSED == Compiler::Gui::opcodeGetButtonPressed);
 static_assert(OP_ON_ACTIVATE == Compiler::Misc::opcodeOnActivate);
 static_assert(OP_ON_ACTIVATE_EXPLICIT == Compiler::Misc::opcodeOnActivateExplicit);
 static_assert(OP_MENU_MODE == Compiler::Misc::opcodeMenuMode);

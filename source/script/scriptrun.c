@@ -14,6 +14,7 @@
 #include "script/scriptnames.h"
 #include "script/scriptops.h"
 #include "script/scriptstore.h"
+#include "ui/msgbox.h"
 #include "world/globals.h"
 
 /* Morrowind.esm's fMessageTimePerChar (the GMST OpenMW times message boxes
@@ -97,14 +98,19 @@ static void set_local_float(void *user, int i, float v)
         l->floats[i] = v;
 }
 
+/* InterpreterContext::messageBox: with buttons, a box to answer
+ * (ui/msgbox.h); without, a message that goes after a while. */
 static void message_box(void *user, const char *message, const char *const *buttons, int count)
 {
     (void)user;
     log_info("script", "MessageBox: %s", message);
     for (int i = 0; i < count; i++)
-        log_info("script", "  button %d: %s (choosing comes with the game's menus)", i, buttons[i]);
+        log_info("script", "  button %d: %s", i, buttons[i]);
     console_printf("MessageBox: %s", message);
-    cellview_show_message(message, (float)strlen(message) * MESSAGE_TIME_PER_CHAR);
+    if (count > 0)
+        msgbox_show(message, buttons, count);
+    else
+        cellview_show_message(message, (float)strlen(message) * MESSAGE_TIME_PER_CHAR);
 }
 
 static void report(void *user, const char *message)
