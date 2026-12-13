@@ -278,8 +278,15 @@ Doing the console early pays for itself. `coc` jumps to any cell, `tcl` toggles 
 
 ## Phase 8: Actors (XL)
 
+Actors are the first big load on top of the world, so their costs are budgeted from the start (the 3DS port, MW3DS, measured these on a smaller console; its `spec/performance-tradeoffs.md`).
+
+- [ ] **Before actors: the recommended opt-in set.** A profile the setup program offers (saying what each part is and how big the download is; each pinned to a version; mods on purpose, as the content policy says), as the 3DS port does with its optimization mods:
+  - the **Morrowind Optimization Patch** (cleaner, lighter meshes) and **Project Atlas** (texture atlases and merged meshes: fewer draw calls). Checked: of their core meshes the converter reads 3,481 of 3,866 and 599 of 620; the rest are skinned or particles (as the game's own) but four: two of the patch's weapons with a zero-length normal (a converter fix) and two of Atlas's doors with texture coordinates past the converter's 16-bit range. Then measure a busy town and Raven Rock with and without;
+  - small, well-known fixes the maintainer wants, such as a plugin that delays the Dark Brotherhood's attacks until the player is ready.
+- [ ] **OpenMW's own game options** (`settings-default.cfg`'s `[Game]`), as Guar settings in Options with OpenMW's defaults, each coming with the system it changes: graphic herbalism (on in OpenMW: picking a plant changes the plant, no container window; Phase 10's activation and inventory), normalise race speed (off: race weight doesn't change movement speed; with actors' movement), weapon and shield sheathing, rebalanced soul gem values, followers attacking on sight, uncapped damage fatigue, swim upward correction, and the rest when their systems come.
 - [ ] Skinned animation with shared base animations.
-- [ ] NPC body-part merging at cell load.
+- [ ] NPC body-part merging at cell load (the converter could dress whole NPCs ahead, as the 3DS port does: fewer pieces to merge on the Wii).
+- [ ] **Actors on budgets:** re-posed on a time budget by distance and whether they're in view, not every frame; not drawn past a distance (small pieces of them sooner).
 - [ ] AI movement along the ESM pathgrids, with update rates scaled by distance.
 - [ ] Basic NPC behavior: idle, wander, follow, flee.
 
@@ -289,7 +296,7 @@ Doing the console early pays for itself. `coc` jumps to any cell, `tcl` toggles 
 
 ## Phase 9: Dialogue and quests (L)
 
-- [ ] Pre-indexed dialogue (converter). The load-order merge already orders responses per topic.
+- [ ] Pre-indexed dialogue (converter). The load-order merge already orders responses per topic. Read from the pack when a talk opens and dropped when it ends, not kept in memory (as the 3DS port does).
 - [ ] Dialogue window with topics, greetings, persuasion.
 - [ ] Journal.
 - [ ] Enough script coverage for the first main quest chain.
@@ -338,7 +345,11 @@ Doing the console early pays for itself. `coc` jumps to any cell, `tcl` toggles 
   - deep-water refraction
   - subtle bloom
   - blob shadows
-- [ ] Distant land (offline LOD).
+- [ ] Distant land (offline LOD): a coarse, pre-lit height grid of the island with its biggest objects simplified, drawn past the loaded 3×3 (the 3DS port's `distant.py` is one way).
+- [ ] **Shared models for heavy spots:** where a 3×3 is heaviest (Raven Rock, Solstheim's forests), a model placed many times in a cell (trees) kept once and drawn at each placement, as the 3DS port does.
+- [ ] **Small clutter stops at a distance by its size on screen**, in tiers.
+- [ ] **Sky and weather** (from the parking lot): a sky outside and in interiors that behave like exteriors, then weather; rain and storms shorten the view, as on the 3DS.
+- [ ] **Sound effects** (from the parking lot): footsteps, doors, ambient sounds, scripts' sounds; sounds too faint to hear aren't started.
 - [ ] Local map via EFB copy.
 - [ ] Audio: voice as DSP ADPCM (music moved to Phase 4).
 
@@ -367,9 +378,6 @@ New ideas go here with a one-line description. They move into a phase only when 
 - **A map before Phase 10, for testing:** the maintainer gets lost flying across the island (in the game they take the silt strider). The world map is in Phase 10 (menus) and the local map in Phase 12. A debug world map could come earlier: OpenMW draws its global map from the land's heights, which the converter already reads, so `pack build` could write one texture of the whole island and the cell page could show it with the camera's place. For now the cell page's title says which way the camera faces.
 - **Logs and screenshots over Wi-Fi:** builds already go over Wi-Fi (`make run`), but the log and screenshots still come off the card. The Wii could serve them over the network (libogc's `net_init` and sockets) for a `make netlog`, so the card stays in the Wii. The maintainer's Wii is online.
 - **Basic water:** a flat, tinted, blended surface at each cell's water level (sea level outside, the cell's own height inside), so coasts, harbors, and flooded interiors look right; the effects (wobble, refraction) are in Phase 12. Noticed missing in the first streaming test on the Wii.
-- **Sky and weather:** OpenMW draws a sky (sun, moons, stars, clouds) and weather (rain, snow, ash, blight storms, fog changes) outside and in interiors that behave like exteriors (Mournhold's squares); Guar draws a plain background color and a fixed fog. No phase has it yet (Phase 3's lighting notes say "a plain fog until weather"). Noticed by the maintainer in Mournhold's Great Bazaar, which is black overhead.
-- **Sound effects:** footsteps, doors, the regions' ambient sounds, and scripts' sounds (PlaySound, PlaySound3D, GetSoundPlaying: Mournhold's ambience script Sound_MournEnv stops at GetSoundPlaying). Only the music plays so far, and Phase 12 lists only voice. Needs the sounds converted (to IMA ADPCM like the music, or kept small as PCM) and mixed through ASND with the music.
 - **Menus in the game's own style:** windows framed with the game's own border textures and backgrounds, as OpenMW draws its windows (its MyGUI skin uses Morrowind's `menu_*` textures; the maintainer's reference: the original game's inventory, stats and map windows, and the 3DS port's HUD). The converter would convert those textures into the pack and the UI would draw nine-piece frames with them.
-- **Ideas from the 3DS port (MW3DS, github.com/3ds-conspiracy/mw3ds)**, another from-scratch engine for a small console, with a converter; its `spec/performance-tradeoffs.md` lists where it does less than OpenMW and why. Worth weighing when measurements call for them (optimizations.md): an optional profile laying the Morrowind Optimization Patch and Project Atlas (fewer, bigger meshes and texture atlases: fewer draws) over the game, as mods on purpose (content policy); lamps baked into vertex colours, with only the player's torch live (Guar lights live, in GX hardware, so far fine); a coarse distant-land grid past the 3×3 (roadmap Phase 12); shared models for trees placed many times in a cell (Raven Rock, Solstheim's forests); small clutter culled by its size on screen; people re-posed on a time budget; dialogue and script data read from the card when needed; a separate arena for cells' big blocks (Guar's slots already do that). Its sounds are DSP-ADPCM, which the 3DS's DSP decodes; the Wii's homebrew libraries can't (status.md), so not that.
 - **Button icons that look like the real ones:** the hint bar's icons are drawn from shapes (`ui/buttonicon.c`); the maintainer would like them closer to what official games on the Wii show. Not a priority.
 - **Message time by length:** messages ("Locked", "That place isn't in the pack") stay up 2 seconds whatever their length. OpenMW's message boxes probably scale with the text (check its `MessageBoxManager` and the `fMessageTimePerChar` game setting), so short ones would go sooner. For when the real UI's messages come (Phase 6).
