@@ -177,8 +177,7 @@ static void run_object(const CellSlot *slot, const GclScripted *s)
     if (!scriptrun_run(script, &target, error, sizeof error)) {
         /* OpenMW: "Execution of script ... failed", and not again for it. */
         instance->flags |= SCRIPTLOCALS_INACTIVE;
-        log_warn("script", "%s on %s: %s", name, target.object, error);
-        console_printf("%s on %s: %s", name, target.object, error);
+        log_warn("script", "%s on %s: %s", name, target.object, error); /* on the console too */
     }
 }
 
@@ -219,8 +218,7 @@ static bool run_global(const char *name, ScriptTarget *target, void *user)
     char error[192];
     if (scriptrun_run(script, target, error, sizeof error))
         return true;
-    log_warn("script", "global script %s", error);
-    console_printf("global script %s", error);
+    log_warn("script", "global script %s", error); /* on the console too */
     return false;
 }
 

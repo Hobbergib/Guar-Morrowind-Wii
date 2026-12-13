@@ -416,6 +416,39 @@ def object_models(world) -> dict[str, tuple[str, str]]:
     return out
 
 
+def placements_by_model(world) -> dict[str, list[tuple[str, bool, object, tuple]]]:
+    """Model pack name -> every placed object using it, as (cell label,
+    whether the cell is an ordinary interior, reference, position): as
+    build_cells finds them, for choosing one (canvas.py)."""
+    objects = object_models(world)
+    out: dict[str, list] = {}
+    for cell in world.cells.values():
+        key = cell_key(cell.header)
+        if key is None:
+            continue
+        interior = key[1] == "int"
+        label = (cell.header.string("NAME") or "") if interior else f"{key[2]},{key[3]}"
+        data = cell.header.first("DATA")
+        quasi = (
+            data is not None
+            and len(data.data) >= 4
+            and bool(struct.unpack_from("<I", data.data)[0] & CELL_FLAG_QUASI_EXTERIOR)
+        )
+        for ref_id, ref in cell.refs.items():
+            subs = ref.subrecords
+            if any(s.tag == "DELE" for s in subs):
+                continue
+            obj = next((s.zstring() for s in subs if s.tag == "NAME"), "").lower()
+            if obj not in objects:
+                continue
+            pos = next((s.data for s in subs if s.tag == "DATA" and len(s.data) >= 24), None)
+            where = struct.unpack_from("<3f", pos) if pos else (0.0, 0.0, 0.0)
+            out.setdefault(objects[obj][0], []).append(
+                (label, interior and not quasi, ref_id, where)
+            )
+    return out
+
+
 def object_scripts(world) -> dict[str, tuple[str, str, str]]:
     """Object ID (lowercase) -> (record type, the ID as spelled, script ID)
     for every object whose record has a script (SCRI)."""
@@ -559,14 +592,18 @@ def build_cells(
     bounds: dict[str, tuple],
     attach_points: dict[str, tuple] | None = None,
     fallback: dict | None = None,
+    models_for: dict[tuple[str, object], str] | None = None,
 ) -> list[CellFile]:
     """bounds: model pack name -> its bounding sphere, for every model in
     the pack. attach_points: model pack name -> its AttachLight node, for
     models that have one (lights hang there). fallback: Morrowind.ini's
-    values (ini.load), for light attenuation."""
+    values (ini.load), for light attenuation. models_for: (cell label,
+    reference) -> a model to draw that one placed object with instead of
+    its own (canvas.py's)."""
     from ini_keys import DEFAULTS
 
     attach_points = attach_points or {}
+    models_for = models_for or {}
     fallback = fallback if fallback is not None else DEFAULTS
     objects = object_models(world)
     scripts_of = object_scripts(world)
@@ -644,6 +681,7 @@ def build_cells(
             if obj not in objects:
                 continue  # a light without a model
             model, kind = objects[obj]
+            model = models_for.get((cf.label, ref_id), model)
             actor = kind in ACTOR_TYPES
             if model not in bounds:
                 cf.skipped += 1

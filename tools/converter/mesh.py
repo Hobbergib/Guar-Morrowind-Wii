@@ -787,6 +787,28 @@ def gmd_texture_names(data: bytes) -> list[str]:
     return names
 
 
+def rename_gmd_texture(data: bytes, old: str, new: str) -> bytes:
+    """The .gmd with one texture name changed to another of the same length
+    (so nothing after it moves)."""
+    if len(old) != len(new):
+        raise MeshError(f"{new}: not as long as {old}")
+    num_batches, num_textures = GMD_HEADER.unpack_from(data)[2:4]
+    pos = GMD_HEADER_SIZE + GMD_BATCH.size * num_batches
+    pos += -pos % 32
+    out = bytearray(data)
+
+    def same(a: str, b: str) -> bool:
+        return a.replace("\\", "/").lower() == b.replace("\\", "/").lower()
+
+    for _ in range(num_textures):
+        n = data[pos]
+        if same(data[pos + 1 : pos + 1 + n].decode("latin-1"), old):
+            out[pos + 1 : pos + 1 + n] = new.encode("latin-1")
+            return bytes(out)
+        pos += 1 + n
+    raise MeshError(f"the model has no texture {old}")
+
+
 def test_blended_cutouts(data: bytes, is_cutout) -> tuple[bytes, int]:
     """Gives blended batches whose texture became a 1-bit cut-out (CMPR) an
     alpha test (alpha >= 128) and depth writes, so the Wii draws them with
