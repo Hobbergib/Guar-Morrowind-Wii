@@ -1,7 +1,7 @@
 # The console with a controller (ui/consolepad.h): the main menu's Console,
 # the on-screen keyboard (the D-pad and A type, B deletes, Jump runs the
 # line, 1 and 2 go through the history), and the game not taking the
-# controller while it's open.
+# controller (nor HOME exiting) while it's open.
 
 run coc "Test Room"
 wait loaded
@@ -106,6 +106,11 @@ expect pad Enter
 press activate
 wait 1
 expect console Collision off: flying
+
+log HOME doesn't exit while it's open (Dolphin puts HOME on Enter)
+press exit
+wait 2
+expect pad Enter
 
 log Start or + closes it, and doesn't open the menu
 press menu

@@ -36,7 +36,7 @@ class PickTest(unittest.TestCase):
         )
         p = placed(
             furn_painting_01=[("Balmora, Guild", True)],
-            furn_painting_02=[("Vivec, Hall", True)] * 3,  # three places: not hidden
+            furn_painting_02=[("Vivec, Hall", True)] * 2,  # two copies: only one is wanted
             furn_table=[("Balmora, Guild", True)],
         )
         self.assertEqual(
@@ -49,15 +49,15 @@ class PickTest(unittest.TestCase):
         p = placed(furn_painting_01=[("A", True)], furn_table=[("A", True)])
         self.assertIsNone(canvas.pick(m, p))
 
-    def test_a_painting_before_a_tapestry_and_inside_before_outside(self):
+    def test_a_painting_before_a_tapestry_before_a_banner(self):
         m = models(
+            furn_banner_01=["textures/tx_banner_01.gtx"],
             furn_de_tapestry_01=["textures/tx_tapestry_01.gtx"],
-            ex_painting_sign=["textures/tx_sign.gtx"],
             furn_portrait_lord=["textures/tx_wood.gtx", "textures/tx_lord.gtx"],
         )
         p = placed(
+            furn_banner_01=[("A", True)],
             furn_de_tapestry_01=[("A", True)],
-            ex_painting_sign=[("-2,-9", False)],
             furn_portrait_lord=[("B", True)],
         )
         texture, model, cell = canvas.pick(m, p)
@@ -65,9 +65,22 @@ class PickTest(unittest.TestCase):
         # both its textures are its own, and neither is named for paint: by name
         self.assertEqual(texture, "textures/tx_lord.gtx")
         del m["meshes/f/furn_portrait_lord.gmd"]
-        self.assertEqual(canvas.pick(m, p)[1], "meshes/f/ex_painting_sign.gmd")
-        del m["meshes/f/ex_painting_sign.gmd"]
         self.assertEqual(canvas.pick(m, p)[1], "meshes/f/furn_de_tapestry_01.gmd")
+        del m["meshes/f/furn_de_tapestry_01.gmd"]
+        self.assertEqual(canvas.pick(m, p)[1], "meshes/f/furn_banner_01.gmd")
+
+    def test_only_inside_an_ordinary_building(self):
+        # outside, or in an interior that behaves like an exterior (Mournhold's
+        # Great Bazaar, where it went first): not hidden
+        m = models(ex_painting_sign=["textures/tx_sign.gtx"])
+        self.assertIsNone(canvas.pick(m, placed(ex_painting_sign=[("-2,-9", False)])))
+
+    def test_never_a_see_through_texture(self):
+        # an alpha-tested banner would lose its ragged edge to an opaque square
+        m = models(furn_banner_stage=["textures/tx_banner_stage.gtx"])
+        p = placed(furn_banner_stage=[("A", True)])
+        self.assertIsNone(canvas.pick(m, p, {"textures/tx_banner_stage.gtx"}))
+        self.assertIsNotNone(canvas.pick(m, p))
 
     def test_a_texture_named_for_paint_before_others(self):
         m = models(furn_painting_03=["textures/tx_a_trim.gtx", "textures/tx_paint_03.gtx"])
@@ -88,24 +101,36 @@ class CanvasTest(unittest.TestCase):
     def test_pack_build_replaces_only_that_texture(self):
         writer = PackWriter()
         writer.add("textures/tx_paint_01.gtx", b"old canvas")
+        writer.add("textures/tx_paint_02.gtx", b"the square's")
         writer.add(FRAME, b"wood")
         cells = [
             SimpleNamespace(
                 label="Seyda Neen, Arrille's Tradehouse",
                 interior=True,
+                quasi_exterior=False,
                 models={"meshes/f/furn_painting_01.gmd": [object()]},
-            )
+            ),
+            SimpleNamespace(  # a square, like Mournhold's: not hidden enough
+                label="Mournhold, Great Bazaar",
+                interior=True,
+                quasi_exterior=True,
+                models={"meshes/f/furn_painting_02.gmd": [object()]},
+            ),
         ]
-        m = {"meshes/f/furn_painting_01.gmd": [FRAME, "textures/tx_paint_01.gtx"]}
+        m = {
+            "meshes/f/furn_painting_01.gmd": [FRAME, "textures/tx_paint_01.gtx"],
+            "meshes/f/furn_painting_02.gmd": ["textures/tx_paint_02.gtx"],
+        }
         err = io.StringIO()
         with mock.patch.dict(os.environ, {"GUAR_CANVAS": ""}), contextlib.redirect_stderr(err):
-            guarconv._paint_canvas(writer, m, cells, 512)
+            guarconv._paint_canvas(writer, m, cells, set(), 512)
         self.assertEqual(err.getvalue(), "")  # says nothing unless asked
         gtx = writer.files["textures/tx_paint_01.gtx"]
         self.assertEqual(read_gtx(gtx).width, 128)
         self.assertEqual(writer.files[FRAME], b"wood")
+        self.assertEqual(writer.files["textures/tx_paint_02.gtx"], b"the square's")
         with mock.patch.dict(os.environ, {"GUAR_CANVAS": "1"}), contextlib.redirect_stderr(err):
-            guarconv._paint_canvas(writer, m, cells, 512)
+            guarconv._paint_canvas(writer, m, cells, set(), 512)
         self.assertIn("Arrille's Tradehouse", err.getvalue())
 
     def test_replace_needs_the_file_there(self):

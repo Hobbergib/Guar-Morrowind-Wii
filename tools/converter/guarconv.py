@@ -1271,18 +1271,24 @@ def _pack_texture_worker(job: tuple[str, str, int]) -> dict:
         tex, _warnings = convert(image, max_size=max_size)
     except TextureError as e:
         return {"name": out_name, "error": str(e)}
-    return {"name": out_name, "gtx": write_gtx(tex), "cutout": _is_cutout(tex)}
+    return {
+        "name": out_name,
+        "gtx": write_gtx(tex),
+        "cutout": _is_cutout(tex),
+        "alpha": tex.has_alpha,
+    }
 
 
-def _paint_canvas(writer, model_textures: dict, cell_files: list, max_size: int) -> None:
+def _paint_canvas(
+    writer, model_textures: dict, cell_files: list, see_through: set, max_size: int
+) -> None:
     """canvas.py's picture in place of one painting's canvas."""
     placements: dict[str, list[tuple[str, bool]]] = {}
     for c in cell_files:
+        ordinary = c.interior and not c.quasi_exterior  # not Mournhold's squares
         for model, placed in c.models.items():
-            placements.setdefault(normalize(model), []).extend(
-                [(c.label, c.interior)] * len(placed)
-            )
-    chosen = canvas.pick(model_textures, placements)
+            placements.setdefault(normalize(model), []).extend([(c.label, ordinary)] * len(placed))
+    chosen = canvas.pick(model_textures, placements, see_through)
     if chosen is None:
         return
     texture, model, cell = chosen
@@ -1350,6 +1356,7 @@ def build_pack(resolved: Resolved, out: Path, models: list[str] | None, max_size
     gmds: dict[str, bytes] = {}  # model pack name -> .gmd, added once textures are known
     model_textures: dict[str, list[str]] = {}  # model pack name -> its textures (for canvas)
     cutouts: set[str] = set()  # textures that became 1-bit cut-outs
+    see_through: set[str] = set()  # textures with transparent texels (for canvas)
 
     with concurrent.futures.ProcessPoolExecutor(
         initializer=_worker_init, initargs=(resolved,)
@@ -1424,6 +1431,8 @@ def build_pack(resolved: Resolved, out: Path, models: list[str] | None, max_size
                 writer.add(r["name"], r["gtx"])
                 if r["cutout"]:
                     cutouts.add(normalize(r["name"]))
+                if r["alpha"]:
+                    see_through.add(normalize(r["name"]))
 
     # Blended batches whose texture became a cut-out are drawn as cut-outs.
     tested = 0
@@ -1450,7 +1459,7 @@ def build_pack(resolved: Resolved, out: Path, models: list[str] | None, max_size
     for c in cell_files:
         writer.add(c.pack_name, c.data)
     writer.add(cells.CELLS_LIST_NAME, cells.cells_list(cell_files))
-    _paint_canvas(writer, model_textures, cell_files, max_size)
+    _paint_canvas(writer, model_textures, cell_files, see_through, max_size)
     # The game's bitmap fonts, for the Wii's text.
     fonts, font_notes = font.game_fonts(vfs, fallback)
     for pack_name, gfn, _info in fonts:
