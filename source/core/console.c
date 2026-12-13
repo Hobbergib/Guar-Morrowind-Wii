@@ -8,7 +8,8 @@
 
 #define OUTPUT_LINES  128                   /* lines of output kept for scrolling back */
 #define HISTORY_LINES 16                    /* commands kept for the Up key */
-#define INPUT_MAX     (CONSOLE_COLUMNS - 3) /* room for the "] " prompt and cursor */
+#define INPUT_MAX     255                   /* a typed line; it scrolls sideways when longer */
+#define INPUT_COLUMNS (CONSOLE_COLUMNS - 3) /* shown: room for the "] " prompt and cursor */
 #define COMMANDS_MAX  32
 #define ARGS_MAX      8
 #define SCROLL_STEP   8 /* lines per Page Up / Page Down */
@@ -29,7 +30,8 @@ static int s_scroll; /* lines scrolled back from the newest */
 
 static char s_input[INPUT_MAX + 1];
 static int s_input_len;
-static int s_cursor; /* 0..s_input_len */
+static int s_cursor;       /* 0..s_input_len */
+static int s_input_scroll; /* the first character shown */
 
 /* History, as a ring like the output. s_history_pos is the entry shown while
  * browsing with Up/Down; s_history_count means "not browsing". */
@@ -134,6 +136,21 @@ const char *console_input(void)
 int console_cursor(void)
 {
     return s_cursor;
+}
+
+const char *console_input_shown(int *length, int *cursor)
+{
+    /* Scrolled only as far as it takes to keep the cursor in view. */
+    if (s_input_scroll > s_cursor)
+        s_input_scroll = s_cursor;
+    if (s_input_scroll < s_cursor - INPUT_COLUMNS)
+        s_input_scroll = s_cursor - INPUT_COLUMNS;
+    if (s_input_scroll > s_input_len)
+        s_input_scroll = s_input_len;
+    int shown = s_input_len - s_input_scroll;
+    *length = shown < INPUT_COLUMNS ? shown : INPUT_COLUMNS;
+    *cursor = s_cursor - s_input_scroll;
+    return s_input + s_input_scroll;
 }
 
 /* ---- commands ---- */
@@ -257,7 +274,7 @@ void console_reset(void)
     s_open = false;
     s_output_first = s_output_count = s_scroll = 0;
     s_input[0] = '\0';
-    s_input_len = s_cursor = 0;
+    s_input_len = s_cursor = s_input_scroll = 0;
     s_history_first = s_history_count = s_history_pos = 0;
     s_command_count = 0;
 

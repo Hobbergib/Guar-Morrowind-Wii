@@ -327,9 +327,29 @@ static void test_change_hook(void)
 static void test_input_limit_and_wrapping(void)
 {
     setup();
+    /* Longer than the line (an MWScript line can be): it scrolls sideways
+     * to keep the cursor in view, up to 255 characters. */
     for (int i = 0; i < 200; i++)
+        console_key(i == 0 ? 'a' : 'x');
+    CHECK((int)strlen(console_input()) == 200, "input holds a long line (%d)",
+          (int)strlen(console_input()));
+    int length = 0, cursor = 0;
+    const char *shown = console_input_shown(&length, &cursor);
+    CHECK(length == CONSOLE_COLUMNS - 3 && cursor == length &&
+              shown == console_input() + 200 - length,
+          "shown: the end, cursor after it (%d, %d)", length, cursor);
+    console_key(CONSOLE_KEY_HOME);
+    shown = console_input_shown(&length, &cursor);
+    CHECK(shown == console_input() && shown[0] == 'a' && cursor == 0 &&
+              length == CONSOLE_COLUMNS - 3,
+          "home: the start shown (%d, %d)", length, cursor);
+    console_key(CONSOLE_KEY_RIGHT);
+    shown = console_input_shown(&length, &cursor);
+    CHECK(shown == console_input() && cursor == 1, "a step right doesn't scroll (%d)", cursor);
+    console_key(CONSOLE_KEY_END);
+    for (int i = 0; i < 100; i++)
         console_key('x');
-    CHECK((int)strlen(console_input()) < CONSOLE_COLUMNS, "input grew past the line (%d)",
+    CHECK((int)strlen(console_input()) == 255, "input stops at 255 (%d)",
           (int)strlen(console_input()));
 
     console_run("clear");

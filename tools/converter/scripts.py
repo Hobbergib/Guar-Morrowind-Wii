@@ -381,6 +381,12 @@ def script_ids(world) -> bytes:
     scripts: dict[int, str] = {}  # IDs that are scripts
     objects: dict[int, str] = {}  # the rest, with their scripts ("" for none)
     spelled: dict[int, str] = {}
+    clashes: dict[int, str] = {}  # a hash two different IDs share: the second
+
+    def spell(h: int, name: str) -> None:
+        if spelled.setdefault(h, name).lower() != name.lower():
+            clashes[h] = name
+
     for key, (rec, _file) in world.records.items():
         if rec.deleted:
             continue
@@ -389,18 +395,22 @@ def script_ids(world) -> bytes:
             if name:
                 h = id_hash(name)
                 scripts[h] = name
-                spelled.setdefault(h, name)
+                spell(h, name)
         elif key[0] in ID_TYPES:
             name = _field(rec.string("NAME"))
             if name:
                 h = id_hash(name)
                 objects[h] = _field(rec.string("SCRI"))
-                spelled.setdefault(h, name)
-    lower = {}
-    for h, name in spelled.items():
-        n = name.lower()
-        if lower.setdefault(h, n) != n:
-            raise RuntimeError(f"two IDs with one hash: {lower[h]!r} and {n!r}")
+                spell(h, name)
+    for h, other in clashes.items():
+        # 64 bits: not expected, but the pack still builds without them
+        print(
+            f"warning: IDs {spelled[h]!r} and {other!r} have one hash: "
+            "the console's scripts won't know either",
+            file=sys.stderr,
+        )
+        scripts.pop(h, None)
+        objects.pop(h, None)
     names = bytearray()
     at: dict[str, int] = {}
 

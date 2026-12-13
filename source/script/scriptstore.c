@@ -121,6 +121,32 @@ void scriptstore_lock(bool lock)
     s_locked += lock ? 1 : -1;
 }
 
+bool scriptstore_locked(void)
+{
+    return s_locked > 0;
+}
+
+/* Start again (see scriptstore.h). Every frame would mean the scripts in
+ * use don't fit: say so now and then. */
+static void drop_all(void)
+{
+    if (s_resets++ % 64 == 0)
+        log_warn("script",
+                 "the loaded scripts filled their room (%d scripts, %u KB): "
+                 "loading again (%u times)",
+                 s_count, (unsigned)(arena_mark(&s_arena) / 1024), s_resets);
+    arena_reset(&s_arena);
+    s_count = 0;
+    memset(s_index, 0, sizeof s_index);
+}
+
+void scriptstore_reserve(int scripts, size_t bytes)
+{
+    if (s_locked || (s_count + scripts <= SCRIPTSTORE_MAX && arena_remaining(&s_arena) >= bytes))
+        return;
+    drop_all();
+}
+
 bool scriptstore_exists(const char *name)
 {
     const LoadedScript *found;
@@ -149,21 +175,13 @@ const LoadedScript *scriptstore_get(const char *name)
     }
     if (s_count >= SCRIPTSTORE_MAX || arena_remaining(&s_arena) < size + 1024) {
         if (s_locked) {
-            /* A script is running: its program can't go. */
-            log_warn("script", "%s: no room to load it while a script runs (%d scripts loaded)",
+            /* A script is running: its program can't go. (StartScript
+             * starts it anyway: script/localscripts.h.) */
+            log_info("script", "%s: no room to load it while a script runs (%d scripts loaded)",
                      name, s_count);
             return NULL;
         }
-        /* Start again (see scriptstore.h). Every frame would mean the
-         * scripts in use don't fit: say so now and then. */
-        if (s_resets++ % 64 == 0)
-            log_warn("script",
-                     "the loaded scripts filled their room (%d scripts, %u KB): "
-                     "loading again (%u times)",
-                     s_count, (unsigned)(arena_mark(&s_arena) / 1024), s_resets);
-        arena_reset(&s_arena);
-        s_count = 0;
-        memset(s_index, 0, sizeof s_index);
+        drop_all();
         at = hash & (INDEX_SIZE - 1); /* where it goes in the emptied index */
     }
     size_t mark = arena_mark(&s_arena);

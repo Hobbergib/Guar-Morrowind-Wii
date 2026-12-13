@@ -9,6 +9,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
@@ -179,6 +180,24 @@ class ScriptIdsTest(unittest.TestCase):
         self.assertEqual(script_of("Broken"), ("Broken", True))
         self.assertNotIn(scripts.id_hash("TestGlobal"), entries)  # a global isn't an ID
         self.assertEqual(count, 6)  # 2 objects and 4 scripts
+
+    def test_script_ids_hash_clash(self):
+        # two IDs with one hash: both left out, with a warning, not a failed build
+        real = scripts.id_hash
+
+        def clash(name):
+            return real("rock") if name.lower() == "my npc" else real(name)
+
+        err = io.StringIO()
+        with tempfile.TemporaryDirectory() as tmp:
+            world = make_world(Path(tmp))
+            with mock.patch.object(scripts, "id_hash", clash), contextlib.redirect_stderr(err):
+                data = scripts.script_ids(world)
+        _, _, count, _ = struct.unpack_from(">HHII", data, 4)
+        hashes = {scripts.SCRIPT_ID_ENTRY.unpack_from(data, 16 + 12 * i)[0] for i in range(count)}
+        self.assertEqual(count, 4)  # the 4 scripts
+        self.assertNotIn(real("rock"), hashes)
+        self.assertIn("have one hash", err.getvalue())
 
     def test_id_hash(self):
         # as core/pack.c's pack_hash: 64-bit FNV-1a, ASCII lowercased

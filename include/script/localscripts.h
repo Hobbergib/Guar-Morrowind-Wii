@@ -57,7 +57,9 @@ bool localscripts_find_ref(WorldRef ref, ScriptTarget *out);
 
 /* Starts a global script (StartScript, the start scripts), on target
  * (NULL: none). False, saying why in error, if the pack has no such
- * script or there's no room. */
+ * script or there's no room. One that can't load while a script runs (the
+ * scripts arena is full) starts too: its variables are taken when it
+ * first runs. */
 bool localscripts_start_global(const char *name, const ScriptTarget *target, char *error,
                                size_t error_size);
 

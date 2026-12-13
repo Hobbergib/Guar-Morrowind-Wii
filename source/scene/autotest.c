@@ -187,7 +187,7 @@ static void expect(char *what)
         for (int i = 0; i < n; i++) {
             const char *found = scriptnames_find(m[i].segment, m[i].opcode);
             if (found && strcasecmp(found, name) == 0)
-                have = m[i].count;
+                have += m[i].count; /* its forms: on an object (->) and not */
         }
         snprintf(text, sizeof text, "scripts stopped at %.60s: %u (%u)", name, want, have);
         result(have == want, text);
@@ -203,6 +203,19 @@ static void expect(char *what)
                  : count ? console_output_line(count - 1)
                          : "");
         result(found != NULL, text);
+    } else if (strncmp(what, "said ", 5) == 0) {
+        /* "said <count> <text>": how many of the console's kept lines have it */
+        int want = 0, at = 0, have = 0;
+        if (sscanf(what + 5, "%d %n", &want, &at) != 1 || at == 0) {
+            result(false, "expect said <count> <text>");
+            return;
+        }
+        for (int i = 0; i < console_output_count(); i++)
+            if (strstr(console_output_line(i), what + 5 + at))
+                have++;
+        snprintf(text, sizeof text, "the console said \"%.60s\" %d times (%d)", what + 5 + at, want,
+                 have);
+        result(have == want, text);
     } else if (strncmp(what, "gone ", 5) == 0) {
         /* not in the active cells (moved to another cell, deleted) */
         ScriptTarget t;

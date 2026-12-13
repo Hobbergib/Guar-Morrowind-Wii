@@ -45,7 +45,9 @@ bool scriptops_explicit(ScriptRuntime *rt, ScriptTarget *out, bool required);
 const char *scriptops_pop_string(ScriptRuntime *rt);
 float scriptops_pop_float(ScriptRuntime *rt);
 
-/* Says something to the console and the log, as OpenMW's report(). */
+/* Says something to the console and the log, as OpenMW's report(): once
+ * per script and message, but every time for the console's line
+ * (script/scriptrun.h). */
 void scriptops_report(ScriptRuntime *rt, const char *message);
 
 /* The frame's duration (GetSecondsPassed, Move, Rotate): at most 0.2 s. */

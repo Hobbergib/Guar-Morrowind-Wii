@@ -41,7 +41,9 @@ void consoleview_draw(void)
     /* The command line, with an underline cursor under the edit position
      * ("] " is two characters). */
     f32 prompt_y = top + PAD + LINE_HEIGHT * VIEW_LINES;
-    debugtext_printf_console(x, prompt_y, k_prompt, "] %s", console_input());
-    draw2d_rect(x + CHAR_WIDTH * (f32)(2 + console_cursor()), prompt_y + LINE_HEIGHT - 1.0f,
-                CHAR_WIDTH, 2.0f, k_prompt);
+    int length = 0, cursor = 0;
+    const char *input = console_input_shown(&length, &cursor);
+    debugtext_printf_console(x, prompt_y, k_prompt, "] %.*s", length, input);
+    draw2d_rect(x + CHAR_WIDTH * (f32)(2 + cursor), prompt_y + LINE_HEIGHT - 1.0f, CHAR_WIDTH, 2.0f,
+                k_prompt);
 }

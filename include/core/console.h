@@ -76,4 +76,9 @@ const char *console_output_line(int index);
 const char *console_input(void);
 int console_cursor(void); /* cursor position within console_input() */
 
+/* The part of the input line the view has room for (CONSOLE_COLUMNS - 3
+ * characters: it scrolls sideways to keep the cursor in view): its length,
+ * and the cursor's position within it. */
+const char *console_input_shown(int *length, int *cursor);
+
 #endif

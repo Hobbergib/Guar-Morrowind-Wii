@@ -164,16 +164,26 @@ int main()
 
     // A line's memory is the arena's, and goes with it.
     CHECK(consolearena_last_peak() > 0 && consolearena_last_peak() < sizeof s_arena);
-    size_t peak = consolearena_peak();
-    for (int i = 0; i < 2000; i++)
+    line("set TestGlobal to TestGlobal + 1");
+    size_t peak = consolearena_peak(), first = consolearena_last_peak();
+    for (int i = 0; i < 1999; i++)
         line("set TestGlobal to TestGlobal + 1");
     CHECK(s_ints["testglobal"] == 2005);
-    CHECK(consolearena_peak() == peak || consolearena_peak() < sizeof s_arena);
+    CHECK(consolearena_last_peak() == first); // nothing kept from one line to the next
+    CHECK(consolearena_peak() == peak);
 
     // Too long for the arena: said, not a crash.
     consolearena_init(s_arena, 512);
     CHECK(!line("set TestGlobal to TestGlobal + 1 + 2 + 3 + 4 + 5 + 6 + 7 + 8 + 9"));
     CHECK(said("too long for the console's memory"));
+    // Whatever room is left when it runs out, saying so allocates nothing
+    // (a second bad_alloc in the handler would end the program).
+    for (size_t size = 256; size <= 1024; size += 8)
+    {
+        consolearena_init(s_arena, size);
+        if (!line("set TestGlobal to TestGlobal + 1 + 2 + 3 + 4 + 5 + 6 + 7 + 8 + 9"))
+            CHECK(said("too long for the console's memory"));
+    }
     consolearena_init(s_arena, sizeof s_arena);
     CHECK(line("set TestGlobal to 1"));
 

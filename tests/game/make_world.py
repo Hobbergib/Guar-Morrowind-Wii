@@ -393,6 +393,41 @@ player->PositionCell 0 0 0 180 "Step Room"
 End
 """
 
+# Two teleports in one run, the second to an exterior the pack hasn't:
+# the first still happens (tests/game/moves.txt).
+PLAYER_POSITION_TWICE = """Begin PlayerPositionTwice
+player->PositionCell 0 0 0 180 "Step Room"
+player->Position 999999 999999 0 0
+End
+"""
+
+# More global scripts started in one run than the scripts arena holds
+# (SCRIPTSTORE_MAX): they all run (tests/game/scripts.txt).
+FILL_SCRIPTS = 300
+
+
+def fill_script(i):
+    return f"""Begin Fill{i:03}
+set TestFilled to TestFilled + 1
+StopScript Fill{i:03}
+End
+"""
+
+
+FILL_STARTER = (
+    "Begin FillStarter\n"
+    + "".join(f"StartScript Fill{i:03}\n" for i in range(FILL_SCRIPTS))
+    + "StopScript FillStarter\nEnd\n"
+)
+
+# A complaint every frame (StopScript of a script the pack hasn't): said
+# once, not every frame (tests/game/scripts.txt).
+REPORT_EVERY = """Begin ReportEvery
+StopScript NoSuchScript
+set TestReports to TestReports + 1
+End
+"""
+
 # Teleporting as MWScript (tests/game/console.txt runs them).
 CONSOLE_COC = """Begin ConsoleCoc
 COC "Step Room"
@@ -516,6 +551,8 @@ def main(out: Path) -> None:
                 ("TestMoverBackZ", "f"),
                 ("TestMoverBackAngle", "f"),
                 ("TestMoverRotated", "f"),
+                ("TestFilled", "s"),
+                ("TestReports", "s"),
             )
         ],
         # The calendar, as Morrowind.esm starts it: 9 in the morning,
@@ -538,6 +575,10 @@ def main(out: Path) -> None:
         script("PlayerPosition", PLAYER_POSITION),
         script("PlayerAngle", PLAYER_ANGLE),
         script("PlayerPositionCell", PLAYER_POSITION_CELL),
+        script("PlayerPositionTwice", PLAYER_POSITION_TWICE),
+        script("FillStarter", FILL_STARTER),
+        *[script(f"Fill{i:03}", fill_script(i)) for i in range(FILL_SCRIPTS)],
+        script("ReportEvery", REPORT_EVERY),
         script("ConsoleCoc", CONSOLE_COC),
         script("ConsoleCoe", CONSOLE_COE),
         named(

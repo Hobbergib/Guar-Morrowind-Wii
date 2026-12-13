@@ -17,6 +17,7 @@
 #include "script/localscripts.h"
 #include "script/scriptnames.h"
 #include "script/scriptrun.h"
+#include "script/scriptstore.h"
 #include "world/cellslots.h"
 #include "world/globals.h"
 
@@ -187,6 +188,15 @@ static bool run_global(const char *name, ScriptTarget *target, void *user)
     const LoadedScript *script = scriptstore_get(name);
     if (!script)
         return false;
+    /* Started while it couldn't load: its variables, now they're known. */
+    GlobalScript *g = globalscripts_find(name);
+    if (g && g->locals_pending) {
+        if (!globalscripts_take_locals(g, script->locals)) {
+            warn_full();
+            return false;
+        }
+        target->locals = g->target.locals;
+    }
     /* Its target, where it is now. */
     if (target->has_ref) {
         ScriptTarget now;
@@ -196,6 +206,14 @@ static bool run_global(const char *name, ScriptTarget *target, void *user)
             ScriptLocalsView locals = target->locals;
             *target = now;
             target->locals = locals;
+        } else {                 /* its cell isn't loaded, or it left it: where, if it moved */
+            target->cell = NULL; /* the slot's name is another cell's by now */
+            const WorldChange *change = target->is_player ? NULL : worldstate_find(target->ref);
+            if (change && (change->flags & WS_MOVED)) {
+                memcpy(target->pos, change->placement.pos, sizeof target->pos);
+                memcpy(target->rot, change->placement.rot, sizeof target->rot);
+                target->scale = change->placement.scale;
+            }
         }
     }
     char error[192];
@@ -208,19 +226,21 @@ static bool run_global(const char *name, ScriptTarget *target, void *user)
 
 void localscripts_update(void)
 {
-    if (!s_ready || !cellview_in_world())
+    if (!cellview_in_world())
         return;
     u64 start = gettime();
-    CellSlot *cells[CELLSLOTS_SLOTS];
-    int n = cellview_active_cells(cells, CELLSLOTS_SLOTS);
     s_last_objects = 0;
-    for (int i = 0; i < n; i++) {
-        const Cell *c = &cells[i]->cell;
-        for (u32 k = 0; k < c->scripted_count; k++)
-            run_object(cells[i], &c->scripted[k]);
-        s_last_objects += c->scripted_count;
+    if (s_ready) { /* else no memory for their variables: time still goes on */
+        CellSlot *cells[CELLSLOTS_SLOTS];
+        int n = cellview_active_cells(cells, CELLSLOTS_SLOTS);
+        for (int i = 0; i < n; i++) {
+            const Cell *c = &cells[i]->cell;
+            for (u32 k = 0; k < c->scripted_count; k++)
+                run_object(cells[i], &c->scripted[k]);
+            s_last_objects += c->scripted_count;
+        }
+        globalscripts_run(run_global, NULL);
     }
-    globalscripts_run(run_global, NULL);
     cellview_mark_cell_unchanged();
     /* Engine::frame: then game time moves on, unless paused (the console) */
     if (!console_is_open())
@@ -273,6 +293,8 @@ bool localscripts_find(const char *id, ScriptTarget *out)
 
 bool localscripts_find_ref(WorldRef ref, ScriptTarget *out)
 {
+    if (gone(ref)) /* not in its cell's slot any more, as localscripts_find */
+        return false;
     CellSlot *cells[CELLSLOTS_SLOTS];
     int n = cellview_active_cells(cells, CELLSLOTS_SLOTS);
     for (int i = 0; i < n; i++) {
@@ -298,14 +320,14 @@ bool localscripts_start_global(const char *name, const ScriptTarget *target, cha
                                size_t error_size)
 {
     const LoadedScript *script = scriptstore_get(name);
-    if (!script) {
-        snprintf(error, error_size,
-                 scriptstore_exists(name) ? "no room to load %s while a script runs"
-                                          : "no compiled script %s in the pack",
-                 name);
+    /* One that can't load while a run keeps what's loaded (the scripts
+     * arena is full) starts all the same: its variables come when it
+     * first runs (run_global), as its counts are known then. */
+    if (!script && !(scriptstore_locked() && scriptstore_exists(name))) {
+        snprintf(error, error_size, "no compiled script %s in the pack", name);
         return false;
     }
-    if (!s_ready || !globalscripts_add(script->name, script->locals, target)) {
+    if (!s_ready || !globalscripts_add(name, script ? script->locals : NULL, target)) {
         snprintf(error, error_size, "no room to start %s (%d global scripts; variables %u KB)",
                  name, globalscripts_count(), (unsigned)(scriptlocals_bytes_total() / 1024));
         return false;
