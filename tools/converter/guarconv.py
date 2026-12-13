@@ -1463,6 +1463,7 @@ def build_pack(resolved: Resolved, out: Path, models: list[str] | None, max_size
     for c in cell_files:
         writer.add(c.pack_name, c.data)
     writer.add(cells.CELLS_LIST_NAME, cells.cells_list(cell_files))
+    writer.add(cells.EXTERIOR_NAMES_NAME, cells.exterior_names(world, cell_files))
     # The game's bitmap fonts, for the Wii's text.
     fonts, font_notes = font.game_fonts(vfs, fallback)
     for pack_name, gfn, _info in fonts:

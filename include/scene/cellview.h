@@ -75,8 +75,8 @@ bool cellview_in_interior(void);
 /* The player's cell's name as OpenMW's World::getCellName gives it, for
  * GetPCCell: an interior's or a named exterior's own name, else its
  * region's, else sDefaultCellname (the converter writes it into the
- * cell's file). NULL while loading, or outside in a cell the pack has no
- * file for (nothing placed there). */
+ * cell's file, or for an exterior with no file, into pack/extnames.txt).
+ * NULL while loading. */
 const char *cellview_cell_name(void);
 int cellview_active_cells(struct CellSlot **out, int max);
 /* Where the player stands (the feet, flying too), and how they're turned

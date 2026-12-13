@@ -41,8 +41,8 @@ from pack import normalize
 
 GCL_MAGIC = b"GCEL"
 GCL_VERSION = 5
-# 128 bytes: the fields, the scripted objects' and the names' offsets, then
-# 6 reserved u32
+# 128 bytes: the fields, the scripted objects', the names' and the display
+# name's offsets, then 5 reserved u32
 GCL_HEADER = struct.Struct(">4sHHIIII4B4B4Bf3f3f3ffIIIIIII20x")
 GCL_MODEL = struct.Struct(">IIII")  # name offset, first ref, ref count, reserved
 # 3x4 matrix, sphere center and radius, then the light in each of the 8 slots: 80 bytes
@@ -100,6 +100,19 @@ SCRIPTED_TYPES = (
 CELL_FLAG_INTERIOR = 0x01
 CELL_FLAG_WATER = 0x02
 CELL_FLAG_QUASI_EXTERIOR = 0x80
+
+
+def quasi_exterior(header) -> bool:
+    """A cell that behaves like an exterior (Mournhold's squares): the
+    flag in its DATA."""
+    data = header.first("DATA")
+    return (
+        data is not None
+        and len(data.data) >= 4
+        and bool(struct.unpack_from("<I", data.data)[0] & CELL_FLAG_QUASI_EXTERIOR)
+    )
+
+
 GCL_FLAG_INTERIOR = 0x0001
 GCL_FLAG_HAS_ENTRANCE = 0x0002  # the start is where OpenMW puts the player (interior_position)
 GCL_FLAG_HAS_LIGHTING = 0x0004  # the cell has its own ambient and sunlight (AMBI)
@@ -139,6 +152,7 @@ POINT_LIGHT_SLOTS = 7  # GX_LIGHT0-6; GX_LIGHT7 is the cell's sun
 MIN_INTERIOR_BRIGHTNESS = 0.08
 
 CELLS_LIST_NAME = "pack/cells.txt"
+EXTERIOR_NAMES_NAME = "pack/extnames.txt"
 
 
 def name_hash(name: str) -> int:
@@ -204,7 +218,6 @@ class CellFile:
     label: str  # the cell's name, or "x,y" for exteriors
     interior: bool
     snowy: bool = False  # an exterior in a region with snow or blizzards
-    quasi_exterior: bool = False  # an interior that behaves like an exterior (Mournhold's squares)
     display_name: str = ""  # the cell's name for scripts (cell_display_name)
     models: dict[str, list[Placed]] = field(default_factory=dict)
     lights: list[Light] = field(default_factory=list)
@@ -430,12 +443,7 @@ def placements_by_model(world) -> dict[str, list[tuple[str, bool, object, tuple]
             continue
         interior = key[1] == "int"
         label = (cell.header.string("NAME") or "") if interior else f"{key[2]},{key[3]}"
-        data = cell.header.first("DATA")
-        quasi = (
-            data is not None
-            and len(data.data) >= 4
-            and bool(struct.unpack_from("<I", data.data)[0] & CELL_FLAG_QUASI_EXTERIOR)
-        )
+        quasi = quasi_exterior(cell.header)
         for ref_id, ref in cell.refs.items():
             subs = ref.subrecords
             if any(s.tag == "DELE" for s in subs):
@@ -624,13 +632,6 @@ def build_cells(
             cell_pack_name(key, name), name if interior else f"{key[2]},{key[3]}", interior
         )
         cf.display_name = cell_display_name(world, key, name)
-        data = cell.header.first("DATA")
-        cf.quasi_exterior = (
-            interior
-            and data is not None
-            and len(data.data) >= 4
-            and bool(struct.unpack_from("<I", data.data)[0] & CELL_FLAG_QUASI_EXTERIOR)
-        )
         for ref_id, ref in cell.refs.items():
             subs = ref.subrecords
             if any(s.tag == "DELE" for s in subs):
@@ -720,8 +721,7 @@ def write_gcl(header, cf: CellFile, entrance, snowy: bool = False) -> bytes:
     if ambi is not None and len(ambi.data) >= 16:
         a, s, f, fog_density = struct.unpack_from("<IIIf", ambi.data)
         ambient, sunlight, fog = _color(a), _color(s), _color(f)
-        cell_flags = struct.unpack_from("<I", header.first("DATA").data)[0]
-        if cf.interior and not cell_flags & CELL_FLAG_QUASI_EXTERIOR:
+        if cf.interior and not quasi_exterior(header):
             ambient = _brighten(ambient)
         flags |= GCL_FLAG_HAS_LIGHTING
 
@@ -954,6 +954,28 @@ def read_gcl(data: bytes) -> dict:
             data[f[36] : data.index(b"\0", f[36])].decode(ENCODING) if f[36] else ""
         ),  # the cell's name for scripts (GetPCCell)
     }
+
+
+def exterior_names(world, cells: list[CellFile]) -> bytes:
+    """pack/extnames.txt: the names scripts see (GetPCCell) outside, in the
+    exterior cells that get no cell file (only land or sea there): a line
+    "default", a tab and sDefaultCellname, for any cell not listed; then x,
+    a tab, y, a tab and its name (its region's), for each such cell whose
+    name isn't the default."""
+    written = {c.label for c in cells if not c.interior}
+    default = cell_display_name(world, ("CELL", "ext", None, None))  # in no region
+    lines = []
+    for cell in world.cells.values():
+        key = cell_key(cell.header)
+        if key is None or key[1] != "ext" or f"{key[2]},{key[3]}" in written:
+            continue
+        name = cell_display_name(world, key)
+        if name != default:
+            lines.append(
+                f"{key[2]}\t{key[3]}\t".encode() + name.encode(ENCODING, "replace") + b"\n"
+            )
+    head = b"default\t" + default.encode(ENCODING, "replace") + b"\n"
+    return head + b"".join(sorted(lines))
 
 
 def cells_list(cells: list[CellFile]) -> bytes:

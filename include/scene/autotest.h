@@ -48,6 +48,8 @@
  *   expect input <text>          the console's command line is text
  *   expect pad <label>           the console's on-screen keyboard is on that key
  *   expect pad closed            ...isn't open
+ *   expect msgbox <label>        a message box with buttons is open, on that button
+ *   expect msgbox closed         ...isn't open
  *   expect missing <function> <n>  a function Guar doesn't have stopped n
  *                                scripts
  *   shot <label>                 a screenshot (gfx/screenshot.h), labeled; waits

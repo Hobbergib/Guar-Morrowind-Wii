@@ -14,7 +14,38 @@ const GXColor k_ui_panel = { 0, 0, 0, 200 };
 const GXColor k_ui_border = { 202, 165, 96, 255 };
 const GXColor k_ui_focus = { 202, 165, 96, 48 };
 
-#define DEBUG_SCALE 2 /* the debug font's 8 x 8, twice the size */
+#define DEBUG_SCALE 2    /* the debug font's 8 x 8, twice the size */
+#define WRAP_MAX    2048 /* the longest text the debug font wraps (a script's message) */
+
+/* The debug font's text wrapped at max_width (when >= 0): a space that
+ * would take a line past it becomes a line break, as the game's font
+ * wraps (a word longer than a line isn't split). Text past WRAP_MAX is
+ * left as it is. */
+static const char *debug_wrap(const char *text, f32 max_width)
+{
+    static char s_wrapped[WRAP_MAX];
+    size_t len = strlen(text);
+    int per_line = (int)(max_width / (8.0f * DEBUG_SCALE));
+    if (max_width < 0.0f || len >= sizeof s_wrapped || per_line < 1)
+        return text;
+    memcpy(s_wrapped, text, len + 1);
+    int line_start = 0, last_space = -1;
+    for (int i = 0; i < (int)len; i++) {
+        if (s_wrapped[i] == '\n') {
+            line_start = i + 1;
+            last_space = -1;
+            continue;
+        }
+        if (s_wrapped[i] == ' ')
+            last_space = i;
+        if (i - line_start >= per_line && last_space > line_start) {
+            s_wrapped[last_space] = '\n';
+            line_start = last_space + 1;
+            last_space = -1;
+        }
+    }
+    return s_wrapped;
+}
 
 f32 uitext_line_height(void)
 {
@@ -36,6 +67,7 @@ void uitext_size(const char *text, f32 max_width, f32 *width, f32 *height)
         font_text_size(text, max_width, width, height);
         return;
     }
+    text = debug_wrap(text, max_width);
     int lines = 1, longest = 0, run = 0;
     for (const char *p = text; *p; p++) {
         if (*p == '\n') {
@@ -53,6 +85,7 @@ f32 uitext_draw(f32 x, f32 y, f32 max_width, GXColor color, const char *text)
 {
     if (font_ready())
         return font_draw(x, y, max_width, color, text);
+    text = debug_wrap(text, max_width);
     debugtext_draw(x, y, DEBUG_SCALE, color, text);
     int lines = 1;
     for (const char *p = text; *p; p++)

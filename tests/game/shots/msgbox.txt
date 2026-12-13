@@ -1,5 +1,6 @@
 # A script's MessageBox with buttons (tests/game/make_world.py's
-# ButtonCheck), the second button focused, with the hint bar.
+# ButtonCheck), the second button focused, with the hint bar; then one
+# with ten buttons, in columns.
 
 run coc "Test Room"
 wait loaded
@@ -9,6 +10,15 @@ wait 2
 press Down
 wait 2
 shot msgbox: a question with four buttons, South focused
+press Activate
+wait 2
+log ten buttons (the most OpenMW's compiler allows) under two lines: in
+log columns, above the hint bar
+run MessageBox "The silt strider goes to any of these towns, for a price that depends on how far." "Balmora" "Caldera" "Ald'ruhn" "Maar Gan" "Gnisis" "Khuul" "Seyda Neen" "Vivec" "Ebonheart" "Suran"
+wait 2
+press Up
+wait 2
+shot msgbox: ten buttons in columns, Suran focused
 press Activate
 wait 2
 exit

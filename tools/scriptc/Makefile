@@ -8,18 +8,25 @@ SOURCES  := scriptc.cpp $(wildcard $(OPENMW)/compiler/*.cpp) $(OPENMW)/misc/mess
 OBJECTS  := $(patsubst %.cpp,$(OUT)/obj/%.o,$(subst ../../third_party/openmw/,,$(SOURCES)))
 HEADERS  := $(wildcard $(OPENMW)/*/*.hpp $(OPENMW)/*/*/*.hpp)
 EXE      := $(OUT)/scriptc$(if $(filter Windows_NT,$(OS)),.exe,)
+# Which compiler built it: changing it (or a build from before this file,
+# say a PowerPC one made with devkitPPC's CXX) builds everything again.
+STAMP    := $(OUT)/compiler.txt
 
-.PHONY: all clean
+.PHONY: all clean FORCE
 all: $(EXE)
 
-$(EXE): $(OBJECTS)
-	$(CXX) -o $@ $^
+$(STAMP): FORCE
+	@mkdir -p $(OUT)
+	@echo '$(CXX) $(CXXFLAGS)' | cmp -s - $@ || echo '$(CXX) $(CXXFLAGS)' > $@
 
-$(OUT)/obj/scriptc.o: scriptc.cpp $(HEADERS)
+$(EXE): $(OBJECTS)
+	$(CXX) -o $@ $(OBJECTS)
+
+$(OUT)/obj/scriptc.o: scriptc.cpp $(HEADERS) $(STAMP)
 	@mkdir -p $(dir $@)
 	$(CXX) $(CXXFLAGS) -c -o $@ $<
 
-$(OUT)/obj/components/%.o: $(OPENMW)/%.cpp $(HEADERS)
+$(OUT)/obj/components/%.o: $(OPENMW)/%.cpp $(HEADERS) $(STAMP)
 	@mkdir -p $(dir $@)
 	$(CXX) $(CXXFLAGS) -c -o $@ $<
 

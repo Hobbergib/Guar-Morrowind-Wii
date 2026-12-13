@@ -72,4 +72,13 @@ run set TestCount to GetPCCell "test region"
 expect global TestCount 1
 run set TestCount to GetPCCell "Wilderness"
 expect global TestCount 0
+log land without objects (no cell file): its region's name, else sDefaultCellname
+run coe -1 -9
+wait loaded
+run set TestCount to GetPCCell "test region"
+expect global TestCount 1
+run coe -3 -9
+wait loaded
+run set TestCount to GetPCCell "Wilderness"
+expect global TestCount 1
 exit

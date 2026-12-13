@@ -525,6 +525,7 @@ int main(int argc, char **argv)
         menu_draw();
         consoleview_draw();
         consolepad_draw();
+        msgboxview_draw(); /* a console line's question: it has the controller */
         draw_pointer();
 
         video_end_frame();

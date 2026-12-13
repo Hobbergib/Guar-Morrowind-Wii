@@ -2,7 +2,9 @@
  * msgboxview.h - the message box with buttons on screen (ui/msgbox.h):
  * laid out as OpenMW's InteractiveMessageBox (the text up to 400 wide,
  * buttons in a row under it when they fit within its width, else one
- * under another), and the controller that answers it.
+ * under another, in columns when that's taller than the room above the
+ * hint bar: the Wii's screen is smaller), and the controller that
+ * answers it.
  *
  * Memory: static only (.bss), about 4 KB: where each button goes.
  */

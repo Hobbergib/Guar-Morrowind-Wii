@@ -142,9 +142,20 @@ class LightTest(unittest.TestCase):
             square,
             interior_with_light("Room", 0, 0, placed(1, "barrel")),
         ]
-        built = self.build(records)
-        self.assertTrue(built["Square"].quasi_exterior)
-        self.assertFalse(built["Room"].quasi_exterior)
+        from esm import ContentFile
+        from loadorder import merge
+
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "Morrowind.esm"
+            write_content_file(path, Header(), records)
+            world = merge([ContentFile.load(path)])
+        headers = {c.header.string("NAME"): c.header for c in world.cells.values()}
+        self.assertTrue(cells.quasi_exterior(headers["Square"]))
+        self.assertFalse(cells.quasi_exterior(headers["Room"]))
+        # the canvas's choice sees the same: Square isn't an ordinary interior
+        by_model = cells.placements_by_model(world)
+        ordinary = {label: plain for label, plain, _ref, _pos in by_model["meshes/o/barrel.gmd"]}
+        self.assertEqual(ordinary, {"Square": False, "Room": True})
 
     def test_lights_placed_and_assigned(self):
         records = [
@@ -389,6 +400,7 @@ class PackCellsTest(unittest.TestCase):
             ),
             exterior(5, 5),
             exterior(6, 6, placed(7, "guard", (49200.0, 49300.0, 10.0))),
+            exterior(7, 7, [sub("RGNN", zstring("Hirstaang Forest Region"))]),  # land or sea only
             named("REGN", "Hirstaang Forest Region", sub("WEAT", bytes([20] * 8 + [15, 5]))),
         ]
         outside = next(r for r in records if r.type == "CELL" and r.first("NAME").data == b"\0")
@@ -447,6 +459,12 @@ class PackCellsTest(unittest.TestCase):
         guard = cells.read_gcl(self.reader.read("cells/ext/6,6.gcl"))
         self.assertEqual(guard["display_name"], "Wilderness")
         self.assertIsNone(self.reader.find("cells/ext/5,5.gcl"))  # nothing to draw
+        # the cells without a file: their names in pack/extnames.txt, the
+        # default first (5,5, in no region, takes it; 7,7 is in one)
+        self.assertEqual(
+            self.reader.read(cells.EXTERIOR_NAMES_NAME),
+            b"default\tWilderness\n7\t7\tHirstaang Forest Region\n",
+        )
 
     def test_scripted_objects(self):
         gcl = cells.read_gcl(self.reader.read("cells/int/seyda neen, shop.gcl"))
