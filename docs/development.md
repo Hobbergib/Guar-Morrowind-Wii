@@ -88,7 +88,7 @@ If anything in this step fails, devkitPro's own guide is at <https://devkitpro.o
 ### 3. Get the code and check your setup
 
 ```sh
-git clone https://github.com/Hobbergib/Morrowind-Wii.git
+git clone https://github.com/Hobbergib/TES3-Wii.git Morrowind-Wii
 cd Morrowind-Wii
 make doctor
 ```
@@ -100,7 +100,7 @@ make doctor
 ```sh
 sudo pacman -S github-cli
 gh auth login                # choose GitHub.com, HTTPS, "Yes" to authenticate git, then log in with a web browser
-gh repo clone Hobbergib/Morrowind-Wii
+gh repo clone Hobbergib/TES3-Wii Morrowind-Wii
 ```
 
 ### Other operating systems
