@@ -153,6 +153,33 @@ static void test_set_and_get(void)
     CHECK(strstr(last_output(), "unknown command") != NULL, "blank lines print nothing");
 }
 
+static char s_fallen[128]; /* the last line given to the fallback */
+
+static void fallback(const char *line)
+{
+    snprintf(s_fallen, sizeof s_fallen, "%s", line);
+}
+
+/* Lines no command takes go to the fallback (MWScript), and so does
+ * "set ... to ...", which isn't the settings' set. */
+static void test_fallback(void)
+{
+    setup();
+    console_set_fallback(fallback);
+    console_run("player->GetPos x");
+    CHECK(strcmp(s_fallen, "player->GetPos x") == 0, "fallback: %s", s_fallen);
+    console_run("set GameHour to 12");
+    CHECK(strcmp(s_fallen, "set GameHour to 12") == 0, "set ... to: %s", s_fallen);
+    s_fallen[0] = '\0';
+    console_run("set test.speed 3");
+    CHECK(s_fallen[0] == '\0' && s_speed == 3.0f, "settings' set (%.2f)", s_speed);
+    console_run("SET test.speed to"); /* a "to" after the name makes it MWScript's */
+    CHECK(strcmp(s_fallen, "SET test.speed to") == 0, "set with to: %s", s_fallen);
+    console_set_fallback(NULL);
+    console_run("dance");
+    CHECK(strstr(last_output(), "unknown command") != NULL, "no fallback: %s", last_output());
+}
+
 static void test_typing_and_history(void)
 {
     setup();
@@ -365,6 +392,7 @@ int main(void)
     test_registry_full();
     test_step();
     test_set_and_get();
+    test_fallback();
     test_typing_and_history();
     test_cursor_editing();
     test_changed();

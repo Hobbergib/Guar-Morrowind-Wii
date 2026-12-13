@@ -84,12 +84,15 @@ void cellview_player_rotation(float rot[3]);
  * looking up, and the heading. */
 void cellview_move_player(const guVector *feet);
 void cellview_turn_player(f32 pitch, f32 yaw);
-/* A script sending the player somewhere (Position, PositionCell), as a
- * door does, done at the start of the next frame: into the interior named
- * exactly so (any case), or outside (interior NULL) to the exterior the
- * feet are in. False (nothing done) if that isn't in the pack. */
+/* A script sending the player somewhere (Position, PositionCell, COC,
+ * COE), as a door does, done at the start of the next frame: into the
+ * interior named exactly so (any case; feet NULL: where it starts, as coc
+ * puts you), or outside (interior NULL) to the exterior the feet are in.
+ * False (nothing done) if that isn't in the pack. */
 bool cellview_teleport(const char *interior, const guVector *feet, f32 yaw);
 bool cellview_has_interior(const char *name);
+/* Collision off (flying) or on (walking), as tcl; true: on now. */
+bool cellview_toggle_collision(void);
 /* The land's height at x, y outside, where its cell is shown. */
 bool cellview_land_height(f32 x, f32 y, f32 *height);
 /* Whether the player changed cells since the scripts last ran (OpenMW's

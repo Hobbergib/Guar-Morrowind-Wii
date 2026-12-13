@@ -33,6 +33,11 @@ void scriptrun_init(void);
 bool scriptrun_run(const LoadedScript *script, ScriptTarget *target, char *error,
                    size_t error_size);
 
+/* The same for a program of its own (the console's line), named so in
+ * errors. */
+bool scriptrun_program(const ScriptProgram *program, const char *name, ScriptTarget *target,
+                       char *error, size_t error_size);
+
 /* Runs a script once by its ID with fresh locals and no target (the
  * console). False (with why) if it isn't in the pack or stopped. */
 bool scriptrun_once(const char *name, char *error, size_t error_size);

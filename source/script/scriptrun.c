@@ -8,6 +8,7 @@
 #include "input/input.h"
 #include "scene/cellview.h"
 #include "script/scriptrun.h"
+#include "script/consolescript.h"
 #include "script/localscripts.h"
 #include "script/scriptnames.h"
 #include "script/scriptops.h"
@@ -238,25 +239,30 @@ static ScriptContext context_for(ScriptTarget *target)
 
 bool scriptrun_run(const LoadedScript *script, ScriptTarget *target, char *error, size_t error_size)
 {
+    return scriptrun_program(&script->program, script->name, target, error, error_size);
+}
+
+bool scriptrun_program(const ScriptProgram *program, const char *name, ScriptTarget *target,
+                       char *error, size_t error_size)
+{
     ScriptContext c = context_for(target);
     char why[128];
     scriptstore_lock(true); /* its program stays while it runs */
-    bool ok = scriptvm_run(&script->program, &c, why, sizeof why);
+    bool ok = scriptvm_run(program, &c, why, sizeof why);
     scriptstore_lock(false);
     if (ok)
         return true;
     int segment;
     uint32_t opcode;
-    const char *name = NULL;
+    const char *function = NULL;
     if (scriptvm_unknown(&segment, &opcode)) {
         scriptnames_count_missing(segment, opcode);
-        name = scriptnames_find(segment, opcode);
+        function = scriptnames_find(segment, opcode);
     }
-    if (name)
-        snprintf(error, error_size, "%s stopped at %s: Guar doesn't have it yet", script->name,
-                 name);
+    if (function)
+        snprintf(error, error_size, "%s stopped at %s: Guar doesn't have it yet", name, function);
     else
-        snprintf(error, error_size, "%s stopped: %s", script->name, why);
+        snprintf(error, error_size, "%s stopped: %s", name, why);
     return false;
 }
 
@@ -347,5 +353,6 @@ void scriptrun_init(void)
     globals_init();
     scriptops_init();
     localscripts_init();
+    consolescript_init();
     console_add_command("script", "script <id>       run a compiled script once", cmd_script);
 }

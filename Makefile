@@ -55,7 +55,8 @@ include $(DEVKITPPC)/wii_rules
 #---------------------------------------------------------------------------------
 TARGET    := guar
 BUILD     := build
-SOURCES   := source source/audio source/core source/gfx source/input source/physics source/scene source/world source/ui source/script
+SOURCES   := source source/audio source/core source/gfx source/input source/physics source/scene source/world source/ui source/script \
+             third_party/openmw/components/compiler third_party/openmw/components/misc
 DATA      := data
 INCLUDES  := include
 
@@ -63,8 +64,11 @@ INCLUDES  := include
 # Compiler and linker flags
 #---------------------------------------------------------------------------------
 CFLAGS    = -g -O2 -Wall -Wextra -std=gnu11 $(MACHDEP) $(INCLUDE)
-CXXFLAGS  = $(CFLAGS)
-LDFLAGS   = -g $(MACHDEP) -Wl,-Map,$(notdir $@).map
+# The only C++: OpenMW's script compiler, for the console (source/script/
+# consolecompile.cpp), small rather than fast, its unused parts dropped.
+CXXFLAGS  = -g -Os -w -std=c++20 -ffunction-sections -fdata-sections $(MACHDEP) $(INCLUDE) \
+            -I$(CURDIR)/../third_party/openmw
+LDFLAGS   = -g $(MACHDEP) -Wl,--gc-sections -Wl,-Map,$(notdir $@).map
 
 LIBS      := -lwiikeyboard -lfat -lasnd -lwiiuse -lbte -logc -lm
 LIBDIRS   :=

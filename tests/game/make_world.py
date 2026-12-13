@@ -393,9 +393,22 @@ player->PositionCell 0 0 0 180 "Step Room"
 End
 """
 
+# Teleporting as MWScript (tests/game/console.txt runs them).
+CONSOLE_COC = """Begin ConsoleCoc
+COC "Step Room"
+End
+"""
+
+CONSOLE_COE = """Begin ConsoleCoe
+COE -2 -9
+End
+"""
+
 BAD_SCRIPT = """Begin BadScript
 float roll
+short marker
 set TestBad to TestBad + 1
+set marker to 7
 set roll to Random -1
 set TestBad to 100
 End
@@ -525,6 +538,8 @@ def main(out: Path) -> None:
         script("PlayerPosition", PLAYER_POSITION),
         script("PlayerAngle", PLAYER_ANGLE),
         script("PlayerPositionCell", PLAYER_POSITION_CELL),
+        script("ConsoleCoc", CONSOLE_COC),
+        script("ConsoleCoe", CONSOLE_COE),
         named(
             "ACTI",
             "test_mover",

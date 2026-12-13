@@ -271,6 +271,41 @@ float scriptops_pop_float(ScriptRuntime *rt)
     return value;
 }
 
+/* OpenMW's COC: the exterior of that name, else the interior (where it
+ * starts), else an error. The pack has no exteriors' names yet. */
+static void op_coc(ScriptRuntime *rt, uint32_t arg)
+{
+    (void)arg;
+    const char *cell = scriptops_pop_string(rt);
+    if (rt->failed)
+        return;
+    if (!cellview_has_interior(cell) || !cellview_teleport(cell, NULL, 0.0f))
+        scriptvm_fail(rt, "Cell %s is not found", cell);
+}
+
+/* COE: the middle of the exterior x, y, on the ground. */
+static void op_coe(ScriptRuntime *rt, uint32_t arg)
+{
+    (void)arg;
+    if (!scriptvm_need(rt, 2))
+        return;
+    int32_t x = scriptvm_at(rt, 0)->i;
+    scriptvm_pop(rt);
+    int32_t y = scriptvm_at(rt, 0)->i;
+    scriptvm_pop(rt);
+    guVector feet = { ((float)x + 0.5f) * 8192.0f, ((float)y + 0.5f) * 8192.0f, 0.0f };
+    if (!cellview_teleport(NULL, &feet, 0.0f))
+        scriptops_report(rt, "COE: that exterior isn't in the pack");
+}
+
+static void op_toggle_collision(ScriptRuntime *rt, uint32_t arg)
+{
+    (void)arg;
+    /* OpenMW only reports it (no log line) */
+    rt->context->report(rt->context->user,
+                        cellview_toggle_collision() ? "Collision -> On" : "Collision -> Off");
+}
+
 static void op_cell_changed(ScriptRuntime *rt, uint32_t arg)
 {
     (void)arg;
@@ -405,6 +440,9 @@ void scriptops_init(void)
         ScriptOpcode run;
     } k_ops[] = {
         { OP_CELL_CHANGED, op_cell_changed },
+        { OP_COC, op_coc },
+        { OP_COE, op_coe },
+        { OP_TOGGLE_COLLISION, op_toggle_collision },
         { OP_GET_JOURNAL_INDEX, op_get_journal_index },
         { OP_ON_ACTIVATE, op_on_activate },
         { OP_ON_ACTIVATE_EXPLICIT, op_on_activate_explicit },

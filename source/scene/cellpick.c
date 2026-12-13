@@ -53,6 +53,12 @@ static bool pick(Picked *out)
     return true;
 }
 
+bool cellpick_selected(WorldRef *ref)
+{
+    *ref = s_picked;
+    return s_has_picked;
+}
+
 static bool last_picked(const char *command)
 {
     if (!s_has_picked)

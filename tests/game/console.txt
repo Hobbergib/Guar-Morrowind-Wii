@@ -1,0 +1,54 @@
+# The console's MWScript, compiled on the Wii by OpenMW's compiler: lines
+# no console command takes, "set ... to ...", expressions printing their
+# values, explicit references, the selected object, errors as OpenMW's
+# console prints them, and teleporting and collision as MWScript.
+
+run coc "Test Room"
+wait loaded
+wait 5
+log set ... to, and an expression's value
+run set TestCount to 42
+expect global TestCount 42
+run TestCount + 1
+expect console 43
+log explicit references
+run player->GetPos x
+expect console 0.0000
+run "test_box"->GetPos z
+expect console 400.000000
+log errors, as OpenMW's console prints them
+run set TestCount to
+expect console error:
+run nobody->GetPos x
+expect console error:
+log a function Guar doesn't have yet
+run "test_box"->GetHealth
+expect console Guar doesn't have it yet
+
+log the selected object: pick test_bad, up to the north-west, then its
+log functions and its script's variables (BadScript set marker to 7)
+view 314 52
+wait 2
+run pick
+expect console Picked
+run GetPos z
+expect console 600.000000
+run marker
+expect console 7
+run set marker to 9
+run marker * 2
+expect console 18
+
+log collision, and teleporting, as MWScript
+run togglecollision
+expect console Collision -> Off
+run togglecollision
+expect console Collision -> On
+run script ConsoleCoc
+wait loaded
+expect cell Step Room
+run script ConsoleCoe
+wait loaded
+expect cell Exterior -2, -9
+expect near -12288 -69632 0 3
+exit
