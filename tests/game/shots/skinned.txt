@@ -1,0 +1,13 @@
+# A skinned model (tests/game/make_world.py's furn_banner_test), drawn by
+# the Wii's matrix palette at its bones' rest pose: hanging high in Step
+# Room, its top half straight down, its lower half swung 60 degrees to the
+# side by its lower bone (turned in the file, though the skin is bound
+# straight): a bent flag. Drawn without its bones, it would hang straight.
+
+run coc "Step Room"
+wait loaded
+run set debug.overlay 0
+view 0 45
+wait 2
+shot skinned: the banner, its lower half swung sideways by its bone
+exit

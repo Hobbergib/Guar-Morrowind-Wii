@@ -17,6 +17,7 @@ from loadorder import merge  # noqa: E402
 from pack import PackReader  # noqa: E402
 from test_loadorder import exterior, interior, named, ref, sub  # noqa: E402
 from test_nif import barrel  # noqa: E402
+from test_skin import two_bone_model  # noqa: E402
 from test_terrain import land, ltex  # noqa: E402
 from test_texture import dds  # noqa: E402
 
@@ -29,6 +30,9 @@ class BudgetTest(unittest.TestCase):
         (self.data / "meshes" / "o").mkdir(parents=True)
         (self.data / "textures").mkdir()
         (self.data / "meshes" / "o" / "barrel.nif").write_bytes(barrel())
+        (self.data / "meshes" / "r").mkdir()
+        rat = two_bone_model([(0, 1.0), (1, 1.0)], [(2, 1.0), (3, 1.0)])
+        (self.data / "meshes" / "r" / "rat.nif").write_bytes(rat)
         pixels = bytes([0, 0, 255, 255]) * 64
         (self.data / "textures" / "tx_barrel_01.dds").write_bytes(dds(8, 8, None, [pixels]))
         (self.data / "textures" / "tx_ground.dds").write_bytes(dds(8, 8, None, [pixels]))
@@ -36,7 +40,9 @@ class BudgetTest(unittest.TestCase):
             ltex("ground", 0, "tx_ground.dds"),
             land(1, 0, vtex=[1] * 256),
             named("CONT", "barrel_01", sub("MODL", zstring("o\\Barrel.nif"))),
-            named("CREA", "rat", sub("MODL", zstring("r\\rat.nif"))),  # skinned: not in the pack
+            named(
+                "CREA", "rat", sub("MODL", zstring("r\\rat.nif"))
+            ),  # skinned: waits for animation
             named("LEVC", "random_rat"),  # no model
             interior("Seyda Neen, Shop", ref(1, "barrel_01"), ref(2, "barrel_01"), ref(3, "rat")),
             exterior(0, 0, ref(4, "barrel_01"), ref(5, "random_rat")),
@@ -62,6 +68,7 @@ class BudgetTest(unittest.TestCase):
         texture = reader.find("textures/tx_barrel_01.gtx").size
 
         shop = cells[("CELL", "int", "seyda neen, shop")]
+        self.assertIsNotNone(reader.find("meshes/r/rat.gmd"))  # converted, but not placed yet
         self.assertEqual((shop.refs, shop.drawn, shop.not_converted), (3, 2, 1))
         self.assertEqual(shop.draw_calls, 2)  # one batch per barrel
         self.assertEqual(shop.triangles, 4)

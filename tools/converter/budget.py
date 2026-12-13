@@ -55,6 +55,7 @@ class ModelCost:
     triangles: int
     textures: list[str]  # pack names of its textures
     vertices: int = 0  # sent to the GPU by its display lists (strips share them)
+    skinned: bool = False  # actors using it aren't placed yet (cells.build_cells)
 
 
 @dataclass
@@ -88,13 +89,17 @@ def model_pack_name(model: str) -> str:
 
 
 def model_costs(reader: PackReader) -> dict[str, ModelCost]:
+    from cells import model_skinned  # cells imports this module
+
     costs = {}
     for entry in reader.entries:
         if entry.name.endswith(".gmd"):
             data = reader.read(entry.name)
             batches, triangles, textures = gmd_summary(data, entry.name)
             vertices = gmd_vertices_sent(data, entry.name)
-            costs[entry.name] = ModelCost(entry.size, batches, triangles, textures, vertices)
+            costs[entry.name] = ModelCost(
+                entry.size, batches, triangles, textures, vertices, model_skinned(data)
+            )
     return costs
 
 
@@ -114,10 +119,13 @@ def object_models(world) -> dict[str, str]:
 def cell_costs(world, reader: PackReader, label_of, models=None) -> list[CellCost]:
     """label_of(cell) -> (label, console command). models: model_costs(reader),
     if already read."""
+    from cells import ACTOR_TYPES  # cells imports this module
+
     if models is None:
         models = model_costs(reader)
     sizes = {e.name: e.size for e in reader.entries}
     objects = object_models(world)
+    actors = {k[1] for k in world.records if len(k) == 2 and k[0] in ACTOR_TYPES}
     cells = []
     for cell in world.cells.values():
         key = cell_key(cell.header)
@@ -135,7 +143,7 @@ def cell_costs(world, reader: PackReader, label_of, models=None) -> list[CellCos
                 cost.no_model += 1
                 continue
             model = models.get(model_name)
-            if model is None:
+            if model is None or (model.skinned and name in actors):
                 cost.not_converted += 1
                 continue
             cost.drawn += 1

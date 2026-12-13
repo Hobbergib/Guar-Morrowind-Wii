@@ -15,8 +15,10 @@ from __future__ import annotations
 import math
 from typing import Callable
 
+import skin
 from mesh import (
     ATTR_COLOR,
+    ATTR_MATRIX,
     ATTR_NORMAL,
     ATTR_UV,
     RENDER_NO_DEPTH_WRITE,
@@ -87,6 +89,15 @@ def render(
     depth = [math.inf] * (width * height)
 
     positions = [tuple(center[k] + p[k] * model.scale for k in range(3)) for p in model.positions]
+    # Skinned batches: each corner moved by its envelope, at rest (skin.py).
+    envelopes = []
+    if model.skin is not None:
+        data = (
+            model.skin
+            if isinstance(model.skin, dict)
+            else skin.unpack_skin(skin.pack_skin(model.skin))
+        )
+        envelopes = skin.envelope_matrices(data)
     uv_one = float(1 << model.uv_frac)
 
     for batch in model.batches:
@@ -110,9 +121,16 @@ def render(
         has_uv = bool(batch.attributes & ATTR_UV)
         diffuse = mat.diffuse
 
+        matrix = bool(batch.attributes & ATTR_MATRIX)
+        first = 1 if matrix else 0  # where the position index is
+
+        def posed(c, matrix=matrix, palette=batch.palette):
+            p = positions[c[1] if matrix else c[0]]
+            return skin.apply(envelopes[palette[c[0] // 3]], p) if matrix else p
+
         for t in range(0, len(batch.indices), 3):
             corners = batch.indices[t : t + 3]
-            world = [positions[c[0]] for c in corners]
+            world = [posed(c) for c in corners]
             face = _cross(_sub(world[1], world[0]), _sub(world[2], world[0]))
             if not two_sided and _dot(face, _sub(eye, world[0])) <= 0:
                 continue  # back face: counterclockwise is the front
@@ -136,9 +154,15 @@ def render(
             # Per-corner attributes: shade, color, texture coordinates.
             attrs = []
             for c in corners:
-                k = 1
+                k = first + 1
                 if has_n:
                     n = model.normals[c[k]]
+                    if matrix:  # turned by the envelope, without its translation
+                        m = envelopes[batch.palette[c[0] // 3]]
+                        n = tuple(
+                            m[4 * i] * n[0] + m[4 * i + 1] * n[1] + m[4 * i + 2] * n[2]
+                            for i in range(3)
+                        )
                     k += 1
                     shade = AMBIENT + (1 - AMBIENT) * abs(_dot(_normalize(n), light))
                 else:

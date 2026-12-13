@@ -122,7 +122,7 @@ class LightTest(unittest.TestCase):
         self.assertEqual(cells.light_attenuation(values, 100.0, True), (0.0, 0.0, 16.0 / 10000))
         self.assertEqual(cells.light_attenuation(values, 100.0, False), (1.0, 0.0, 0.0))
 
-    def build(self, records):
+    def build(self, records, skinned=None):
         from esm import ContentFile
         from loadorder import merge
 
@@ -131,8 +131,26 @@ class LightTest(unittest.TestCase):
             write_content_file(path, Header(), records)
             world = merge([ContentFile.load(path)])
         bounds = {"meshes/o/barrel.gmd": ((0.0, 0.0, 0.0), 10.0)}
+        for model in skinned or ():
+            bounds[model] = ((0.0, 0.0, 0.0), 10.0)
         attach = {"meshes/l/lamp.gmd": (0.0, 0.0, 50.0)}
-        return {c.label: c for c in cells.build_cells(world, bounds, attach)}
+        return {
+            c.label: c for c in cells.build_cells(world, bounds, attach, skinned=set(skinned or ()))
+        }
+
+    def test_actors_with_skinned_models_wait(self):
+        # drawn, they'd stand frozen in their bind pose; a skinned banner is
+        # placed, and so is an actor whose model isn't skinned
+        records = [
+            named("STAT", "banner", sub("MODL", zstring("f\\banner.nif"))),
+            named("CREA", "rat", sub("MODL", zstring("r\\rat.nif"))),
+            named("CREA", "sphere", sub("MODL", zstring("o\\barrel.nif"))),
+            interior_with_light(
+                "Room", 0, 0, placed(1, "banner"), placed(2, "rat"), placed(3, "sphere")
+            ),
+        ]
+        room = self.build(records, skinned={"meshes/f/banner.gmd", "meshes/r/rat.gmd"})["Room"]
+        self.assertEqual(sorted(room.models), ["meshes/f/banner.gmd", "meshes/o/barrel.gmd"])
 
     def test_interiors_that_behave_like_exteriors(self):
         square = interior_with_light("Square", 0, 0, placed(1, "barrel"))

@@ -1353,6 +1353,7 @@ def build_pack(resolved: Resolved, out: Path, models: list[str] | None, max_size
     writer = PackWriter()
     model_list: list[str] = []
     bounds: dict[str, tuple] = {}  # model pack name -> bounding sphere, for the cells
+    skinned: set[str] = set()  # model pack names of skinned models (actors using them wait)
     attach_points: dict[str, tuple] = {}  # model pack name -> its AttachLight node
     textures: dict[str, str] = {}  # output .gtx path -> game file
     missing: dict[str, str] = {}  # texture name -> a model that names it
@@ -1391,6 +1392,8 @@ def build_pack(resolved: Resolved, out: Path, models: list[str] | None, max_size
                 collision_triangles += col["triangles"]
                 collision_bytes += col["bytes"]
             bounds[normalize(rel)] = cells.model_bounds(r["gmd"])
+            if cells.model_skinned(r["gmd"]):
+                skinned.add(normalize(rel))
             for tex in r["missing"]:
                 missing.setdefault(tex, r["name"])
             for out_name, source in r["sources"].items():
@@ -1459,7 +1462,7 @@ def build_pack(resolved: Resolved, out: Path, models: list[str] | None, max_size
     models_for = _paint_canvas(writer, world, model_textures, bounds, attach_points, max_size)
     cell_files = [
         c
-        for c in cells.build_cells(world, bounds, attach_points, fallback, models_for)
+        for c in cells.build_cells(world, bounds, attach_points, fallback, models_for, skinned)
         if c.models or c.scripted
     ]
     for c in cell_files:
@@ -1525,7 +1528,7 @@ def build_pack(resolved: Resolved, out: Path, models: list[str] | None, max_size
         f"wrote {out}: {len(model_list)} models, {len(textures)} textures, "
         f"{human_size(out.stat().st_size)} in {elapsed:.0f} s"
     )
-    print(f"  models with nothing to draw yet (skinned, particles): {empty}")
+    print(f"  models with nothing to draw yet (particles, lines): {empty}")
     print(f"  terrain: {len(terrain_files)} exterior cells, in {terrain_seconds:.0f} s")
     interiors = sum(c.interior for c in cell_files)
     print(
@@ -1872,7 +1875,7 @@ def cmd_pack_collision(args: argparse.Namespace) -> int:
     model's collision triangles (or why there are none), and the objects
     near where the cell starts (an interior's door destination)."""
     from collision import SECTION_HEADER
-    from mesh import GMD_HEADER
+    from mesh import GMD_HEADER, GMD_VERSION, GMD_VERSION_SKINNED
 
     reader = PackReader(args.file)
     if not reader.find(cells.CELLS_LIST_NAME):
@@ -1908,7 +1911,7 @@ def cmd_pack_collision(args: argparse.Namespace) -> int:
         else:
             data = reader.read(model)
             fields = GMD_HEADER.unpack_from(data)
-            if fields[1] != 2:
+            if fields[1] not in (GMD_VERSION, GMD_VERSION_SKINNED):
                 why = f"old .gmd version {fields[1]} (build the pack again)"
             elif not fields[19]:
                 why = "none"

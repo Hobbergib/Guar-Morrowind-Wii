@@ -72,6 +72,7 @@ from test_loadorder import exterior, named, sub  # noqa: E402
 from test_nif import (  # noqa: E402
     boolean,
     f32,
+    i32,
     links,
     material_property,
     nif,
@@ -82,6 +83,7 @@ from test_nif import (  # noqa: E402
     texturing_property,
     tri_shape_data,
     u16,
+    u32,
 )
 from test_scripts import script  # noqa: E402
 from test_terrain import land, ltex  # noqa: E402
@@ -113,6 +115,55 @@ def textured(name, vertices, triangles, extra_text=None, texture="tx_test.tga"):
         records.append(("NiStringExtraData", string_extra(extra_text)))
     records.append(("NiSourceTexture", source_texture(texture)))
     return nif(records)
+
+
+def skinned_banner(name, texture):
+    """A banner skinned to two bones, as the game's animated ones are: 80
+    wide, hanging 160 down from its top bone; the lower bone, at the
+    middle, stands turned 60 degrees about y in the file (its rest pose)
+    though the skin is bound straight, so drawn right the lower half swings
+    sideways in the banner's own plane, a bent flag seen from the front
+    (scene/skinpose.c). No collision ("NC")."""
+    xs, zs = (-40.0, 0.0, 40.0), (0.0, -40.0, -80.0, -120.0, -160.0)
+    vertices = [(x, 0.0, z) for z in zs for x in xs]
+    triangles = []
+    for row in range(4):
+        for col in range(2):
+            a = row * 3 + col
+            b, c, d = a + 1, a + 4, a + 3
+            triangles += [(a, d, c), (a, c, b)]
+    top = [(v, 1.0) for v in range(6)] + [(v, 0.5) for v in range(6, 9)]
+    low = [(v, 0.5) for v in range(6, 9)] + [(v, 1.0) for v in range(9, 15)]
+
+    def bone_node(node_name, children, translation, rotation=IDENTITY):
+        out = object_net(node_name) + u16(0x0C) + f32(*translation) + f32(*rotation) + f32(1.0)
+        return out + f32(0, 0, 0) + links() + boolean(False) + links(*children) + links()
+
+    def skin_bone(weights, translation):
+        out = f32(*IDENTITY) + f32(*translation) + f32(1.0) + f32(0, 0, 0, 200)
+        return out + u16(len(weights)) + b"".join(u16(v) + f32(w) for v, w in weights)
+
+    c, s = math.cos(math.radians(60)), math.sin(math.radians(60))
+    turned = (c, 0.0, s, 0.0, 1.0, 0.0, -s, 0.0, c)
+    skin_data = f32(*IDENTITY) + f32(0, 0, 0) + f32(1.0) + u32(2) + i32(-1)
+    skin_data += skin_bone(top, (0, 0, 0)) + skin_bone(low, (0, 0, 80))
+    root = object_net(name, extra=10) + u16(0x0C) + f32(0, 0, 0) + f32(*IDENTITY) + f32(1)
+    root += f32(0, 0, 0) + links() + boolean(False) + links(1, 3) + links()
+    return nif(
+        [
+            ("NiNode", root),
+            ("NiNode", bone_node("Bone Top", [2], (0, 0, 0))),
+            ("NiNode", bone_node("Bone Low", [], (0, 0, -80), turned)),
+            ("NiTriShape", shape("Tri " + name, 4, properties=[7, 8], skin=5)),
+            ("NiTriShapeData", tri_shape_data(vertices, triangles)),
+            ("NiSkinInstance", i32(6) + i32(0) + links(1, 2)),
+            ("NiSkinData", skin_data),
+            ("NiTexturingProperty", texturing_property(9)),
+            ("NiMaterialProperty", material_property()),
+            ("NiSourceTexture", source_texture(texture)),
+            ("NiStringExtraData", string_extra("NC")),
+        ]
+    )
 
 
 def box(name, lo, hi, extra_text=None, texture="tx_test.tga"):
@@ -523,6 +574,7 @@ def main(out: Path) -> None:
         "tx_nc": color_texture((200, 60, 60)),
         "tx_dense": color_texture((150, 90, 200)),
         "tx_painting_test": color_texture((40, 60, 160)),  # pack build's canvas goes on one
+        "tx_banner": color_texture((200, 160, 40)),  # the skinned banner
     }
     for stem, data in textures.items():
         (out / "textures" / f"{stem}.dds").write_bytes(data)
@@ -536,6 +588,8 @@ def main(out: Path) -> None:
         ),
         "dense": grid_floor("Dense", 64, 32.0),
         # a painting, placed twice: pack build gives one of them its canvas
+        # skinned, bent by its bones (Step Room, high up: tests/game/shots)
+        "furn_banner_test": skinned_banner("Banner", "tx_banner.tga"),
         "furn_painting_test": box(
             "Painting", (-64, -2, 0), (64, 2, 128), texture="tx_painting_test.tga"
         ),
@@ -682,6 +736,7 @@ def main(out: Path) -> None:
         ),
         named("STAT", "test_floor", sub("MODL", zstring("t\\floor.nif"))),
         named("STAT", "test_painting", sub("MODL", zstring("t\\furn_painting_test.nif"))),
+        named("STAT", "test_banner", sub("MODL", zstring("t\\furn_banner_test.nif"))),
         named("STAT", "dense_floor", sub("MODL", zstring("t\\dense.nif"))),
         door_record("door_in", "t\\door.nif", "Front Door"),
         door_record("door_out", "t\\door.nif", "Way Out"),
@@ -732,6 +787,7 @@ def main(out: Path) -> None:
             placed(404, "ramp60"),
             placed(405, "test_painting", (900.0, -900.0, 1200.0)),
             placed(406, "far_crate", (-900.0, 900.0, 1200.0)),  # FarCheck's
+            placed(407, "test_banner", (0.0, 250.0, 450.0)),  # high, out of the tests' way
         ),
         interior_with_light(
             "Dense Room",

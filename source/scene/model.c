@@ -8,6 +8,7 @@
 #include "gfx/video.h"
 #include "scene/assets.h"
 #include "scene/model.h"
+#include "scene/skinpose.h"
 
 /* Models use vertex format 2; draw2d uses 0 and 1. The converter writes
  * this number into every display list command. */
@@ -16,6 +17,7 @@
 #define ATTR_NORMAL 0x01
 #define ATTR_COLOR  0x02
 #define ATTR_UV     0x04
+#define ATTR_MATRIX 0x08 /* skinned: each vertex starts with its matrix slot (scene/skinpose.h) */
 
 #define VERTEX_COLOR_EMISSIVE        1
 #define VERTEX_COLOR_AMBIENT_DIFFUSE 2
@@ -86,7 +88,8 @@ struct GmdHeader {
     u32 colors_offset, colors_count;
     u32 uvs_offset, uvs_count;
     u32 collision_offset, collision_size; /* version 2: 0 if none */
-    u8 reserved2[24];
+    u32 skin_offset, skin_size;           /* version 3 (skinned models): 0 if none */
+    u8 reserved2[16];
 };
 
 /* The collision section (tools/converter/collision.py). */
@@ -124,6 +127,11 @@ _Static_assert(sizeof(CollisionNode) == 16, "a collision tree node is 16 bytes")
 _Static_assert(sizeof(struct GmdBatch) == 32, "a .gmd batch entry is 32 bytes");
 
 static u32 s_draw_calls;
+/* Whose envelopes the skinned-model scratch below holds (that model's
+ * file), or NULL: the rest pose doesn't change, so copies of a model drawn
+ * one after another (and its solid and blended passes) share one posing.
+ * Forgotten each frame and whenever models move or new ones load. */
+static const u8 *s_posed;
 
 static bool fail(const char *name, const char *why)
 {
@@ -186,6 +194,35 @@ bool model_collision(const Model *m, ModelCollision *out)
     return true;
 }
 
+/* A skinned batch's display list: every vertex's matrix slot (its first
+ * byte; the indices after it are 16-bit) is one the batch loads, 3k for
+ * palette entry k. */
+static bool slots_valid(const Model *m, const GmdBatch *b, u32 palette_count)
+{
+    u32 stride = 1 + 2 * (1 + ((b->attributes & ATTR_NORMAL) != 0) +
+                          ((b->attributes & ATTR_COLOR) != 0) + ((b->attributes & ATTR_UV) != 0));
+    const u8 *p = m->file + b->list_offset, *end = p + b->list_size;
+    while (p < end) {
+        if (p[0] == GX_NOP) {
+            p++;
+            continue;
+        }
+        if (end - p < 3)
+            return false;
+        u32 count = (u32)(p[1] << 8 | p[2]);
+        const u8 *v = p + 3;
+        if ((u32)(end - v) / stride < count)
+            return false;
+        for (u32 k = 0; k < count; k++) {
+            u8 slot = v[k * stride];
+            if (slot % 3 != 0 || slot / 3 >= palette_count)
+                return false;
+        }
+        p = v + count * stride;
+    }
+    return true;
+}
+
 /* The texture names follow the batch table, on a 32-byte boundary. */
 static u32 names_offset(const GmdHeader *h)
 {
@@ -201,7 +238,7 @@ bool model_parse(Model *m, u8 *file, u32 size, const char *name,
     const GmdHeader *h = (const GmdHeader *)file;
     if (size < sizeof *h || memcmp(h->magic, "GMDL", 4) != 0)
         return fail(name, "not a .gmd file");
-    if (h->version != 2)
+    if (h->version != 2 && h->version != 3)
         return fail(name, "unsupported .gmd version (convert it again)");
     m->batches = (const GmdBatch *)(file + sizeof *h);
     if (!in_file(m, sizeof *h, h->batch_count * (u32)sizeof(GmdBatch)) ||
@@ -224,6 +261,23 @@ bool model_parse(Model *m, u8 *file, u32 size, const char *name,
 
     if (h->collision_size && !collision_valid(m, h))
         return fail(name, "damaged (its collision is outside the file)");
+
+    /* A skinned model's skin: its batches with matrix slots, and only
+     * those, have palettes. */
+    SkinView skin;
+    bool has_skin = h->version == 3 && h->skin_size && in_file(m, h->skin_offset, h->skin_size) &&
+                    !(h->skin_offset & 31) &&
+                    skinpose_view(file + h->skin_offset, h->skin_size, h->batch_count, &skin);
+    if (h->version == 3 && !has_skin)
+        return fail(name,
+                    "damaged (its skin doesn't check out, or has more bones than Guar's limits)");
+    for (int i = 0; i < h->batch_count; i++) {
+        bool matrix = (m->batches[i].attributes & ATTR_MATRIX) != 0;
+        if (matrix != (has_skin && skin.palettes[i].count > 0))
+            return fail(name, "damaged (a skinned batch without its matrices)");
+        if (matrix && !slots_valid(m, &m->batches[i], skin.palettes[i].count))
+            return fail(name, "damaged (a skinned batch uses a matrix it doesn't load)");
+    }
 
     /* Texture names: a length byte, then the name. All are checked before
      * any is wanted, so a damaged file holds no references. */
@@ -253,6 +307,7 @@ bool model_parse(Model *m, u8 *file, u32 size, const char *name,
 
 void model_rebase(Model *m, u8 *file)
 {
+    s_posed = NULL;
     m->file = file;
     m->header = (const GmdHeader *)file;
     m->batches = (const GmdBatch *)(file + sizeof(GmdHeader));
@@ -261,6 +316,7 @@ void model_rebase(Model *m, u8 *file)
 
 void model_forget_gpu_caches(void)
 {
+    s_posed = NULL;
     GX_InvVtxCache();
     GX_InvalidateTexAll();
 }
@@ -352,6 +408,7 @@ void model_set_point_lights(u8 mask)
 void model_begin(Mtx44 projection, Mtx view)
 {
     GX_LoadProjectionMtx(projection, GX_PERSPECTIVE);
+    s_posed = NULL;
     GX_SetClipMode(s_clipping ? GX_CLIP_ENABLE : GX_CLIP_DISABLE);
     s_clip_on = s_clipping;
     GX_SetCurrentMtx(GX_PNMTX0);
@@ -433,8 +490,11 @@ static void setup_batch(const Model *m, const GmdBatch *b)
     bool lit = s_lighting && (b->attributes & ATTR_NORMAL) != 0;
     u8 mat_src = vertex_color ? GX_SRC_VTX : GX_SRC_REG;
 
-    /* Vertex descriptor: indexed attributes, in the converter's order. */
+    /* Vertex descriptor: indexed attributes, in the converter's order
+     * (a skinned vertex's matrix slot first, a byte). */
     GX_ClearVtxDesc();
+    if (b->attributes & ATTR_MATRIX)
+        GX_SetVtxDesc(GX_VA_PTNMTXIDX, GX_DIRECT);
     GX_SetVtxDesc(GX_VA_POS, GX_INDEX16);
     if (b->attributes & ATTR_NORMAL)
         GX_SetVtxDesc(GX_VA_NRM, GX_INDEX16);
@@ -568,12 +628,70 @@ static void load_matrices(const Model *m, Mtx view, Mtx world)
     }
 }
 
+/* Scratch for a skinned model's matrices: the bones, their bindings and
+ * the envelopes (.bss, about 40 KB; worked out for each skinned model
+ * drawn). */
+static SkinMtx s_bone_world[SKINPOSE_MAX_BONES];
+static SkinMtx s_binding[SKINPOSE_MAX_BINDINGS];
+static SkinMtx s_envelope[SKINPOSE_MAX_ENVELOPES];
+
+/* Loads a skinned batch's envelopes into GX_PNMTX0 onward: each places
+ * the batch's skin-space vertices (envelope x the file's center and scale),
+ * then the world and the view, as load_matrices() does for the rest. */
+static void load_palette(const Model *m, const SkinPalette *palette, Mtx view, Mtx world)
+{
+    const GmdHeader *h = m->header;
+    Mtx local, placed_view, normal_view;
+    guMtxScale(local, h->scale, h->scale, h->scale);
+    local[0][3] = h->center[0];
+    local[1][3] = h->center[1];
+    local[2][3] = h->center[2];
+    if (world) {
+        guMtxConcat(view, world, placed_view);
+        /* the world's turn, its scale divided out (GX doesn't renormalize) */
+        f32 scale = sqrtf(world[0][0] * world[0][0] + world[1][0] * world[1][0] +
+                          world[2][0] * world[2][0]);
+        f32 inv = scale > 1e-6f ? 1.0f / scale : 1.0f;
+        Mtx rotation;
+        for (int r = 0; r < 3; r++) {
+            for (int c = 0; c < 3; c++)
+                rotation[r][c] = world[r][c] * inv;
+            rotation[r][3] = 0.0f;
+        }
+        guMtxConcat(view, rotation, normal_view);
+    } else {
+        guMtxCopy(view, placed_view);
+        guMtxCopy(view, normal_view);
+    }
+    for (int k = 0; k < palette->count; k++) {
+        Mtx envelope, skinned, position;
+        memcpy(envelope, s_envelope[palette->envelopes[k]], sizeof(Mtx));
+        guMtxConcat(envelope, local, skinned);
+        guMtxConcat(placed_view, skinned, position);
+        GX_LoadPosMtxImm(position, GX_PNMTX0 + 3 * k);
+        /* Normals: the envelope's turn, its (blended) scale divided out. */
+        f32 scale = sqrtf(envelope[0][0] * envelope[0][0] + envelope[1][0] * envelope[1][0] +
+                          envelope[2][0] * envelope[2][0]);
+        f32 inv = scale > 1e-6f ? 1.0f / scale : 1.0f;
+        Mtx turn, normal;
+        for (int r = 0; r < 3; r++) {
+            for (int c = 0; c < 3; c++)
+                turn[r][c] = envelope[r][c] * inv;
+            turn[r][3] = 0.0f;
+        }
+        guMtxConcat(normal_view, turn, normal);
+        GX_LoadNrmMtxImm(normal, GX_PNMTX0 + 3 * k);
+    }
+}
+
 void model_draw_pass(const Model *m, Mtx view, Mtx world, ModelPass pass)
 {
     const GmdHeader *h = m->header;
     if (!h || (pass != MODEL_PASS_ALL && !model_has_pass(m, pass)))
         return;
     load_matrices(m, view, world);
+    SkinView skin;
+    bool skin_posed = false;
 
     GX_SetArray(GX_VA_POS, m->file + h->positions_offset, 6);
     if (h->normals_count)
@@ -587,10 +705,30 @@ void model_draw_pass(const Model *m, Mtx view, Mtx world, ModelPass pass)
         const GmdBatch *b = &m->batches[i];
         if (!in_pass(b, pass))
             continue;
+        bool matrix = (b->attributes & ATTR_MATRIX) != 0;
+        if (matrix) {
+            /* The bones at rest (animation comes later): the model's
+             * envelopes, unless they're posed already; then this batch's
+             * into the slots. model_parse checked the skin. */
+            if (!skin_posed) {
+                skinpose_point(m->file + h->skin_offset, &skin);
+                if (s_posed != m->file) {
+                    skinpose_rest(&skin, s_bone_world, s_binding, s_envelope);
+                    s_posed = m->file;
+                }
+                skin_posed = true;
+            }
+            load_palette(m, &skin.palettes[i], view, world);
+        }
         setup_batch(m, b);
         if (s_geometry)
             GX_CallDispList(m->file + b->list_offset, b->list_size);
         s_draw_calls++;
+        if (matrix) {
+            /* Back to one matrix in slot 0 for what's drawn next. */
+            GX_SetCurrentMtx(GX_PNMTX0);
+            load_matrices(m, view, world);
+        }
     }
 }
 
@@ -635,6 +773,9 @@ static void each_edge(const Model *m, void (*edge)(u16, u16, void *), void *ctx)
 {
     for (int i = 0; i < m->header->batch_count; i++) {
         const GmdBatch *b = &m->batches[i];
+        if (b->attributes & ATTR_MATRIX)
+            continue; /* skin-space positions: the wireframe has one matrix, so
+                       * skinned batches aren't in it (docs/status.md) */
         u32 stride = 2 * (1 + ((b->attributes & ATTR_NORMAL) != 0) +
                           ((b->attributes & ATTR_COLOR) != 0) + ((b->attributes & ATTR_UV) != 0));
         const u8 *p = m->file + b->list_offset, *end = p + b->list_size;

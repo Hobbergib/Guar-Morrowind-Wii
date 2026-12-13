@@ -23,7 +23,9 @@ What's left out, following OpenMW's loader (components/nifosg/nifloader.cpp):
   editormarker..." in models marked with an "MRK" string).
 * All but one child of a switch node (its initial one) and of a level of
   detail node (NiLODNode: the level shown up close, lod_near_children).
-* For now: skinned shapes, particles, and lines. Animated nodes are frozen in
+* Skinned shapes are kept, with their skeleton and weights (skin.py), for
+  the Wii's matrix palette; posed at rest until animation comes.
+* For now: particles and lines. Animated nodes are frozen in
   their rest pose, and billboards don't turn to face the camera yet.
 
 Vertex data uses compact GX formats (see docs/formats.md):
@@ -45,12 +47,15 @@ import struct
 from dataclasses import dataclass, field
 from typing import Callable
 
+import skin
 from nif import NifFile, Record
 
 GMD_MAGIC = b"GMDL"
 GMD_VERSION = 2
-# Version 2 added the collision section's offset and size (collision.py).
-GMD_HEADER = struct.Struct(">4sHHHBx5f8III24x")  # 96 bytes
+GMD_VERSION_SKINNED = 3  # a model with a skin section (skin.py)
+# Version 2 added the collision section's offset and size (collision.py);
+# version 3 the skin section's, for skinned models only.
+GMD_HEADER = struct.Struct(">4sHHHBx5f8IIIII16x")  # 96 bytes
 GMD_HEADER_SIZE = GMD_HEADER.size
 GMD_BATCH = struct.Struct(">IIHHBBHBBB4B3B3B3x")  # 32 bytes
 
@@ -64,6 +69,7 @@ MAX_VERTICES_PER_COMMAND = 65535  # a multiple of 3
 ATTR_NORMAL = 0x01
 ATTR_COLOR = 0x02
 ATTR_UV = 0x04
+ATTR_MATRIX = 0x08  # each vertex starts with its matrix slot (GX_VA_PTNMTXIDX, a byte)
 
 VERTEX_COLOR_NONE = 0
 VERTEX_COLOR_EMISSIVE = 1
@@ -235,6 +241,7 @@ class ShapeInstance:
     transform: Transform
     material: Material
     triangles: list[tuple[int, int, int]]
+    skin: skin.ShapeSkin | None = None  # skinned: vertices stay in skin space
 
 
 @dataclass
@@ -242,6 +249,7 @@ class FlattenResult:
     shapes: list[ShapeInstance] = field(default_factory=list)
     skipped: dict[str, int] = field(default_factory=dict)  # reason -> shapes
     notes: list[str] = field(default_factory=list)
+    bones: skin.SkinBones | None = None  # the skeleton its skinned shapes use
 
     def skip(self, reason: str) -> None:
         self.skipped[reason] = self.skipped.get(reason, 0) + 1
@@ -323,6 +331,15 @@ def flatten_model(nif: NifFile) -> FlattenResult:
     result = FlattenResult()
     visited: set[int] = set()
 
+    def local_of(rec: Record) -> Transform:
+        # As walk: the root's own transform is ignored, except a skeleton's.
+        if rec.index == 0 and hasattr(rec, "children") and rec.name.lower() != "bip01":
+            return Transform()
+        return node_transform(rec)
+
+    def transform_of(rotation, translation, scale) -> Transform:
+        return Transform(tuple(rotation), tuple(translation), scale)
+
     def walk(link: int, parent: Transform, props: dict, hidden: str, markers: bool) -> None:
         # hidden: why shapes under this node aren't drawn, or "".
         rec = nif.get(link)
@@ -359,8 +376,6 @@ def flatten_model(nif: NifFile) -> FlattenResult:
                 result.skip("shadow")
             elif markers and name.startswith("tri editormarker"):
                 result.skip("editor marker")
-            elif rec.skin >= 0:
-                result.skip("skinned (not converted yet)")
             else:
                 data = nif.get(rec.data)
                 if data is None or data.type not in ("NiTriShapeData", "NiTriStripsData"):
@@ -370,8 +385,22 @@ def flatten_model(nif: NifFile) -> FlattenResult:
                     material = resolve_material(nif, props, bool(data.colors), notes)
                     result.notes.extend(notes)
                     tris = shape_triangles(data)
-                    if tris and data.vertices:
-                        result.shapes.append(ShapeInstance(rec, data, world, material, tris))
+                    shape_skin = None
+                    if rec.skin >= 0 and tris and data.vertices:
+                        if result.bones is None:
+                            result.bones = skin.SkinBones(skin.parent_records(nif))
+                        shape_skin = skin.shape_skin(
+                            nif, rec, len(data.vertices) // 3, result.bones, local_of, transform_of
+                        )
+                    if rec.skin >= 0 and shape_skin is None:
+                        result.skip("skinned, with a skin that doesn't read")
+                    elif tris and data.vertices:
+                        # A skinned shape keeps its vertices in skin space:
+                        # its bones place it (skin.py).
+                        placed = Transform() if shape_skin else world
+                        result.shapes.append(
+                            ShapeInstance(rec, data, placed, material, tris, shape_skin)
+                        )
                     else:
                         result.skip("empty")
         elif rec.type in OTHER_DRAWABLES and not hidden:
@@ -403,7 +432,8 @@ class GxBatch:
     material: Material
     texture_index: int  # into GxModel.textures, or NO_TEXTURE
     attributes: int
-    indices: list[tuple[int, ...]]  # per corner: position, [normal], [color], [uv]
+    indices: list[tuple[int, ...]]  # per corner: [matrix slot], position, [normal], [color], [uv]
+    palette: list[int] = field(default_factory=list)  # skinned: its envelopes, by slot
 
     @property
     def triangle_count(self) -> int:
@@ -423,6 +453,7 @@ class GxModel:
     textures: list[str]
     batches: list[GxBatch]
     collision: bytes = b""  # the collision section (collision.py), or none
+    skin: object = None  # skin.SkinSection (or, read back, skin.unpack_skin's dict)
 
     @property
     def triangle_count(self) -> int:
@@ -502,7 +533,8 @@ def build_model(
     if not flat.shapes:
         raise MeshError("nothing to draw")
 
-    # Model-space positions, and the bounds that set the quantization.
+    # Positions as stored (model space; a skinned shape's, skin space), and
+    # the bounds that set the quantization.
     world_positions = []
     for inst in flat.shapes:
         v = inst.data.vertices
@@ -512,7 +544,49 @@ def build_model(
     center = tuple((lo[k] + hi[k]) / 2 for k in range(3))
     extent = max(max(hi[k] - center[k], center[k] - lo[k]) for k in range(3))
     scale = extent / 32767 if extent > 0 else 1.0
-    radius = max(math.dist(p, center) for ps in world_positions for p in ps)
+
+    # Skinned shapes: each vertex's envelope (its bones' bindings and
+    # weights, skin.py), and where the rest pose puts it, for the bounds.
+    bindings: dict[tuple, int] = {}
+    envelopes: dict[tuple, int] = {}
+    envelope_matrix: dict[int, list[float]] = {}
+    binding_matrix: list[list[float]] = []
+    rest_world = [skin.matrix_3x4(t) for t in flat.bones.world()] if flat.bones else []
+    shape_envelopes: list[list[int] | None] = []
+    drawn_positions = []  # model space, as drawn at rest
+    for inst, stored in zip(flat.shapes, world_positions):
+        sk = inst.skin
+        if sk is None:
+            shape_envelopes.append(None)
+            drawn_positions.append(stored)
+            continue
+        ids = []
+        for k, bone in enumerate(sk.bones):
+            key = (bone, sk.to_bone[k], sk.post)
+            if key not in bindings:
+                bindings[key] = len(bindings)
+                binding_matrix.append(
+                    skin.mat_mul(
+                        skin.matrix_3x4(sk.post),
+                        skin.mat_mul(rest_world[bone], skin.matrix_3x4(sk.to_bone[k])),
+                    )
+                )
+            ids.append(bindings[key])
+        per_vertex, posed = [], []
+        for i, p in enumerate(stored):
+            env = tuple(sorted((ids[k], steps) for k, steps in skin.quantize(sk.influences[i])))
+            if env not in envelopes:
+                envelopes[env] = len(envelopes)
+                m = [0.0] * 12
+                for b, steps in env:
+                    for j in range(12):
+                        m[j] += binding_matrix[b][j] * steps / skin.WEIGHT_STEPS
+                envelope_matrix[envelopes[env]] = m
+            per_vertex.append(envelopes[env])
+            posed.append(skin.apply(envelope_matrix[envelopes[env]], p))
+        shape_envelopes.append(per_vertex)
+        drawn_positions.append(posed)
+    radius = max(math.dist(p, center) for ps in drawn_positions for p in ps)
 
     max_uv = 0.0
     for inst in flat.shapes:
@@ -533,10 +607,10 @@ def build_model(
     textures: list[str] = []
     batches: dict[Material, GxBatch] = {}
 
-    for inst, world in zip(flat.shapes, world_positions):
+    for inst, world, vertex_envelopes in zip(flat.shapes, world_positions, shape_envelopes):
         data = inst.data
         mat = inst.material
-        attrs = 0
+        attrs = ATTR_MATRIX if vertex_envelopes is not None else 0
         if data.normals:
             attrs |= ATTR_NORMAL
         if data.colors and mat.vertex_colors != VERTEX_COLOR_NONE:
@@ -571,6 +645,8 @@ def build_model(
             if attrs & ATTR_UV:
                 u, v = data.uv_sets[0][2 * i : 2 * i + 2]
                 ids.append(uvs.add((uv_step(u), uv_step(v))))
+            if vertex_envelopes is not None:
+                ids.insert(0, vertex_envelopes[i])  # its envelope, a slot once grouped
             vertex_ids.append(tuple(ids))
         for a, b, c in inst.triangles:
             batch.indices.extend((vertex_ids[a], vertex_ids[b], vertex_ids[c]))
@@ -583,11 +659,45 @@ def build_model(
     if len(textures) >= NO_TEXTURE:
         raise MeshError("too many textures")
 
+    # A skinned batch splits into groups of triangles needing at most ten
+    # envelopes, each loaded into a matrix slot (skin.group_triangles).
+    split: list[GxBatch] = []
+    for batch in batches.values():
+        if not batch.attributes & ATTR_MATRIX:
+            split.append(batch)
+            continue
+        tris = [batch.indices[i : i + 3] for i in range(0, len(batch.indices), 3)]
+        for group in skin.group_triangles([tuple(c[0] for c in t) for t in tris]):
+            palette = sorted({c[0] for t in group for c in tris[t]})
+            slot = {e: 3 * k for k, e in enumerate(palette)}  # GX_PNMTX0 + 3k
+            indices = [(slot[c[0]],) + tuple(c[1:]) for t in group for c in tris[t]]
+            split.append(
+                GxBatch(batch.material, batch.texture_index, batch.attributes, indices, palette)
+            )
+
     # Opaque batches first, then alpha-tested, then blended, so the engine
     # can draw them in file order.
     def order(batch: GxBatch) -> int:
         flags = batch.material.alpha_flags
         return 2 if flags & 1 else 1 if flags & 0x200 else 0
+
+    skin_section = None
+    if bindings:
+        for what, count, limit in (
+            ("bones", len(flat.bones.names), skin.MAX_BONES),
+            ("bone bindings", len(bindings), skin.MAX_BINDINGS),
+            ("bone and weight mixes", len(envelopes), skin.MAX_ENVELOPES),
+        ):
+            if count > limit:
+                raise MeshError(
+                    f"too many {what} for the Wii's skinning: {count} (at most {limit})"
+                )
+        skin_section = skin.SkinSection(
+            bones=flat.bones,
+            bindings=[key for key, _ in sorted(bindings.items(), key=lambda kv: kv[1])],
+            envelopes=[env for env, _ in sorted(envelopes.items(), key=lambda kv: kv[1])],
+            palettes=[],  # write_gmd takes them from the batches, in file order
+        )
 
     return GxModel(
         center=center,
@@ -599,7 +709,8 @@ def build_model(
         colors=colors.items,
         uvs=uvs.items,
         textures=textures,
-        batches=sorted(batches.values(), key=order),
+        batches=sorted(split, key=order),
+        skin=skin_section,
     )
 
 
@@ -703,11 +814,18 @@ def triangle_strips(triangles: list[tuple]) -> tuple[list[list], list[tuple]]:
     return strips, singles
 
 
+def _vertex_format(attributes: int) -> str:
+    """A vertex in a display list: [the matrix slot, a byte], then 16-bit
+    indices for position and the batch's other attributes."""
+    shorts = 1 + bin(attributes & (ATTR_NORMAL | ATTR_COLOR | ATTR_UV)).count("1")
+    return ">" + ("B" if attributes & ATTR_MATRIX else "") + "H" * shorts
+
+
 def display_list(batch: GxBatch) -> bytes:
     """GX_TRIANGLESTRIP commands for the batch's strips, then GX_TRIANGLES
     for the triangles left over, with 16-bit indices, padded with GX_NOP."""
     out = bytearray()
-    per_vertex = struct.Struct(">" + "H" * (1 + bin(batch.attributes).count("1")))
+    per_vertex = struct.Struct(_vertex_format(batch.attributes))
     triangles = [tuple(batch.indices[i : i + 3]) for i in range(0, len(batch.indices), 3)]
     strips, singles = triangle_strips(triangles)
     commands = [(GX_TRIANGLESTRIP, strip) for strip in strips]
@@ -778,9 +896,17 @@ def write_gmd(model: GxModel) -> bytes:
     collision_at = len(out) if model.collision else 0
     out += model.collision
 
+    skin_section = b""
+    if model.skin is not None:
+        model.skin.palettes = [b.palette for b in model.batches]
+        _pad32(out)
+        skin_section = skin.pack_skin(model.skin)
+    skin_at = len(out) if skin_section else 0
+    out += skin_section
+
     out[: GMD_HEADER.size] = GMD_HEADER.pack(
         GMD_MAGIC,
-        GMD_VERSION,
+        GMD_VERSION_SKINNED if skin_section else GMD_VERSION,
         len(model.batches),
         len(model.textures),
         model.uv_frac,
@@ -790,6 +916,8 @@ def write_gmd(model: GxModel) -> bytes:
         *arrays,
         collision_at,
         len(model.collision),
+        skin_at,
+        len(skin_section),
     )
     return bytes(out)
 
@@ -821,7 +949,7 @@ def gmd_vertices_sent(data: bytes, name: str = "<gmd>") -> int:
     for b in range(fields[2]):
         f = GMD_BATCH.unpack_from(data, GMD_HEADER_SIZE + GMD_BATCH.size * b)
         dl_offset, dl_size, attrs = f[0], f[1], f[4]
-        vertex_size = 2 * (1 + bin(attrs).count("1"))
+        vertex_size = struct.calcsize(_vertex_format(attrs))
         p, end = dl_offset, dl_offset + dl_size
         while p < end:
             if data[p] == GX_NOP:
@@ -908,11 +1036,22 @@ def read_gmd(data: bytes, name: str = "<gmd>") -> GxModel:
         raise MeshError(f"{name}: not a .gmd file")
     fields = GMD_HEADER.unpack_from(data)
     _, version, num_batches, num_textures, uv_frac = fields[:5]
-    if version != GMD_VERSION:
+    if version not in (GMD_VERSION, GMD_VERSION_SKINNED):
         raise MeshError(f"{name}: unsupported .gmd version {version}")
     scale, cx, cy, cz, radius = fields[5:10]
     arrays = fields[10:18]
     collision_at, collision_size = fields[18:20]
+    skin_at, skin_size = fields[20:22]
+    skin_data = None
+    if skin_size:
+        try:
+            if skin_at + skin_size > len(data):
+                raise ValueError("it runs past the end of the file")
+            skin_data = skin.unpack_skin(data[skin_at : skin_at + skin_size])
+            if len(skin_data["palettes"]) != num_batches:
+                raise ValueError("its palettes don't match the batches")
+        except (struct.error, ValueError) as e:
+            raise MeshError(f"{name}: damaged skin section ({e})") from None
 
     pos = GMD_HEADER_SIZE + GMD_BATCH.size * num_batches
     pos += -pos % 32
@@ -939,6 +1078,7 @@ def read_gmd(data: bytes, name: str = "<gmd>") -> GxModel:
         textures=textures,
         batches=[],
         collision=data[collision_at : collision_at + collision_size] if collision_size else b"",
+        skin=skin_data,
     )
     for b in range(num_batches):
         f = GMD_BATCH.unpack_from(data, GMD_HEADER_SIZE + GMD_BATCH.size * b)
@@ -956,7 +1096,7 @@ def read_gmd(data: bytes, name: str = "<gmd>") -> GxModel:
             rflags,
             attrs,
         )
-        per_vertex = 1 + bin(attrs).count("1")
+        vertex = struct.Struct(_vertex_format(attrs))
         indices = []
         p, end = dl_offset, dl_offset + dl_size
         while p < end:
@@ -970,13 +1110,14 @@ def read_gmd(data: bytes, name: str = "<gmd>") -> GxModel:
             p += 3
             vertices = []
             for _ in range(count):
-                vertices.append(struct.unpack_from(f">{per_vertex}H", data, p))
-                p += 2 * per_vertex
+                vertices.append(vertex.unpack_from(data, p))
+                p += vertex.size
             if op == GX_TRIANGLES | GX_VTXFMT:
                 indices.extend(vertices)
                 continue
             for k in range(count - 2):
                 a, b, c = vertices[k : k + 3]
                 indices.extend((a, b, c) if k % 2 == 0 else (b, a, c))
-        model.batches.append(GxBatch(material, tex, attrs, indices))
+        palette = list(skin_data["palettes"][len(model.batches)]) if skin_data else []
+        model.batches.append(GxBatch(material, tex, attrs, indices, palette))
     return model
