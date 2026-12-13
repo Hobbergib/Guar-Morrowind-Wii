@@ -346,8 +346,17 @@ class PackCellsTest(unittest.TestCase):
         pixels = bytes([0, 0, 255, 255]) * 64
         (self.data / "textures" / "tx_barrel_01.dds").write_bytes(dds(8, 8, None, [pixels]))
         records = [
-            named("CONT", "barrel_01", sub("MODL", zstring("o\\Barrel.nif"))),
-            named("CREA", "rat", sub("MODL", zstring("r\\rat.nif"))),  # not in the pack
+            named(
+                "CONT",
+                "barrel_01",
+                sub("MODL", zstring("o\\Barrel.nif")),
+                sub("SCRI", zstring("BarrelScript")),
+            ),
+            named(  # not in the pack
+                "CREA", "Rat", sub("MODL", zstring("r\\rat.nif")), sub("SCRI", zstring("RatScript"))
+            ),
+            named("NPC_", "guard", sub("SCRI", zstring("GuardScript"))),  # no model
+            named("SSCR", "StartMe", sub("DATA", zstring("1"))),
             named("DOOR", "door", sub("MODL", zstring("o\\Barrel.nif"))),
             named("DOOR", "shop_exit"),  # no model: not drawn, but it leads out
             named("LEVC", "random_rat"),  # no model
@@ -367,6 +376,7 @@ class PackCellsTest(unittest.TestCase):
                 placed(5, "door", door_to=("Seyda Neen, Shop", (1.0, 2.0, 3.0), 0.5)),
             ),
             exterior(5, 5),
+            exterior(6, 6, placed(7, "guard", (49200.0, 49300.0, 10.0))),
             named("REGN", "Hirstaang Forest Region", sub("WEAT", bytes([20] * 8 + [15, 5]))),
         ]
         outside = next(r for r in records if r.type == "CELL" and r.first("NAME").data == b"\0")
@@ -386,7 +396,7 @@ class PackCellsTest(unittest.TestCase):
 
     def test_interior(self):
         gcl = cells.read_gcl(self.reader.read("cells/int/seyda neen, shop.gcl"))
-        self.assertEqual(gcl["version"], 3)
+        self.assertEqual(gcl["version"], 4)
         self.assertEqual(
             gcl["flags"],
             cells.GCL_FLAG_INTERIOR | cells.GCL_FLAG_HAS_ENTRANCE | cells.GCL_FLAG_HAS_LIGHTING,
@@ -418,6 +428,38 @@ class PackCellsTest(unittest.TestCase):
         self.assertEqual(len(gcl["refs"]), 1)
         self.assertIsNone(self.reader.find("cells/ext/5,5.gcl"))  # nothing to draw
 
+    def test_scripted_objects(self):
+        gcl = cells.read_gcl(self.reader.read("cells/int/seyda neen, shop.gcl"))
+        # OpenMW's order: containers before creatures, whatever the file's
+        got = [(s["object"], s["script"], s["ref"], s["ref_id"]) for s in gcl["scripted"]]
+        self.assertEqual(
+            got,
+            [
+                ("barrel_01", "BarrelScript", 0, (1, 0)),
+                ("barrel_01", "BarrelScript", 1, (2, 0)),
+                ("Rat", "RatScript", cells.NO_REF, (3, 0)),  # not drawn, but scripted
+            ],
+        )
+        self.assertEqual(gcl["scripted"][2]["flags"], cells.REF_ID_ACTOR)
+        # A cell with nothing to draw but a scripted object is written.
+        guard = cells.read_gcl(self.reader.read("cells/ext/6,6.gcl"))
+        self.assertEqual(guard["refs"], [])
+        (s,) = guard["scripted"]
+        self.assertEqual(
+            (s["object"], s["script"], s["pos"]), ("guard", "GuardScript", (49200.0, 49300.0, 10.0))
+        )
+
+    def test_names(self):
+        gcl = cells.read_gcl(self.reader.read("cells/int/seyda neen, shop.gcl"))
+        self.assertEqual([n for _h, n in gcl["names"]], ["barrel_01", "barrel_01"])
+        # the engine's hash (scriptlocals_hash): FNV-1a, ASCII lowercased
+        self.assertEqual(gcl["names"][0][0], cells.name_hash("BARREL_01"))
+        self.assertEqual(cells.name_hash(""), 2166136261)
+        self.assertEqual(cells.name_hash("a"), 0xE40C292C)
+
+    def test_start_scripts(self):
+        self.assertEqual(self.reader.read("pack/startscripts.txt"), b"main\nStartMe\n")
+
     def test_doors(self):
         outside = cells.read_gcl(self.reader.read("cells/ext/-2,-9.gcl"))
         self.assertEqual(len(outside["doors"]), 1)
@@ -436,11 +478,12 @@ class PackCellsTest(unittest.TestCase):
         self.assertEqual(
             text,
             "ext\tcells/ext/-2,-9.gcl\t-2,-9\n"
+            "ext\tcells/ext/6,6.gcl\t6,6\n"  # only a scripted guard, not drawn
             "int\tcells/int/seyda neen, shop.gcl\tSeyda Neen, Shop\n",
         )
         self.assertRegex(
             self.out.getvalue(),
-            r"cells: 1 interiors and 1 exteriors, 3 placed objects and 0 lights, in \d+ s; 1 more",
+            r"cells: 1 interiors and 2 exteriors, 3 placed objects and 0 lights, in \d+ s; 1 more",
         )
         self.assertIn("snowy: 1 exteriors in regions with snow or blizzards", self.out.getvalue())
         self.assertRegex(self.out.getvalue(), r"collision: 1 models, \d+ triangles")
@@ -460,7 +503,14 @@ class PackCellsTest(unittest.TestCase):
         self.assertEqual(refs_offset % 32, 0)
         lights_offset = cells.GCL_HEADER.unpack_from(data)[31]
         self.assertEqual(lights_offset, refs_offset + 2 * cells.GCL_REF.size)
-        self.assertEqual(len(data), lights_offset + 2 * cells.GCL_REF_ID.size)
+        # the identities, then (4-byte aligned) the scripted objects
+        scripts_offset = cells.GCL_HEADER.unpack_from(data)[34]
+        self.assertEqual(scripts_offset, lights_offset + 2 * cells.GCL_REF_ID.size)
+        self.assertEqual(scripts_offset % 4, 0)
+        # then (4-byte aligned) every placed object's name
+        names_offset = cells.GCL_HEADER.unpack_from(data)[35]
+        self.assertGreater(names_offset, scripts_offset)
+        self.assertEqual(names_offset % 4, 0)
 
     def test_stable_ids(self):
         gcl = cells.read_gcl(self.reader.read("cells/int/seyda neen, shop.gcl"))

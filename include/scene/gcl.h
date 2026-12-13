@@ -32,8 +32,27 @@ struct GclHeader {
     u32 light_count;
     u32 lights_offset;
     u32 ids_offset;
-    u32 doors_offset; /* 0: none */
+    u32 doors_offset;   /* 0: none */
+    u32 scripts_offset; /* the objects with local scripts; 0: none */
+    u32 names_offset;   /* every placed object's ID (GclRefName); 0: none */
+    u32 reserved[6];
 };
+
+/* A placed object whose record has a script (its local script); the table
+ * is a u32 count and a reserved u32, then these, then their strings. In
+ * the order OpenMW runs them (by record type, then as the cell lists them),
+ * drawn or not (NPCs and creatures aren't drawn yet). */
+struct GclScripted {
+    u32 number; /* its identity (GclRefId) */
+    u16 file;
+    u16 flags;  /* GCL_REF_ACTOR */
+    u32 ref;    /* its index in the placed objects, or GCL_NO_REF if not drawn */
+    f32 pos[3]; /* where it was placed (DATA) */
+    f32 rot[3];
+    u32 object; /* offsets in the file of NUL-terminated strings: */
+    u32 script; /* the object's ID and its script's */
+};
+#define GCL_NO_REF 0xFFFFFFFFu
 
 struct GclModel {
     u32 name_offset;
@@ -54,6 +73,13 @@ struct GclRefId {
     u32 number; /* in the content file that created it */
     u16 file;   /* that file's place in the load order */
     u16 flags;  /* GCL_REF_ACTOR, GCL_REF_NO_COLLISION */
+};
+
+/* A placed object's ID, parallel to the refs, for scripts that name it
+ * ("chest_01"->Disable); the IDs' strings follow the table. */
+struct GclRefName {
+    u32 hash; /* of the ID: scriptlocals_hash (FNV-1a, ASCII lowercased) */
+    u32 name; /* offset in the file of the NUL-terminated ID */
 };
 
 #define GCL_REF_ACTOR        0x0001 /* turns about Z only (creatures, NPCs) */
@@ -89,10 +115,12 @@ struct GclLight {
 #define NO_LIGHT    0xFFFF
 #define POINT_SLOTS 7 /* GX_LIGHT7 is the sun's (scene/model.c) */
 
-_Static_assert(sizeof(struct GclHeader) == 96, "the .gcl header is 96 bytes");
+_Static_assert(sizeof(struct GclHeader) == 128, "the .gcl header is 128 bytes");
+_Static_assert(sizeof(struct GclScripted) == 44, "a .gcl scripted object is 44 bytes");
 _Static_assert(sizeof(struct GclModel) == 16, "a .gcl model entry is 16 bytes");
 _Static_assert(sizeof(struct GclRef) == 80, "a .gcl reference is 80 bytes");
 _Static_assert(sizeof(struct GclLight) == 48, "a .gcl light is 48 bytes");
+_Static_assert(sizeof(struct GclRefName) == 8, "a .gcl reference name is 8 bytes");
 _Static_assert(sizeof(struct GclRefId) == 8, "a .gcl reference id is 8 bytes");
 _Static_assert(sizeof(struct GclDoor) == 44, "a .gcl door is 44 bytes");
 

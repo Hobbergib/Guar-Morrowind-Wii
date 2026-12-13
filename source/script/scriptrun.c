@@ -1,12 +1,15 @@
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
+#include <strings.h>
 
 #include "core/console.h"
 #include "core/log.h"
 #include "input/input.h"
 #include "scene/cellview.h"
 #include "script/scriptrun.h"
+#include "script/localscripts.h"
+#include "script/scriptops.h"
 #include "script/scriptstore.h"
 #include "world/globals.h"
 
@@ -15,54 +18,53 @@
 #define MESSAGE_TIME_PER_CHAR 0.1f
 
 typedef struct Locals {
-    int count[3];
-    int16_t shorts[SCRIPTRUN_LOCALS]; /* OpenMW's Locals keep shorts as 16 bits */
+    int16_t shorts[SCRIPTRUN_LOCALS];
     int32_t longs[SCRIPTRUN_LOCALS];
     float floats[SCRIPTRUN_LOCALS];
 } Locals;
 
-static Locals s_locals;
+static Locals s_console_locals; /* the console's runs */
 
-static bool in_range(const Locals *l, int type, int index)
+static bool in_range(const ScriptLocalsView *l, int type, int index)
 {
-    return index >= 0 && index < l->count[type] && index < SCRIPTRUN_LOCALS;
+    return index >= 0 && index < l->count[type];
 }
 
 static int get_local_short(void *user, int i)
 {
-    Locals *l = user;
+    ScriptLocalsView *l = &((ScriptTarget *)user)->locals;
     return in_range(l, 0, i) ? l->shorts[i] : 0;
 }
 
 static int get_local_long(void *user, int i)
 {
-    Locals *l = user;
+    ScriptLocalsView *l = &((ScriptTarget *)user)->locals;
     return in_range(l, 1, i) ? l->longs[i] : 0;
 }
 
 static float get_local_float(void *user, int i)
 {
-    Locals *l = user;
+    ScriptLocalsView *l = &((ScriptTarget *)user)->locals;
     return in_range(l, 2, i) ? l->floats[i] : 0.0f;
 }
 
 static void set_local_short(void *user, int i, int v)
 {
-    Locals *l = user;
+    ScriptLocalsView *l = &((ScriptTarget *)user)->locals;
     if (in_range(l, 0, i))
-        l->shorts[i] = (int16_t)v;
+        l->shorts[i] = (int16_t)v; /* OpenMW's Locals keep shorts as 16 bits */
 }
 
 static void set_local_long(void *user, int i, int v)
 {
-    Locals *l = user;
+    ScriptLocalsView *l = &((ScriptTarget *)user)->locals;
     if (in_range(l, 1, i))
         l->longs[i] = v;
 }
 
 static void set_local_float(void *user, int i, float v)
 {
-    Locals *l = user;
+    ScriptLocalsView *l = &((ScriptTarget *)user)->locals;
     if (in_range(l, 2, i))
         l->floats[i] = v;
 }
@@ -189,10 +191,10 @@ static void set_no_member_float(void *user, const char *id, const char *name, fl
     no_member_int(user, id, name, global);
 }
 
-static ScriptContext context_for(Locals *locals)
+static ScriptContext context_for(ScriptTarget *target)
 {
     ScriptContext c = {
-        .user = locals,
+        .user = target,
         .get_local_short = get_local_short,
         .get_local_long = get_local_long,
         .get_local_float = get_local_float,
@@ -233,6 +235,47 @@ static ScriptContext context_for(Locals *locals)
     return c;
 }
 
+bool scriptrun_run(const LoadedScript *script, ScriptTarget *target, char *error, size_t error_size)
+{
+    ScriptContext c = context_for(target);
+    char why[128];
+    scriptstore_lock(true); /* its program stays while it runs */
+    bool ok = scriptvm_run(&script->program, &c, why, sizeof why);
+    scriptstore_lock(false);
+    if (!ok) {
+        snprintf(error, error_size, "%s stopped: %s", script->name, why);
+        return false;
+    }
+    return true;
+}
+
+ScriptTarget *scriptrun_target(ScriptRuntime *rt)
+{
+    return rt->context->user;
+}
+
+void scriptrun_player(ScriptTarget *out)
+{
+    memset(out, 0, sizeof *out);
+    out->has_ref = true;
+    out->is_player = true;
+    snprintf(out->object, sizeof out->object, "player");
+    guVector feet;
+    cellview_player_position(&feet);
+    out->pos[0] = feet.x;
+    out->pos[1] = feet.y;
+    out->pos[2] = feet.z;
+}
+
+bool scriptrun_find(const char *id, ScriptTarget *out)
+{
+    if (strcasecmp(id, "player") == 0) {
+        scriptrun_player(out);
+        return true;
+    }
+    return localscripts_find(id, out);
+}
+
 bool scriptrun_once(const char *name, char *error, size_t error_size)
 {
     const LoadedScript *script = scriptstore_get(name);
@@ -243,8 +286,8 @@ bool scriptrun_once(const char *name, char *error, size_t error_size)
     for (int t = 0; t < 3; t++) {
         if (script->locals[t] > SCRIPTRUN_LOCALS) {
             snprintf(error, error_size,
-                     "%s has %d %s variables; the Wii holds %d (SCRIPTRUN_LOCALS)", script->name,
-                     script->locals[t],
+                     "%s has %d %s variables; the console holds %d (SCRIPTRUN_LOCALS)",
+                     script->name, script->locals[t],
                      t == 0   ? "short"
                      : t == 1 ? "long"
                               : "float",
@@ -252,16 +295,15 @@ bool scriptrun_once(const char *name, char *error, size_t error_size)
             return false;
         }
     }
-    memset(&s_locals, 0, sizeof s_locals);
-    for (int t = 0; t < 3; t++)
-        s_locals.count[t] = script->locals[t];
-    ScriptContext c = context_for(&s_locals);
-    char why[128];
-    if (!scriptvm_run(&script->program, &c, why, sizeof why)) {
-        snprintf(error, error_size, "%s stopped: %s", script->name, why);
-        return false;
-    }
-    return true;
+    memset(&s_console_locals, 0, sizeof s_console_locals);
+    ScriptTarget target;
+    memset(&target, 0, sizeof target);
+    target.locals =
+        (ScriptLocalsView){ s_console_locals.shorts,
+                            s_console_locals.longs,
+                            s_console_locals.floats,
+                            { script->locals[0], script->locals[1], script->locals[2] } };
+    return scriptrun_run(script, &target, error, error_size);
 }
 
 static void cmd_script(int argc, char **argv)
@@ -284,5 +326,7 @@ void scriptrun_init(void)
 {
     scriptstore_init();
     globals_init();
+    scriptops_init();
+    localscripts_init();
     console_add_command("script", "script <id>       run a compiled script once", cmd_script);
 }

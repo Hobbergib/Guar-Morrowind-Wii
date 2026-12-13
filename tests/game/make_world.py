@@ -26,8 +26,19 @@ OpenMW's eye is then 5.5 forward and 134.2 up, the neck 121 up.
 Scripts (tests/game/scripts.txt runs them with the console's "script"):
 TestScript counts TestCount up, halves TestFloat, doubles TestLong and
 shows a message; EnableScript sets TestCount to 100, then stops at Enable
-(the Wii doesn't do that yet), before setting it to 200. TestShortWrap
-starts at 40000, which a short holds as -25536 (OpenMW's floatCast).
+(the console's runs have no object to enable), before setting it to 200.
+TestShortWrap starts at 40000, which a short holds as -25536 (OpenMW's
+floatCast).
+
+Scripts that run by themselves (tests/game/localscripts.txt): "Main" and
+the start scripts FrameCounter (counts frames in TestFrames, and keeps the
+player's x in TestPlayerX) and NoTarget (counts once, then stops: it asks
+for an object it doesn't have). In Test Room, test_box (400 above where you
+start) runs BoxScript every frame: counts its runs and the CellChanged it
+sees, keeps its distance to the player and its height, and the first time
+disables test_target (a static, high up to the north-east) and starts HelperScript on
+itself, which counts five runs, disables the box and stops. test_bad's
+BadScript counts once and stops for good at Random -1.
 
 The game's font is Fonts/test_font.fnt and .tex, named by a Morrowind.ini
 beside Data Files: debugfont.c's 8 x 8 glyphs at twice the size, each cut
@@ -254,6 +265,60 @@ MessageBox "{LONG_MESSAGE}"
 End
 """
 
+MAIN_SCRIPT = """Begin Main
+set TestMain to 1
+End
+"""
+
+FRAME_COUNTER = """Begin FrameCounter
+set TestFrames to TestFrames + 1
+set TestPlayerX to player->GetPos x
+End
+"""
+
+NO_TARGET = """Begin NoTarget
+set TestNoTarget to TestNoTarget + 1
+if ( GetDisabled == 1 )
+    set TestNoTarget to 100
+endif
+End
+"""
+
+BOX_SCRIPT = """Begin BoxScript
+short state
+set TestBoxRuns to TestBoxRuns + 1
+if ( CellChanged == 1 )
+    set TestCellChanged to TestCellChanged + 1
+endif
+set TestDistance to GetDistance player
+set TestBoxZ to GetPos z
+set TestRunning to ScriptRunning HelperScript
+if ( state == 0 )
+    set state to 1
+    "test_target"->Disable
+    set TestTargetDisabled to "test_target"->GetDisabled
+    StartScript HelperScript
+endif
+End
+"""
+
+HELPER_SCRIPT = """Begin HelperScript
+set TestHelper to TestHelper + 1
+if ( TestHelper >= 5 )
+    Disable
+    StopScript HelperScript
+endif
+End
+"""
+
+BAD_SCRIPT = """Begin BadScript
+float roll
+set TestBad to TestBad + 1
+set roll to Random -1
+set TestBad to 100
+End
+"""
+
 
 def global_record(name, kind, value):
     return named("GLOB", name, sub("FNAM", kind.encode()), sub("FLTV", struct.pack("<f", value)))
@@ -327,6 +392,44 @@ def main(out: Path) -> None:
         script("EnableScript", ENABLE_SCRIPT),
         script("FormatScript", FORMAT_SCRIPT),
         script("LongScript", LONG_SCRIPT),
+        *[
+            global_record(name, kind, 0.0)
+            for name, kind in (
+                ("TestMain", "s"),
+                ("TestFrames", "l"),
+                ("TestPlayerX", "f"),
+                ("TestNoTarget", "s"),
+                ("TestBoxRuns", "l"),
+                ("TestCellChanged", "s"),
+                ("TestDistance", "f"),
+                ("TestBoxZ", "f"),
+                ("TestRunning", "s"),
+                ("TestTargetDisabled", "s"),
+                ("TestHelper", "s"),
+                ("TestBad", "s"),
+            )
+        ],
+        script("Main", MAIN_SCRIPT),
+        script("FrameCounter", FRAME_COUNTER),
+        script("NoTarget", NO_TARGET),
+        script("BoxScript", BOX_SCRIPT),
+        script("HelperScript", HELPER_SCRIPT),
+        script("BadScript", BAD_SCRIPT),
+        named("SSCR", "FrameCounter", sub("DATA", zstring("1"))),
+        named("SSCR", "NoTarget", sub("DATA", zstring("2"))),
+        named(
+            "ACTI",
+            "test_box",
+            sub("MODL", zstring("t\\door.nif")),
+            sub("SCRI", zstring("BoxScript")),
+        ),
+        named(
+            "ACTI",
+            "test_bad",
+            sub("MODL", zstring("t\\door.nif")),
+            sub("SCRI", zstring("BadScript")),
+        ),
+        named("STAT", "test_target", sub("MODL", zstring("t\\door.nif"))),
         named("RACE", "Test Race", sub("FNAM", zstring("Test Race")), sub("RADT", radt)),
         named(
             "NPC_", "player", sub("RNAM", zstring("Test Race")), sub("FLAG", struct.pack("<i", 0))
@@ -359,6 +462,9 @@ def main(out: Path) -> None:
             ),
             placed(105, "door_swing", (70.0, 100.0, 0.0)),
             door_to("door_nc", 106, (-110.0, 110.0, 0.0), None, out_dest, 0.0),
+            placed(107, "test_box", (0.0, 0.0, 400.0)),
+            placed(108, "test_target", (300.0, 300.0, 800.0)),
+            placed(109, "test_bad", (-300.0, 300.0, 600.0)),
         ),
         named("STAT", "basement", sub("MODL", zstring("t\\floor.nif"))),
         *[

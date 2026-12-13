@@ -119,18 +119,18 @@ Vertices are 3 × s16 (6 bytes each, padded to 4 at the end), triangles 3 × u16
 
 ## `.gcl`: cell
 
-Written by `guarconv pack build` (`tools/converter/cells.py`); read by `scene/cell.c`. One cell's placed objects, ready to draw: every object whose model is in the pack, with its world matrix and bounding sphere worked out by the converter, grouped by model. Big-endian; offsets count from the start of the file. In the pack as `cells/int/<name>.gcl` (the name as in the game, lowercased) and `cells/ext/<x>,<y>.gcl`; cells with nothing to draw aren't written.
+Written by `guarconv pack build` (`tools/converter/cells.py`); read by `scene/cell.c`. One cell's placed objects, ready to draw: every object whose model is in the pack, with its world matrix and bounding sphere worked out by the converter, grouped by model, and the objects with local scripts. Big-endian; offsets count from the start of the file. In the pack as `cells/int/<name>.gcl` (the name as in the game, lowercased) and `cells/ext/<x>,<y>.gcl`; cells with nothing to draw and no scripts to run aren't written.
 
-### Header (96 bytes)
+### Header (128 bytes)
 
 | Offset | Size | Field |
 |---|---|---|
 | 0 | 4 | Magic `GCEL` |
-| 4 | 2 | Version: 3 (2 had no identities, 1 no lights; the engine needs a rebuilt pack) |
+| 4 | 2 | Version: 4 (3 had no scripted objects or names, 2 no identities, 1 no lights; the engine needs a rebuilt pack) |
 | 6 | 2 | Flags: 1 interior, 2 the start is where OpenMW puts the player in an interior (World::findInteriorPosition: a door's destination, or the first static), 4 has its own lighting, 8 an exterior in a snowy region (its region's weather has snow or blizzards: Solstheim's), where the engine sees less far |
 | 8 | 4 | Number of models |
 | 12 | 4 | Number of placed objects |
-| 16 | 4 | Model table offset (96: right after the header) |
+| 16 | 4 | Model table offset (128: right after the header) |
 | 20 | 4 | Placed objects' offset (a multiple of 32) |
 | 24 | 4 | Ambient light, RGBA8 (from AMBI; dark interiors brightened to OpenMW's minimum interior brightness, 0.08) |
 | 28 | 4 | Sunlight (directional light), RGBA8 |
@@ -144,6 +144,9 @@ Written by `guarconv pack build` (`tools/converter/cells.py`); read by `scene/ce
 | 84 | 4 | Lights' offset |
 | 88 | 4 | Identities' offset (one per placed object, after the lights) |
 | 92 | 4 | Doors' offset (after the identities), or 0: no doors |
+| 96 | 4 | Scripted objects' offset (after the doors, a multiple of 4), or 0: none |
+| 100 | 4 | Names' offset (after the scripted objects, a multiple of 4), or 0: no placed objects |
+| 104 | 24 | Reserved, zero |
 
 ### Model table (16 bytes per model)
 
@@ -198,6 +201,30 @@ The placed doors: those that lead somewhere (teleport doors, with `DODT`) and th
 | 32 | 4 | Offset of the destination interior's name (as `coc` takes it; empty outside) |
 | 36 | 4 | Offset of the door's name (`FNAM`) |
 | 40 | 4 | Offset of the destination's name to show, as OpenMW's `World::getCellName`: an interior's name, an exterior's own name, else its region's, else `sDefaultCellname` |
+
+### Scripted objects
+
+The objects whose records have a script (`SCRI`): their local scripts, which run every frame while the cell is active (`script/localscripts.c`). A u32 count and a reserved u32, then 44 bytes for each, then their strings (NUL-terminated, Windows-1252, each written once). Drawn or not (NPCs and creatures aren't drawn yet; deleted references are left out), in the order OpenMW runs them (`LocalScripts::addCell`, `CellStore`'s types): activators, potions, apparatus, armor, books, clothing, containers, creatures, doors, ingredients, lights, lockpicks, misc items, NPCs, probes, repair items, weapons; within a type, as the cell lists them.
+
+| Offset | Size | Field |
+|---|---|---|
+| 0 | 4 | Its number in the content file that created it (as the identities) |
+| 4 | 2 | That file's place in the load order |
+| 6 | 2 | Flags: 1 an actor |
+| 8 | 4 | Its index in the placed objects, or `0xFFFFFFFF` if it isn't drawn |
+| 12 | 12 | Where it's placed (f32, `DATA`) |
+| 24 | 12 | Its rotation (f32, `DATA`) |
+| 36 | 4 | Offset of its object's ID, as the game spells it |
+| 40 | 4 | Offset of its script's ID |
+
+### Names (8 bytes each)
+
+One per placed object, in the same order: its object's ID, for scripts that name it (`"chest_01"->Disable`). Then the IDs (NUL-terminated, Windows-1252, each written once).
+
+| Offset | Size | Field |
+|---|---|---|
+| 0 | 4 | The ID's hash: 32-bit FNV-1a over its bytes with ASCII letters lowercased (offset basis `0x811c9dc5`, prime `0x01000193`; `scriptlocals_hash`) |
+| 4 | 4 | Offset of the ID, as the cell's reference spells it |
 
 **`pack/cells.txt`** lists the cells: one per line, `int` or `ext`, a tab, the pack name, a tab, and the cell's name (interiors, as the console's `coc` takes it) or `x,y`. Names keep the game's bytes (Windows-1252).
 
@@ -319,11 +346,12 @@ Written by `guarconv pack build` (`tools/converter/pack.py`); read by `core/pack
 
 - `pack/info.txt`: what built the pack: date, converter version, profile, content files, archives, and counts. The console command `pack` shows it.
 - `pack/models.txt`: every model in the pack, one per line, for the model viewer.
-- `pack/cells.txt`: every cell in the pack (see `.gcl` above).
+- `pack/cells.txt`: every cell in the pack (see `.gcl` above): those with something to draw or a script to run.
 - `pack/actors.txt`: what the player is made of, a line each (read by `scene/player.c`): `player <x> <y> <z>`, the collision box's half extents (`base_anim.nif`'s "Bounding Box"); `eye <neck x y z> <eye x y z>`, the first-person eye and the neck joint it turns about, from the feet (x right, y forward, z up), scaled by the race's height (`tools/converter/firstperson.py`); `gmst <name> <value>`, a game setting movement uses. A line the Wii doesn't know is skipped.
 - `terrain/<x>,<y>.gtr`: each exterior cell's land (see `.gtr` above).
 - `fonts/default.gfn`, `fonts/scroll.gfn`: the game's fonts (see `.gfn` above), when the data has them.
 - `scripts/<id>.gsc`: each compiled script (see `.gsc` above); `pack/globals.txt`: the global variables.
+- `pack/startscripts.txt`: the global scripts a new game starts, a line each: `main` (OpenMW's `GlobalScripts::addStartup` starts it whatever the data), then each start script (`SSCR`'s `NAME`), once each whatever its case.
 
 The converter writes `<name>.tmp` and renames it only when the pack is complete, so a failed build leaves no half-written pack.
 

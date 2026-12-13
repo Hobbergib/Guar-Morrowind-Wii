@@ -40,8 +40,10 @@ from mesh import GMD_HEADER
 from pack import normalize
 
 GCL_MAGIC = b"GCEL"
-GCL_VERSION = 3
-GCL_HEADER = struct.Struct(">4sHHIIII4B4B4Bf3f3f3ffIIII")  # 96 bytes
+GCL_VERSION = 4
+# 128 bytes: the fields, the scripted objects' and the names' offsets, then
+# 6 reserved u32
+GCL_HEADER = struct.Struct(">4sHHIIII4B4B4Bf3f3f3ffIIIIII24x")
 GCL_MODEL = struct.Struct(">IIII")  # name offset, first ref, ref count, reserved
 # 3x4 matrix, sphere center and radius, then the light in each of the 8 slots: 80 bytes
 GCL_REF = struct.Struct(">12f3ff8H")
@@ -50,6 +52,9 @@ GCL_LIGHT = struct.Struct(">3ff3f4BHBx12x")
 # Each placed object's identity, in the same order: its number in the content
 # file that created it, that file's place in the load order, and flags: 8 bytes
 GCL_REF_ID = struct.Struct(">IHH")
+# Each placed object's ID, in the same order, for scripts naming it
+# ("chest_01"->Disable): the ID's hash (name_hash) and its string's offset
+GCL_REF_NAME = struct.Struct(">II")
 REF_ID_ACTOR = 0x0001  # turns about Z only (creatures, NPCs)
 REF_ID_NO_COLLISION = 0x0002  # nothing collides with it (items, as in OpenMW)
 NO_LIGHT = 0xFFFF
@@ -61,6 +66,36 @@ GCL_DOOR = struct.Struct(">I3f3fHHIII")
 DOOR_EXTERIOR = 0x0001  # leads outside: the cell is the one the position is in
 DOOR_LOCKED = 0x0002  # locked (a lock level, or a key): it won't open
 DOOR_SWINGS = 0x0004  # leads nowhere: it swings open (OpenMW turns it 90 degrees)
+
+# A placed object whose record has a script (its local script, OpenMW's
+# LocalScripts): its identity (number, file), flags, its index in the drawn
+# objects (NO_REF if it isn't drawn: an NPC, a creature), position and
+# rotation (DATA), and offsets of two strings in the file: the object's ID
+# and its script's ID. 44 bytes.
+GCL_SCRIPTED = struct.Struct(">IHHI3f3fII")
+NO_REF = 0xFFFFFFFF
+# The record types whose objects run local scripts, in the order OpenMW's
+# CellStore keeps them (CellStoreTuple), so they're added and run in its
+# order: by type, then as the cell lists them.
+SCRIPTED_TYPES = (
+    "ACTI",
+    "ALCH",
+    "APPA",
+    "ARMO",
+    "BOOK",
+    "CLOT",
+    "CONT",
+    "CREA",
+    "DOOR",
+    "INGR",
+    "LIGH",
+    "LOCK",
+    "MISC",
+    "NPC_",
+    "PROB",
+    "REPA",
+    "WEAP",
+)
 
 CELL_FLAG_INTERIOR = 0x01
 CELL_FLAG_WATER = 0x02
@@ -106,17 +141,39 @@ MIN_INTERIOR_BRIGHTNESS = 0.08
 CELLS_LIST_NAME = "pack/cells.txt"
 
 
+def name_hash(name: str) -> int:
+    """An ID's hash, as the engine's scriptlocals_hash: FNV-1a over its bytes
+    with ASCII letters lowercased (IDs match whatever their case)."""
+    h = 2166136261
+    for b in name.encode(ENCODING, "replace"):
+        if 65 <= b <= 90:
+            b += 32
+        h = ((h ^ b) * 16777619) & 0xFFFFFFFF
+    return h
+
+
 @dataclass
 class Placed:
     matrix: list[list[float]]  # 3 rows of 4: rotation x scale, then translation
     center: tuple[float, float, float]
     radius: float
     ref_id: tuple[int, int] = (0, 0)  # (load order index of its creating file, number in it)
+    obj: str = ""  # its object's ID, as the cell spells it
     actor: bool = False
     item: bool = False  # can be picked up: no collision (ITEM_TYPES)
     door: Door | None = None  # a door that leads somewhere
     lights: list[int] = field(default_factory=list)  # indices into the cell's lights
     slots: tuple[int, ...] = (NO_LIGHT,) * 8  # the light in each GX slot
+
+
+@dataclass
+class Scripted:
+    ref_id: tuple[int, int]  # (load order index of its creating file, number in it)
+    obj: str  # the object's ID, as the game spells it
+    script: str  # its script's ID
+    pos: tuple[float, float, float]
+    rot: tuple[float, float, float]
+    actor: bool = False
 
 
 @dataclass
@@ -149,6 +206,7 @@ class CellFile:
     models: dict[str, list[Placed]] = field(default_factory=dict)
     lights: list[Light] = field(default_factory=list)
     skipped: int = 0  # placed objects whose models aren't in the pack
+    scripted: list[Scripted] = field(default_factory=list)  # in OpenMW's order
     start_found: str = ""  # how an interior's start was found (interior_position)
     data: bytes = b""
 
@@ -356,6 +414,18 @@ def object_models(world) -> dict[str, tuple[str, str]]:
     return out
 
 
+def object_scripts(world) -> dict[str, tuple[str, str, str]]:
+    """Object ID (lowercase) -> (record type, the ID as spelled, script ID)
+    for every object whose record has a script (SCRI)."""
+    found = {}
+    for key, (rec, _file) in world.records.items():
+        if len(key) == 2 and key[0] in SCRIPTED_TYPES and not rec.deleted:
+            script = rec.string("SCRI") or ""
+            if script:
+                found[key[1]] = (key[0], rec.string("NAME") or key[1], script)
+    return found
+
+
 def model_bounds(gmd: bytes) -> tuple[tuple[float, float, float], float]:
     """A .gmd file's bounding sphere, in its own space."""
     fields = GMD_HEADER.unpack_from(gmd)
@@ -497,6 +567,8 @@ def build_cells(
     attach_points = attach_points or {}
     fallback = fallback if fallback is not None else DEFAULTS
     objects = object_models(world)
+    scripts_of = object_scripts(world)
+    type_order = {t: i for i, t in enumerate(SCRIPTED_TYPES)}
     light_ids = light_objects(world)
     kinds = object_kinds(world)
     snowy = snowy_regions(world)
@@ -514,7 +586,18 @@ def build_cells(
             subs = ref.subrecords
             if any(s.tag == "DELE" for s in subs):
                 continue
-            obj = next((s.zstring() for s in subs if s.tag == "NAME"), "").lower()
+            spelled_obj = next((s.zstring() for s in subs if s.tag == "NAME"), "")
+            obj = spelled_obj.lower()
+            if obj in scripts_of:
+                data = next((s.data for s in subs if s.tag == "DATA" and len(s.data) >= 24), None)
+                if data is not None:
+                    kind_, spelled, script = scripts_of[obj]
+                    pos_rot = struct.unpack_from("<6f", data)
+                    cf.scripted.append(
+                        Scripted(
+                            ref_id, spelled, script, pos_rot[:3], pos_rot[3:], kind_ in ACTOR_TYPES
+                        )
+                    )
             if obj in HIDDEN_MARKERS:
                 continue
             if obj not in objects and obj not in light_ids:
@@ -550,11 +633,14 @@ def build_cells(
             center, radius = bounds[model]
             placed = place(pos_rot[:3], pos_rot[3:], scale, actor, center, radius)
             placed.ref_id = ref_id
+            placed.obj = spelled_obj
             placed.actor = actor
             placed.item = kind in ITEM_TYPES
             if kind == "DOOR":
                 placed.door = door_of(world, ref, obj)
             cf.models.setdefault(model, []).append(placed)
+        # OpenMW's order: by type, then as the cell lists them (stable sort)
+        cf.scripted.sort(key=lambda s: type_order[scripts_of[s.obj.lower()][0]])
         assign_lights(cf)
         region = (cell.header.string("RGNN") or "").lower()
         cf.snowy = not interior and region in snowy
@@ -647,6 +733,51 @@ def write_gcl(header, cf: CellFile, entrance, snowy: bool = False) -> bytes:
             )
         body += strings
 
+    # The objects with local scripts, then their strings.
+    scripts_offset = 0
+    if cf.scripted:
+        body += bytes(-(GCL_HEADER.size + len(body)) % 4)
+        scripts_offset = GCL_HEADER.size + len(body)
+        strings_at = scripts_offset + 8 + GCL_SCRIPTED.size * len(cf.scripted)
+        strings = bytearray()
+        seen: dict[str, int] = {}
+
+        def text(value: str) -> int:
+            if value not in seen:
+                seen[value] = strings_at + len(strings)
+                strings.extend(value.encode(ENCODING, "replace") + b"\0")
+            return seen[value]
+
+        index_of = {p.ref_id: i for i, p in enumerate(refs)}
+        body += struct.pack(">II", len(cf.scripted), 0)
+        for s in cf.scripted:
+            body += GCL_SCRIPTED.pack(
+                s.ref_id[1],
+                s.ref_id[0],
+                REF_ID_ACTOR if s.actor else 0,
+                index_of.get(s.ref_id, NO_REF),
+                *s.pos,
+                *s.rot,
+                text(s.obj),
+                text(s.script),
+            )
+        body += strings
+
+    # Every placed object's ID, for scripts that name one, then the IDs.
+    names_offset = 0
+    if refs:
+        body += bytes(-(GCL_HEADER.size + len(body)) % 4)
+        names_offset = GCL_HEADER.size + len(body)
+        strings_at = names_offset + GCL_REF_NAME.size * len(refs)
+        strings = bytearray()
+        seen = {}
+        for p in refs:
+            if p.obj not in seen:
+                seen[p.obj] = strings_at + len(strings)
+                strings.extend(p.obj.encode(ENCODING, "replace") + b"\0")
+            body += GCL_REF_NAME.pack(name_hash(p.obj), seen[p.obj])
+        body += strings
+
     head = GCL_HEADER.pack(
         GCL_MAGIC,
         GCL_VERSION,
@@ -667,6 +798,8 @@ def write_gcl(header, cf: CellFile, entrance, snowy: bool = False) -> bytes:
         lights_offset,
         ids_offset,
         doors_offset,
+        scripts_offset,
+        names_offset,
     )
     return head + bytes(body)
 
@@ -709,6 +842,31 @@ def read_gcl(data: bytes) -> dict:
                     "label": string(d[11]),
                 }
             )
+    scripted = []
+    if f[34]:
+        count = struct.unpack_from(">I", data, f[34])[0]
+
+        def name(at):
+            return data[at : data.index(b"\0", at)].decode(ENCODING)
+
+        for i in range(count):
+            s = GCL_SCRIPTED.unpack_from(data, f[34] + 8 + GCL_SCRIPTED.size * i)
+            scripted.append(
+                {
+                    "ref_id": (s[0], s[1]),
+                    "flags": s[2],
+                    "ref": s[3],
+                    "pos": s[4:7],
+                    "rot": s[7:10],
+                    "object": name(s[10]),
+                    "script": name(s[11]),
+                }
+            )
+    names = []
+    if f[35]:
+        for i in range(ref_count):
+            h, at = GCL_REF_NAME.unpack_from(data, f[35] + GCL_REF_NAME.size * i)
+            names.append((h, data[at : data.index(b"\0", at)].decode(ENCODING)))
     return {
         "version": f[1],
         "flags": f[2],
@@ -724,12 +882,15 @@ def read_gcl(data: bytes) -> dict:
         "lights": lights,
         "ids": ids,  # (number, file, flags) for each of refs
         "doors": doors,
+        "scripted": scripted,  # objects with local scripts, in OpenMW's order
+        "names": names,  # (hash, object ID) for each of refs
     }
 
 
 def cells_list(cells: list[CellFile]) -> bytes:
     """pack/cells.txt: one cell per line, "int" or "ext", a tab, the pack
-    name, a tab, and the name the console's coc takes (interiors) or x,y."""
+    name, a tab, and the name the console's coc takes (interiors) or x,y.
+    The cells written: those with something to draw or a script to run."""
     lines = sorted(
         (b"int" if c.interior else b"ext")
         + b"\t"
@@ -738,6 +899,6 @@ def cells_list(cells: list[CellFile]) -> bytes:
         + c.label.encode(ENCODING, "replace")
         + b"\n"
         for c in cells
-        if c.models
+        if c.models or c.scripted
     )
     return b"".join(lines)

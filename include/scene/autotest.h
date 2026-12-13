@@ -36,7 +36,12 @@
  *                                ("Main menu: Options", "Options, Audio: Music")
  *   expect menu closed           no menu is open
  *   expect setting <key> <value> a setting's value, as "get" shows it
- *   expect global <name> <value> a global variable's value
+ *   expect global <name> <value> [within]
+ *                                a global variable's value (within: how far
+ *                                off it may be)
+ *   expect global <name> above <value>
+ *   expect disabled <id>         an object in the active cells is disabled
+ *   expect enabled <id>          ...or isn't
  *   shot <label>                 a screenshot (gfx/screenshot.h), labeled; waits
  *                                until it's saved
  *   log <text>                   a line in the log, to find a place in it

@@ -31,6 +31,8 @@ typedef struct GclRef GclRef;
 typedef struct GclLight GclLight;
 typedef struct GclRefId GclRefId;
 typedef struct GclDoor GclDoor;
+typedef struct GclScripted GclScripted;
+typedef struct GclRefName GclRefName;
 
 typedef struct Cell {
     u8 *file;
@@ -41,9 +43,10 @@ typedef struct Cell {
     const GclRef *file_refs;
     GclRef *moved_refs; /* a copy in the cell's arena, made the first time one moves */
     const GclRefId *ref_ids;
-    u8 *ref_hidden;       /* per ref: 1 if disabled or deleted (world state) */
-    u32 world_generation; /* the world state's generation last applied (0: never) */
-    AssetId *model_ids;   /* one per model_table entry (ASSET_NONE: damaged) */
+    const GclRefName *ref_names; /* per ref: its object's ID (NULL: none) */
+    u8 *ref_hidden;              /* per ref: 1 if disabled or deleted (world state) */
+    u32 world_generation;        /* the world state's generation last applied (0: never) */
+    AssetId *model_ids;          /* one per model_table entry (ASSET_NONE: damaged) */
     int model_count;
     int models_failed; /* these two: cell_count_failures() */
     int missing_textures;
@@ -52,7 +55,9 @@ typedef struct Cell {
     u32 light_count;
     const GclDoor *doors; /* the doors that lead somewhere, in the cell's file */
     u32 door_count;
-    u16 *ref_door;          /* per ref: its door's index + 1, or 0; NULL without doors */
+    u16 *ref_door;               /* per ref: its door's index + 1, or 0; NULL without doors */
+    const GclScripted *scripted; /* the objects with local scripts (script/localscripts.c) */
+    u32 scripted_count;
     GXLightObj *light_objs; /* rebuilt each frame in view space */
     u32 checksum;           /* of the file, when it loaded (cell_intact) */
     f32 max_radius;         /* the biggest placed object's bounding sphere */

@@ -17,6 +17,7 @@
 #include "scene/cellview.h"
 #include "scene/player.h"
 #include "ui/menu.h"
+#include "script/localscripts.h"
 #include "world/globals.h"
 #include "world/worldstate.h"
 
@@ -157,17 +158,33 @@ static void expect(char *what)
                  (double)want, (double)have);
         result(font_ready() && have == want, text);
     } else if (strncmp(what, "global ", 7) == 0) {
+        /* "global <name> <value> [within]", or "global <name> above <value>" */
         char name[64];
-        float want;
-        if (sscanf(what + 7, "%63s %f", name, &want) != 2) {
-            result(false, "expect global <name> <value>");
+        float want, within = -1.0f;
+        bool above = sscanf(what + 7, "%63s above %f", name, &want) == 2;
+        if (!above && sscanf(what + 7, "%63s %f %f", name, &want, &within) < 2) {
+            result(false, "expect global <name> <value> [within] (or above <value>)");
             return;
         }
         char type = globals_type(name);
         float have = type == 'f' ? globals_get_float(name) : (float)globals_get_int(name);
-        snprintf(text, sizeof text, "global %.60s is %g (%s %g)", name, (double)want,
-                 type == ' ' ? "no such global," : "it's", (double)have);
-        result(type != ' ' && fabsf(have - want) <= 1e-4f * fmaxf(1.0f, fabsf(want)), text);
+        if (within < 0.0f)
+            within = 1e-4f * fmaxf(1.0f, fabsf(want));
+        snprintf(text, sizeof text, "global %.60s is %s%g (%s %g)", name, above ? "above " : "",
+                 (double)want, type == ' ' ? "no such global," : "it's", (double)have);
+        result(type != ' ' && (above ? have > want : fabsf(have - want) <= within), text);
+    } else if (strncmp(what, "disabled ", 9) == 0 || strncmp(what, "enabled ", 8) == 0) {
+        bool want_disabled = what[0] == 'd';
+        const char *id = what + (want_disabled ? 9 : 8);
+        ScriptTarget t;
+        bool found = localscripts_find(id, &t);
+        const WorldChange *change = found ? worldstate_find(t.ref) : NULL;
+        bool is_disabled = change && (change->flags & WS_DISABLED);
+        snprintf(text, sizeof text, "%.60s %s (%s)", id, want_disabled ? "disabled" : "enabled",
+                 !found        ? "not in the active cells"
+                 : is_disabled ? "disabled"
+                               : "enabled");
+        result(found && is_disabled == want_disabled, text);
     } else if (strcmp(what, "menu closed") == 0) {
         snprintf(text, sizeof text, "no menu open (\"%.100s\")", menu_focus_text());
         result(!menu_is_open(), text);

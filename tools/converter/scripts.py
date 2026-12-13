@@ -53,6 +53,7 @@ ID_TYPES = (
 
 EXE = "scriptc.exe" if os.name == "nt" else "scriptc"
 GLOBALS_NAME = "pack/globals.txt"
+START_SCRIPTS_NAME = "pack/startscripts.txt"
 
 
 @dataclass
@@ -222,3 +223,17 @@ def globals_list(world) -> bytes:
             text = str(float_cast(value, 16 if kind == "s" else 32))
         lines.append(f"{name}\t{kind}\t{text}\n")
     return "".join(lines).encode(ENCODING, errors="replace")
+
+
+def start_scripts(world) -> bytes:
+    """pack/startscripts.txt: the global scripts a new game starts, a line
+    each, as OpenMW's GlobalScripts::addStartup: "main", then every start
+    script (SSCR, whose NAME is the script's ID). OpenMW runs global
+    scripts in order of their IDs, so the order here doesn't matter."""
+    names = ["main"]
+    for key, (rec, _file) in world.records.items():
+        if key[0] == "SSCR" and not rec.deleted:
+            name = _field(rec.string("NAME"))
+            if name and name.lower() not in (n.lower() for n in names):
+                names.append(name)
+    return "".join(n + "\n" for n in names).encode(ENCODING, errors="replace")
