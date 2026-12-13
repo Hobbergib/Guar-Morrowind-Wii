@@ -420,6 +420,14 @@ def main(out: Path) -> None:
                 ("TestMissing", "s"),
             )
         ],
+        # The calendar, as Morrowind.esm starts it: 9 in the morning,
+        # 16 Last Seed 427, at 30 game seconds a second
+        global_record("GameHour", "f", 9.0),
+        global_record("DaysPassed", "s", 1.0),
+        global_record("Day", "s", 16.0),
+        global_record("Month", "s", 7.0),
+        global_record("Year", "s", 427.0),
+        global_record("TimeScale", "f", 30.0),
         script("Main", MAIN_SCRIPT),
         script("FrameCounter", FRAME_COUNTER),
         script("NoTarget", NO_TARGET),

@@ -1,3 +1,4 @@
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -9,6 +10,7 @@
 #include "core/gamedata.h"
 #include "core/log.h"
 #include "core/mem2.h"
+#include "gfx/video.h"
 #include "scene/cellview.h"
 #include "scene/gcl.h"
 #include "script/globalscripts.h"
@@ -16,6 +18,7 @@
 #include "script/scriptnames.h"
 #include "script/scriptrun.h"
 #include "world/cellslots.h"
+#include "world/globals.h"
 
 #define START_SCRIPTS_NAME "pack/startscripts.txt"
 #define FUNCTIONS_NAME     "pack/functions.txt"
@@ -197,6 +200,9 @@ void localscripts_update(void)
     }
     globalscripts_run(run_global, NULL);
     cellview_mark_cell_unchanged();
+    /* Engine::frame: then game time moves on, unless paused (the console) */
+    if (!console_is_open())
+        globals_advance_time(fminf(video_elapsed_seconds(), 0.2f));
     s_last_us = (u32)ticks_to_microsecs(gettime() - start);
     if (s_last_us > s_peak_us)
         s_peak_us = s_last_us;

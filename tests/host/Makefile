@@ -6,7 +6,7 @@ CFLAGS  := -std=gnu11 -O1 -g -Wall -Wextra -Werror -iquote ../../include
 ROOT    := ../..
 OUT     := build
 
-TESTS   := test_swing test_pointer test_framepace test_console test_log test_pack test_ima test_checksum test_blockalloc test_worldstate test_mover test_movement test_headbob test_coltree test_eyepoint test_fontlayout test_focus test_mwscript test_scriptvm test_scriptlocals test_globalscripts test_scriptnames
+TESTS   := test_swing test_pointer test_framepace test_console test_log test_pack test_ima test_checksum test_blockalloc test_worldstate test_mover test_movement test_headbob test_coltree test_eyepoint test_fontlayout test_focus test_mwscript test_scriptvm test_scriptlocals test_globalscripts test_scriptnames test_gametime
 
 .PHONY: all clean
 all: $(addprefix $(OUT)/,$(TESTS))
@@ -123,3 +123,7 @@ $(OUT)/test_globalscripts: test_globalscripts.c $(ROOT)/source/script/globalscri
 $(OUT)/test_scriptnames: test_scriptnames.c $(ROOT)/source/script/scriptnames.c $(ROOT)/include/script/scriptnames.h
 	@mkdir -p $(OUT)
 	$(CC) $(CFLAGS) -o $@ test_scriptnames.c $(ROOT)/source/script/scriptnames.c
+
+$(OUT)/test_gametime: test_gametime.c $(ROOT)/source/world/gametime.c $(ROOT)/include/world/gametime.h
+	@mkdir -p $(OUT)
+	$(CC) $(CFLAGS) -o $@ test_gametime.c $(ROOT)/source/world/gametime.c -lm
