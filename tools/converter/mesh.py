@@ -428,9 +428,40 @@ def _clamp_byte(v: float) -> int:
 
 def _quantize_normal(n) -> tuple[int, int, int]:
     length = math.sqrt(n[0] * n[0] + n[1] * n[1] + n[2] * n[2])
-    if length < 1e-6:
+    if not length >= 1e-6:  # NaN too
         return (0, 0, 64)
     return tuple(max(-64, min(64, round(c / length * 64))) for c in n)
+
+
+# A texture coordinate past this fits 16 bits at no precision at all: only
+# broken data has one (two of Project Atlas's doors have -3e38).
+UV_LIMIT = 32767.0
+
+
+def _uv_usable(x: float) -> bool:
+    return math.isfinite(x) and abs(x) <= UV_LIMIT
+
+
+def _face_normal(world, triangles, vertex: int) -> tuple[float, float, float]:
+    """The sum of the unit normals of the triangles that use vertex, in
+    model space: a normal for a vertex whose own is broken (NaN)."""
+    total = [0.0, 0.0, 0.0]
+    for tri in triangles:
+        if vertex not in tri:
+            continue
+        a, b, c = (world[i] for i in tri)
+        e1 = [b[k] - a[k] for k in range(3)]
+        e2 = [c[k] - a[k] for k in range(3)]
+        n = (
+            e1[1] * e2[2] - e1[2] * e2[1],
+            e1[2] * e2[0] - e1[0] * e2[2],
+            e1[0] * e2[1] - e1[1] * e2[0],
+        )
+        length = math.sqrt(sum(x * x for x in n))
+        if length > 0:
+            for k in range(3):
+                total[k] += n[k] / length
+    return tuple(total)
 
 
 def uv_frac_for(max_abs: float) -> int:
@@ -464,9 +495,17 @@ def build_model(
     max_uv = 0.0
     for inst in flat.shapes:
         if inst.data.uv_sets:
-            max_uv = max(max_uv, max((abs(x) for x in inst.data.uv_sets[0]), default=0.0))
+            usable = [abs(x) for x in inst.data.uv_sets[0] if _uv_usable(x)]
+            max_uv = max(max_uv, max(usable, default=0.0))
+            if len(usable) < len(inst.data.uv_sets[0]):
+                flat.notes.append("texture coordinates past 16 bits (broken data) clamped")
     uv_frac = uv_frac_for(max_uv)
     uv_one = 1 << uv_frac
+    uv_max = 32767 / uv_one
+
+    def uv_step(x: float) -> int:
+        x = max(-uv_max, min(uv_max, x)) if math.isfinite(x) else 0.0
+        return round(x * uv_one)
 
     positions, normals, colors, uvs = _Pool(), _Pool(), _Pool(), _Pool()
     textures: list[str] = []
@@ -497,14 +536,19 @@ def build_model(
         for i, p in enumerate(world):
             ids = [positions.add(tuple(round((p[k] - center[k]) / scale) for k in range(3)))]
             if attrs & ATTR_NORMAL:
-                n = inst.transform.rotate(data.normals[3 * i : 3 * i + 3])
+                n = data.normals[3 * i : 3 * i + 3]
+                if all(math.isfinite(x) for x in n):
+                    n = inst.transform.rotate(n)
+                else:
+                    n = _face_normal(world, inst.triangles, i)
+                    flat.notes.append("broken normals (NaN) made from their triangles")
                 ids.append(normals.add(_quantize_normal(n)))
             if attrs & ATTR_COLOR:
                 c = data.colors[4 * i : 4 * i + 4]
                 ids.append(colors.add(tuple(_clamp_byte(x) for x in c)))
             if attrs & ATTR_UV:
                 u, v = data.uv_sets[0][2 * i : 2 * i + 2]
-                ids.append(uvs.add((round(u * uv_one), round(v * uv_one))))
+                ids.append(uvs.add((uv_step(u), uv_step(v))))
             vertex_ids.append(tuple(ids))
         for a, b, c in inst.triangles:
             batch.indices.extend((vertex_ids[a], vertex_ids[b], vertex_ids[c]))
