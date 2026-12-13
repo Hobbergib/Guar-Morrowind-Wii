@@ -9,6 +9,7 @@
 #include "scene/cellview.h"
 #include "script/scriptrun.h"
 #include "script/consolescript.h"
+#include "script/farrefs.h"
 #include "script/localscripts.h"
 #include "script/scriptnames.h"
 #include "script/scriptops.h"
@@ -342,7 +343,8 @@ bool scriptrun_find(const char *id, ScriptTarget *out)
         scriptrun_player(out);
         return true;
     }
-    return localscripts_find(id, out);
+    /* World::searchPtr: the active cells, then any cell (pack/farrefs.bin) */
+    return localscripts_find(id, out) || farrefs_find(id, out);
 }
 
 bool scriptrun_once(const char *name, char *error, size_t error_size)

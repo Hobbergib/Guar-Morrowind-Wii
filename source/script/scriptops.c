@@ -1,3 +1,4 @@
+#include <float.h>
 #include <math.h>
 #include <stdio.h>
 #include <string.h>
@@ -362,7 +363,14 @@ static void get_distance(ScriptRuntime *rt, ScriptGetRef get, bool implicit)
         scriptvm_push_float(rt, 0.0f);
         return;
     }
-    /* The active cells and the player are all in one worldspace. */
+    /* OpenMW: in different worldspaces (two interiors, or an interior and
+     * outside), as far as a float goes; the vanilla game's large value. */
+    bool same = from.interior == to.interior &&
+                (!from.interior || (from.cell && to.cell && strcasecmp(from.cell, to.cell) == 0));
+    if (!same) {
+        scriptvm_push_float(rt, FLT_MAX);
+        return;
+    }
     double d[3];
     for (int i = 0; i < 3; i++)
         d[i] = (double)to.pos[i] - (double)from.pos[i];

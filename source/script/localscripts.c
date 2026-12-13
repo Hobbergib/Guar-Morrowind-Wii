@@ -13,6 +13,7 @@
 #include "gfx/video.h"
 #include "scene/cellview.h"
 #include "scene/gcl.h"
+#include "script/farrefs.h"
 #include "script/globalscripts.h"
 #include "script/localscripts.h"
 #include "script/scriptnames.h"
@@ -22,6 +23,7 @@
 #include "world/globals.h"
 
 #define START_SCRIPTS_NAME "pack/startscripts.txt"
+#define FAR_REFS_NAME      "pack/farrefs.bin"
 #define FUNCTIONS_NAME     "pack/functions.txt"
 #define WARNED_MAX         128 /* scripts warned about once */
 
@@ -82,6 +84,30 @@ static void start_scripts(void)
     log_info("script", "%d start scripts running", started);
 }
 
+/* The objects scripts name, wherever they are (script/farrefs.h): MEM2,
+ * once. */
+static void load_far_refs(void)
+{
+    u32 size = gamedata_size(FAR_REFS_NAME);
+    if (size == 0) {
+        log_info("script", "no %s in the pack: scripts find objects in the active cells only",
+                 FAR_REFS_NAME);
+        return;
+    }
+    void *memory = mem2_take(size + 64, "far references");
+    if (!memory)
+        return;
+    Arena arena;
+    arena_init(&arena, "far references", memory, size + 64);
+    const void *file = gamedata_load(FAR_REFS_NAME, &arena, NULL);
+    if (!farrefs_use(file, size)) {
+        log_warn("script", "%s isn't one this version reads (build the pack again)", FAR_REFS_NAME);
+        return;
+    }
+    log_info("script", "%u objects scripts name, for finding them in any cell (%u KB)",
+             farrefs_count(), (unsigned)(size / 1024));
+}
+
 void localscripts_init(void)
 {
     size_t table = scriptlocals_table_size(LOCALSCRIPTS_OBJECTS);
@@ -93,6 +119,7 @@ void localscripts_init(void)
               globalscripts_init(memory + table + LOCALSCRIPTS_DATA, globals);
     console_add_command("scripts", "scripts           the global scripts, and objects' variables",
                         cmd_scripts);
+    load_far_refs();
     if (!scriptnames_load(gamedata_load_text(FUNCTIONS_NAME, NULL)))
         log_info("script", "no %s in the pack: missing functions are named by number",
                  FUNCTIONS_NAME);

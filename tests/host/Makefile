@@ -6,7 +6,7 @@ CFLAGS  := -std=gnu11 -O1 -g -Wall -Wextra -Werror -iquote ../../include
 ROOT    := ../..
 OUT     := build
 
-TESTS   := test_swing test_pointer test_framepace test_console test_log test_pack test_ima test_checksum test_blockalloc test_worldstate test_mover test_movement test_headbob test_coltree test_eyepoint test_fontlayout test_focus test_mwscript test_scriptvm test_scriptlocals test_globalscripts test_scriptnames test_gametime test_consolecompile test_padkeys
+TESTS   := test_swing test_pointer test_framepace test_console test_log test_pack test_ima test_checksum test_blockalloc test_worldstate test_mover test_movement test_headbob test_coltree test_eyepoint test_fontlayout test_focus test_mwscript test_scriptvm test_scriptlocals test_globalscripts test_scriptnames test_gametime test_consolecompile test_padkeys test_farrefs
 
 .PHONY: all clean
 all: $(addprefix $(OUT)/,$(TESTS))
@@ -90,6 +90,12 @@ $(OUT)/test_padkeys: test_padkeys.c $(ROOT)/source/ui/padkeys.c $(ROOT)/source/c
 	@mkdir -p $(OUT)
 	$(CC) $(CFLAGS) -o $@ test_padkeys.c $(ROOT)/source/ui/padkeys.c $(ROOT)/source/core/console.c \
 		$(ROOT)/source/core/settings.c -lm
+
+$(OUT)/test_farrefs: test_farrefs.c $(ROOT)/source/script/farrefs.c $(ROOT)/source/script/scriptlocals.c \
+		$(ROOT)/source/world/worldstate.c $(ROOT)/include/script/farrefs.h
+	@mkdir -p $(OUT)
+	$(CC) $(CFLAGS) -o $@ test_farrefs.c $(ROOT)/source/script/farrefs.c \
+		$(ROOT)/source/script/scriptlocals.c $(ROOT)/source/world/worldstate.c
 
 $(OUT)/test_focus: test_focus.c $(ROOT)/source/ui/focus.c $(ROOT)/include/ui/focus.h
 	@mkdir -p $(OUT)
