@@ -162,8 +162,23 @@ static void test_other_threads(void)
     s_main_thread = true;
 }
 
+/* log_quiet: into the log, not the console (which printed it itself). */
+static void test_quiet(void)
+{
+    setup();
+    log_set_writer(fake_writer);
+    int before = console_output_count();
+    log_quiet("console", "> set x to %d", 1);
+    log_flush();
+    CHECK(strstr(s_file, "info  console: > set x to 1") != NULL, "in the log: %s", s_file);
+    CHECK(console_output_count() == before, "not on the console");
+    log_info("test", "loud");
+    CHECK(console_output_count() == before + 1, "info lines still are");
+}
+
 int main(void)
 {
+    test_quiet();
     test_buffering_and_flush();
     test_levels();
     test_before_writer_and_overflow();

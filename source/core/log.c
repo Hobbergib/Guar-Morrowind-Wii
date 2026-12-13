@@ -75,7 +75,8 @@ static void append(const char *text, size_t len)
     s_used += len;
 }
 
-static void emit(LogLevel level, const char *category, const char *message, double t)
+static void emit(LogLevel level, const char *category, const char *message, double t,
+                 bool to_console)
 {
     char line[MESSAGE_MAX + 48];
     int len = snprintf(line, sizeof line, "%9.3f %-5s %s: %s\n", t, k_level_names[level], category,
@@ -88,7 +89,9 @@ static void emit(LogLevel level, const char *category, const char *message, doub
     append(line, (size_t)len);
     if (s_echo_stdout)
         fputs(line, stdout);
-    if (level <= LOG_LEVEL_WARN)
+    if (!to_console)
+        ; /* the console printed it itself (log_quiet) */
+    else if (level <= LOG_LEVEL_WARN)
         console_printf("%s %s: %s", k_level_names[level], category, message);
     else
         console_printf("%s: %s", category, message);
@@ -127,7 +130,23 @@ void log_message(LogLevel level, const char *category, const char *format, ...)
     if (s_threads.on_main_thread && !s_threads.on_main_thread())
         queue(level, category, message, t);
     else
-        emit(level, category, message, t);
+        emit(level, category, message, t, true);
+}
+
+void log_quiet(const char *category, const char *format, ...)
+{
+    if ((int)LOG_LEVEL_INFO > s_level)
+        return;
+    char message[MESSAGE_MAX];
+    va_list args;
+    va_start(args, format);
+    vsnprintf(message, sizeof message, format, args);
+    va_end(args);
+    double t = s_seconds ? s_seconds() : 0.0;
+    if (s_threads.on_main_thread && !s_threads.on_main_thread())
+        queue(LOG_LEVEL_INFO, category, message, t);
+    else
+        emit(LOG_LEVEL_INFO, category, message, t, false);
 }
 
 void log_set_threads(const LogThreads *threads)
@@ -163,7 +182,7 @@ void log_drain(void)
                          lost, QUEUE_LINES);
             return;
         }
-        emit(line.level, line.category, line.message, line.seconds);
+        emit(line.level, line.category, line.message, line.seconds, true);
     }
 }
 

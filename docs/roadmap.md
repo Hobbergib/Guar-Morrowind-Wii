@@ -245,13 +245,13 @@ The packaging details (PyInstaller or something else, code signing, whether the 
 
 ## Phase 7: MWScript and the console (L)
 
-- [ ] **Port OpenMW's script compiler** (C++) as a shared module, built two ways:
+- [x] **Port OpenMW's script compiler** (C++) as a shared module, built two ways:
   - [x] OpenMW's compiler and interpreter copied unchanged into `third_party/openmw/` (with stand-ins for two OpenMW headers), passing OpenMW's own 45 MWScript tests on the PC (`make test`); both also build with devkitPPC.
   - [x] `tools/scriptc`, the PC compiler, and `guarconv scripts check`, which compiles every script in the load order as OpenMW does and reports failures.
   - [x] Bundle `scriptc` with each release's setup program (built per OS in CI, inside the program: `tools/scriptc/build.py`).
   - **On the PC**, as a small native command-line tool that the Python converter calls to compile every game script. Full speed, no Wii constraints.
-  - **On the Wii**, linked into the engine and used only when a console command is entered. The Makefile already switches to C++ linking when `.cpp` files exist.
-- [ ] **Keep C++ contained.** Only the script module uses C++. On the Wii, route its memory allocations into a dedicated console arena that is reset after each command, so the standard library's allocations can never fragment the main heap.
+  - [x] **On the Wii**, linked into the engine and used only when a console command is entered (`script/consolecompile.cpp`).
+- [x] **Keep C++ contained.** Only the script module uses C++. On the Wii, its memory allocations go into a dedicated console arena that is reset after each command (`script/consolearena.cpp`), so the standard library's allocations can never fragment the main heap.
 - [ ] **Interpreter** on the Wii, modeled on OpenMW's, running bytecode whose IDs the converter has already resolved to indices. Start with the functions the main quest's early scripts need.
   - [x] OpenMW's interpreter ported to C (`script/scriptvm.c`, `scriptfmt.c`), running OpenMW's own bytecode exactly as OpenMW's interpreter does (checked against it on 68 scripts in `make test`). Names stay names for now, as in OpenMW's bytecode.
   - [x] Compiled scripts and the globals in the pack; the console's `script <id>` runs one once, and `global` shows or sets a global.
@@ -261,8 +261,10 @@ The packaging details (PyInstaller or something else, code signing, whether the 
   - [x] Moving, turning and scaling objects and the player (SetPos, Move, MoveWorld, SetAngle, Rotate, Position, PositionCell, SetAtStart, GetScale, SetScale, ModScale), within their cells.
   - [ ] Objects crossing cells (PositionCell to another cell, moving past an exterior's edge), with the world state's Phase 10 work; RotateWorld; actors carried by what they stand on.
 - [ ] **Objects that scripts hide.** Some placed objects (quest props, like the ones by the door of the Census and Excise Office) are disabled by their scripts until a quest needs them. Until scripts run, the cell page draws every placed object, so these show (seen on the Wii in Phase 4). Raven Rock is the big case: every stage of the Bloodmoon colony is placed at once and scripts show each as the quest builds it, so Guar draws all of them (a snowy tree through the finished outpost at -25, 19, where OpenMW at the start of the game shows only forest). Its triangle count, the heaviest in the game, is inflated by this: measure it again now that scripts run (Enable and Disable work; with no journal yet, every quest is where a new game has it).
-- [ ] **Measure** the compiler's code size and per-command memory use on hardware. Speed isn't a concern: it runs once per typed command, never per frame.
+- [ ] **Measure** the compiler's code size and per-command memory use on hardware. Code size: +593 KB of code and +124 KB of data in `guar.dol`; a line takes 1–2 KB of the console arena in Dolphin. Left: the time a line takes on the Wii.
 - [ ] **Console**, ported from OpenMW's console and script extensions. Console output goes to the log as well.
+  - [x] MWScript lines compiled and run as OpenMW's console does them: instructions, `set ... to`, expressions printing their values, the selected object (`pick`) and its script's variables, errors as OpenMW prints them; COC, COE and ToggleCollision as MWScript.
+  - [ ] The rest of OpenMW's console: its commands that need later systems (`tgm`, `additem`, stats), and OpenMW's console-only niceties (scrolling through the selected object's info).
 - [ ] **Console input on a Wii:**
   - **USB keyboard:** libogc has a driver. Dolphin can emulate one, but only its Windows version reads the keys.
   - **On-screen keyboard:** driven by the pointer or D-pad.

@@ -296,6 +296,24 @@ static int split(char *line, char **argv)
     return argc;
 }
 
+static ConsoleFallback s_fallback;
+
+void console_set_fallback(ConsoleFallback run)
+{
+    s_fallback = run;
+}
+
+/* MWScript's "set x to y", not the settings' "set key value". */
+static bool script_set(int argc, char **argv)
+{
+    if (strcasecmp(argv[0], "set") != 0)
+        return false;
+    for (int i = 2; i < argc; i++)
+        if (strcasecmp(argv[i], "to") == 0)
+            return true;
+    return false;
+}
+
 void console_run(const char *line)
 {
     char buf[INPUT_MAX + 1];
@@ -304,13 +322,20 @@ void console_run(const char *line)
     int argc = split(buf, argv);
     if (argc == 0)
         return;
+    if (s_fallback && script_set(argc, argv)) {
+        s_fallback(line);
+        return;
+    }
     for (int i = 0; i < s_command_count; i++) {
         if (strcasecmp(s_commands[i].name, argv[0]) == 0) {
             s_commands[i].run(argc, argv);
             return;
         }
     }
-    console_printf("unknown command \"%s\" (try help)", argv[0]);
+    if (s_fallback)
+        s_fallback(line);
+    else
+        console_printf("unknown command \"%s\" (try help)", argv[0]);
 }
 
 /* ---- input ---- */

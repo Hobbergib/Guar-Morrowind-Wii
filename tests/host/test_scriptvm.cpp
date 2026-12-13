@@ -41,6 +41,9 @@ extern "C"
 
 // The game functions' opcodes (script/scriptops.c) are OpenMW's compiler's.
 static_assert(OP_CELL_CHANGED == Compiler::Cell::opcodeCellChanged);
+static_assert(OP_COC == Compiler::Cell::opcodeCOC);
+static_assert(OP_COE == Compiler::Cell::opcodeCOE);
+static_assert(OP_TOGGLE_COLLISION == Compiler::Control::opcodeToggleCollision);
 static_assert(OP_GET_JOURNAL_INDEX == Compiler::Dialogue::opcodeGetJournalIndex);
 static_assert(OP_ON_ACTIVATE == Compiler::Misc::opcodeOnActivate);
 static_assert(OP_ON_ACTIVATE_EXPLICIT == Compiler::Misc::opcodeOnActivateExplicit);

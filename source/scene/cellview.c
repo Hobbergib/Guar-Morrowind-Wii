@@ -757,6 +757,7 @@ static void use_door(const Cell *c, const GclDoor *door)
 static struct {
     bool pending;
     bool interior;
+    bool has_feet; /* else where the interior starts (cell_start) */
     char pack_name[256], label[128];
     guVector feet;
     f32 yaw;
@@ -775,13 +776,17 @@ bool cellview_teleport(const char *interior, const guVector *feet, f32 yaw)
         !find_interior(interior, true, s_teleport.pack_name, sizeof s_teleport.pack_name,
                        s_teleport.label, sizeof s_teleport.label))
         return false;
+    if (!interior && !feet)
+        return false;
     if (!interior &&
         !exterior_exists((int)floorf(feet->x / CELL_SIZE), (int)floorf(feet->y / CELL_SIZE))) {
         log_warn("cell", "a script sent the player to %.0f %.0f: no exterior there in the pack",
                  feet->x, feet->y);
         return false;
     }
-    s_teleport.feet = *feet;
+    s_teleport.has_feet = feet != NULL;
+    if (feet)
+        s_teleport.feet = *feet;
     s_teleport.yaw = yaw;
     s_teleport.pending = true;
     return true;
@@ -792,6 +797,11 @@ static void teleport_now(void)
     if (!s_teleport.pending)
         return;
     s_teleport.pending = false;
+    if (!s_teleport.has_feet) { /* COC: where the interior starts, as coc does */
+        log_info("cell", "a script moves the player to %s", s_teleport.label);
+        go_interior(s_teleport.pack_name, s_teleport.label);
+        return;
+    }
     log_info("cell", "a script moves the player to %s, at %.0f %.0f %.0f",
              s_teleport.interior ? s_teleport.label : "outside", s_teleport.feet.x,
              s_teleport.feet.y, s_teleport.feet.z);
@@ -858,14 +868,19 @@ static void update_facing(void)
         doors_use(f.slot, f.ref);
 }
 
+bool cellview_toggle_collision(void)
+{
+    s_walking = !s_walking;
+    if (s_walking)
+        place_player(false);
+    return s_walking;
+}
+
 static void cmd_tcl(int argc, char **argv)
 {
     (void)argc;
     (void)argv;
-    s_walking = !s_walking;
-    if (s_walking)
-        place_player(false);
-    console_print(s_walking ? "Collision on: walking" : "Collision off: flying");
+    console_print(cellview_toggle_collision() ? "Collision on: walking" : "Collision off: flying");
 }
 
 /* Logs what collides under the feet (or the camera, flying), for finding

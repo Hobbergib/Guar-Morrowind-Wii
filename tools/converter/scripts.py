@@ -58,6 +58,11 @@ EXE = "scriptc.exe" if os.name == "nt" else "scriptc"
 GLOBALS_NAME = "pack/globals.txt"
 START_SCRIPTS_NAME = "pack/startscripts.txt"
 FUNCTIONS_NAME = "pack/functions.txt"
+SCRIPT_IDS_NAME = "pack/scriptids.bin"
+SCRIPT_IDS_MAGIC = b"GSID"
+SCRIPT_ID_ENTRY = struct.Struct(">QI")  # the ID's hash, its script (offset | IS_SCRIPT)
+NO_SCRIPT = 0x7FFFFFFF
+IS_SCRIPT = 0x80000000
 # The game functions Guar has: their opcodes (all in segment 5)
 OPCODES_H = Path(__file__).resolve().parents[2] / "include" / "script" / "opcodes.h"
 GSC_HEADER = 48
@@ -349,3 +354,69 @@ def coverage(compiled: dict[str, bytes], table: list[Function], have: set[str]) 
         "scripts": len(compiled),
         "complete": len(compiled) - len(blocked),  # scripts calling only functions Guar has
     }
+
+
+def id_hash(name: str) -> int:
+    """An ID's hash as the Wii's pack_hash makes it (core/pack.c): 64-bit
+    FNV-1a over its bytes (Windows-1252), ASCII letters lowercased, "\\" as
+    "/", leading slashes dropped."""
+    data = name.encode(ENCODING, "replace").replace(b"\\", b"/").lstrip(b"/")
+    h = 0xCBF29CE484222325
+    for byte in data:
+        if 65 <= byte <= 90:
+            byte += 32
+        h = ((h ^ byte) * 0x100000001B3) & 0xFFFFFFFFFFFFFFFF
+    return h
+
+
+def script_ids(world) -> bytes:
+    """pack/scriptids.bin: what the Wii's console compiler asks the game, as
+    OpenMW's CompilerContext: every ID a script can name (isId: the records
+    of ID_TYPES and the scripts), each with its script, for other scripts'
+    variables (getMemberType: a script by its own name first, else the
+    object's). "GSID", u16 version 1, u16 0, u32 count, u32 names' size;
+    then per ID, sorted by hash, its hash (u64) and its script's name's
+    offset in the names (u32; 0x7FFFFFFF: none; top bit: the ID is a
+    script); then the names, NUL-terminated (docs/formats.md)."""
+    scripts: dict[int, str] = {}  # IDs that are scripts
+    objects: dict[int, str] = {}  # the rest, with their scripts ("" for none)
+    spelled: dict[int, str] = {}
+    for key, (rec, _file) in world.records.items():
+        if rec.deleted:
+            continue
+        if key[0] == "SCPT":
+            name = _field(rec.string("SCHD"))
+            if name:
+                h = id_hash(name)
+                scripts[h] = name
+                spelled.setdefault(h, name)
+        elif key[0] in ID_TYPES:
+            name = _field(rec.string("NAME"))
+            if name:
+                h = id_hash(name)
+                objects[h] = _field(rec.string("SCRI"))
+                spelled.setdefault(h, name)
+    lower = {}
+    for h, name in spelled.items():
+        n = name.lower()
+        if lower.setdefault(h, n) != n:
+            raise RuntimeError(f"two IDs with one hash: {lower[h]!r} and {n!r}")
+    names = bytearray()
+    at: dict[str, int] = {}
+
+    def offset(script: str) -> int:
+        if script not in at:
+            at[script] = len(names)
+            names.extend(script.encode(ENCODING, "replace") + b"\0")
+        return at[script]
+
+    entries = []
+    for h in sorted(set(scripts) | set(objects)):
+        if h in scripts:
+            entries.append((h, offset(scripts[h]) | IS_SCRIPT))
+        elif objects[h]:
+            entries.append((h, offset(objects[h])))
+        else:
+            entries.append((h, NO_SCRIPT))
+    head = SCRIPT_IDS_MAGIC + struct.pack(">HHII", 1, 0, len(entries), len(names))
+    return head + b"".join(SCRIPT_ID_ENTRY.pack(*e) for e in entries) + bytes(names)

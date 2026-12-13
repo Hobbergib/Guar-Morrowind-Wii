@@ -1455,6 +1455,7 @@ def build_pack(resolved: Resolved, out: Path, models: list[str] | None, max_size
             function_table = []  # an older scriptc: the Wii names functions by number
     writer.add(scripts.GLOBALS_NAME, scripts.globals_list(world))
     writer.add(scripts.START_SCRIPTS_NAME, scripts.start_scripts(world))
+    writer.add(scripts.SCRIPT_IDS_NAME, scripts.script_ids(world))
     placed = sum(len(p) for c in cell_files for p in c.models.values())
     lights = sum(len(c.lights) for c in cell_files)
     cells_seconds = time.time() - cells_start

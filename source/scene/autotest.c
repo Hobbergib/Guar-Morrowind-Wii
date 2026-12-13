@@ -191,6 +191,18 @@ static void expect(char *what)
         }
         snprintf(text, sizeof text, "scripts stopped at %.60s: %u (%u)", name, want, have);
         result(have == want, text);
+    } else if (strncmp(what, "console ", 8) == 0) {
+        /* one of the console's last lines (what the last command printed) */
+        const char *want = what + 8, *found = NULL;
+        int count = console_output_count();
+        for (int i = count - 1; i >= 0 && i >= count - 8 && !found; i--)
+            if (strstr(console_output_line(i), want))
+                found = console_output_line(i);
+        snprintf(text, sizeof text, "the console says \"%.60s\" (\"%.80s\")", want,
+                 found   ? found
+                 : count ? console_output_line(count - 1)
+                         : "");
+        result(found != NULL, text);
     } else if (strncmp(what, "gone ", 5) == 0) {
         /* not in the active cells (moved to another cell, deleted) */
         ScriptTarget t;

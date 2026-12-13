@@ -53,6 +53,10 @@ void log_message(LogLevel level, const char *category, const char *format, ...)
 #define log_info(...)  log_message(LOG_LEVEL_INFO, __VA_ARGS__)
 #define log_debug(...) log_message(LOG_LEVEL_DEBUG, __VA_ARGS__)
 
+/* An info line for the log only, not echoed to the console: for what the
+ * console prints itself (the console's MWScript, script/consolescript.c). */
+void log_quiet(const char *category, const char *format, ...) __attribute__((format(printf, 2, 3)));
+
 void log_flush(void);
 
 /* How the log tells threads apart. on_main_thread() says whether the

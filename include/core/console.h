@@ -51,6 +51,11 @@ void console_reset(void);
 /* Returns false if the name is taken or the command table is full. */
 bool console_add_command(const char *name, const char *usage, ConsoleCommand run);
 
+/* What runs a line no command takes, and "set ... to ...": MWScript
+ * (script/consolescript.h); without one, it's an unknown command. */
+typedef void (*ConsoleFallback)(const char *line);
+void console_set_fallback(ConsoleFallback run);
+
 bool console_is_open(void);
 void console_set_open(bool open);
 

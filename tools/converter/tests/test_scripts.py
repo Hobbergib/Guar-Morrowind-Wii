@@ -152,6 +152,41 @@ class NamesTest(unittest.TestCase):
             self.assertEqual(reader.read(b"scripts/bob\x92s.gsc".decode("latin-1")), b"GSCR")
 
 
+class ScriptIdsTest(unittest.TestCase):
+    def test_script_ids(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            data = scripts.script_ids(make_world(Path(tmp)))
+        self.assertEqual(data[:4], b"GSID")
+        version, _, count, names_size = struct.unpack_from(">HHII", data, 4)
+        self.assertEqual(version, 1)
+        names = data[16 + 12 * count :]
+        self.assertEqual(len(names), names_size)
+        entries = dict(scripts.SCRIPT_ID_ENTRY.unpack_from(data, 16 + 12 * i) for i in range(count))
+        hashes = [scripts.SCRIPT_ID_ENTRY.unpack_from(data, 16 + 12 * i)[0] for i in range(count)]
+        self.assertEqual(hashes, sorted(hashes))
+
+        def script_of(id_):
+            v = entries[scripts.id_hash(id_)]
+            if v == scripts.NO_SCRIPT:
+                return None, False
+            at = v & ~scripts.IS_SCRIPT
+            return names[at : names.index(b"\0", at)].decode(), bool(v & scripts.IS_SCRIPT)
+
+        # the objects and the scripts are IDs, any case; an object's script
+        self.assertEqual(script_of("MY NPC"), ("NPCScript", False))
+        self.assertEqual(script_of("rock"), (None, False))
+        self.assertEqual(script_of("npcscript"), ("NPCScript", True))  # a script: itself
+        self.assertEqual(script_of("Broken"), ("Broken", True))
+        self.assertNotIn(scripts.id_hash("TestGlobal"), entries)  # a global isn't an ID
+        self.assertEqual(count, 6)  # 2 objects and 4 scripts
+
+    def test_id_hash(self):
+        # as core/pack.c's pack_hash: 64-bit FNV-1a, ASCII lowercased
+        self.assertEqual(scripts.id_hash(""), 0xCBF29CE484222325)
+        self.assertEqual(scripts.id_hash("A"), scripts.id_hash("a"))
+        self.assertEqual(scripts.id_hash("a"), 0xAF63DC4C8601EC8C)
+
+
 class GlobalsTest(unittest.TestCase):
     def test_globals(self):
         with tempfile.TemporaryDirectory() as tmp:

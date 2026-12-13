@@ -126,7 +126,7 @@ class BuildTest(unittest.TestCase):
                 guarconv.main(["pack", "info", str(out)])
                 guarconv.main(["pack", "list", str(out), "barrel"])
             # with pack/cells.txt (empty), actors.txt, globals.txt (empty), startscripts.txt
-            self.assertIn("8 files", report.getvalue())
+            self.assertIn("9 files", report.getvalue())
             self.assertIn("meshes/o/barrel.gmd", report.getvalue())
 
 

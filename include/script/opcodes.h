@@ -6,6 +6,9 @@
 #ifndef GUAR_SCRIPT_OPCODES_H
 #define GUAR_SCRIPT_OPCODES_H
 
+#define OP_COC                         0x2000026 /* Cell */
+#define OP_COE                         0x2000226
+#define OP_TOGGLE_COLLISION            0x2000130 /* Control */
 #define OP_CELL_CHANGED                0x2000000 /* Cell */
 #define OP_GET_JOURNAL_INDEX           0x2000135 /* Dialogue */
 #define OP_ON_ACTIVATE                 0x200000d /* Misc */

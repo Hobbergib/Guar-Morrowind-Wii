@@ -6,7 +6,7 @@ CFLAGS  := -std=gnu11 -O1 -g -Wall -Wextra -Werror -iquote ../../include
 ROOT    := ../..
 OUT     := build
 
-TESTS   := test_swing test_pointer test_framepace test_console test_log test_pack test_ima test_checksum test_blockalloc test_worldstate test_mover test_movement test_headbob test_coltree test_eyepoint test_fontlayout test_focus test_mwscript test_scriptvm test_scriptlocals test_globalscripts test_scriptnames test_gametime
+TESTS   := test_swing test_pointer test_framepace test_console test_log test_pack test_ima test_checksum test_blockalloc test_worldstate test_mover test_movement test_headbob test_coltree test_eyepoint test_fontlayout test_focus test_mwscript test_scriptvm test_scriptlocals test_globalscripts test_scriptnames test_gametime test_consolecompile
 
 .PHONY: all clean
 all: $(addprefix $(OUT)/,$(TESTS))
@@ -127,3 +127,11 @@ $(OUT)/test_scriptnames: test_scriptnames.c $(ROOT)/source/script/scriptnames.c 
 $(OUT)/test_gametime: test_gametime.c $(ROOT)/source/world/gametime.c $(ROOT)/include/world/gametime.h
 	@mkdir -p $(OUT)
 	$(CC) $(CFLAGS) -o $@ test_gametime.c $(ROOT)/source/world/gametime.c -lm
+
+# The console's compiler (OpenMW's, through source/script/consolecompile.cpp)
+# and its arena, with the C interpreter.
+CONSOLE_CPP := $(ROOT)/source/script/consolecompile.cpp $(ROOT)/source/script/consolearena.cpp
+$(OUT)/test_consolecompile: test_consolecompile.cpp $(CONSOLE_CPP) $(OUT)/scriptvm_c.o $(OPENMW_SRC) $(ROOT)/include/script/consolecompile.h $(ROOT)/include/script/consolearena.h
+	$(CXX) -std=c++20 -O1 -g -w -iquote ../../include -I $(OPENMW) -o $@ test_consolecompile.cpp \
+		$(CONSOLE_CPP) $(OUT)/scriptvm.o $(OUT)/scriptfmt.o $(wildcard $(OPENMW)/components/compiler/*.cpp) \
+		$(OPENMW)/components/misc/messageformatparser.cpp
