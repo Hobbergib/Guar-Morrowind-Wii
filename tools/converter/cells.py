@@ -40,7 +40,7 @@ from mesh import GMD_HEADER
 from pack import normalize
 
 GCL_MAGIC = b"GCEL"
-GCL_VERSION = 4
+GCL_VERSION = 5
 # 128 bytes: the fields, the scripted objects' and the names' offsets, then
 # 6 reserved u32
 GCL_HEADER = struct.Struct(">4sHHIIII4B4B4Bf3f3f3ffIIIIII24x")
@@ -72,7 +72,7 @@ DOOR_SWINGS = 0x0004  # leads nowhere: it swings open (OpenMW turns it 90 degree
 # objects (NO_REF if it isn't drawn: an NPC, a creature), position and
 # rotation (DATA), and offsets of two strings in the file: the object's ID
 # and its script's ID. 44 bytes.
-GCL_SCRIPTED = struct.Struct(">IHHI3f3fII")
+GCL_SCRIPTED = struct.Struct(">IHHI3f3ffII")  # 48 bytes
 NO_REF = 0xFFFFFFFF
 # The record types whose objects run local scripts, in the order OpenMW's
 # CellStore keeps them (CellStoreTuple), so they're added and run in its
@@ -174,6 +174,7 @@ class Scripted:
     pos: tuple[float, float, float]
     rot: tuple[float, float, float]
     actor: bool = False
+    scale: float = 1.0  # XSCL
 
 
 @dataclass
@@ -593,9 +594,18 @@ def build_cells(
                 if data is not None:
                     kind_, spelled, script = scripts_of[obj]
                     pos_rot = struct.unpack_from("<6f", data)
+                    xscl = next(
+                        (s.data for s in subs if s.tag == "XSCL" and len(s.data) >= 4), None
+                    )
                     cf.scripted.append(
                         Scripted(
-                            ref_id, spelled, script, pos_rot[:3], pos_rot[3:], kind_ in ACTOR_TYPES
+                            ref_id,
+                            spelled,
+                            script,
+                            pos_rot[:3],
+                            pos_rot[3:],
+                            kind_ in ACTOR_TYPES,
+                            struct.unpack_from("<f", xscl)[0] if xscl else 1.0,
                         )
                     )
             if obj in HIDDEN_MARKERS:
@@ -758,6 +768,7 @@ def write_gcl(header, cf: CellFile, entrance, snowy: bool = False) -> bytes:
                 index_of.get(s.ref_id, NO_REF),
                 *s.pos,
                 *s.rot,
+                s.scale,
                 text(s.obj),
                 text(s.script),
             )
@@ -858,8 +869,9 @@ def read_gcl(data: bytes) -> dict:
                     "ref": s[3],
                     "pos": s[4:7],
                     "rot": s[7:10],
-                    "object": name(s[10]),
-                    "script": name(s[11]),
+                    "scale": s[10],
+                    "object": name(s[11]),
+                    "script": name(s[12]),
                 }
             )
     names = []

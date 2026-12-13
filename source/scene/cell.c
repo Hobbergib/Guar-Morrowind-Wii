@@ -42,7 +42,7 @@ bool cell_load(Cell *c, const char *pack_name, Arena *arena)
     const GclHeader *h = (const GclHeader *)c->file;
     if (c->file_size < sizeof *h || memcmp(h->magic, "GCEL", 4) != 0)
         return fail(pack_name, "not a .gcl file");
-    if (h->version != 4)
+    if (h->version != 5)
         return fail(pack_name, "unsupported .gcl version (build the pack again)");
     if (!table_in_file(c, h->models_offset, h->model_count, (u32)sizeof(GclModel)) ||
         !table_in_file(c, h->refs_offset, h->ref_count, (u32)sizeof(GclRef)) ||

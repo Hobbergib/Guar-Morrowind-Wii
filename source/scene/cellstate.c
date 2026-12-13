@@ -16,22 +16,37 @@ static WorldRef ref_of(const Cell *c, u32 r)
 
 /* OpenMW's rotation for a placed object (components/misc/convert.hpp,
  * makeOsgQuat; the converter's rotation_matrix): about -Z, then -Y, then
- * -X. Actors only turn about Z. */
-static void rotation_matrix(const f32 rot[3], bool actor, f32 m[3][3])
+ * -X. Actors only turn about Z. inverse: OpenMW's inverse order
+ * (makeInversedOrderObjectOsgQuat, after SetAngle x, y or z): about -X,
+ * then -Y, then -Z. */
+void cell_rotation(const f32 rot[3], bool actor, bool inverse, f32 m[3][3])
 {
     f32 rx = actor ? 0.0f : rot[0], ry = actor ? 0.0f : rot[1], rz = rot[2];
     f32 ca = cosf(-rx), sa = sinf(-rx);
     f32 cb = cosf(-ry), sb = sinf(-ry);
     f32 cc = cosf(-rz), sc = sinf(-rz);
-    m[0][0] = cb * cc;
-    m[0][1] = -cb * sc;
-    m[0][2] = sb;
-    m[1][0] = ca * sc + sa * sb * cc;
-    m[1][1] = ca * cc - sa * sb * sc;
-    m[1][2] = -sa * cb;
-    m[2][0] = sa * sc - ca * sb * cc;
-    m[2][1] = sa * cc + ca * sb * sc;
-    m[2][2] = ca * cb;
+    if (!inverse) { /* Rx Ry Rz */
+        m[0][0] = cb * cc;
+        m[0][1] = -cb * sc;
+        m[0][2] = sb;
+        m[1][0] = ca * sc + sa * sb * cc;
+        m[1][1] = ca * cc - sa * sb * sc;
+        m[1][2] = -sa * cb;
+        m[2][0] = sa * sc - ca * sb * cc;
+        m[2][1] = sa * cc + ca * sb * sc;
+        m[2][2] = ca * cb;
+        return;
+    }
+    /* Rz Ry Rx */
+    m[0][0] = cc * cb;
+    m[0][1] = cc * sb * sa - sc * ca;
+    m[0][2] = cc * sb * ca + sc * sa;
+    m[1][0] = sc * cb;
+    m[1][1] = sc * sb * sa + cc * ca;
+    m[1][2] = sc * sb * ca - cc * sa;
+    m[2][0] = -sb;
+    m[2][1] = cb * sa;
+    m[2][2] = cb * ca;
 }
 
 static f32 matrix_scale(const GclRef *ref)
@@ -42,7 +57,8 @@ static f32 matrix_scale(const GclRef *ref)
 
 /* The object placed as `placement` says: its matrix, and its sphere moved
  * with it (the model's own sphere worked back out of the original). */
-static void place(const GclRef *original, bool actor, const WorldPlacement *placement, GclRef *out)
+static void place(const GclRef *original, bool actor, bool inverse, const WorldPlacement *placement,
+                  GclRef *out)
 {
     const f32(*m0)[4] = original->matrix;
     f32 s0 = matrix_scale(original);
@@ -55,7 +71,7 @@ static void place(const GclRef *original, bool actor, const WorldPlacement *plac
         local[k] = (m0[0][k] * d[0] + m0[1][k] * d[1] + m0[2][k] * d[2]) / (s0 * s0);
 
     f32 r[3][3];
-    rotation_matrix(placement->rot, actor, r);
+    cell_rotation(placement->rot, actor, inverse, r);
     f32 s = placement->scale;
     *out = *original;
     for (int i = 0; i < 3; i++) {
@@ -77,7 +93,7 @@ void cell_apply_world_state(Cell *c, Arena *arena)
     bool any = worldstate_count() > 0;
     for (u32 r = 0; r < c->ref_count; r++) {
         const WorldChange *w = any ? worldstate_find(ref_of(c, r)) : NULL;
-        c->ref_hidden[r] = w && (w->flags & (WS_DISABLED | WS_DELETED));
+        c->ref_hidden[r] = w && (w->flags & (WS_DISABLED | WS_DELETED | WS_ELSEWHERE));
         bool moved = w && (w->flags & WS_MOVED);
         if (moved && !c->moved_refs) {
             c->moved_refs = arena_alloc(arena, sizeof(GclRef) * c->ref_count, 32);
@@ -91,8 +107,8 @@ void cell_apply_world_state(Cell *c, Arena *arena)
         if (!c->moved_refs)
             continue;
         if (moved)
-            place(&c->file_refs[r], c->ref_ids[r].flags & GCL_REF_ACTOR, &w->placement,
-                  &c->moved_refs[r]);
+            place(&c->file_refs[r], c->ref_ids[r].flags & GCL_REF_ACTOR, w->flags & WS_INVERSE,
+                  &w->placement, &c->moved_refs[r]);
         else
             c->moved_refs[r] = c->file_refs[r];
         if (c->moved_refs[r].radius > c->max_radius)

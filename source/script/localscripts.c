@@ -104,10 +104,12 @@ void localscripts_init(void)
 
 /* A scripted object: where its cell placed it (DATA, exactly), and where
  * it is now (its world-state placement if it moved). */
-static void target_of(const Cell *c, const GclScripted *s, const WorldChange *change,
+static void target_of(const CellSlot *slot, const GclScripted *s, const WorldChange *change,
                       ScriptTarget *out)
 {
+    const Cell *c = &slot->cell;
     memset(out, 0, sizeof *out);
+    out->cell = slot->label;
     out->has_ref = true;
     out->ref = (WorldRef){ s->number, s->file };
     snprintf(out->object, sizeof out->object, "%s", cell_string(c, s->object));
@@ -116,13 +118,18 @@ static void target_of(const Cell *c, const GclScripted *s, const WorldChange *ch
     bool moved = change && (change->flags & WS_MOVED);
     memcpy(out->pos, moved ? change->placement.pos : s->pos, sizeof out->pos);
     memcpy(out->rot, moved ? change->placement.rot : s->rot, sizeof out->rot);
+    out->scale = moved ? change->placement.scale : s->scale;
+    out->actor = s->flags & GCL_REF_ACTOR;
+    out->interior = cell_is_interior(c);
 }
 
 /* A placed object without a script: as its cell file has it (the turn
  * worked back from its matrix), and where it is now. */
-static void target_of_ref(const Cell *c, u32 r, WorldRef ref, ScriptTarget *out)
+static void target_of_ref(const CellSlot *slot, u32 r, WorldRef ref, ScriptTarget *out)
 {
+    const Cell *c = &slot->cell;
     memset(out, 0, sizeof *out);
+    out->cell = slot->label;
     out->has_ref = true;
     out->ref = ref;
     if (c->ref_names)
@@ -134,14 +141,18 @@ static void target_of_ref(const Cell *c, u32 r, WorldRef ref, ScriptTarget *out)
     cell_ref_placement(c, r, &p);
     memcpy(out->pos, p.pos, sizeof p.pos);
     memcpy(out->rot, p.rot, sizeof p.rot);
+    out->scale = p.scale;
+    out->actor = c->ref_ids[r].flags & GCL_REF_ACTOR;
+    out->interior = cell_is_interior(c);
 }
 
-static void run_object(const Cell *c, const GclScripted *s)
+static void run_object(const CellSlot *slot, const GclScripted *s)
 {
+    const Cell *c = &slot->cell;
     WorldRef ref = { s->number, s->file };
     const WorldChange *change = worldstate_find(ref);
-    if (change && (change->flags & WS_DELETED))
-        return;
+    if (change && (change->flags & (WS_DELETED | WS_ELSEWHERE)))
+        return; /* OpenMW: no longer among the active cells' scripts */
     const char *name = cell_string(c, s->script);
     const LoadedScript *script = scriptstore_get(name);
     int none[3] = { 0, 0, 0 };
@@ -159,7 +170,7 @@ static void run_object(const Cell *c, const GclScripted *s)
         return;
     }
     ScriptTarget target;
-    target_of(c, s, change, &target);
+    target_of(slot, s, change, &target);
     scriptlocals_view(instance, &target.locals);
     char error[192];
     if (!scriptrun_run(script, &target, error, sizeof error)) {
@@ -181,9 +192,10 @@ static bool run_global(const char *name, ScriptTarget *target, void *user)
         ScriptTarget now;
         bool found = target->is_player ? (scriptrun_player(&now), true)
                                        : localscripts_find_ref(target->ref, &now);
-        if (found) {
-            memcpy(target->pos, now.pos, sizeof now.pos);
-            memcpy(target->rot, now.rot, sizeof now.rot);
+        if (found) { /* all but its variables, which are the script's */
+            ScriptLocalsView locals = target->locals;
+            *target = now;
+            target->locals = locals;
         }
     }
     char error[192];
@@ -205,7 +217,7 @@ void localscripts_update(void)
     for (int i = 0; i < n; i++) {
         const Cell *c = &cells[i]->cell;
         for (u32 k = 0; k < c->scripted_count; k++)
-            run_object(c, &c->scripted[k]);
+            run_object(cells[i], &c->scripted[k]);
         s_last_objects += c->scripted_count;
     }
     globalscripts_run(run_global, NULL);
@@ -218,10 +230,11 @@ void localscripts_update(void)
         s_peak_us = s_last_us;
 }
 
-static bool deleted(WorldRef ref)
+/* Not in its cell any more: deleted, or moved to another cell. */
+static bool gone(WorldRef ref)
 {
     const WorldChange *change = worldstate_find(ref);
-    return change && (change->flags & WS_DELETED);
+    return change && (change->flags & (WS_DELETED | WS_ELSEWHERE));
 }
 
 bool localscripts_find(const char *id, ScriptTarget *out)
@@ -233,8 +246,8 @@ bool localscripts_find(const char *id, ScriptTarget *out)
         for (u32 k = 0; k < c->scripted_count; k++) {
             const GclScripted *s = &c->scripted[k];
             WorldRef ref = { s->number, s->file };
-            if (strcasecmp(cell_string(c, s->object), id) == 0 && !deleted(ref)) {
-                target_of(c, s, worldstate_find(ref), out);
+            if (strcasecmp(cell_string(c, s->object), id) == 0 && !gone(ref)) {
+                target_of(cells[i], s, worldstate_find(ref), out);
                 return true;
             }
         }
@@ -249,9 +262,9 @@ bool localscripts_find(const char *id, ScriptTarget *out)
                 strcasecmp(cell_string(c, c->ref_names[r].name), id) != 0)
                 continue;
             WorldRef ref = { c->ref_ids[r].number, c->ref_ids[r].file };
-            if (deleted(ref))
+            if (gone(ref))
                 continue;
-            target_of_ref(c, r, ref, out);
+            target_of_ref(cells[i], r, ref, out);
             return true;
         }
     }
@@ -267,14 +280,14 @@ bool localscripts_find_ref(WorldRef ref, ScriptTarget *out)
         for (u32 k = 0; k < c->scripted_count; k++) {
             const GclScripted *s = &c->scripted[k];
             if (s->number == ref.number && s->file == ref.file) {
-                target_of(c, s, worldstate_find(ref), out);
+                target_of(cells[i], s, worldstate_find(ref), out);
                 return true;
             }
         }
         for (u32 r = 0; r < c->ref_count; r++) {
             if (c->ref_ids[r].number != ref.number || c->ref_ids[r].file != ref.file)
                 continue;
-            target_of_ref(c, r, ref, out);
+            target_of_ref(cells[i], r, ref, out);
             return true;
         }
     }

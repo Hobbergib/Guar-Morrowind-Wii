@@ -154,7 +154,8 @@ void cell_draw(const Cell *cell, Mtx view, const Frustum *frustum, CellDrawStats
  * (world/worldstate.h), if it changed since the last call: disabled and
  * deleted objects aren't drawn, moved ones are drawn where they are now
  * (the first move copies the placed objects into the cell's arena: 80
- * bytes each). Moved objects keep their cell and their lights for now.
+ * bytes each); those moved to another cell (WS_ELSEWHERE) aren't drawn.
+ * Moved objects keep their cell and their lights for now.
  * Main loop, before drawing; scene/cellstate.c. */
 void cell_apply_world_state(Cell *cell, Arena *arena);
 
@@ -165,6 +166,11 @@ const char *cell_ref_info(const Cell *cell, u32 index, WorldRef *ref, f32 center
 /* Where a placed object is now: its world-state placement if moved, else
  * the cell's, worked back from its matrix. */
 void cell_ref_placement(const Cell *cell, u32 index, WorldPlacement *out);
+
+/* OpenMW's rotation for a placed object, as a matrix (world = m x local):
+ * rot as DATA has it; actors turn about Z only; inverse: the order SetAngle
+ * x, y and z use. scene/cellstate.c. */
+void cell_rotation(const f32 rot[3], bool actor, bool inverse, f32 m[3][3]);
 
 /* Where the cell file placed the object, whatever the world state says. */
 void cell_ref_file_placement(const Cell *cell, u32 index, WorldPlacement *out);

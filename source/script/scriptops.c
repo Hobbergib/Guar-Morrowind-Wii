@@ -11,20 +11,21 @@
 #include "script/globalscripts.h"
 #include "script/localscripts.h"
 #include "script/opcodes.h"
+#include "script/scriptmove.h"
 #include "script/scriptops.h"
 #include "script/scriptrun.h"
 #include "world/worldsave.h"
 
 static u32 s_random; /* xorshift32's state */
 
-static void report(ScriptRuntime *rt, const char *message)
+void scriptops_report(ScriptRuntime *rt, const char *message)
 {
     rt->context->report(rt->context->user, message);
     log_warn("script", "%s", message);
 }
 
 /* A string literal's index at the top of the stack, popped. */
-static const char *pop_string(ScriptRuntime *rt)
+const char *scriptops_pop_string(ScriptRuntime *rt)
 {
     if (!scriptvm_need(rt, 1))
         return "";
@@ -35,9 +36,8 @@ static const char *pop_string(ScriptRuntime *rt)
 
 /* How a function finds the object it works on: OpenMW's ImplicitRef and
  * ExplicitRef. required: an error if there's none (OpenMW throws). */
-typedef bool (*GetRef)(ScriptRuntime *rt, ScriptTarget *out, bool required);
 
-static bool implicit_ref(ScriptRuntime *rt, ScriptTarget *out, bool required)
+bool scriptops_implicit(ScriptRuntime *rt, ScriptTarget *out, bool required)
 {
     ScriptTarget *t = scriptrun_target(rt);
     if (t->has_ref) {
@@ -50,9 +50,9 @@ static bool implicit_ref(ScriptRuntime *rt, ScriptTarget *out, bool required)
     return false;
 }
 
-static bool explicit_ref(ScriptRuntime *rt, ScriptTarget *out, bool required)
+bool scriptops_explicit(ScriptRuntime *rt, ScriptTarget *out, bool required)
 {
-    const char *id = pop_string(rt);
+    const char *id = scriptops_pop_string(rt);
     if (rt->failed)
         return false;
     if (scriptrun_find(id, out))
@@ -85,7 +85,7 @@ static void set_disabled(ScriptRuntime *rt, const ScriptTarget *t, bool off)
                     off ? "disable it" : "enable it");
 }
 
-static void enable(ScriptRuntime *rt, GetRef get)
+static void enable(ScriptRuntime *rt, ScriptGetRef get)
 {
     ScriptTarget t;
     if (get(rt, &t, true))
@@ -95,20 +95,20 @@ static void enable(ScriptRuntime *rt, GetRef get)
 static void op_enable(ScriptRuntime *rt, uint32_t arg)
 {
     (void)arg;
-    enable(rt, implicit_ref);
+    enable(rt, scriptops_implicit);
 }
 
 static void op_enable_explicit(ScriptRuntime *rt, uint32_t arg)
 {
     (void)arg;
-    enable(rt, explicit_ref);
+    enable(rt, scriptops_explicit);
 }
 
 static void op_disable(ScriptRuntime *rt, uint32_t arg)
 {
     (void)arg;
     ScriptTarget t;
-    if (implicit_ref(rt, &t, true))
+    if (scriptops_implicit(rt, &t, true))
         set_disabled(rt, &t, true);
 }
 
@@ -117,20 +117,20 @@ static void op_disable(ScriptRuntime *rt, uint32_t arg)
 static void op_disable_explicit(ScriptRuntime *rt, uint32_t arg)
 {
     (void)arg;
-    const char *id = pop_string(rt);
+    const char *id = scriptops_pop_string(rt);
     if (rt->failed)
         return;
     ScriptTarget t;
     if (!scriptrun_find(id, &t)) {
         char message[96];
         snprintf(message, sizeof message, "Failed to find an instance of object \"%s\"", id);
-        report(rt, message);
+        scriptops_report(rt, message);
         return;
     }
     set_disabled(rt, &t, true);
 }
 
-static void get_disabled(ScriptRuntime *rt, GetRef get)
+static void get_disabled(ScriptRuntime *rt, ScriptGetRef get)
 {
     ScriptTarget t;
     if (get(rt, &t, true))
@@ -140,17 +140,17 @@ static void get_disabled(ScriptRuntime *rt, GetRef get)
 static void op_get_disabled(ScriptRuntime *rt, uint32_t arg)
 {
     (void)arg;
-    get_disabled(rt, implicit_ref);
+    get_disabled(rt, scriptops_implicit);
 }
 
 static void op_get_disabled_explicit(ScriptRuntime *rt, uint32_t arg)
 {
     (void)arg;
-    get_disabled(rt, explicit_ref);
+    get_disabled(rt, scriptops_explicit);
 }
 
 /* RefData::onActivate: nothing activates scripted objects yet. */
-static void on_activate(ScriptRuntime *rt, GetRef get)
+static void on_activate(ScriptRuntime *rt, ScriptGetRef get)
 {
     ScriptTarget t;
     if (get(rt, &t, true))
@@ -160,13 +160,13 @@ static void on_activate(ScriptRuntime *rt, GetRef get)
 static void op_on_activate(ScriptRuntime *rt, uint32_t arg)
 {
     (void)arg;
-    on_activate(rt, implicit_ref);
+    on_activate(rt, scriptops_implicit);
 }
 
 static void op_on_activate_explicit(ScriptRuntime *rt, uint32_t arg)
 {
     (void)arg;
-    on_activate(rt, explicit_ref);
+    on_activate(rt, scriptops_explicit);
 }
 
 /* WindowManager::isGuiMode: the console is the only window that lets
@@ -196,40 +196,40 @@ static void op_random(ScriptRuntime *rt, uint32_t arg)
     scriptvm_push_float(rt, (float)roll);
 }
 
-static void start_script(ScriptRuntime *rt, GetRef get)
+static void start_script(ScriptRuntime *rt, ScriptGetRef get)
 {
     ScriptTarget target;
     bool has_target = get(rt, &target, false);
-    const char *name = pop_string(rt);
+    const char *name = scriptops_pop_string(rt);
     if (rt->failed)
         return;
     char message[160];
     if (!scriptstore_exists(name)) {
         snprintf(message, sizeof message,
                  "Failed to start global script '%s': script record not found", name);
-        report(rt, message);
+        scriptops_report(rt, message);
         return;
     }
     if (!localscripts_start_global(name, has_target ? &target : NULL, message, sizeof message))
-        report(rt, message);
+        scriptops_report(rt, message);
 }
 
 static void op_start_script(ScriptRuntime *rt, uint32_t arg)
 {
     (void)arg;
-    start_script(rt, implicit_ref);
+    start_script(rt, scriptops_implicit);
 }
 
 static void op_start_script_explicit(ScriptRuntime *rt, uint32_t arg)
 {
     (void)arg;
-    start_script(rt, explicit_ref);
+    start_script(rt, scriptops_explicit);
 }
 
 static void op_script_running(ScriptRuntime *rt, uint32_t arg)
 {
     (void)arg;
-    const char *name = pop_string(rt);
+    const char *name = scriptops_pop_string(rt);
     if (!rt->failed)
         scriptvm_push_int(rt, globalscripts_running(name));
 }
@@ -237,24 +237,38 @@ static void op_script_running(ScriptRuntime *rt, uint32_t arg)
 static void op_stop_script(ScriptRuntime *rt, uint32_t arg)
 {
     (void)arg;
-    const char *name = pop_string(rt);
+    const char *name = scriptops_pop_string(rt);
     if (rt->failed)
         return;
     if (!scriptstore_exists(name)) {
         char message[160];
         snprintf(message, sizeof message,
                  "Failed to stop global script '%s': script record not found", name);
-        report(rt, message);
+        scriptops_report(rt, message);
         return;
     }
     globalscripts_remove(name);
 }
 
 /* The frame's duration, at most 0.2 s as OpenMW's. */
+float scriptops_frame_seconds(void)
+{
+    return fminf(video_elapsed_seconds(), 0.2f);
+}
+
 static void op_get_seconds_passed(ScriptRuntime *rt, uint32_t arg)
 {
     (void)arg;
-    scriptvm_push_float(rt, fminf(video_elapsed_seconds(), 0.2f));
+    scriptvm_push_float(rt, scriptops_frame_seconds());
+}
+
+float scriptops_pop_float(ScriptRuntime *rt)
+{
+    if (!scriptvm_need(rt, 1))
+        return 0.0f;
+    float value = scriptvm_at(rt, 0)->f;
+    scriptvm_pop(rt);
+    return value;
 }
 
 static void op_cell_changed(ScriptRuntime *rt, uint32_t arg)
@@ -267,29 +281,29 @@ static void op_cell_changed(ScriptRuntime *rt, uint32_t arg)
 static void op_get_journal_index(ScriptRuntime *rt, uint32_t arg)
 {
     (void)arg;
-    pop_string(rt);
+    scriptops_pop_string(rt);
     if (!rt->failed)
         scriptvm_push_int(rt, 0);
 }
 
 /* OpenMW's OpGetDistance: from the object (the implicit one isn't
  * required: its absence is reported) to the first instance of an ID. */
-static void get_distance(ScriptRuntime *rt, GetRef get, bool implicit)
+static void get_distance(ScriptRuntime *rt, ScriptGetRef get, bool implicit)
 {
     ScriptTarget from, to;
     bool has_from = get(rt, &from, !implicit);
-    const char *name = pop_string(rt);
+    const char *name = scriptops_pop_string(rt);
     if (rt->failed)
         return;
     char message[96];
     if (!has_from) {
-        report(rt, "Missing implicit ref");
+        scriptops_report(rt, "Missing implicit ref");
         scriptvm_push_float(rt, 0.0f);
         return;
     }
     if (!scriptrun_find(name, &to)) {
         snprintf(message, sizeof message, "Failed to find an instance of object \"%s\"", name);
-        report(rt, message);
+        scriptops_report(rt, message);
         scriptvm_push_float(rt, 0.0f);
         return;
     }
@@ -303,13 +317,13 @@ static void get_distance(ScriptRuntime *rt, GetRef get, bool implicit)
 static void op_get_distance(ScriptRuntime *rt, uint32_t arg)
 {
     (void)arg;
-    get_distance(rt, implicit_ref, true);
+    get_distance(rt, scriptops_implicit, true);
 }
 
 static void op_get_distance_explicit(ScriptRuntime *rt, uint32_t arg)
 {
     (void)arg;
-    get_distance(rt, explicit_ref, false);
+    get_distance(rt, scriptops_explicit, false);
 }
 
 /* What GetPos, GetAngle, GetStartingPos and GetStartingAngle read. */
@@ -317,12 +331,12 @@ typedef enum Axes { AXES_POS, AXES_ANGLE, AXES_START_POS, AXES_START_ANGLE } Axe
 
 /* OpenMW's: the axis is the string's first letter, x, y or z (anything
  * else gives 0); angles in degrees. */
-static void get_axis(ScriptRuntime *rt, GetRef get, Axes axes)
+static void get_axis(ScriptRuntime *rt, ScriptGetRef get, Axes axes)
 {
     ScriptTarget t;
     if (!get(rt, &t, true))
         return;
-    const char *axis = pop_string(rt);
+    const char *axis = scriptops_pop_string(rt);
     if (rt->failed)
         return;
     const float *v = axes == AXES_POS         ? t.pos
@@ -339,49 +353,49 @@ static void get_axis(ScriptRuntime *rt, GetRef get, Axes axes)
 static void op_get_pos(ScriptRuntime *rt, uint32_t arg)
 {
     (void)arg;
-    get_axis(rt, implicit_ref, AXES_POS);
+    get_axis(rt, scriptops_implicit, AXES_POS);
 }
 
 static void op_get_pos_explicit(ScriptRuntime *rt, uint32_t arg)
 {
     (void)arg;
-    get_axis(rt, explicit_ref, AXES_POS);
+    get_axis(rt, scriptops_explicit, AXES_POS);
 }
 
 static void op_get_angle(ScriptRuntime *rt, uint32_t arg)
 {
     (void)arg;
-    get_axis(rt, implicit_ref, AXES_ANGLE);
+    get_axis(rt, scriptops_implicit, AXES_ANGLE);
 }
 
 static void op_get_angle_explicit(ScriptRuntime *rt, uint32_t arg)
 {
     (void)arg;
-    get_axis(rt, explicit_ref, AXES_ANGLE);
+    get_axis(rt, scriptops_explicit, AXES_ANGLE);
 }
 
 static void op_get_starting_pos(ScriptRuntime *rt, uint32_t arg)
 {
     (void)arg;
-    get_axis(rt, implicit_ref, AXES_START_POS);
+    get_axis(rt, scriptops_implicit, AXES_START_POS);
 }
 
 static void op_get_starting_pos_explicit(ScriptRuntime *rt, uint32_t arg)
 {
     (void)arg;
-    get_axis(rt, explicit_ref, AXES_START_POS);
+    get_axis(rt, scriptops_explicit, AXES_START_POS);
 }
 
 static void op_get_starting_angle(ScriptRuntime *rt, uint32_t arg)
 {
     (void)arg;
-    get_axis(rt, implicit_ref, AXES_START_ANGLE);
+    get_axis(rt, scriptops_implicit, AXES_START_ANGLE);
 }
 
 static void op_get_starting_angle_explicit(ScriptRuntime *rt, uint32_t arg)
 {
     (void)arg;
-    get_axis(rt, explicit_ref, AXES_START_ANGLE);
+    get_axis(rt, scriptops_explicit, AXES_START_ANGLE);
 }
 
 void scriptops_init(void)
@@ -422,4 +436,5 @@ void scriptops_init(void)
         if (!scriptvm_add(5, k_ops[i].opcode, k_ops[i].run))
             log_error("script", "couldn't add opcode 0x%x", (unsigned)k_ops[i].opcode);
     s_random = (u32)gettime() | 1u;
+    scriptmove_init();
 }

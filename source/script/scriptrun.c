@@ -270,6 +270,10 @@ void scriptrun_player(ScriptTarget *out)
     memset(out, 0, sizeof *out);
     out->has_ref = true;
     out->is_player = true;
+    out->actor = true;
+    out->interior = cellview_in_interior();
+    out->cell = cellview_label();
+    out->scale = 1.0f;
     snprintf(out->object, sizeof out->object, "player");
     guVector feet;
     cellview_player_position(&feet);
