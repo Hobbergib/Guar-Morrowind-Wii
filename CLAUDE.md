@@ -37,4 +37,4 @@ make format        # clang-format + ruff with pinned versions (CI runs make form
 make dolphin       # build and run in Dolphin
 ```
 
-The maintainer works on CachyOS (Arch) with bash and is new to git and GitHub. Give complete copy-pasteable commands that start with `cd ~/Morrowind-Wii`. For manual testing, point to [docs/testing.md](docs/testing.md). Whenever a test asks them to go somewhere in the game, give the exact console command for it (`coe x y` or `coc "name"`); docs/testing.md lists the usual places.
+The maintainer works on CachyOS (Arch) with bash and is new to git and GitHub. Give complete copy-pasteable commands that start with `cd ~/TES3-Wii`. For manual testing, point to [docs/testing.md](docs/testing.md). Whenever a test asks them to go somewhere in the game, give the exact console command for it (`coe x y` or `coc "name"`); docs/testing.md lists the usual places.

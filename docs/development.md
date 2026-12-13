@@ -88,8 +88,8 @@ If anything in this step fails, devkitPro's own guide is at <https://devkitpro.o
 ### 3. Get the code and check your setup
 
 ```sh
-git clone https://github.com/Hobbergib/TES3-Wii.git Morrowind-Wii
-cd Morrowind-Wii
+git clone https://github.com/Hobbergib/TES3-Wii.git
+cd TES3-Wii
 make doctor
 ```
 
@@ -100,7 +100,7 @@ make doctor
 ```sh
 sudo pacman -S github-cli
 gh auth login                # choose GitHub.com, HTTPS, "Yes" to authenticate git, then log in with a web browser
-gh repo clone Hobbergib/TES3-Wii Morrowind-Wii
+gh repo clone Hobbergib/TES3-Wii
 ```
 
 ### Other operating systems
@@ -271,7 +271,7 @@ Settings for this page (console `set`, saved in `settings.cfg`): `video.world_fp
 The game's exploration music plays shuffled while Guar runs. It's converted separately from the pack (once is enough), and needs ffmpeg (`make doctor` says if it's there; if not, `sudo pacman -S ffmpeg`):
 
 ```sh
-cd ~/Morrowind-Wii
+cd ~/TES3-Wii
 python3 tools/converter/guarconv.py music build
 make sddata SD=/run/media/$USER/WIIUSB
 ```
@@ -285,7 +285,7 @@ The second page of the test scene draws Morrowind models converted on your PC. Y
 **Every model and cell in the game**, as one pack file (under 200 MB; a minute or two to build):
 
 ```sh
-cd ~/Morrowind-Wii
+cd ~/TES3-Wii
 python3 tools/converter/guarconv.py pack build
 make sddata
 ```
@@ -335,7 +335,7 @@ For now the viewer shows static models only: skinned meshes (bodies, creatures),
 
 ## Using the converter
 
-Requires Python 3.9 or newer, with no extra packages yet. Run these commands from the project folder (`cd ~/Morrowind-Wii` first).
+Requires Python 3.9 or newer, with no extra packages yet. Run these commands from the project folder (`cd ~/TES3-Wii` first).
 
 **Where your game data is:** the converter finds Morrowind itself: Steam (including other library drives and the Flatpak version), GOG through Heroic, Lutris, or Wine, and the folder an OpenMW setup points to. The game has to be installed, but it doesn't need to have been run. Check what it found with `data find`; if it finds nothing, or the wrong copy, add `--data "/path/to/Morrowind/Data Files"` to any command.
 
