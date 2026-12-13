@@ -1537,7 +1537,7 @@ def build_pack(resolved: Resolved, out: Path, models: list[str] | None, max_size
             f"{i['atlas'][0]} x {i['atlas'][1]} IA4, {human_size(len(gfn))}"
         )
     if scriptc is None and getattr(sys, "frozen", False):
-        print("  scripts: none in the pack: this release doesn't include the script compiler yet")
+        print("  scripts: none in the pack: the script compiler isn't in this setup program")
     elif scriptc is None:
         print("  scripts: none in the pack: build the compiler with `make scriptc`")
     elif script_error is not None:

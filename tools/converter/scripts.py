@@ -75,11 +75,14 @@ class ScriptResult:
 
 
 def find_scriptc() -> Path | None:
-    """scriptc: $GUAR_SCRIPTC, beside a bundled setup program, or built in
-    this checkout (make scriptc)."""
+    """scriptc: $GUAR_SCRIPTC, inside or beside a bundled setup program (the
+    release workflow puts it inside: PyInstaller unpacks it with the rest),
+    or built in this checkout (make scriptc)."""
     env = os.environ.get("GUAR_SCRIPTC")
     candidates = [Path(env)] if env else []
     if getattr(sys, "frozen", False):
+        if hasattr(sys, "_MEIPASS"):
+            candidates.append(Path(sys._MEIPASS) / EXE)
         candidates.append(Path(sys.executable).parent / EXE)
     candidates.append(Path(__file__).resolve().parents[1] / "scriptc" / "build" / EXE)
     return next((c for c in candidates if c.is_file()), None)

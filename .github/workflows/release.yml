@@ -44,11 +44,12 @@ jobs:
       matrix:
         include:
           # The oldest Ubuntu runner: the program then runs on older Linux too.
-          - { os: ubuntu-22.04, name: linux, exe: guar-setup }
-          - { os: windows-latest, name: windows, exe: guar-setup.exe }
-          - { os: macos-latest, name: macos-apple-silicon, exe: guar-setup }
+          # sep: PyInstaller's --add-binary separator (os.pathsep).
+          - { os: ubuntu-22.04, name: linux, exe: guar-setup, scriptc: scriptc, sep: ":" }
+          - { os: windows-latest, name: windows, exe: guar-setup.exe, scriptc: scriptc.exe, sep: ";" }
+          - { os: macos-latest, name: macos-apple-silicon, exe: guar-setup, scriptc: scriptc, sep: ":" }
           # GitHub's last Intel Mac runner (until about August 2027).
-          - { os: macos-15-intel, name: macos-intel, exe: guar-setup }
+          - { os: macos-15-intel, name: macos-intel, exe: guar-setup, scriptc: scriptc, sep: ":" }
     runs-on: ${{ matrix.os }}
     defaults:
       run:
@@ -64,11 +65,19 @@ jobs:
         run: python -m pip install pyinstaller==6.22.3
       - name: The release's version
         run: echo "VERSION = \"$(git describe --always --tags)\"" > tools/converter/release_version.py
+      # OpenMW's script compiler, carried inside the setup program (unpacked
+      # with it when it runs, so macOS doesn't ask about a second program).
+      - name: Script compiler
+        run: python tools/scriptc/build.py --portable --out build/scriptc/${{ matrix.scriptc }}
+      # The compiler's absolute path as this OS writes it (Git Bash's $PWD
+      # on Windows is /d/..., which PyInstaller can't read).
       - name: Bundle the setup program
-        run: >
-          pyinstaller --onefile --name guar-setup --paths tools/converter
-          --hidden-import release_version --distpath bundle --workpath build/pyinstaller
-          --specpath build/pyinstaller tools/converter/guarconv.py
+        run: |
+          scriptc="$(python -c "import os; print(os.path.abspath('build/scriptc/${{ matrix.scriptc }}'))")"
+          pyinstaller --onefile --name guar-setup --paths tools/converter \
+            --hidden-import release_version --distpath bundle --workpath build/pyinstaller \
+            --specpath build/pyinstaller --add-binary "$scriptc${{ matrix.sep }}." \
+            tools/converter/guarconv.py
       - uses: actions/download-artifact@v4
         with:
           name: app
@@ -85,6 +94,10 @@ jobs:
           "try/release/${{ matrix.exe }}" install --data try/game --drive try/card --yes --no-music
           test -f try/card/apps/guar/boot.dol
           test -f try/card/guar/data/guar.pak
+          # its scripts compiled by the scriptc inside it
+          python tools/converter/guarconv.py pack list try/card/guar/data/guar.pak > try/pack.txt
+          grep -q "scripts/testscript.gsc" try/pack.txt
+          grep -q "pack/functions.txt" try/pack.txt
       - name: Put the release together
         run: python tools/make_release.py --setup "bundle/${{ matrix.exe }}" --app app --name "${{ matrix.name }}" --out release
       - uses: actions/upload-artifact@v4
