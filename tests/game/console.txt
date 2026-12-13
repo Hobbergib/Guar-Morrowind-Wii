@@ -24,6 +24,11 @@ expect console error:
 log a function Guar doesn't have yet
 run "test_box"->GetHealth
 expect console Guar doesn't have it yet
+log not counted among the game's scripts' missing functions (MissingScript's 1)
+expect missing gethealth 1
+log a line longer than the console is wide
+run set TestCount to 1 + 2 + 3 + 4 + 5 + 6 + 7 + 8 + 9 + 10 + 11 + 12 + 13 + 14 + 15 + 16
+expect global TestCount 136
 
 log the selected object: pick test_bad, up to the north-west, then its
 log functions and its script's variables (BadScript set marker to 7)

@@ -20,8 +20,7 @@ static u32 s_random; /* xorshift32's state */
 
 void scriptops_report(ScriptRuntime *rt, const char *message)
 {
-    rt->context->report(rt->context->user, message);
-    log_warn("script", "%s", message);
+    rt->context->report(rt->context->user, message); /* and the log: scriptrun.c */
 }
 
 /* A string literal's index at the top of the stack, popped. */

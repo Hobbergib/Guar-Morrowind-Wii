@@ -24,8 +24,9 @@
 #include "script/scripttarget.h"
 
 typedef struct GlobalScript {
-    char name[32];
+    char name[33]; /* an ID: up to 32 characters, as the ESM has them */
     bool running;
+    bool locals_pending; /* started without its counts: no variables yet */
     ScriptTarget target; /* has_ref false: none; its locals are the script's own */
 } GlobalScript;
 
@@ -38,8 +39,13 @@ void globalscripts_clear(void);
 
 /* OpenMW's addScript, for a script with counts[3] variables (shorts,
  * longs, floats); target NULL: none. False if the table or the variables
- * are full. */
+ * are full. counts NULL: not known yet (the script couldn't load), so no
+ * variables until globalscripts_take_locals(). */
 bool globalscripts_add(const char *name, const int counts[3], const ScriptTarget *target);
+
+/* A script started without its counts: its variables now (true if it has
+ * them). False if the variables are full. */
+bool globalscripts_take_locals(GlobalScript *g, const int counts[3]);
 
 /* OpenMW's removeScript: stops it (kept). */
 void globalscripts_remove(const char *name);

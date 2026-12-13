@@ -45,4 +45,10 @@ run coc "Test Room"
 wait loaded
 wait 5
 expect gone test_mover
+
+log two teleports in one run, the second to nowhere: the first happens
+run script PlayerPositionTwice
+wait loaded
+expect cell Step Room
+expect near 0 0 0 3
 exit

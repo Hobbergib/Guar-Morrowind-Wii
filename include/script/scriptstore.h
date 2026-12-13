@@ -20,7 +20,7 @@
 #define SCRIPTSTORE_MAX   256
 
 typedef struct LoadedScript {
-    char name[32];
+    char name[33]; /* an ID: up to 32 characters, as the ESM has them */
     ScriptProgram program;
     int locals[3];           /* shorts, longs, floats */
     const char *local_names; /* NUL-separated: the shorts', the longs', the floats' */
@@ -37,6 +37,12 @@ bool scriptstore_exists(const char *name);
 
 /* While locked (a script runs), nothing loaded is dropped. */
 void scriptstore_lock(bool lock);
+bool scriptstore_locked(void);
+
+/* Unless locked: drops everything loaded if fewer than this many more
+ * scripts, or bytes, would fit, so that many can load while locked (the
+ * console's line). Pointers from scriptstore_get() go then. */
+void scriptstore_reserve(int scripts, size_t bytes);
 
 /* Index of a local variable by name and type ('s', 'l', 'f'), or -1. */
 int scriptstore_local_index(const LoadedScript *script, char type, const char *name);

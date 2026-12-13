@@ -88,6 +88,25 @@ int main(void)
     assert(globalscripts_add("ab", none, NULL) && globalscripts_add("a", none, NULL));
     assert(strcmp(globalscripts_at(0)->name, "a") == 0);
 
+    /* Started without its counts (it couldn't load while a script ran):
+     * running at once, its variables when they're known. */
+    assert(globalscripts_add("pending", NULL, NULL) && globalscripts_running("pending"));
+    GlobalScript *p = globalscripts_find("pending");
+    assert(p->locals_pending && p->target.locals.count[1] == 0);
+    assert(globalscripts_take_locals(p, counts));
+    assert(!p->locals_pending && p->target.locals.count[1] == 1);
+    p->target.locals.longs[0] = 6;
+    assert(globalscripts_take_locals(p, counts) && p->target.locals.longs[0] == 6); /* once */
+    globalscripts_remove("pending");
+    assert(globalscripts_add("pending", NULL, NULL)); /* again: its variables kept */
+    assert(!p->locals_pending && p->target.locals.longs[0] == 6);
+
+    /* IDs of up to 32 characters, as the ESM has them. */
+    static const char k_long[] = "abcdefghijklmnopqrstuvwxyz_12345";
+    _Static_assert(sizeof k_long == 33, "a 32-character ID");
+    assert(globalscripts_add(k_long, none, NULL) && globalscripts_running(k_long));
+    assert(!globalscripts_add("abcdefghijklmnopqrstuvwxyz_123456", none, NULL));
+
     printf("globalscripts: all tests passed\n");
     return 0;
 }

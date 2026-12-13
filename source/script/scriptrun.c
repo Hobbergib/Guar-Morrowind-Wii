@@ -27,6 +27,31 @@ typedef struct Locals {
 
 static Locals s_console_locals; /* the console's runs */
 
+/* The run going on: its script's name, and whether it's the console's
+ * line (whose reports are its output, every time). */
+static const char *s_running = "";
+static bool s_line;
+
+/* Reports already made (a hash of script and message, .bss): a script that
+ * reports every frame (an object not in the active cells, a script record
+ * not found) says it once, not every frame to the console and the SD
+ * card's log. Full, it starts again: each says it once more. */
+#define REPORTED_MAX 256
+static uint32_t s_reported[REPORTED_MAX];
+static int s_reported_count;
+
+static bool reported_before(const char *message)
+{
+    uint32_t hash = scriptlocals_hash(s_running) * 31u ^ scriptlocals_hash(message);
+    for (int i = 0; i < s_reported_count; i++)
+        if (s_reported[i] == hash)
+            return true;
+    if (s_reported_count == REPORTED_MAX)
+        s_reported_count = 0;
+    s_reported[s_reported_count++] = hash;
+    return false;
+}
+
 static bool in_range(const ScriptLocalsView *l, int type, int index)
 {
     return index >= 0 && index < l->count[type];
@@ -84,7 +109,13 @@ static void message_box(void *user, const char *message, const char *const *butt
 static void report(void *user, const char *message)
 {
     (void)user;
-    console_print(message);
+    if (s_line) { /* the line's output: to the log too, as consolescript.h says */
+        console_print(message);
+        log_quiet("console", "%s", message);
+        return;
+    }
+    if (!reported_before(message))
+        log_warn("script", "%s: %s", s_running, message); /* the console shows it too */
 }
 
 static int get_global_int(void *user, const char *name)
@@ -247,16 +278,20 @@ bool scriptrun_program(const ScriptProgram *program, const char *name, ScriptTar
 {
     ScriptContext c = context_for(target);
     char why[128];
+    const char *outer = s_running;
+    s_running = name;
     scriptstore_lock(true); /* its program stays while it runs */
     bool ok = scriptvm_run(program, &c, why, sizeof why);
     scriptstore_lock(false);
+    s_running = outer;
     if (ok)
         return true;
     int segment;
     uint32_t opcode;
     const char *function = NULL;
     if (scriptvm_unknown(&segment, &opcode)) {
-        scriptnames_count_missing(segment, opcode);
+        if (!s_line) /* the report is of the game's scripts, not what was typed */
+            scriptnames_count_missing(segment, opcode);
         function = scriptnames_find(segment, opcode);
     }
     if (function)
@@ -264,6 +299,15 @@ bool scriptrun_program(const ScriptProgram *program, const char *name, ScriptTar
     else
         snprintf(error, error_size, "%s stopped: %s", name, why);
     return false;
+}
+
+bool scriptrun_line(const ScriptProgram *program, ScriptTarget *target, char *error,
+                    size_t error_size)
+{
+    s_line = true;
+    bool ok = scriptrun_program(program, "the line", target, error, error_size);
+    s_line = false;
+    return ok;
 }
 
 ScriptTarget *scriptrun_target(ScriptRuntime *rt)

@@ -25,10 +25,15 @@ namespace
     const ConsoleCompileGame* s_game;
     Compiler::Extensions* s_extensions;
 
-    void say(const std::string& text)
+    void say(const char* text)
     {
         if (s_game && s_game->report)
-            s_game->report(text.c_str());
+            s_game->report(text);
+    }
+
+    void say(const std::string& text)
+    {
+        say(text.c_str());
     }
 
     // MWScript::CompilerContext, Type_Console.
@@ -141,13 +146,17 @@ extern "C" bool consolecompile_line(
         out->string_count = static_cast<uint32_t>(compiled->strings.size());
         return true; // dropped with the arena
     }
+    // Nothing allocated from here: the arena may be full, and a second
+    // bad_alloc here would end the game (std::terminate).
     catch (const std::bad_alloc&)
     {
         say("Error: the line is too long for the console's memory");
     }
     catch (const std::exception& error)
     {
-        say(std::string("Error: ") + error.what());
+        char text[192];
+        std::snprintf(text, sizeof text, "Error: %s", error.what());
+        say(text);
     }
     return false;
 }

@@ -81,7 +81,8 @@ bool globalscripts_add(const char *name, const int counts[3], const ScriptTarget
     if (s_count >= s_capacity || strlen(name) >= sizeof s_scripts[0].name)
         return false;
     ScriptLocalsView locals;
-    if (!scriptlocals_alloc(counts, &locals))
+    memset(&locals, 0, sizeof locals);
+    if (counts && !scriptlocals_alloc(counts, &locals))
         return false;
     memmove(&s_scripts[at + 1], &s_scripts[at], sizeof s_scripts[0] * (size_t)(s_count - at));
     s_count++;
@@ -91,7 +92,18 @@ bool globalscripts_add(const char *name, const int counts[3], const ScriptTarget
     if (target)
         g->target = *target;
     g->target.locals = locals;
+    g->locals_pending = !counts;
     g->running = true;
+    return true;
+}
+
+bool globalscripts_take_locals(GlobalScript *g, const int counts[3])
+{
+    if (!g->locals_pending)
+        return true;
+    if (!scriptlocals_alloc(counts, &g->target.locals))
+        return false;
+    g->locals_pending = false;
     return true;
 }
 

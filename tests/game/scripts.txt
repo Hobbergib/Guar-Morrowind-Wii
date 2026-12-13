@@ -1,7 +1,8 @@
 # Compiled scripts on the Wii (tests/game/make_world.py's): the globals
 # from the pack, a script run from the console changing them and showing a
-# message, run again, and a script stopping at a game function that needs
-# an object (the console's runs have none).
+# message, run again, a script stopping at a game function that needs an
+# object (the console's runs have none), and global scripts: more started
+# at once than the scripts arena holds, and one complaining every frame.
 
 run coc "Test Room"
 wait loaded
@@ -41,4 +42,17 @@ expect message every word of it. THE END
 log the console's global command
 run global TestCount 3
 expect global TestCount 3
+
+log more global scripts started in one run than the scripts arena holds: all run
+run StartScript FillStarter
+wait 10
+expect global TestFilled 300
+
+log a complaint every frame is said once
+run clear
+run StartScript ReportEvery
+wait 30
+expect global TestReports above 20
+expect said 1 nosuchscript
+run StopScript ReportEvery
 exit

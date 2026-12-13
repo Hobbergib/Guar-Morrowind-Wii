@@ -771,10 +771,11 @@ bool cellview_has_interior(const char *name)
 
 bool cellview_teleport(const char *interior, const guVector *feet, f32 yaw)
 {
-    s_teleport.interior = interior != NULL;
+    /* Checked before anything is stored, so a failed call leaves a
+     * teleport already pending this frame as it was. */
+    char pack_name[sizeof s_teleport.pack_name], label[sizeof s_teleport.label];
     if (interior &&
-        !find_interior(interior, true, s_teleport.pack_name, sizeof s_teleport.pack_name,
-                       s_teleport.label, sizeof s_teleport.label))
+        !find_interior(interior, true, pack_name, sizeof pack_name, label, sizeof label))
         return false;
     if (!interior && !feet)
         return false;
@@ -783,6 +784,11 @@ bool cellview_teleport(const char *interior, const guVector *feet, f32 yaw)
         log_warn("cell", "a script sent the player to %.0f %.0f: no exterior there in the pack",
                  feet->x, feet->y);
         return false;
+    }
+    s_teleport.interior = interior != NULL;
+    if (interior) {
+        memcpy(s_teleport.pack_name, pack_name, sizeof pack_name);
+        memcpy(s_teleport.label, label, sizeof label);
     }
     s_teleport.has_feet = feet != NULL;
     if (feet)

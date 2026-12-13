@@ -23,6 +23,11 @@
 #define IDS_ENTRY       12
 #define IDS_NO_SCRIPT   0x7FFFFFFFu
 #define IDS_IS_SCRIPT   0x80000000u
+/* What a line may load while it compiles: the selected object's script
+ * and a few whose variables it names (64 KB: a quarter of the scripts
+ * arena, room for several big scripts). */
+#define CONSOLE_SCRIPTS      8
+#define CONSOLE_SCRIPT_BYTES (64 * 1024)
 
 static const u8 *s_ids; /* pack/scriptids.bin, as the converter wrote it */
 static u32 s_id_count;
@@ -187,6 +192,10 @@ void consolescript_run(const char *line)
         return;
     }
     ScriptTarget target;
+    /* Room for the selected object's script, and those whose variables the
+     * line names (member_type), to load while it compiles: nothing loaded
+     * can go then. */
+    scriptstore_reserve(CONSOLE_SCRIPTS, CONSOLE_SCRIPT_BYTES);
     scriptstore_lock(true); /* the selected script's names stay while the line compiles */
     const LoadedScript *script = selected(&target);
     int none[3] = { 0, 0, 0 };
@@ -198,7 +207,7 @@ void consolescript_run(const char *line)
     u32 compile_us = (u32)ticks_to_microsecs(gettime() - start);
     if (ok) {
         char error[192];
-        if (!scriptrun_program(&program, "the line", &target, error, sizeof error)) {
+        if (!scriptrun_line(&program, &target, error, sizeof error)) {
             /* OpenMW: "Error: " and the exception's text */
             static const char k_stopped[] = "the line stopped: ", k_at[] = "the line stopped at ";
             const char *why = strncmp(error, k_stopped, sizeof k_stopped - 1) == 0

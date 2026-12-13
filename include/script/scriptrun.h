@@ -12,8 +12,9 @@
  * as long as OpenMW shows it (fMessageTimePerChar a character); Report goes
  * to the console. The game's functions are in script/scriptops.c.
  *
- * Memory: the console's runs' locals, .bss (SCRIPTRUN_LOCALS of each type;
- * a script with more isn't run from the console, and says so).
+ * Memory: the console's runs' locals, and the reports already made
+ * (REPORTED_MAX hashes), .bss (SCRIPTRUN_LOCALS of each type; a script
+ * with more isn't run from the console, and says so).
  */
 #ifndef GUAR_SCRIPT_SCRIPTRUN_H
 #define GUAR_SCRIPT_SCRIPTRUN_H
@@ -33,10 +34,17 @@ void scriptrun_init(void);
 bool scriptrun_run(const LoadedScript *script, ScriptTarget *target, char *error,
                    size_t error_size);
 
-/* The same for a program of its own (the console's line), named so in
- * errors. */
+/* The same for a program of its own, named so in errors. */
 bool scriptrun_program(const ScriptProgram *program, const char *name, ScriptTarget *target,
                        char *error, size_t error_size);
+
+/* The console's line ("the line" in errors): its reports (an expression's
+ * value, a function's complaint) go to the console and the log every time,
+ * and a function Guar lacks isn't counted for the scripts command (the
+ * game's scripts' missing functions). Other runs' reports are said once
+ * per script and message (the console, and the log as a warning). */
+bool scriptrun_line(const ScriptProgram *program, ScriptTarget *target, char *error,
+                    size_t error_size);
 
 /* Runs a script once by its ID with fresh locals and no target (the
  * console). False (with why) if it isn't in the pack or stopped. */

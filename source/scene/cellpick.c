@@ -91,6 +91,8 @@ static void cmd_enable(int argc, char **argv)
     (void)argv;
     if (!last_picked("enable"))
         return;
+    /* WS_ELSEWHERE stays: a script moved it to another cell, which
+     * enabling it doesn't undo. */
     worldstate_set_flags(s_picked, WS_DISABLED | WS_DELETED, false);
     console_printf("Enabled %s", s_picked_label);
     log_info("world", "enabled %s", s_picked_label);
