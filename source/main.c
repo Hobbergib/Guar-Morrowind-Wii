@@ -411,7 +411,9 @@ int main(int argc, char **argv)
         wireframe_begin_frame();
         debugoverlay_update();
 
-        if (input_pressed(ACTION_SYSTEM_EXIT) || autotest_finished())
+        /* Not while typing on the console's keyboard: Dolphin's default
+         * keys put the Wii Remote's HOME on Enter. */
+        if ((input_pressed(ACTION_SYSTEM_EXIT) && !consolepad_is_open()) || autotest_finished())
             break;
         /* The menu: the page waits while it's open, and on the frame it
          * closes, so the button that closed it doesn't reach the game. */

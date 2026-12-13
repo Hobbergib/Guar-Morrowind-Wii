@@ -134,6 +134,18 @@ class LightTest(unittest.TestCase):
         attach = {"meshes/l/lamp.gmd": (0.0, 0.0, 50.0)}
         return {c.label: c for c in cells.build_cells(world, bounds, attach)}
 
+    def test_interiors_that_behave_like_exteriors(self):
+        square = interior_with_light("Square", 0, 0, placed(1, "barrel"))
+        square.subrecords[1] = sub("DATA", struct.pack("<Iii", 0x81, 0, 0))  # Mournhold's
+        records = [
+            named("STAT", "barrel", sub("MODL", zstring("o\\barrel.nif"))),
+            square,
+            interior_with_light("Room", 0, 0, placed(1, "barrel")),
+        ]
+        built = self.build(records)
+        self.assertTrue(built["Square"].quasi_exterior)
+        self.assertFalse(built["Room"].quasi_exterior)
+
     def test_lights_placed_and_assigned(self):
         records = [
             named("STAT", "barrel", sub("MODL", zstring("o\\barrel.nif"))),

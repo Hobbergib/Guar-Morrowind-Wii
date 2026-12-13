@@ -204,6 +204,7 @@ class CellFile:
     label: str  # the cell's name, or "x,y" for exteriors
     interior: bool
     snowy: bool = False  # an exterior in a region with snow or blizzards
+    quasi_exterior: bool = False  # an interior that behaves like an exterior (Mournhold's squares)
     models: dict[str, list[Placed]] = field(default_factory=dict)
     lights: list[Light] = field(default_factory=list)
     skipped: int = 0  # placed objects whose models aren't in the pack
@@ -582,6 +583,13 @@ def build_cells(
         interior = key[1] == "int"
         cf = CellFile(
             cell_pack_name(key, name), name if interior else f"{key[2]},{key[3]}", interior
+        )
+        data = cell.header.first("DATA")
+        cf.quasi_exterior = (
+            interior
+            and data is not None
+            and len(data.data) >= 4
+            and bool(struct.unpack_from("<I", data.data)[0] & CELL_FLAG_QUASI_EXTERIOR)
         )
         for ref_id, ref in cell.refs.items():
             subs = ref.subrecords

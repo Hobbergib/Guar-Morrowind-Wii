@@ -1,11 +1,13 @@
 """A canvas of Guar's own for one painting in the game, chosen by pack build.
 
 pick() chooses the painting: a model named for a painting or portrait (else
-a tapestry, else a banner) placed once or twice in the whole game, inside
-if one is, with a texture no other model uses (its canvas; the frame's
-wood is shared). pack build writes this canvas under that texture's name,
-so only that painting changes. With GUAR_CANVAS=1 in the environment, pack
-build says where it is.
+a tapestry, else a banner) placed once in the whole game, inside an
+ordinary building (not an interior that behaves like an exterior, as
+Mournhold's squares do), with an opaque texture no other model uses (its
+canvas; the frame's wood is shared, and a see-through one would lose its
+shape). pack build writes this canvas under that texture's name, so only
+that painting changes; if nothing qualifies, nothing does. With
+GUAR_CANVAS=1 in the environment, pack build says where it is.
 
 The picture comes from the maintainer and isn't under the GPL. It's stored
 as a DXT1 DDS (128x128, mipmaps), so it goes through the converter like
@@ -20,7 +22,6 @@ import zlib
 from pack import normalize
 
 KEYWORDS = (("painting", "portrait"), ("tapestry",), ("banner",))
-MAX_PLACED = 2
 CANVAS_WORDS = ("paint", "portrait", "canvas")
 
 _DDS = (
@@ -201,11 +202,14 @@ def dds() -> bytes:
 
 
 def pick(
-    model_textures: dict[str, list[str]], placements: dict[str, list[tuple[str, bool]]]
+    model_textures: dict[str, list[str]],
+    placements: dict[str, list[tuple[str, bool]]],
+    see_through: set[str] = frozenset(),
 ) -> tuple[str, str, str] | None:
     """The texture to replace, its model, and the cell it's in; None if no
     model qualifies. model_textures: each model's textures (pack names);
-    placements: each model's placed objects, as (cell, interior)."""
+    placements: each model's placed objects, as (cell, ordinary interior);
+    see_through: textures with transparent texels."""
     users: dict[str, set[str]] = {}
     for model, textures in model_textures.items():
         for t in textures:
@@ -216,16 +220,19 @@ def pick(
         base = m.rsplit("/", 1)[-1]
         tier = next((i for i, words in enumerate(KEYWORDS) if any(w in base for w in words)), None)
         placed = placements.get(m, [])
-        if tier is None or not 1 <= len(placed) <= MAX_PLACED:
-            continue
+        if tier is None or len(placed) != 1 or not placed[0][1]:
+            continue  # one copy, in an ordinary building
         own = sorted(
-            (normalize(t) for t in textures if users[normalize(t)] == {m}),
+            (
+                normalize(t)
+                for t in textures
+                if users[normalize(t)] == {m} and normalize(t) not in see_through
+            ),
             key=lambda t: (not any(w in t for w in CANVAS_WORDS), t),
         )
         if not own:
             continue
-        inside = all(interior for _, interior in placed)
-        key = (tier, not inside, len(textures) == 1, len(placed), zlib.crc32(m.encode()))
+        key = (tier, len(textures) == 1, zlib.crc32(m.encode()))
         if best is None or key < best[0]:
             best = (key, own[0], m, placed[0][0])
     return best[1:] if best else None
