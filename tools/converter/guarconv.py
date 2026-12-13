@@ -47,6 +47,7 @@ import farrefs  # noqa: E402
 import font  # noqa: E402
 import ini  # noqa: E402
 import music  # noqa: E402
+import optin  # noqa: E402
 import scripts  # noqa: E402
 import terrain  # noqa: E402
 from bsa import BsaArchive, BsaError, normalize_name  # noqa: E402
@@ -261,14 +262,15 @@ def build_vfs(args: argparse.Namespace) -> Vfs:
     return vfs_for(resolve_game(args))
 
 
-def confirm_profile(resolved: Resolved, args: argparse.Namespace) -> bool:
+def confirm_profile(resolved: Resolved, args: argparse.Namespace, asked: bool = False) -> bool:
     """Before writing anything from a non-vanilla profile, show what's in it
-    and ask (Content policy rule 5). --yes skips the question."""
+    and ask (Content policy rule 5). --yes skips the question, as does a
+    yes to the setup program's own (asked: the recommended set)."""
     if resolved.profile.is_vanilla:
         return True
     for line in resolved.summary():
         print(line)
-    if args.yes:
+    if args.yes or asked:
         return True
     if not sys.stdin.isatty():
         print("error: not vanilla; add --yes to build with these files", file=sys.stderr)
@@ -1673,6 +1675,22 @@ def build_music(resolved: Resolved, out_dir: Path, ffmpeg: str) -> int:
     return 0
 
 
+def _recommended_profile(args: argparse.Namespace, interactive: bool) -> tuple[str | None, bool]:
+    """The profile an install builds with, and whether it's the recommended
+    set the player just said yes to (optin.py): offered with one question
+    when nobody named a profile; --recommended takes it without asking.
+    If its download fails, the build goes on with the game alone."""
+    if args.profile is not None or not (interactive or args.recommended):
+        return args.profile, False
+    if not args.recommended and not _ask(optin.QUESTION, True, interactive):
+        return args.profile, False
+    try:
+        return str(optin.ensure_recommended()), True
+    except optin.OptInError as e:
+        print(f"warning: the recommended mods didn't download ({e}); going on without them")
+        return args.profile, False
+
+
 def _ask(question: str, default: bool, interactive: bool) -> bool:
     """A yes-or-no question; without someone to answer, the default."""
     if not interactive:
@@ -1747,8 +1765,9 @@ def cmd_install(args: argparse.Namespace) -> int:
             if not data:
                 return 1
     print(f"Morrowind: {base}" + ("" if how == "--data" else f" (found: {how})"))
-    resolved = resolve(load_profile(args.profile), base)
-    if not confirm_profile(resolved, args):
+    profile, chose_recommended = _recommended_profile(args, interactive)
+    resolved = resolve(load_profile(profile), base)
+    if not confirm_profile(resolved, args, asked=chose_recommended):
         return 1
 
     files = drivesetup.app_files()
@@ -2212,6 +2231,11 @@ def build_parser() -> argparse.ArgumentParser:
     )
     p.add_argument("--drive", metavar="DIR", help="the drive's folder (default: ask)")
     p.add_argument("--no-music", action="store_true", help="leave the music out")
+    p.add_argument(
+        "--recommended",
+        action="store_true",
+        help="build with the recommended mods (downloaded once; the setup program asks)",
+    )
     _add_game_args(p, writes=True)
     p.set_defaults(func=cmd_install)
 
