@@ -145,6 +145,7 @@ A short, current snapshot: what's done, what's been measured, where the code dif
 
 | What | Result | Conditions |
 |---|---|---|
+| OpenMW's script compiler linked into a Wii program (for the console's MWScript, Phase 7) | About 760 KB more code and 170 KB more data than an empty program (-Os, unused sections dropped; -O2: 830 KB and 180 KB), most of it C++'s streams and locales, which the compiler's scanner reads through. guar.elf today: 672 KB of code, 198 KB of data. So the compiler would about double Guar's code, about 0.9 MB of MEM1 | devkitPPC 16.2, linked only (not run) |
 | Test scene frame time | CPU 0.20–0.29 ms, GPU wait 0.60 ms, worst 0.81 ms, 0 missed | PAL Wii (50 Hz), hardware |
 | Test scene frame time | CPU about 0.15 ms | Dolphin (headless build, software Vulkan) |
 | Content files | Morrowind.esm, Tribunal.esm, and Bloodmoon.esm all read back byte for byte | Steam copy |
@@ -326,6 +327,7 @@ A short, current snapshot: what's done, what's been measured, where the code dif
 
 ## Open questions
 
+- **The console's compiler on the Wii** (Phase 7; the maintainer's choice, by measuring): linking OpenMW's compiler in costs about 0.9 MB of MEM1 (Measured). It gives the console all of MWScript, as OpenMW's (`player->additem gold_001 100`, `set GameHour to 12`). Without it, the console would need a parser of its own (a deviation from OpenMW). To decide before the console's MWScript is built.
 - **Which functions next** (Phase 7): `guarconv scripts check` on the real game lists the functions its scripts call that Guar doesn't have, by how many scripts call them; the next steps follow that list, system by system (some wait for their systems: items, the journal, NPCs).
 - **What scripts cost on the Wii** (Phase 7): how long a busy 3×3's scripts take a frame (Balmora, Vivec), and whether loading them as cells come in hitches (`scripts` in the console shows the last frame's time and the longest since it was last shown; the log keeps it). If loading hitches, the cell loader can read a cell's scripts ahead, or the converter can put them in the cell's file.
 - **Raven Rock again, once scripts hide the colony's later stages** (-25, 19): Guar drew every stage at once. With scripts running and every quest at 0, the stages whose scripts disable them should be gone; measure its triangles and frame time again.
