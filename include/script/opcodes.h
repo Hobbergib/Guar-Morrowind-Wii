@@ -13,6 +13,7 @@
 #define OP_GET_INTERIOR                0x2000131
 #define OP_GET_PC_CELL                 0x2000136
 #define OP_GET_JOURNAL_INDEX           0x2000135 /* Dialogue */
+#define OP_GET_BUTTON_PRESSED          0x2000137 /* Gui */
 #define OP_ON_ACTIVATE                 0x200000d /* Misc */
 #define OP_ON_ACTIVATE_EXPLICIT        0x2000306
 #define OP_MENU_MODE                   0x2000311

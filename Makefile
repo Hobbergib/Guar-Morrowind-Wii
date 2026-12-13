@@ -243,8 +243,11 @@ doctor:
 	@sh tools/doctor.sh
 
 # The converter's script compiler (OpenMW's, tools/scriptc), for the PC.
+# The PC's compiler, not devkitPPC's: its base_tools exports CXX, which the
+# sub-make would otherwise inherit and build a PowerPC scriptc.
+HOSTCXX ?= c++
 scriptc:
-	@$(MAKE) --no-print-directory -C tools/scriptc
+	@$(MAKE) --no-print-directory -C tools/scriptc CXX=$(HOSTCXX)
 
 test: scriptc
 	python3 -m unittest discover -s tools/converter/tests

@@ -1,0 +1,14 @@
+# A script's MessageBox with buttons (tests/game/make_world.py's
+# ButtonCheck), the second button focused, with the hint bar.
+
+run coc "Test Room"
+wait loaded
+run set debug.overlay 0
+run StartScript ButtonCheck
+wait 2
+press Down
+wait 2
+shot msgbox: a question with four buttons, South focused
+press Activate
+wait 2
+exit

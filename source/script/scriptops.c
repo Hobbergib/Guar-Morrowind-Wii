@@ -16,6 +16,7 @@
 #include "script/scriptmove.h"
 #include "script/scriptops.h"
 #include "script/scriptrun.h"
+#include "ui/msgbox.h"
 #include "world/worldsave.h"
 
 static u32 s_random; /* xorshift32's state */
@@ -170,12 +171,19 @@ static void op_on_activate_explicit(ScriptRuntime *rt, uint32_t arg)
     on_activate(rt, scriptops_explicit);
 }
 
-/* WindowManager::isGuiMode: the console is the only window that lets
- * scripts run (the menu pauses them). */
+/* WindowManager::isGuiMode: the console and a message box with buttons
+ * are the windows that let scripts run (the menu pauses them). */
 static void op_menu_mode(ScriptRuntime *rt, uint32_t arg)
 {
     (void)arg;
-    scriptvm_push_int(rt, console_is_open());
+    scriptvm_push_int(rt, console_is_open() || msgbox_is_open());
+}
+
+/* OpGetButtonPressed: MessageBoxManager::readPressedButton. */
+static void op_get_button_pressed(ScriptRuntime *rt, uint32_t arg)
+{
+    (void)arg;
+    scriptvm_push_int(rt, msgbox_read_pressed());
 }
 
 /* Misc::Rng::rollDice: [0, limit), 0 for 0. */
@@ -477,6 +485,7 @@ void scriptops_init(void)
         { OP_ON_ACTIVATE, op_on_activate },
         { OP_ON_ACTIVATE_EXPLICIT, op_on_activate_explicit },
         { OP_MENU_MODE, op_menu_mode },
+        { OP_GET_BUTTON_PRESSED, op_get_button_pressed },
         { OP_RANDOM, op_random },
         { OP_SCRIPT_RUNNING, op_script_running },
         { OP_START_SCRIPT, op_start_script },

@@ -27,6 +27,7 @@
 #include "scene/player.h"
 #include "scene/terrain.h"
 #include "script/scriptvm.h"
+#include "ui/msgbox.h"
 #include "world/cellslots.h"
 
 #define CELLS_LIST   "pack/cells.txt"
@@ -850,7 +851,7 @@ void cellview_turn_player(f32 pitch, f32 yaw)
 static void update_facing(void)
 {
     s_facing_door = false;
-    if (!s_walking || console_is_open())
+    if (!s_walking || console_is_open() || msgbox_is_open()) /* no prompt over a window */
         return;
     guVector forward;
     forward_vector(&forward, s_yaw, s_pitch);

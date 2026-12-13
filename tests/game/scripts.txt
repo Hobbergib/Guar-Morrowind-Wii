@@ -2,7 +2,8 @@
 # from the pack, a script run from the console changing them and showing a
 # message, run again, a script stopping at a game function that needs an
 # object (the console's runs have none), and global scripts: more started
-# at once than the scripts arena holds, and one complaining every frame.
+# at once than the scripts arena holds, one complaining every frame, and
+# one asking a question with a MessageBox's buttons.
 
 run coc "Test Room"
 wait loaded
@@ -55,6 +56,29 @@ wait 30
 expect global TestReports above 20
 expect said 1 nosuchscript
 run StopScript ReportEvery
+
+log a MessageBox with buttons: answered with the D-pad and A, MenuMode while
+log it's open, the game waiting (no time passes, the stick doesn't walk), and
+log GetButtonPressed giving the button once
+run StartScript ButtonCheck
+wait 2
+expect msgbox North
+expect global TestButtonMenu 1
+press Down
+wait 1
+press Down
+wait 1
+press Up
+wait 1
+expect msgbox South
+stick 1 0 30
+press Activate
+wait 2
+expect msgbox closed
+expect global TestButton 1
+expect global TestButtonAgain -1
+expect global TestButtonWait 0
+expect global TestButtonMoved 0 1
 
 log an object in another cell, named by a script: found (pack/farrefs.bin),
 log as far as a float goes from here, and disabled when its cell comes in

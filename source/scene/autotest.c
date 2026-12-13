@@ -18,6 +18,8 @@
 #include "scene/player.h"
 #include "ui/consolepad.h"
 #include "ui/menu.h"
+#include "ui/msgbox.h"
+#include "ui/msgboxview.h"
 #include "script/localscripts.h"
 #include "script/scriptnames.h"
 #include "world/globals.h"
@@ -252,6 +254,16 @@ static void expect(char *what)
         snprintf(text, sizeof text, "the console's line is \"%.60s\" (\"%.60s\")", what + 6,
                  console_input());
         result(strcmp(console_input(), what + 6) == 0, text);
+    } else if (strcmp(what, "msgbox closed") == 0) {
+        snprintf(text, sizeof text, "no message box open (\"%.80s\")", msgboxview_focus_text());
+        result(!msgbox_is_open(), text);
+    } else if (strncmp(what, "msgbox ", 7) == 0) {
+        /* the open message box's focused button, exactly */
+        char want[96];
+        snprintf(want, sizeof want, "Message box: %s", what + 7);
+        const char *focus = msgboxview_focus_text();
+        snprintf(text, sizeof text, "the message box at \"%.40s\" (\"%.60s\")", what + 7, focus);
+        result(strcmp(focus, want) == 0, text);
     } else if (strcmp(what, "menu closed") == 0) {
         snprintf(text, sizeof text, "no menu open (\"%.100s\")", menu_focus_text());
         result(!menu_is_open(), text);

@@ -23,6 +23,9 @@ extern const GXColor k_ui_focus;    /* behind the focused item */
 f32 uitext_line_height(void);
 f32 uitext_width(const char *text);
 
+/* How big text is when drawn at max_width (as uitext_draw). */
+void uitext_size(const char *text, f32 max_width, f32 *width, f32 *height);
+
 /* Draws text from its top-left corner; with max_width >= 0 the game's font
  * wraps it at spaces. Returns the height drawn. */
 f32 uitext_draw(f32 x, f32 y, f32 max_width, GXColor color, const char *text);

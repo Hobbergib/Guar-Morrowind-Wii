@@ -66,7 +66,9 @@
 #include "script/scriptstore.h"
 #include "ui/buttonicon.h"
 #include "ui/consolepad.h"
+#include "ui/msgbox.h"
 #include "ui/menu.h"
+#include "ui/msgboxview.h"
 #include "world/worldsave.h"
 
 #define FRAME_ARENA_SIZE (256 * 1024)
@@ -427,6 +429,8 @@ int main(int argc, char **argv)
                 page = (Page)to;
             if (event == MENU_EVENT_CONSOLE)
                 consolepad_open();
+        } else if (msgbox_is_open()) {
+            msgboxview_update(); /* takes the controller until it's answered */
         } else if (consolepad_is_open()) {
             consolepad_update(); /* takes the controller: the game goes on without it */
         } else if (input_pressed(ACTION_MENU) && !console_is_open()) {
@@ -492,9 +496,10 @@ int main(int argc, char **argv)
             if (page != PAGE_CELL || debugoverlay_visible()) /* hidden: a clean view */
                 debugtext_draw(TEXT_X, top - 14.0f, 1, k_text_dim,
                                "Start or +: menu   Exit: HOME or Start+Z");
-            menu_draw();
             consoleview_draw();
             consolepad_draw();
+            msgboxview_draw(); /* over the console: it has the controller */
+            menu_draw();
             draw_pointer();
             video_end_frame();
             continue;
