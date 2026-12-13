@@ -90,6 +90,7 @@ static int s_gamecube_port;  /* the port used most recently, 0-3 */
 static InputDevice s_wiimote_kind = INPUT_DEVICE_NONE; /* what's on Wii Remote channel 1 */
 static PointerState s_pointer;
 static bool s_overridden;             /* this frame's input came from input_override() */
+static bool s_consumed;               /* input_consume(): the rest of the frame sees none */
 static InputDevice s_device_override; /* for scripted runs; NONE: off */
 static int s_wiimote_frames;          /* frames since Wii Remote 1 connected */
 
@@ -326,6 +327,7 @@ void input_update(void)
     s_attack_ready = false;
 
     s_actions_prev = s_actions_now;
+    s_consumed = false;
     s_actions_now = 0;
     s_overridden = false;
 
@@ -447,35 +449,42 @@ void input_override(f32 move_x, f32 move_y, f32 look_x, f32 look_y, u32 actions)
     s_overridden = true; /* no pointer either: the script stands in for all of it */
 }
 
+void input_consume(void)
+{
+    s_consumed = true;
+}
+
 bool input_held(InputAction action)
 {
-    return (s_actions_now >> action) & 1u;
+    return !s_consumed && ((s_actions_now >> action) & 1u);
 }
 
 bool input_pressed(InputAction action)
 {
-    return ((s_actions_now & ~s_actions_prev) >> action) & 1u;
+    return !s_consumed && (((s_actions_now & ~s_actions_prev) >> action) & 1u);
 }
 
 f32 input_move_x(void)
 {
-    return s_move_x;
+    return s_consumed ? 0.0f : s_move_x;
 }
 f32 input_move_y(void)
 {
-    return s_move_y;
+    return s_consumed ? 0.0f : s_move_y;
 }
 f32 input_look_x(void)
 {
-    return s_look_x;
+    return s_consumed ? 0.0f : s_look_x;
 }
 f32 input_look_y(void)
 {
-    return s_look_y;
+    return s_consumed ? 0.0f : s_look_y;
 }
 
 bool input_attack(SwingEvent *out)
 {
+    if (s_consumed)
+        return false;
     if (s_attack_ready && out)
         *out = s_attack_event;
     return s_attack_ready;

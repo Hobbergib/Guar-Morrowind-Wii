@@ -234,7 +234,9 @@ Plug a USB keyboard into the back of the Wii and press **`** (the key left of 1)
 | `keyboard off` | Stop the keyboard driver until you restart (for tracking down problems) |
 | `clear` | Clear the output |
 
-Editing works like a normal text box: Left, Right, Home, and End move the cursor, and Backspace and Delete remove text. Held keys repeat (`get keyboard` shows the timing). Up and Down recall earlier commands; Page Up and Page Down scroll the output. Log messages show up in the console too.
+Editing works like a normal text box: Left, Right, Home, and End move the cursor, and Backspace and Delete remove text. Held keys repeat (`get keyboard` shows the timing). Up and Down recall earlier commands; Page Up and Page Down scroll the output. Log messages show up in the console too. A line can be up to 255 characters; it scrolls sideways.
+
+**Without a keyboard** (and in Dolphin on Linux or macOS, which don't pass keys to the game): open the main menu (Start or +) and pick **Console**. An on-screen keyboard opens under it. The D-pad or the Wii Remote's pointer moves between keys and **A** types one. **B** deletes, **1** and **2** (**L** and **R**, **ZL** and **ZR**) go through the commands typed before, and **Jump** (Y, C or X) runs the line, as the on-screen **Enter** does. **Start** or **+** closes it. The bottom row has whole words: `coc "`, `coe`, `tcl`, `pick`, `player->`, `set` and `to`. While it's open the game doesn't take the controller.
 
 ### Settings and logs
 

@@ -59,6 +59,13 @@ void input_override(f32 move_x, f32 move_y, f32 look_x, f32 look_y, u32 actions)
 bool input_held(InputAction action);
 bool input_pressed(InputAction action); /* went down this frame */
 
+/* What reads input from here to the end of the frame sees none: no
+ * actions, sticks and look at rest, no attack (the pointer stays, for
+ * drawing it). For what took this frame's input for itself (the console's
+ * on-screen keyboard). Presses next frame are worked out as usual, so a
+ * button held on through isn't pressed again. */
+void input_consume(void);
+
 /* Movement stick, -1..1, +y is forward. Uses the last-used device's stick. */
 f32 input_move_x(void);
 f32 input_move_y(void);

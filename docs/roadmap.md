@@ -266,9 +266,9 @@ The packaging details (PyInstaller or something else, code signing, whether the 
   - [x] MWScript lines compiled and run as OpenMW's console does them: instructions, `set ... to`, expressions printing their values, the selected object (`pick`) and its script's variables, errors as OpenMW prints them; COC, COE and ToggleCollision as MWScript.
   - [ ] The rest of OpenMW's console: its commands that need later systems (`tgm`, `additem`, stats), and OpenMW's console-only niceties (scrolling through the selected object's info).
 - [ ] **Console input on a Wii:**
-  - **USB keyboard:** libogc has a driver. Dolphin can emulate one, but only its Windows version reads the keys.
-  - **On-screen keyboard:** driven by the pointer or D-pad.
-  - **Command history and favorites:** common commands (`coc`, `tgm`, `tcl`, `player->additem`) can be picked without typing.
+  - [x] **USB keyboard:** libogc has a driver. Dolphin can emulate one, but only its Windows version reads the keys.
+  - [x] **On-screen keyboard:** driven by the pointer or D-pad, from the main menu's Console (`ui/consolepad.c`, `ui/padkeys.c`).
+  - [ ] **Command history and favorites:** common commands (`coc`, `tgm`, `tcl`, `player->additem`) can be picked without typing. So far: the history on 1 and 2 (L and R), and word keys for `coc "`, `coe`, `tcl`, `pick`, `player->`, `set` and `to`; `tgm` and `additem` come with their systems, and favorites of one's own aren't there yet.
 
 Doing the console early pays for itself. `coc` jumps to any cell, `tcl` toggles noclip, and `tgm` is god mode, which makes testing every later phase much faster.
 

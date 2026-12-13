@@ -2,9 +2,10 @@
  * menu.h - the game's menus: Start or + opens the main menu, as Esc does in
  * OpenMW, and the game waits while it's open.
  *
- * The main menu has OpenMW's Return, Options and Exit, plus Guar's other
- * pages (the model viewer, the input test page) until they have a better
- * home. Options is the settings menu (ui/optionsmenu.h).
+ * The main menu has OpenMW's Return, Options and Exit, plus the console
+ * for controllers (ui/consolepad.h) and Guar's other pages (the model
+ * viewer, the input test page) until they have a better home. Options is
+ * the settings menu (ui/optionsmenu.h).
  *
  * Every menu uses one focus model (ui/focus.h): the D-pad moves focus, the
  * Wii Remote's pointer focuses what it's over, A uses it, B goes back. A
@@ -23,8 +24,9 @@
 
 typedef enum MenuEvent {
     MENU_EVENT_NONE,
-    MENU_EVENT_PAGE, /* go to the page menu_update() names */
-    MENU_EVENT_EXIT, /* back to the Homebrew Channel */
+    MENU_EVENT_PAGE,    /* go to the page menu_update() names */
+    MENU_EVENT_EXIT,    /* back to the Homebrew Channel */
+    MENU_EVENT_CONSOLE, /* open the console with its on-screen keyboard */
 } MenuEvent;
 
 /* The pages besides the current one, by name ("Model viewer"), with their

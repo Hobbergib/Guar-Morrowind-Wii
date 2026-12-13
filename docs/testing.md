@@ -73,12 +73,13 @@ Most checking happens without the Wii: `make test` runs the PC tests, and `make 
 - `localscripts.txt`: scripts running by themselves: "main" and the start scripts, an object's script every frame (CellChanged, its distance to the player, its height), disabling an object by name, a global script started on an object, a disabled object's script still running, a failing script stopping for good, nothing running in a cell that isn't active, and an object's variables kept on coming back.
 - `gametime.txt`: game time running, and the calendar's globals set by the console taken as OpenMW takes them (an hour past 24, a day past the month's end, a month past 11).
 - `moves.txt`: moving, turning and scaling: an object's script moving itself (SetPos, Move along its own axes), turning (SetAngle, Rotate), scaling, going back (SetAtStart) and then to another cell (PositionCell), and console-run scripts moving and turning the player and sending them outside (Position) and into Step Room (PositionCell).
+- `consolepad.txt`: the console with a controller: opening it from the main menu, typing a line with the on-screen keyboard and running it, the history, deleting, the word keys, and the game not taking the controller meanwhile.
 - `console.txt`: the console's MWScript: `set ... to`, an expression's value, explicit references, errors as OpenMW's console prints them, a missing function, the picked object's functions and script variables, ToggleCollision, and COC and COE from a script.
 - `font.txt`: the game's font, from a made-up one Morrowind.ini names: its size and how wide some text is, as OpenMW measures it.
 
 Each script stands in for the controller: it runs console commands, waits for loads, turns, pushes the stick, presses buttons, and checks what happened ("standing", "in cell X", "facing a door to Y", "the feet are in this box"). The commands are listed in `include/scene/autotest.h`. The game prints "autotest: ok …" or "autotest: FAILED …" for each check, and `tools/autotest.py` reports which scripts passed.
 
-`make autotest-shots` runs the scripts in `tests/game/shots/` with Dolphin drawing the game (Vulkan, still with no window), and each `shot <label>` line in them saves a screenshot: they end up as PNGs in `build/autotest/shots/<script>/`, numbered and named after their labels. `tour.txt` walks through the made-up game's places; `font.txt` shows the game's font; `menu.txt` the menus; `buttons.txt` the hint bar's button icons for each controller; `message.txt` a long script message, wrapped.
+`make autotest-shots` runs the scripts in `tests/game/shots/` with Dolphin drawing the game (Vulkan, still with no window), and each `shot <label>` line in them saves a screenshot: they end up as PNGs in `build/autotest/shots/<script>/`, numbered and named after their labels. `tour.txt` walks through the made-up game's places; `font.txt` shows the game's font; `menu.txt` the menus; `buttons.txt` the hint bar's button icons for each controller; `message.txt` a long script message, wrapped; `consolepad.txt` the console's on-screen keyboard, with each controller's hints. Scripted pictures show the console when it's open (the console's own `shot` waits for it to close).
 
 It needs a Dolphin built for this (`dolphin-emu-nogui`, headless). Building one takes about 20 minutes:
 
@@ -145,7 +146,7 @@ A weak signal makes sending slow, not stuck at connecting. Until it works, `make
 
 ## Places to go
 
-Open the console (` on the USB keyboard) and type one of these. `coe x y` goes to an exterior cell (you land in its middle); `coc "name"` goes to an interior (part of the name works too, and `cells <text>` lists the interiors that match).
+Open the console (` on the USB keyboard, or **Console** in the main menu to type with the controller: see "Debug console" in [development.md](development.md)) and type one of these. `coe x y` goes to an exterior cell (you land in its middle); `coc "name"` goes to an interior (part of the name works too, and `cells <text>` lists the interiors that match).
 
 | Place | Command | Why it's on the list |
 |---|---|---|

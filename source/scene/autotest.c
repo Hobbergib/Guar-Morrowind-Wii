@@ -16,6 +16,7 @@
 #include "scene/autotest.h"
 #include "scene/cellview.h"
 #include "scene/player.h"
+#include "ui/consolepad.h"
 #include "ui/menu.h"
 #include "script/localscripts.h"
 #include "script/scriptnames.h"
@@ -235,6 +236,22 @@ static void expect(char *what)
                  : is_disabled ? "disabled"
                                : "enabled");
         result(found && is_disabled == want_disabled, text);
+    } else if (strcmp(what, "pad closed") == 0) {
+        snprintf(text, sizeof text, "the console's keyboard closed (\"%.80s\")",
+                 consolepad_focus_text());
+        result(!consolepad_is_open(), text);
+    } else if (strncmp(what, "pad ", 4) == 0) {
+        /* the on-screen keyboard's focused key, exactly */
+        char want[80];
+        snprintf(want, sizeof want, "Console keys: %s", what + 4);
+        const char *focus = consolepad_focus_text();
+        snprintf(text, sizeof text, "the console's keyboard at \"%.40s\" (\"%.60s\")", what + 4,
+                 focus);
+        result(strcmp(focus, want) == 0, text);
+    } else if (strncmp(what, "input ", 6) == 0) {
+        snprintf(text, sizeof text, "the console's line is \"%.60s\" (\"%.60s\")", what + 6,
+                 console_input());
+        result(strcmp(console_input(), what + 6) == 0, text);
     } else if (strcmp(what, "menu closed") == 0) {
         snprintf(text, sizeof text, "no menu open (\"%.100s\")", menu_focus_text());
         result(!menu_is_open(), text);
@@ -314,7 +331,7 @@ static bool run_line(char *line)
         expect(line + 7);
     } else if (strncmp(line, "shot ", 5) == 0) {
         log_info("autotest", "shot %s (line %d)", line + 5, s_line);
-        screenshot_request(line + 5);
+        screenshot_request_as_is(line + 5);
         s_wait_shot = true;
         s_wait = SHOT_FRAMES;
         return false;

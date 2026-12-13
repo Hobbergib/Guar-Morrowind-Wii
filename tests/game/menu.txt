@@ -81,11 +81,14 @@ press back
 wait 1
 expect menu closed
 
-log the other pages
+log the other pages, after the console (tests/game/consolepad.txt)
 press menu
 wait 1
 press down
 wait 1
+press down
+wait 1
+expect menu Main menu: Console
 press down
 wait 1
 expect menu Main menu: Model viewer
@@ -93,6 +96,8 @@ press activate
 wait 2
 expect menu closed
 press menu
+wait 1
+press down
 wait 1
 press down
 wait 1
