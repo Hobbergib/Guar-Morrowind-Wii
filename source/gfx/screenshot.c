@@ -26,6 +26,7 @@ static u8 *s_buffer;         /* the picture being written: header, pixels, label
 static volatile u32 s_bytes; /* in s_buffer; 0: free for the next picture */
 static char s_why_taken[128];
 static bool s_pending;
+static bool s_as_is; /* the console in it, if it's open */
 static char s_why[128];
 static int s_next = 1; /* the first loose file number to try */
 
@@ -37,6 +38,13 @@ void screenshot_request(const char *why)
 {
     snprintf(s_why, sizeof s_why, "%s", why ? why : "");
     s_pending = true;
+    s_as_is = false;
+}
+
+void screenshot_request_as_is(const char *why)
+{
+    screenshot_request(why);
+    s_as_is = true;
 }
 
 bool screenshot_busy(void)
@@ -202,7 +210,7 @@ static void put_u32(u8 *p, u32 v)
 
 void screenshot_frame_done(const void *xfb, u16 width, u16 height, bool widescreen)
 {
-    if (!s_pending || console_is_open() || s_bytes)
+    if (!s_pending || (console_is_open() && !s_as_is) || s_bytes)
         return; /* waits while the last picture is still being written */
     s_pending = false;
     if (s_writer == LWP_THREAD_NULL) {

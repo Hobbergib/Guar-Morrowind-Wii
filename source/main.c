@@ -65,6 +65,7 @@
 #include "script/scriptrun.h"
 #include "script/scriptstore.h"
 #include "ui/buttonicon.h"
+#include "ui/consolepad.h"
 #include "ui/menu.h"
 #include "world/worldsave.h"
 
@@ -422,6 +423,10 @@ int main(int argc, char **argv)
                 break;
             if (event == MENU_EVENT_PAGE)
                 page = (Page)to;
+            if (event == MENU_EVENT_CONSOLE)
+                consolepad_open();
+        } else if (consolepad_is_open()) {
+            consolepad_update(); /* takes the controller: the game goes on without it */
         } else if (input_pressed(ACTION_MENU) && !console_is_open()) {
             open_menu(page);
         }
@@ -486,8 +491,9 @@ int main(int argc, char **argv)
                 debugtext_draw(TEXT_X, top - 14.0f, 1, k_text_dim,
                                "Start or +: menu   Exit: HOME or Start+Z");
             menu_draw();
-            draw_pointer();
             consoleview_draw();
+            consolepad_draw();
+            draw_pointer();
             video_end_frame();
             continue;
         }
@@ -510,8 +516,9 @@ int main(int argc, char **argv)
                     input_held(ACTION_ACTIVATE) ? k_player_on : k_player);
 
         menu_draw();
-        draw_pointer();
         consoleview_draw();
+        consolepad_draw();
+        draw_pointer();
 
         video_end_frame();
     }

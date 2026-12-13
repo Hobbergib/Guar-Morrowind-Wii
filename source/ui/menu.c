@@ -15,11 +15,11 @@
 #define BUTTON_WIDTH       260.0f
 #define BUTTON_PAD         10.0f /* above and below a button's text */
 #define BUTTON_GAP         8.0f
-#define MAX_ITEMS          (3 + MENU_MAX_PAGES)
+#define MAX_ITEMS          (4 + MENU_MAX_PAGES)
 
 typedef enum Screen { SCREEN_CLOSED, SCREEN_MAIN, SCREEN_OPTIONS } Screen;
 
-typedef enum ItemKind { ITEM_RETURN, ITEM_OPTIONS, ITEM_PAGE, ITEM_EXIT } ItemKind;
+typedef enum ItemKind { ITEM_RETURN, ITEM_OPTIONS, ITEM_CONSOLE, ITEM_PAGE, ITEM_EXIT } ItemKind;
 
 typedef struct Item {
     ItemKind kind;
@@ -59,6 +59,7 @@ void menu_open(void)
     s_count = 0;
     s_items[s_count++] = (Item){ ITEM_RETURN, "Return", 0 };
     s_items[s_count++] = (Item){ ITEM_OPTIONS, "Options", 0 };
+    s_items[s_count++] = (Item){ ITEM_CONSOLE, "Console", 0 };
     for (int i = 0; i < s_pages; i++)
         s_items[s_count++] = (Item){ ITEM_PAGE, s_page_names[i], s_page_numbers[i] };
     s_items[s_count++] = (Item){ ITEM_EXIT, "Exit", 0 };
@@ -160,6 +161,7 @@ static MenuEvent update_main(int *page)
         optionsmenu_open();
         s_screen = SCREEN_OPTIONS;
         return MENU_EVENT_NONE;
+    case ITEM_CONSOLE: menu_close(); return MENU_EVENT_CONSOLE;
     case ITEM_PAGE:
         menu_close();
         *page = item->page;

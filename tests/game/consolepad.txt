@@ -1,0 +1,115 @@
+# The console with a controller (ui/consolepad.h): the main menu's Console,
+# the on-screen keyboard (the D-pad and A type, B deletes, Jump runs the
+# line, 1 and 2 go through the history), and the game not taking the
+# controller while it's open.
+
+run coc "Test Room"
+wait loaded
+log opened from the main menu
+press menu
+wait 1
+press down
+wait 1
+press down
+wait 1
+expect menu Main menu: Console
+press activate
+wait 1
+expect menu closed
+expect pad 1
+
+log the game doesn't walk while it's open
+stick 1 0 30
+expect near 0 0 0 3
+
+log 9+9, typed with the D-pad and A; Jump runs it
+press right
+wait 1
+press right
+wait 1
+press right
+wait 1
+press right
+wait 1
+press right
+wait 1
+press right
+wait 1
+press right
+wait 1
+press right
+wait 1
+expect pad 9
+press activate
+wait 1
+press down
+wait 1
+press down
+wait 1
+press down
+wait 1
+expect pad +
+press activate
+wait 1
+press up
+wait 1
+press up
+wait 1
+press up
+wait 1
+press activate
+wait 1
+expect input 9+9
+press jump
+wait 1
+expect console 18
+
+log the history, and B deletes
+press tabprev
+wait 1
+expect input 9+9
+press back
+wait 1
+press back
+wait 1
+expect input 9
+
+log up from the digits goes round to the words: tcl, then Enter
+press back
+wait 1
+press up
+wait 1
+expect pad to
+press left
+wait 1
+press left
+wait 1
+press left
+wait 1
+press left
+wait 1
+expect pad tcl
+press activate
+wait 1
+expect input tcl
+press right
+wait 1
+press right
+wait 1
+press right
+wait 1
+press right
+wait 1
+press right
+wait 1
+expect pad Enter
+press activate
+wait 1
+expect console Collision off: flying
+
+log Start or + closes it, and doesn't open the menu
+press menu
+wait 2
+expect pad closed
+expect menu closed
+exit

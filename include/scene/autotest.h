@@ -45,6 +45,9 @@
  *   expect gone <id>             no object with that ID in the active cells
  *   expect console <text>        one of the console's last 8 lines has text
  *   expect said <n> <text>       n of the console's kept lines have text
+ *   expect input <text>          the console's command line is text
+ *   expect pad <label>           the console's on-screen keyboard is on that key
+ *   expect pad closed            ...isn't open
  *   expect missing <function> <n>  a function Guar doesn't have stopped n
  *                                scripts
  *   shot <label>                 a screenshot (gfx/screenshot.h), labeled; waits

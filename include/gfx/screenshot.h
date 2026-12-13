@@ -34,6 +34,10 @@ void screenshot_shutdown(void);
  * why goes into the log beside its name (copied). */
 void screenshot_request(const char *why);
 
+/* The same at the end of the next frame, console and all (scripted runs'
+ * pictures: what's on screen). */
+void screenshot_request_as_is(const char *why);
+
 /* Whether a picture is asked for or still being written. */
 bool screenshot_busy(void);
 
