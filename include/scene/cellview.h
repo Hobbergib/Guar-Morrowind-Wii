@@ -71,12 +71,27 @@ void cellview_show_message(const char *text, float seconds);
  * is loading. At most max into out; returns how many. */
 struct CellSlot;
 bool cellview_in_world(void); /* a place is in, the player in it */
+bool cellview_in_interior(void);
 int cellview_active_cells(struct CellSlot **out, int max);
 /* Where the player stands (the feet, flying too), and how they're turned
  * as OpenMW keeps it: radians about x (positive looking down), y (0) and
  * z (the heading: 0 north, clockwise; -pi to pi). */
 void cellview_player_position(guVector *feet);
 void cellview_player_rotation(float rot[3]);
+/* A script moving the player (SetPos, Move): the feet go there at once,
+ * standing or falling from there; outside, somewhere not shown yet is a
+ * teleport. Turning them (SetAngle, Rotate): pitch in radians, positive
+ * looking up, and the heading. */
+void cellview_move_player(const guVector *feet);
+void cellview_turn_player(f32 pitch, f32 yaw);
+/* A script sending the player somewhere (Position, PositionCell), as a
+ * door does, done at the start of the next frame: into the interior named
+ * exactly so (any case), or outside (interior NULL) to the exterior the
+ * feet are in. False (nothing done) if that isn't in the pack. */
+bool cellview_teleport(const char *interior, const guVector *feet, f32 yaw);
+bool cellview_has_interior(const char *name);
+/* The land's height at x, y outside, where its cell is shown. */
+bool cellview_land_height(f32 x, f32 y, f32 *height);
 /* Whether the player changed cells since the scripts last ran (OpenMW's
  * CellChanged: another interior, an exterior, or the 3x3 moving); marked
  * unchanged once they have run. */

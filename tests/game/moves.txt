@@ -1,0 +1,48 @@
+# Moving, turning and scaling (tests/game/make_world.py's): test_mover's
+# script, a step a frame, and console-run scripts moving the player.
+
+run coc "Test Room"
+wait loaded
+wait 60
+log SetPos, SetAngle, SetScale and ModScale, seen at once by the script
+expect global TestMoverZ 500
+expect global TestMoverAngle 90 0.001
+expect global TestMoverScale 2.5
+log Move along its own axes: turned to 90 (east), its y is the world's x
+expect global TestMoverDX above 1
+expect global TestMoverDY 0 0.01
+log SetAtStart: where and as its cell placed it
+expect global TestMoverBackX -300 0.01
+expect global TestMoverBackZ 600 0.01
+expect global TestMoverBackAngle 0 0.001
+log Rotate, then PositionCell to another cell: gone from this one
+expect global TestMoverRotated above 1
+expect gone test_mover
+
+log the player: SetPos and SetAngle
+run script PlayerMove
+wait 2
+expect near 50 0 0 3
+expect global TestPlayerAngle 45 0.01
+
+log Position: outside, to the exterior there, facing 90
+run script PlayerPosition
+wait loaded
+expect cell Exterior -2, -9
+expect near -12288 -69632 0 3
+run script PlayerAngle
+wait 1
+expect global TestPlayerAngle 90 0.01
+
+log PositionCell: into Step Room
+run script PlayerPositionCell
+wait loaded
+expect cell Step Room
+expect near 0 0 0 3
+
+log back in Test Room, the mover is still gone
+run coc "Test Room"
+wait loaded
+wait 5
+expect gone test_mover
+exit

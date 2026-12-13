@@ -191,6 +191,13 @@ static void expect(char *what)
         }
         snprintf(text, sizeof text, "scripts stopped at %.60s: %u (%u)", name, want, have);
         result(have == want, text);
+    } else if (strncmp(what, "gone ", 5) == 0) {
+        /* not in the active cells (moved to another cell, deleted) */
+        ScriptTarget t;
+        bool found = localscripts_find(what + 5, &t);
+        snprintf(text, sizeof text, "%.60s gone from the active cells (%s)", what + 5,
+                 found ? "still here" : "gone");
+        result(!found, text);
     } else if (strncmp(what, "disabled ", 9) == 0 || strncmp(what, "enabled ", 8) == 0) {
         bool want_disabled = what[0] == 'd';
         const char *id = what + (want_disabled ? 9 : 8);

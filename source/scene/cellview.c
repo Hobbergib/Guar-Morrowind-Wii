@@ -681,6 +681,41 @@ void cellview_show_message(const char *text, float seconds)
     s_message_time = seconds;
 }
 
+/* Goes to dest (the feet) facing yaw, as OpenMW's teleports (doors,
+ * scripts): into the interior pack_name (label: its name), or outside
+ * (pack_name NULL: the exterior dest is in, which must exist). An
+ * exterior already shown is only walked into, as OpenMW's changePlayerCell. */
+static void go_to(const char *pack_name, const char *label, const guVector *dest, f32 yaw)
+{
+    if (!pack_name) {
+        int x = (int)floorf(dest->x / CELL_SIZE), y = (int)floorf(dest->y / CELL_SIZE);
+        CellSlot *there = s_mode == MODE_EXTERIOR ? cellslots_find_exterior(x, y) : NULL;
+        if (there && there->state == SLOT_SHOWN && !s_place_camera) {
+            s_yaw = yaw;
+            eye_over(dest);
+            s_last_eye = s_eye; /* a jump, not a speed to load ahead for */
+            place_player(true);
+            return;
+        }
+        go_exterior(x, y);
+        s_yaw = yaw;
+        eye_over(dest);
+        s_last_eye = s_eye;
+    } else if (s_mode == MODE_INTERIOR && strcmp(pack_name, s_interior) == 0 && shown_interior()) {
+        /* Within the same cell: only moved. */
+        s_yaw = yaw;
+        s_pitch = 0.0f;
+        eye_over(dest);
+        place_player(true);
+        return;
+    } else {
+        go_interior(pack_name, label);
+    }
+    s_have_dest = true;
+    s_dest = *dest;
+    s_dest_yaw = yaw;
+}
+
 /* Goes through a door, as OpenMW's ActionTeleport: to its destination
  * cell, standing where it says, facing its way. */
 static void use_door(const Cell *c, const GclDoor *door)
@@ -704,10 +739,7 @@ static void use_door(const Cell *c, const GclDoor *door)
             log_warn("door", "exterior %d, %d has no land or objects in the pack", x, y);
             return;
         }
-        go_exterior(x, y);
-        s_yaw = yaw;
-        eye_over(&dest);
-        s_last_eye = s_eye;
+        go_to(NULL, NULL, &dest, yaw);
     } else {
         char pack_name[256], found[128];
         /* The exact name only: the nearest match could be another place. */
@@ -716,19 +748,86 @@ static void use_door(const Cell *c, const GclDoor *door)
             log_warn("door", "%s isn't in pack/cells.txt", interior);
             return;
         }
-        if (s_mode == MODE_INTERIOR && strcmp(pack_name, s_interior) == 0 && shown_interior()) {
-            /* Within the same cell: only moved. */
-            s_yaw = yaw;
-            s_pitch = 0.0f;
-            eye_over(&dest);
-            place_player(true);
+        go_to(pack_name, found, &dest, yaw);
+    }
+}
+
+/* A script's teleport, done once the frame's scripts have run (going
+ * elsewhere unloads the cells they run in). */
+static struct {
+    bool pending;
+    bool interior;
+    char pack_name[256], label[128];
+    guVector feet;
+    f32 yaw;
+} s_teleport;
+
+bool cellview_has_interior(const char *name)
+{
+    char pack_name[256], label[128];
+    return find_interior(name, true, pack_name, sizeof pack_name, label, sizeof label);
+}
+
+bool cellview_teleport(const char *interior, const guVector *feet, f32 yaw)
+{
+    s_teleport.interior = interior != NULL;
+    if (interior &&
+        !find_interior(interior, true, s_teleport.pack_name, sizeof s_teleport.pack_name,
+                       s_teleport.label, sizeof s_teleport.label))
+        return false;
+    if (!interior &&
+        !exterior_exists((int)floorf(feet->x / CELL_SIZE), (int)floorf(feet->y / CELL_SIZE))) {
+        log_warn("cell", "a script sent the player to %.0f %.0f: no exterior there in the pack",
+                 feet->x, feet->y);
+        return false;
+    }
+    s_teleport.feet = *feet;
+    s_teleport.yaw = yaw;
+    s_teleport.pending = true;
+    return true;
+}
+
+static void teleport_now(void)
+{
+    if (!s_teleport.pending)
+        return;
+    s_teleport.pending = false;
+    log_info("cell", "a script moves the player to %s, at %.0f %.0f %.0f",
+             s_teleport.interior ? s_teleport.label : "outside", s_teleport.feet.x,
+             s_teleport.feet.y, s_teleport.feet.z);
+    go_to(s_teleport.interior ? s_teleport.pack_name : NULL, s_teleport.label, &s_teleport.feet,
+          s_teleport.yaw);
+}
+
+void cellview_move_player(const guVector *feet)
+{
+    if (s_mode == MODE_EXTERIOR) {
+        CellSlot *there = cellslots_find_exterior((int)floorf(feet->x / CELL_SIZE),
+                                                  (int)floorf(feet->y / CELL_SIZE));
+        if (!there || there->state != SLOT_SHOWN) {
+            /* Nothing to stand on there yet: as a teleport, waiting for it */
+            cellview_teleport(NULL, feet, s_yaw);
             return;
         }
-        go_interior(pack_name, found);
     }
-    s_have_dest = true;
-    s_dest = dest;
-    s_dest_yaw = yaw;
+    eye_over(feet);
+    if (s_walking)
+        player_place(feet, false);
+}
+
+bool cellview_land_height(f32 x, f32 y, f32 *height)
+{
+    CellSlot *s = cellslots_find_exterior((int)floorf(x / CELL_SIZE), (int)floorf(y / CELL_SIZE));
+    return s && s->state == SLOT_SHOWN && s->terrain_ok &&
+           terrain_height(&s->terrain, x, y, height);
+}
+
+void cellview_turn_player(f32 pitch, f32 yaw)
+{
+    s_pitch = fmaxf(-MAX_PITCH, fminf(pitch, MAX_PITCH));
+    s_yaw = yaw;
+    guVector feet = feet_under_eye();
+    eye_over(&feet); /* the eye turns about the neck */
 }
 
 /* What the view faces, for the prompt; A uses a door. */
@@ -871,6 +970,7 @@ static void track_velocity(f32 dt)
 
 void cellview_update(void)
 {
+    teleport_now();
     track_velocity(video_elapsed_seconds());
     cellslots_update();
     for (int i = 0; i < cellslots_count(); i++) {
@@ -1098,6 +1198,11 @@ void cellview_set_view(f32 yaw, f32 pitch)
 bool cellview_in_world(void)
 {
     return s_mode != MODE_NONE && !s_place_camera;
+}
+
+bool cellview_in_interior(void)
+{
+    return s_mode == MODE_INTERIOR;
 }
 
 int cellview_active_cells(CellSlot **out, int max)

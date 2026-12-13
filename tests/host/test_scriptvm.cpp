@@ -66,6 +66,28 @@ static_assert(OP_GET_STARTING_POS_EXPLICIT == Compiler::Transformation::opcodeGe
 static_assert(OP_GET_STARTING_ANGLE == Compiler::Transformation::opcodeGetStartingAngle);
 static_assert(
     OP_GET_STARTING_ANGLE_EXPLICIT == Compiler::Transformation::opcodeGetStartingAngleExplicit);
+static_assert(OP_SET_SCALE == Compiler::Transformation::opcodeSetScale);
+static_assert(OP_SET_SCALE_EXPLICIT == Compiler::Transformation::opcodeSetScaleExplicit);
+static_assert(OP_SET_ANGLE == Compiler::Transformation::opcodeSetAngle);
+static_assert(OP_SET_ANGLE_EXPLICIT == Compiler::Transformation::opcodeSetAngleExplicit);
+static_assert(OP_GET_SCALE == Compiler::Transformation::opcodeGetScale);
+static_assert(OP_GET_SCALE_EXPLICIT == Compiler::Transformation::opcodeGetScaleExplicit);
+static_assert(OP_SET_POS == Compiler::Transformation::opcodeSetPos);
+static_assert(OP_SET_POS_EXPLICIT == Compiler::Transformation::opcodeSetPosExplicit);
+static_assert(OP_POSITION == Compiler::Transformation::opcodePosition);
+static_assert(OP_POSITION_EXPLICIT == Compiler::Transformation::opcodePositionExplicit);
+static_assert(OP_POSITION_CELL == Compiler::Transformation::opcodePositionCell);
+static_assert(OP_POSITION_CELL_EXPLICIT == Compiler::Transformation::opcodePositionCellExplicit);
+static_assert(OP_MOD_SCALE == Compiler::Transformation::opcodeModScale);
+static_assert(OP_MOD_SCALE_EXPLICIT == Compiler::Transformation::opcodeModScaleExplicit);
+static_assert(OP_ROTATE == Compiler::Transformation::opcodeRotate);
+static_assert(OP_ROTATE_EXPLICIT == Compiler::Transformation::opcodeRotateExplicit);
+static_assert(OP_SET_AT_START == Compiler::Transformation::opcodeSetAtStart);
+static_assert(OP_SET_AT_START_EXPLICIT == Compiler::Transformation::opcodeSetAtStartExplicit);
+static_assert(OP_MOVE == Compiler::Transformation::opcodeMove);
+static_assert(OP_MOVE_EXPLICIT == Compiler::Transformation::opcodeMoveExplicit);
+static_assert(OP_MOVE_WORLD == Compiler::Transformation::opcodeMoveWorld);
+static_assert(OP_MOVE_WORLD_EXPLICIT == Compiler::Transformation::opcodeMoveWorldExplicit);
 static_assert(OP_GET_DISTANCE == Compiler::Transformation::opcodeGetDistance);
 static_assert(OP_GET_DISTANCE_EXPLICIT == Compiler::Transformation::opcodeGetDistanceExplicit);
 

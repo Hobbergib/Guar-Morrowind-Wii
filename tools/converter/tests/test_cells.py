@@ -396,7 +396,7 @@ class PackCellsTest(unittest.TestCase):
 
     def test_interior(self):
         gcl = cells.read_gcl(self.reader.read("cells/int/seyda neen, shop.gcl"))
-        self.assertEqual(gcl["version"], 4)
+        self.assertEqual(gcl["version"], 5)
         self.assertEqual(
             gcl["flags"],
             cells.GCL_FLAG_INTERIOR | cells.GCL_FLAG_HAS_ENTRANCE | cells.GCL_FLAG_HAS_LIGHTING,
@@ -441,6 +441,8 @@ class PackCellsTest(unittest.TestCase):
             ],
         )
         self.assertEqual(gcl["scripted"][2]["flags"], cells.REF_ID_ACTOR)
+        # each one's XSCL, for GetScale
+        self.assertEqual([x["scale"] for x in gcl["scripted"]], [2.0, 1.0, 1.0])
         # A cell with nothing to draw but a scripted object is written.
         guard = cells.read_gcl(self.reader.read("cells/ext/6,6.gcl"))
         self.assertEqual(guard["refs"], [])

@@ -126,7 +126,7 @@ Written by `guarconv pack build` (`tools/converter/cells.py`); read by `scene/ce
 | Offset | Size | Field |
 |---|---|---|
 | 0 | 4 | Magic `GCEL` |
-| 4 | 2 | Version: 4 (3 had no scripted objects or names, 2 no identities, 1 no lights; the engine needs a rebuilt pack) |
+| 4 | 2 | Version: 5 (4 had no scales for scripted objects, 3 no scripted objects or names, 2 no identities, 1 no lights; the engine needs a rebuilt pack) |
 | 6 | 2 | Flags: 1 interior, 2 the start is where OpenMW puts the player in an interior (World::findInteriorPosition: a door's destination, or the first static), 4 has its own lighting, 8 an exterior in a snowy region (its region's weather has snow or blizzards: Solstheim's), where the engine sees less far |
 | 8 | 4 | Number of models |
 | 12 | 4 | Number of placed objects |
@@ -204,7 +204,7 @@ The placed doors: those that lead somewhere (teleport doors, with `DODT`) and th
 
 ### Scripted objects
 
-The objects whose records have a script (`SCRI`): their local scripts, which run every frame while the cell is active (`script/localscripts.c`). A u32 count and a reserved u32, then 44 bytes for each, then their strings (NUL-terminated, Windows-1252, each written once). Drawn or not (NPCs and creatures aren't drawn yet; deleted references are left out), in the order OpenMW runs them (`LocalScripts::addCell`, `CellStore`'s types): activators, potions, apparatus, armor, books, clothing, containers, creatures, doors, ingredients, lights, lockpicks, misc items, NPCs, probes, repair items, weapons; within a type, as the cell lists them.
+The objects whose records have a script (`SCRI`): their local scripts, which run every frame while the cell is active (`script/localscripts.c`). A u32 count and a reserved u32, then 48 bytes for each, then their strings (NUL-terminated, Windows-1252, each written once). Drawn or not (NPCs and creatures aren't drawn yet; deleted references are left out), in the order OpenMW runs them (`LocalScripts::addCell`, `CellStore`'s types): activators, potions, apparatus, armor, books, clothing, containers, creatures, doors, ingredients, lights, lockpicks, misc items, NPCs, probes, repair items, weapons; within a type, as the cell lists them.
 
 | Offset | Size | Field |
 |---|---|---|
@@ -214,8 +214,9 @@ The objects whose records have a script (`SCRI`): their local scripts, which run
 | 8 | 4 | Its index in the placed objects, or `0xFFFFFFFF` if it isn't drawn |
 | 12 | 12 | Where it's placed (f32, `DATA`) |
 | 24 | 12 | Its rotation (f32, `DATA`) |
-| 36 | 4 | Offset of its object's ID, as the game spells it |
-| 40 | 4 | Offset of its script's ID |
+| 36 | 4 | Its scale (f32, `XSCL`; 1 without one) |
+| 40 | 4 | Offset of its object's ID, as the game spells it |
+| 44 | 4 | Offset of its script's ID |
 
 ### Names (8 bytes each)
 
@@ -358,7 +359,7 @@ The converter writes `<name>.tmp` and renames it only when the pack is complete,
 
 ## `.gws`: world state
 
-Written and read by `world/worldstate.c` (`worldstate_write`, `worldstate_read`); for now only by the debug `ws save` and `ws load`, as `saves/world.gws` on the data drive. Saved games will carry it (Phase 10), with the load order's file names, so the file numbers can be matched up when the load order changes. Big-endian. Header (12 bytes): magic `GWST`, version u16 (1), reserved u16, number of objects u32. Then 48 bytes per changed object: its number u32 and file u16 (as in a cell's identities), flags u16 (1 disabled, 2 deleted, 4 moved), then where a moved object is: position (3 f32), rotation in radians as a reference's `DATA` has it (3 f32), scale f32, and 12 reserved bytes.
+Written and read by `world/worldstate.c` (`worldstate_write`, `worldstate_read`); for now only by the debug `ws save` and `ws load`, as `saves/world.gws` on the data drive. Saved games will carry it (Phase 10), with the load order's file names, so the file numbers can be matched up when the load order changes. Big-endian. Header (12 bytes): magic `GWST`, version u16 (1), reserved u16, number of objects u32. Then 48 bytes per changed object: its number u32 and file u16 (as in a cell's identities), flags u16 (1 disabled, 2 deleted, 4 moved, 8 moved to another cell by a script, so gone from its own; 16 turned by a script, which OpenMW draws in its inverse order: about -X, then -Y, then -Z), then where a moved object is: position (3 f32), rotation in radians as a reference's `DATA` has it (3 f32), scale f32, and 12 reserved bytes.
 
 ## `.gsh`: screenshot
 

@@ -41,7 +41,10 @@ placed, and the first time
 disables test_target (a static, high up to the north-east) and starts HelperScript on
 itself, which counts five runs, disables the box and stops. test_bad's
 BadScript counts once and stops for good at Random -1, and test_missing's
-MissingScript at GetHealth, which Guar doesn't have yet.
+MissingScript at GetHealth, which Guar doesn't have yet. test_mover's
+MoverScript moves (SetPos, Move), turns (SetAngle, Rotate) and scales
+itself, goes back (SetAtStart) and then to Step Room (PositionCell); the
+Player* scripts move the player (tests/game/moves.txt).
 
 The game's font is Fonts/test_font.fnt and .tex, named by a Morrowind.ini
 beside Data Files: debugfont.c's 8 x 8 glyphs at twice the size, each cut
@@ -327,6 +330,69 @@ set TestMissing to 100
 End
 """
 
+# Moves, turns and scales itself a step at a time, then goes to Step Room.
+MOVER_SCRIPT = """Begin MoverScript
+short step
+float x0
+float y0
+if ( step == 0 )
+    set x0 to GetPos x
+    set y0 to GetPos y
+    SetPos z 500
+    set TestMoverZ to GetPos z
+    SetAngle z 90
+    set TestMoverAngle to GetAngle z
+    SetScale 2
+    ModScale 0.5
+    set TestMoverScale to GetScale
+    set step to 1
+elseif ( step < 20 )
+    Move y 60
+    set step to step + 1
+elseif ( step == 20 )
+    set TestMoverDX to GetPos x
+    set TestMoverDX to TestMoverDX - x0
+    set TestMoverDY to GetPos y
+    set TestMoverDY to TestMoverDY - y0
+    SetAtStart
+    set TestMoverBackX to GetPos x
+    set TestMoverBackZ to GetPos z
+    set TestMoverBackAngle to GetAngle z
+    set step to 21
+elseif ( step < 40 )
+    Rotate z 90
+    set step to step + 1
+elseif ( step == 40 )
+    set TestMoverRotated to GetAngle z
+    set step to 41
+    PositionCell 0 0 0 0 "Step Room"
+endif
+End
+"""
+
+# Run from the console (tests/game/moves.txt): moving the player.
+PLAYER_MOVE = """Begin PlayerMove
+player->SetPos x 50
+player->SetAngle z 45
+set TestPlayerAngle to player->GetAngle z
+End
+"""
+
+PLAYER_POSITION = """Begin PlayerPosition
+player->Position -12288 -69632 0 90
+End
+"""
+
+PLAYER_ANGLE = """Begin PlayerAngle
+set TestPlayerAngle to player->GetAngle z
+End
+"""
+
+PLAYER_POSITION_CELL = """Begin PlayerPositionCell
+player->PositionCell 0 0 0 180 "Step Room"
+End
+"""
+
 BAD_SCRIPT = """Begin BadScript
 float roll
 set TestBad to TestBad + 1
@@ -428,6 +494,15 @@ def main(out: Path) -> None:
                 ("TestTargetStartX", "f"),
                 ("TestTargetAngle", "f"),
                 ("TestPlayerAngle", "f"),
+                ("TestMoverZ", "f"),
+                ("TestMoverAngle", "f"),
+                ("TestMoverScale", "f"),
+                ("TestMoverDX", "f"),
+                ("TestMoverDY", "f"),
+                ("TestMoverBackX", "f"),
+                ("TestMoverBackZ", "f"),
+                ("TestMoverBackAngle", "f"),
+                ("TestMoverRotated", "f"),
             )
         ],
         # The calendar, as Morrowind.esm starts it: 9 in the morning,
@@ -445,6 +520,17 @@ def main(out: Path) -> None:
         script("HelperScript", HELPER_SCRIPT),
         script("BadScript", BAD_SCRIPT),
         script("MissingScript", MISSING_SCRIPT),
+        script("MoverScript", MOVER_SCRIPT),
+        script("PlayerMove", PLAYER_MOVE),
+        script("PlayerPosition", PLAYER_POSITION),
+        script("PlayerAngle", PLAYER_ANGLE),
+        script("PlayerPositionCell", PLAYER_POSITION_CELL),
+        named(
+            "ACTI",
+            "test_mover",
+            sub("MODL", zstring("t\\door.nif")),
+            sub("SCRI", zstring("MoverScript")),
+        ),
         named("SSCR", "FrameCounter", sub("DATA", zstring("1"))),
         named("SSCR", "NoTarget", sub("DATA", zstring("2"))),
         named(
@@ -502,6 +588,7 @@ def main(out: Path) -> None:
             placed(108, "test_target", (300.0, 300.0, 800.0), rot=(0.0, 0.0, 0.25)),
             placed(109, "test_bad", (-300.0, 300.0, 600.0)),
             placed(110, "test_missing", (300.0, -300.0, 600.0)),
+            placed(111, "test_mover", (-300.0, -300.0, 600.0)),
         ),
         named("STAT", "basement", sub("MODL", zstring("t\\floor.nif"))),
         *[
