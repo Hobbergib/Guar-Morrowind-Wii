@@ -204,6 +204,44 @@ class CompileTest(unittest.TestCase):
         self.assertEqual(names, b"x\0f\0")
         self.assertEqual(scripts.pack_name("MainScript"), "scripts/mainscript.gsc")
 
+    def test_functions(self):
+        table = scripts.functions(scripts.find_scriptc())
+        by_name = {(f.name, f.kind): f for f in table}
+        journal = by_name[("getjournalindex", "function")]
+        self.assertEqual((journal.segment, journal.opcode, journal.explicit), (5, 0x2000135, None))
+        enable = by_name[("enable", "instruction")]
+        self.assertEqual((enable.opcode, enable.explicit), (0x2000317, 0x200031A))
+        text = scripts.functions_list(table).decode()
+        self.assertIn("5\t0x2000317\tenable\n", text)
+        self.assertIn("5\t0x200031a\tenable\n", text)  # the explicit one too
+        keys = [
+            (int(seg), int(op, 16)) for seg, op, _ in (n.split("\t") for n in text.splitlines())
+        ]
+        self.assertEqual(keys, sorted(keys))  # by opcode, for the Wii's binary search
+        # Guar's: those in include/script/opcodes.h
+        have = scripts.guar_functions(table)
+        self.assertIn("enable", have)
+        self.assertIn("getdistance", have)
+        self.assertNotIn("getdisposition", have)
+        with tempfile.TemporaryDirectory() as tmp:
+            header = Path(tmp) / "opcodes.h"
+            header.write_text("#define OP_X 0x200031a /* EnableExplicit */\n")
+            self.assertEqual(scripts.guar_functions(table, header), {"enable"})
+            self.assertIsNone(scripts.guar_functions(table, Path(tmp) / "none.h"))
+
+    def test_coverage(self):
+        compiled = {}
+        with tempfile.TemporaryDirectory() as tmp:
+            scripts.compile_all(make_world(Path(tmp)), scripts.find_scriptc(), None, compiled)
+        table = scripts.functions(scripts.find_scriptc())
+        usage = scripts.function_usage(compiled, table)
+        self.assertEqual(usage, {"getdisposition": {"MainScript"}})  # "My NPC"->GetDisposition
+        c = scripts.coverage(compiled, table, {"enable"})
+        self.assertEqual(c["missing"], [("getdisposition", 1)])
+        self.assertEqual((c["used"], c["have"], c["scripts"], c["complete"]), (1, 0, 3, 2))
+        c = scripts.coverage(compiled, table, {"getdisposition"})
+        self.assertEqual((c["missing"], c["complete"]), ([], 3))
+
     def test_only_named(self):
         with tempfile.TemporaryDirectory() as tmp:
             results, _ = scripts.compile_all(

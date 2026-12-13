@@ -312,7 +312,12 @@ static void op_get_distance_explicit(ScriptRuntime *rt, uint32_t arg)
     get_distance(rt, explicit_ref, false);
 }
 
-static void get_pos(ScriptRuntime *rt, GetRef get)
+/* What GetPos, GetAngle, GetStartingPos and GetStartingAngle read. */
+typedef enum Axes { AXES_POS, AXES_ANGLE, AXES_START_POS, AXES_START_ANGLE } Axes;
+
+/* OpenMW's: the axis is the string's first letter, x, y or z (anything
+ * else gives 0); angles in degrees. */
+static void get_axis(ScriptRuntime *rt, GetRef get, Axes axes)
 {
     ScriptTarget t;
     if (!get(rt, &t, true))
@@ -320,26 +325,63 @@ static void get_pos(ScriptRuntime *rt, GetRef get)
     const char *axis = pop_string(rt);
     if (rt->failed)
         return;
-    float value = 0.0f;
-    if (axis[0] == 'x')
-        value = t.pos[0];
-    else if (axis[0] == 'y')
-        value = t.pos[1];
-    else if (axis[0] == 'z')
-        value = t.pos[2];
+    const float *v = axes == AXES_POS         ? t.pos
+                     : axes == AXES_ANGLE     ? t.rot
+                     : axes == AXES_START_POS ? t.start_pos
+                                              : t.start_rot;
+    int i = axis[0] == 'x' ? 0 : axis[0] == 'y' ? 1 : axis[0] == 'z' ? 2 : -1;
+    float value = i < 0 ? 0.0f : v[i];
+    if (i >= 0 && (axes == AXES_ANGLE || axes == AXES_START_ANGLE))
+        value = (float)(value * (180.0 / M_PI)); /* osg::RadiansToDegrees */
     scriptvm_push_float(rt, value);
 }
 
 static void op_get_pos(ScriptRuntime *rt, uint32_t arg)
 {
     (void)arg;
-    get_pos(rt, implicit_ref);
+    get_axis(rt, implicit_ref, AXES_POS);
 }
 
 static void op_get_pos_explicit(ScriptRuntime *rt, uint32_t arg)
 {
     (void)arg;
-    get_pos(rt, explicit_ref);
+    get_axis(rt, explicit_ref, AXES_POS);
+}
+
+static void op_get_angle(ScriptRuntime *rt, uint32_t arg)
+{
+    (void)arg;
+    get_axis(rt, implicit_ref, AXES_ANGLE);
+}
+
+static void op_get_angle_explicit(ScriptRuntime *rt, uint32_t arg)
+{
+    (void)arg;
+    get_axis(rt, explicit_ref, AXES_ANGLE);
+}
+
+static void op_get_starting_pos(ScriptRuntime *rt, uint32_t arg)
+{
+    (void)arg;
+    get_axis(rt, implicit_ref, AXES_START_POS);
+}
+
+static void op_get_starting_pos_explicit(ScriptRuntime *rt, uint32_t arg)
+{
+    (void)arg;
+    get_axis(rt, explicit_ref, AXES_START_POS);
+}
+
+static void op_get_starting_angle(ScriptRuntime *rt, uint32_t arg)
+{
+    (void)arg;
+    get_axis(rt, implicit_ref, AXES_START_ANGLE);
+}
+
+static void op_get_starting_angle_explicit(ScriptRuntime *rt, uint32_t arg)
+{
+    (void)arg;
+    get_axis(rt, explicit_ref, AXES_START_ANGLE);
 }
 
 void scriptops_init(void)
@@ -367,6 +409,12 @@ void scriptops_init(void)
         { OP_GET_DISABLED_EXPLICIT, op_get_disabled_explicit },
         { OP_GET_POS, op_get_pos },
         { OP_GET_POS_EXPLICIT, op_get_pos_explicit },
+        { OP_GET_ANGLE, op_get_angle },
+        { OP_GET_ANGLE_EXPLICIT, op_get_angle_explicit },
+        { OP_GET_STARTING_POS, op_get_starting_pos },
+        { OP_GET_STARTING_POS_EXPLICIT, op_get_starting_pos_explicit },
+        { OP_GET_STARTING_ANGLE, op_get_starting_angle },
+        { OP_GET_STARTING_ANGLE_EXPLICIT, op_get_starting_angle_explicit },
         { OP_GET_DISTANCE, op_get_distance },
         { OP_GET_DISTANCE_EXPLICIT, op_get_distance_explicit },
     };

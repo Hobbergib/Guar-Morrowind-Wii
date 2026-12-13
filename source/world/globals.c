@@ -8,6 +8,7 @@
 #include "core/gamedata.h"
 #include "core/log.h"
 #include "script/scriptvm.h"
+#include "world/gametime.h"
 #include "world/globals.h"
 
 #define GLOBALS_NAME "pack/globals.txt"
@@ -25,6 +26,14 @@ typedef struct Global {
 static Global s_globals[GLOBALS_MAX]; /* sorted by hash */
 static int s_count;
 static char *s_text; /* the file, its names cut out in place */
+
+/* The calendar (world/gametime.h), when the game has its six globals. */
+enum { T_HOUR, T_DAYS_PASSED, T_DAY, T_MONTH, T_YEAR, T_SCALE, T_COUNT };
+static const char *const k_time_names[T_COUNT] = { "GameHour", "DaysPassed", "Day",
+                                                   "Month",    "Year",       "TimeScale" };
+static Global *s_time_globals[T_COUNT];
+static bool s_time_ready;
+static GameTime s_time;
 
 static uint32_t hash_name(const char *name)
 {
@@ -76,16 +85,90 @@ static void cmd_global(int argc, char **argv)
         console_printf("no global %s", argv[1]);
         return;
     }
-    if (argc >= 3) {
+    if (argc >= 3) { /* as a script setting it (the calendar takes it too) */
         if (g->type == 'f')
-            g->value.f = strtof(argv[2], NULL);
+            globals_set_float(g->name, strtof(argv[2], NULL));
         else
-            g->value.i = (int32_t)strtol(argv[2], NULL, 10);
+            globals_set_int(g->name, (int)strtol(argv[2], NULL, 10));
     }
     if (g->type == 'f')
         console_printf("%s (float) = %g", g->name, (double)g->value.f);
     else
         console_printf("%s (%s) = %d", g->name, g->type == 's' ? "short" : "long", (int)g->value.i);
+}
+
+static int as_int(const Global *g)
+{
+    return g->type == 'f' ? scriptvm_float_to_int(g->value.f) : g->value.i;
+}
+
+static float as_float(const Global *g)
+{
+    return g->type == 'f' ? g->value.f : (float)g->value.i;
+}
+
+/* DateTimeManager::setup: a new game's calendar, from the globals. */
+static void time_setup(void)
+{
+    for (int i = 0; i < T_COUNT; i++) {
+        s_time_globals[i] = find(k_time_names[i]);
+        if (!s_time_globals[i]) {
+            log_info("globals", "no %s global: game time doesn't run", k_time_names[i]);
+            return;
+        }
+    }
+    s_time = (GameTime){ as_float(s_time_globals[T_HOUR]), as_int(s_time_globals[T_DAYS_PASSED]),
+                         as_int(s_time_globals[T_DAY]),    as_int(s_time_globals[T_MONTH]),
+                         as_int(s_time_globals[T_YEAR]),   as_float(s_time_globals[T_SCALE]) };
+    s_time_ready = true;
+    log_info("globals", "game time: %.2f h, day %d of month %d, %d (time scale %.0f)",
+             (double)s_time.hour, s_time.day, s_time.month, s_time.year, (double)s_time.scale);
+}
+
+/* DateTimeManager::updateGlobalFloat and updateGlobalInt: a script (or
+ * the console) set one of the calendar's globals. */
+static void time_set(const Global *g, double value, int as_integer)
+{
+    if (!s_time_ready)
+        return;
+    if (g == s_time_globals[T_HOUR])
+        gametime_set_hour(&s_time, value);
+    else if (g == s_time_globals[T_DAY])
+        gametime_set_day(&s_time, as_integer);
+    else if (g == s_time_globals[T_MONTH])
+        gametime_set_month(&s_time, as_integer);
+    else if (g == s_time_globals[T_YEAR])
+        s_time.year = as_integer;
+    else if (g == s_time_globals[T_SCALE])
+        s_time.scale = (float)value;
+    else if (g == s_time_globals[T_DAYS_PASSED])
+        s_time.days_passed = as_integer;
+}
+
+static void store(Global *g, float f, int i)
+{
+    if (g->type == 'f')
+        g->value.f = f;
+    else
+        g->value.i = i;
+}
+
+void globals_advance_time(float seconds)
+{
+    if (!s_time_ready)
+        return;
+    /* World::advanceTime: the calendar's globals written as it is now */
+    gametime_advance(&s_time, gametime_hours(&s_time, seconds));
+    store(s_time_globals[T_HOUR], s_time.hour, scriptvm_float_to_int(s_time.hour));
+    store(s_time_globals[T_DAYS_PASSED], (float)s_time.days_passed, s_time.days_passed);
+    store(s_time_globals[T_DAY], (float)s_time.day, s_time.day);
+    store(s_time_globals[T_MONTH], (float)s_time.month, s_time.month);
+    store(s_time_globals[T_YEAR], (float)s_time.year, s_time.year);
+}
+
+const GameTime *globals_time(void)
+{
+    return s_time_ready ? &s_time : NULL;
 }
 
 void globals_init(void)
@@ -122,6 +205,7 @@ void globals_init(void)
     if (skipped)
         log_warn("globals", "%d more left out: the table holds %d (GLOBALS_MAX)", skipped,
                  GLOBALS_MAX);
+    time_setup();
 }
 
 int globals_count(void)
@@ -161,6 +245,7 @@ void globals_set_int(const char *name, int value)
     Global *g = find(name);
     if (!g)
         return;
+    time_set(g, (float)value, value);
     if (g->type == 'f')
         g->value.f = (float)value;
     else
@@ -172,6 +257,7 @@ void globals_set_float(const char *name, float value)
     Global *g = find(name);
     if (!g)
         return;
+    time_set(g, value, scriptvm_float_to_int(value));
     if (g->type == 'f')
         g->value.f = value;
     else

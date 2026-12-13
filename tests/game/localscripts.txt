@@ -18,6 +18,11 @@ expect global TestBoxRuns above 20
 expect global TestCellChanged 1
 expect global TestDistance 400 2
 expect global TestBoxZ 400
+log turns, in degrees, and where an object was placed
+expect global TestBoxAngle 28.6479 0.001
+expect global TestPlayerAngle 0 0.001
+expect global TestTargetAngle 14.3239 0.01
+expect global TestTargetStartX 300 0.01
 
 log explicit references, and a global script started on the box
 expect global TestTargetDisabled 1
@@ -33,6 +38,9 @@ expect global TestBoxRuns above 2
 
 log a script that fails stops for good
 expect global TestBad 1
+log one that calls a function Guar doesn't have yet stops there, named
+expect global TestMissing 1
+expect missing gethealth 1
 
 log outside, the box's script doesn't run
 run coe -2 -9
@@ -50,6 +58,8 @@ expect global TestHelper 5
 expect global TestBoxRuns above 5
 expect disabled test_target
 expect global TestBad 1
+expect global TestMissing 1
+expect missing gethealth 1
 log the scripts command: the global scripts, and how long scripts take
 run scripts
 exit

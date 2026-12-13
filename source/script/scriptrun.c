@@ -9,6 +9,7 @@
 #include "scene/cellview.h"
 #include "script/scriptrun.h"
 #include "script/localscripts.h"
+#include "script/scriptnames.h"
 #include "script/scriptops.h"
 #include "script/scriptstore.h"
 #include "world/globals.h"
@@ -242,11 +243,21 @@ bool scriptrun_run(const LoadedScript *script, ScriptTarget *target, char *error
     scriptstore_lock(true); /* its program stays while it runs */
     bool ok = scriptvm_run(&script->program, &c, why, sizeof why);
     scriptstore_lock(false);
-    if (!ok) {
-        snprintf(error, error_size, "%s stopped: %s", script->name, why);
-        return false;
+    if (ok)
+        return true;
+    int segment;
+    uint32_t opcode;
+    const char *name = NULL;
+    if (scriptvm_unknown(&segment, &opcode)) {
+        scriptnames_count_missing(segment, opcode);
+        name = scriptnames_find(segment, opcode);
     }
-    return true;
+    if (name)
+        snprintf(error, error_size, "%s stopped at %s: Guar doesn't have it yet", script->name,
+                 name);
+    else
+        snprintf(error, error_size, "%s stopped: %s", script->name, why);
+    return false;
 }
 
 ScriptTarget *scriptrun_target(ScriptRuntime *rt)
@@ -265,6 +276,10 @@ void scriptrun_player(ScriptTarget *out)
     out->pos[0] = feet.x;
     out->pos[1] = feet.y;
     out->pos[2] = feet.z;
+    cellview_player_rotation(out->rot);
+    /* the player's own reference: placed where it is (no cell placed it) */
+    memcpy(out->start_pos, out->pos, sizeof out->pos);
+    memcpy(out->start_rot, out->rot, sizeof out->rot);
 }
 
 bool scriptrun_find(const char *id, ScriptTarget *out)

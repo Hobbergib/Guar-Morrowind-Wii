@@ -1,0 +1,38 @@
+# Game time (tests/game/make_world.py's calendar: 9 in the morning, 16 Last
+# Seed (month 7) 427, at 30 game seconds a second), as OpenMW's
+# DateTimeManager: it runs, and the calendar's globals set by a script or
+# the console are taken as OpenMW takes them.
+
+run coc "Test Room"
+wait loaded
+wait 30
+log it runs
+expect global GameHour above 9
+expect global Day 16
+expect global DaysPassed 1
+
+log an hour past 24 is the next day (DaysPassed stays)
+run global GameHour 26
+wait 2
+expect global GameHour 2 0.01
+expect global Day 17
+expect global DaysPassed 1
+
+log a day past the month's end is the next month
+run global Day 40
+wait 2
+expect global Day 9
+expect global Month 8
+
+log a month past 11 is the next year
+run global Month 13
+wait 2
+expect global Month 1
+expect global Year 428
+
+log fast: over a game day in a few frames, counted in DaysPassed
+run global TimeScale 3600000
+wait 3
+expect global DaysPassed above 1
+run global TimeScale 30
+exit

@@ -496,11 +496,27 @@ static void execute_builtin5(ScriptRuntime *rt, uint32_t opcode)
     }
 }
 
+static bool s_unknown; /* the last run stopped at a game opcode nobody added */
+static int s_unknown_segment;
+static uint32_t s_unknown_opcode;
+
+bool scriptvm_unknown(int *segment, uint32_t *opcode)
+{
+    *segment = s_unknown_segment;
+    *opcode = s_unknown_opcode;
+    return s_unknown;
+}
+
 /* A game opcode, or OpenMW's "unknown opcode" error. */
 static void execute_game(ScriptRuntime *rt, int segment, uint32_t opcode, uint32_t arg)
 {
     int at = find_opcode(key_of(segment, opcode));
     if (at < 0) {
+        if (!rt->failed) {
+            s_unknown = true;
+            s_unknown_segment = segment;
+            s_unknown_opcode = opcode;
+        }
         scriptvm_fail(rt, "unknown opcode %u in segment %d", (unsigned)opcode, segment);
         return;
     }
@@ -560,6 +576,7 @@ bool scriptvm_run(const ScriptProgram *program, ScriptContext *context, char *er
     rt.depth = 0;
     rt.failed = false;
     rt.error[0] = '\0';
+    s_unknown = false;
     while (!rt.failed && rt.pc >= 0 && (uint32_t)rt.pc < program->code_count) {
         uint32_t instruction = program->code[rt.pc];
         rt.pc++;

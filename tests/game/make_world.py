@@ -35,10 +35,13 @@ the start scripts FrameCounter (counts frames in TestFrames, and keeps the
 player's x in TestPlayerX) and NoTarget (counts once, then stops: it asks
 for an object it doesn't have). In Test Room, test_box (400 above where you
 start) runs BoxScript every frame: counts its runs and the CellChanged it
-sees, keeps its distance to the player and its height, and the first time
+sees, keeps its distance to the player, its height and its turn (0.5
+radians), the player's heading and test_target's (0.25) and where it was
+placed, and the first time
 disables test_target (a static, high up to the north-east) and starts HelperScript on
 itself, which counts five runs, disables the box and stops. test_bad's
-BadScript counts once and stops for good at Random -1.
+BadScript counts once and stops for good at Random -1, and test_missing's
+MissingScript at GetHealth, which Guar doesn't have yet.
 
 The game's font is Fonts/test_font.fnt and .tex, named by a Morrowind.ini
 beside Data Files: debugfont.c's 8 x 8 glyphs at twice the size, each cut
@@ -292,6 +295,10 @@ if ( CellChanged == 1 )
 endif
 set TestDistance to GetDistance player
 set TestBoxZ to GetPos z
+set TestBoxAngle to GetAngle z
+set TestTargetStartX to "test_target"->GetStartingPos x
+set TestTargetAngle to "test_target"->GetStartingAngle z
+set TestPlayerAngle to player->GetAngle z
 set TestRunning to ScriptRunning HelperScript
 if ( state == 0 )
     set state to 1
@@ -308,6 +315,15 @@ if ( TestHelper >= 5 )
     Disable
     StopScript HelperScript
 endif
+End
+"""
+
+# GetHealth isn't in Guar yet: the script stops there, and says so.
+MISSING_SCRIPT = """Begin MissingScript
+float health
+set TestMissing to TestMissing + 1
+set health to GetHealth
+set TestMissing to 100
 End
 """
 
@@ -407,14 +423,28 @@ def main(out: Path) -> None:
                 ("TestTargetDisabled", "s"),
                 ("TestHelper", "s"),
                 ("TestBad", "s"),
+                ("TestMissing", "s"),
+                ("TestBoxAngle", "f"),
+                ("TestTargetStartX", "f"),
+                ("TestTargetAngle", "f"),
+                ("TestPlayerAngle", "f"),
             )
         ],
+        # The calendar, as Morrowind.esm starts it: 9 in the morning,
+        # 16 Last Seed 427, at 30 game seconds a second
+        global_record("GameHour", "f", 9.0),
+        global_record("DaysPassed", "s", 1.0),
+        global_record("Day", "s", 16.0),
+        global_record("Month", "s", 7.0),
+        global_record("Year", "s", 427.0),
+        global_record("TimeScale", "f", 30.0),
         script("Main", MAIN_SCRIPT),
         script("FrameCounter", FRAME_COUNTER),
         script("NoTarget", NO_TARGET),
         script("BoxScript", BOX_SCRIPT),
         script("HelperScript", HELPER_SCRIPT),
         script("BadScript", BAD_SCRIPT),
+        script("MissingScript", MISSING_SCRIPT),
         named("SSCR", "FrameCounter", sub("DATA", zstring("1"))),
         named("SSCR", "NoTarget", sub("DATA", zstring("2"))),
         named(
@@ -430,6 +460,12 @@ def main(out: Path) -> None:
             sub("SCRI", zstring("BadScript")),
         ),
         named("STAT", "test_target", sub("MODL", zstring("t\\door.nif"))),
+        named(
+            "ACTI",
+            "test_missing",
+            sub("MODL", zstring("t\\door.nif")),
+            sub("SCRI", zstring("MissingScript")),
+        ),
         named("RACE", "Test Race", sub("FNAM", zstring("Test Race")), sub("RADT", radt)),
         named(
             "NPC_", "player", sub("RNAM", zstring("Test Race")), sub("FLAG", struct.pack("<i", 0))
@@ -462,9 +498,10 @@ def main(out: Path) -> None:
             ),
             placed(105, "door_swing", (70.0, 100.0, 0.0)),
             door_to("door_nc", 106, (-110.0, 110.0, 0.0), None, out_dest, 0.0),
-            placed(107, "test_box", (0.0, 0.0, 400.0)),
-            placed(108, "test_target", (300.0, 300.0, 800.0)),
+            placed(107, "test_box", (0.0, 0.0, 400.0), rot=(0.0, 0.0, 0.5)),
+            placed(108, "test_target", (300.0, 300.0, 800.0), rot=(0.0, 0.0, 0.25)),
             placed(109, "test_bad", (-300.0, 300.0, 600.0)),
+            placed(110, "test_missing", (300.0, -300.0, 600.0)),
         ),
         named("STAT", "basement", sub("MODL", zstring("t\\floor.nif"))),
         *[

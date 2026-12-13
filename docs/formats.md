@@ -352,6 +352,7 @@ Written by `guarconv pack build` (`tools/converter/pack.py`); read by `core/pack
 - `fonts/default.gfn`, `fonts/scroll.gfn`: the game's fonts (see `.gfn` above), when the data has them.
 - `scripts/<id>.gsc`: each compiled script (see `.gsc` above); `pack/globals.txt`: the global variables.
 - `pack/startscripts.txt`: the global scripts a new game starts, a line each: `main` (OpenMW's `GlobalScripts::addStartup` starts it whatever the data), then each start script (`SSCR`'s `NAME`), once each whatever its case.
+- `pack/functions.txt`: the game's functions OpenMW's compiler knows (`scriptc --functions`), a line per opcode, tab-separated: the segment (3 or 5), the opcode (hexadecimal, `0x2000317`) and the function's name as the compiler knows it (lowercase); a function with an explicit reference has a line for each opcode. Sorted by segment and opcode. The Wii names the function a script stops at when it doesn't have it (`script/scriptnames.c`). Written when the pack has compiled scripts.
 
 The converter writes `<name>.tmp` and renames it only when the pack is complete, so a failed build leaves no half-written pack.
 

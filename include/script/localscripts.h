@@ -1,7 +1,8 @@
 /*
  * localscripts.h - the scripts of the objects in the active cells, run once
  * a frame as OpenMW's Engine::executeLocalScripts, then the global scripts
- * (script/globalscripts.h); then CellChanged turns false.
+ * (script/globalscripts.h); then CellChanged turns false, and game time
+ * moves on (world/globals.h) unless the console is open, as OpenMW's.
  *
  * As OpenMW's: an object's script runs every frame while its cell is
  * active (the interior, or the 3x3 around the player), disabled or not,
