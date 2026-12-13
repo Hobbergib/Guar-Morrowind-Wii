@@ -18,6 +18,7 @@
 #define LABEL_TOP_PAD   4.0f
 #define BUTTON_MAIN_PAD 10.0f /* between the buttons and the box's bottom */
 #define BORDER          4.0f
+#define BUTTON_GAP      6.0f /* between the box and the hint bar */
 
 typedef struct Layout {
     UiRect box, text;
@@ -45,32 +46,50 @@ static void lay_out(Layout *l)
             biggest = widths[i];
     }
     bool row = row_w < text_w;
+    /* The room between the safe area's top and the hint bar (menu.c's:
+     * a line and 8 high, at the bottom of the safe area). */
+    f32 bottom = UI_HEIGHT - UI_SAFE_Y - (uitext_line_height() + 8.0f) - BORDER - BUTTON_GAP;
+    f32 fixed = TEXT_PAD + text_h + TEXT_BUTTON_PAD + BUTTON_MAIN_PAD;
+    /* One under another, as OpenMW: in columns when they'd be taller than
+     * the room (OpenMW's screens are taller than the Wii's 480 lines). */
+    int rows = count;
+    f32 room = bottom - (UI_SAFE_Y + BORDER) - fixed;
+    if (!row && rows > 1 && (f32)rows * (button_h + BUTTON_TOP_PAD) - BUTTON_TOP_PAD > room) {
+        rows = (int)((room + BUTTON_TOP_PAD) / (button_h + BUTTON_TOP_PAD));
+        if (rows < 1)
+            rows = 1;
+    }
+    int columns = row ? 1 : (count + rows - 1) / rows;
+    if (row)
+        rows = 1;
+    f32 grid_w = (f32)columns * biggest + (f32)(columns - 1) * BUTTON_LEFT_PAD;
     f32 w, h;
     if (row) {
         w = text_w + 3.0f * TEXT_PAD;
-        h = TEXT_PAD + text_h + TEXT_BUTTON_PAD + button_h + BUTTON_MAIN_PAD;
     } else {
-        f32 inner = text_w > biggest ? text_w : biggest;
+        f32 inner = text_w > grid_w ? text_w : grid_w;
         w = inner + 3.0f * TEXT_PAD;
-        h = TEXT_PAD + text_h + TEXT_BUTTON_PAD + (f32)count * button_h +
-            (f32)(count - 1) * BUTTON_TOP_PAD + BUTTON_MAIN_PAD;
     }
-    /* Many buttons, one under another, can be taller than the screen: the
-     * box starts at the top of the safe area then (OpenMW centres it). */
+    h = fixed + (f32)rows * button_h + (f32)(rows - 1) * BUTTON_TOP_PAD;
     f32 x = (UI_WIDTH - w) * 0.5f, y = (UI_HEIGHT - h) * 0.5f;
-    if (y < UI_SAFE_Y)
-        y = UI_SAFE_Y;
+    if (y + h > bottom)
+        y = bottom - h;
+    if (y < UI_SAFE_Y + BORDER)
+        y = UI_SAFE_Y + BORDER;
     l->box = (UiRect){ x, y, w, h };
     l->text = (UiRect){ x + (w - text_w) * 0.5f, y + TEXT_PAD, text_w, text_h };
     f32 top = y + TEXT_PAD + text_h + TEXT_BUTTON_PAD;
     f32 left = x + (w - row_w) * 0.5f;
+    f32 grid_left = x + (w - grid_w) * 0.5f;
     for (int i = 0; i < count; i++) {
         if (row) {
             l->buttons[i] = (UiRect){ left, top, widths[i], button_h };
             left += widths[i] + BUTTON_LEFT_PAD;
-        } else {
-            l->buttons[i] = (UiRect){ x + (w - biggest) * 0.5f, top, biggest, button_h };
-            top += button_h + BUTTON_TOP_PAD;
+        } else { /* down each column, then the next: the D-pad's order */
+            int c = i / rows, r = i % rows;
+            l->buttons[i] =
+                (UiRect){ grid_left + (f32)c * (biggest + BUTTON_LEFT_PAD),
+                          top + (f32)r * (button_h + BUTTON_TOP_PAD), biggest, button_h };
         }
     }
 }

@@ -438,13 +438,15 @@ End
 """
 
 # A MessageBox with buttons, answered with the controller: MenuMode while
-# it's open, game time and the player waiting, and GetButtonPressed giving
+# it's open, game time and the world waiting (the player lifted into the
+# air doesn't fall, the stick doesn't walk), and GetButtonPressed giving
 # the button once (tests/game/scripts.txt).
 BUTTON_CHECK = """Begin ButtonCheck
 short state
 short pressed
 float x0
 float y0
+float z0
 float dx
 float dy
 if ( state == 0 )
@@ -453,6 +455,9 @@ if ( state == 0 )
     set TestButtonHour to GameHour
     set x0 to player->GetPos x
     set y0 to player->GetPos y
+    set z0 to player->GetPos z
+    set z0 to z0 + 100
+    player->SetPos z z0
     return
 endif
 set pressed to GetButtonPressed
@@ -468,6 +473,8 @@ set dx to dx - x0
 set dy to player->GetPos y
 set dy to dy - y0
 set TestButtonMoved to dx * dx + dy * dy
+set dx to player->GetPos z
+set TestButtonFell to z0 - dx
 StopScript ButtonCheck
 End
 """
@@ -610,6 +617,7 @@ def main(out: Path) -> None:
                 ("TestButtonHour", "f"),
                 ("TestButtonWait", "f"),
                 ("TestButtonMoved", "f"),
+                ("TestButtonFell", "f"),
             )
         ],
         # The calendar, as Morrowind.esm starts it: 9 in the morning,
@@ -764,7 +772,9 @@ def main(out: Path) -> None:
     for cy in range(-10, -7):
         for cx in range(-3, 0):
             records.append(land(cx, cy, vtex=[1] * 256))
-            if (cx, cy) != (-2, -9):
+            if (cx, cy) == (-1, -9):  # land only, in the region (GetPCCell, console.txt)
+                records.append(exterior(cx, cy, [sub("RGNN", zstring("test_region"))]))
+            elif (cx, cy) != (-2, -9):
                 records.append(exterior(cx, cy))
     write_content_file(out / "Morrowind.esm", Header(), records)
     # The game's font, named by Morrowind.ini as the game's names its own.

@@ -31,6 +31,7 @@
 #include "world/cellslots.h"
 
 #define CELLS_LIST   "pack/cells.txt"
+#define EXT_NAMES    "pack/extnames.txt" /* exteriors without a cell file: their names */
 #define DEFAULT_CELL "Seyda Neen, Census and Excise Office"
 #define CELL_SIZE    8192.0f /* an exterior cell, in game units */
 
@@ -105,6 +106,10 @@ static const GXColor k_warn = { 0xff, 0x90, 0x70, 0xff };
 typedef enum Mode { MODE_NONE, MODE_INTERIOR, MODE_EXTERIOR } Mode;
 
 static bool s_has_cells;
+/* pack/extnames.txt, its lines NUL-terminated: from the heap at start-up,
+ * kept for the run (a few KB); NULL in packs from before it. */
+static char *s_ext_names;
+static size_t s_ext_names_size;
 static Mode s_mode;
 static char s_label[128];      /* the interior's name, or the exterior cell the camera is in */
 static char s_interior[256];   /* the interior's pack name */
@@ -236,6 +241,10 @@ void cellview_init(void)
     cellslots_init();
     cellpick_init();
     player_init();
+    s_ext_names = gamedata_load_text(EXT_NAMES, &s_ext_names_size);
+    for (size_t i = 0; s_ext_names && i < s_ext_names_size; i++)
+        if (s_ext_names[i] == '\n')
+            s_ext_names[i] = '\0';
 
     console_add_command("coc", "coc \"<name>\"      go to an interior cell", cmd_coc);
     console_add_command("coe", "coe <x> <y>       go to an exterior cell", cmd_coe);
@@ -851,7 +860,7 @@ void cellview_turn_player(f32 pitch, f32 yaw)
 static void update_facing(void)
 {
     s_facing_door = false;
-    if (!s_walking || console_is_open() || msgbox_is_open()) /* no prompt over a window */
+    if (!s_walking || console_is_open()) /* no prompt over the console */
         return;
     guVector forward;
     forward_vector(&forward, s_yaw, s_pitch);
@@ -1008,10 +1017,14 @@ void cellview_update(void)
         place_camera();
     f32 dt = video_elapsed_seconds();
     s_message_time = fmaxf(0.0f, s_message_time - dt);
-    doors_update(dt, s_walking);
+    /* A message box with buttons is a window (OpenMW's isGuiMode): the
+     * world waits while it's open, doors and the player too
+     * (World::update and updatePhysics, paused). Cells still load. */
+    bool window = msgbox_is_open();
+    doors_update(window ? 0.0f : dt, s_walking);
     s_facing_door = false;
     update_short_view(dt);
-    if (s_mode == MODE_NONE || s_hold_camera)
+    if (s_mode == MODE_NONE || s_hold_camera || window)
         return;
 
     s_yaw += input_look_x() * TURN_SPEED * dt;
@@ -1277,6 +1290,31 @@ const char *cellview_label(void)
     return s_label;
 }
 
+/* An exterior cell's name, for one the pack has no file for (only land or
+ * sea there): its line in pack/extnames.txt, else the default line's. */
+static const char *exterior_name(int x, int y)
+{
+    static int last_x, last_y;
+    static const char *last;
+    if (last && x == last_x && y == last_y)
+        return last;
+    const char *fallback = NULL, *found = NULL;
+    for (size_t at = 0; s_ext_names && at < s_ext_names_size && !found;) {
+        const char *line = s_ext_names + at;
+        at += strlen(line) + 1;
+        const char *tab2 = strchr(line, '\t') ? strchr(strchr(line, '\t') + 1, '\t') : NULL;
+        int lx, ly;
+        if (strncmp(line, "default\t", 8) == 0)
+            fallback = line + 8;
+        else if (tab2 && sscanf(line, "%d\t%d\t", &lx, &ly) == 2 && lx == x && ly == y)
+            found = tab2 + 1;
+    }
+    last = found ? found : fallback;
+    last_x = x;
+    last_y = y;
+    return last;
+}
+
 const char *cellview_cell_name(void)
 {
     if (!cellview_in_world())
@@ -1285,12 +1323,15 @@ const char *cellview_cell_name(void)
         CellSlot *in = shown_interior();
         return in && in->cell_ok && in->cell.display_name[0] ? in->cell.display_name : s_label;
     }
-    /* Outside: the exterior cell the player stands in, whose file has its name. */
+    /* Outside: the exterior cell the player stands in, whose file has its
+     * name; one with no file (land or sea only) has it in extnames.txt. */
     guVector feet;
     cellview_player_position(&feet);
-    CellSlot *s =
-        cellslots_find_exterior((int)floorf(feet.x / CELL_SIZE), (int)floorf(feet.y / CELL_SIZE));
-    return s && s->state == SLOT_SHOWN && s->cell_ok ? s->cell.display_name : NULL;
+    int x = (int)floorf(feet.x / CELL_SIZE), y = (int)floorf(feet.y / CELL_SIZE);
+    CellSlot *s = cellslots_find_exterior(x, y);
+    if (!s || s->state != SLOT_SHOWN)
+        return NULL; /* still loading */
+    return s->cell_ok ? s->cell.display_name : exterior_name(x, y);
 }
 
 bool cellview_facing(char *name, size_t name_size, char *to, size_t to_size)

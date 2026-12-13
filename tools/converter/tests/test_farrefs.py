@@ -14,7 +14,7 @@ from cells import name_hash  # noqa: E402
 from esm import ContentFile, Header, write_content_file  # noqa: E402
 from loadorder import merge  # noqa: E402
 from test_cells import interior_with_light, named, placed, sub, zstring  # noqa: E402
-from test_loadorder import exterior  # noqa: E402
+from test_loadorder import dial, exterior, info  # noqa: E402
 from test_scripts import script  # noqa: E402
 
 TEXT = """Begin FarScript
@@ -90,6 +90,38 @@ class FarRefsTest(unittest.TestCase):
         self.assertIn("far_npc", words)  # far_npc->Enable
         self.assertIn("far_rock", words)
         self.assertNotIn("far_npc-", words)
+
+    def test_dialogue_results_name_objects_too(self):
+        # OpenMW runs a response's result (INFO BNAM) as a script
+        response = info("1")
+        response.subrecords.append(sub("BNAM", b'"Dialogue Door"->Unlock'))
+        world = world_of(
+            [
+                named("STAT", "dialogue door", sub("MODL", zstring("f\\door.nif"))),
+                dial("some topic"),
+                response,
+                interior_with_light("Door Room", 0, 0, placed(1, "Dialogue Door")),
+            ]
+        )
+        self.assertIn("dialogue door", farrefs.script_words(world))
+        entries = farrefs.read_far_refs(farrefs.far_refs(world))
+        self.assertEqual([e["id"] for e in entries], ["Dialogue Door"])
+
+    def test_load_order_not_cell_order(self):
+        # the same ID twice in one file: the lower number first, though its
+        # cell comes later
+        world = world_of(
+            [
+                named("STAT", "far box", sub("MODL", zstring("f\\box.nif"))),
+                script("FarScript", TEXT),
+                interior_with_light("Far Room", 0, 0, placed(7, "far box")),
+                exterior(1, 1, placed(2, "far box", (8200.0, 8200.0, 0.0))),
+            ]
+        )
+        entries = farrefs.read_far_refs(farrefs.far_refs(world))
+        self.assertEqual(
+            [(e["cell"], e["ref"]) for e in entries], [("1,1", (2, 0)), ("Far Room", (7, 0))]
+        )
 
 
 if __name__ == "__main__":

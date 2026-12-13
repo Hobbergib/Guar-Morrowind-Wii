@@ -95,14 +95,24 @@ static void load_far_refs(void)
                  FAR_REFS_NAME);
         return;
     }
+    /* MEM2 is taken for good: a block whose file fails stays taken (a few
+     * hundred KB at most, once), and the log says so. */
     void *memory = mem2_take(size + 64, "far references");
     if (!memory)
         return;
     Arena arena;
     arena_init(&arena, "far references", memory, size + 64);
     const void *file = gamedata_load(FAR_REFS_NAME, &arena, NULL);
+    if (!file) {
+        log_warn("script", "%s couldn't be read (%u KB of MEM2 left unused)", FAR_REFS_NAME,
+                 (unsigned)((size + 64) / 1024));
+        return;
+    }
     if (!farrefs_use(file, size)) {
-        log_warn("script", "%s isn't one this version reads (build the pack again)", FAR_REFS_NAME);
+        log_warn("script",
+                 "%s isn't one this version reads, or is damaged: build the pack again (%u KB "
+                 "of MEM2 left unused)",
+                 FAR_REFS_NAME, (unsigned)((size + 64) / 1024));
         return;
     }
     log_info("script", "%u objects scripts name, for finding them in any cell (%u KB)",

@@ -11,7 +11,8 @@ back to this list (script/farrefs.h).
 
 "GFAR", u16 version 1, u16 0, u32 count, u32 names' size; then per object,
 sorted by its ID's hash (cells.name_hash) and then in the load order's
-order (the first is the one found): u32 hash, u32 its number, u16 its
+order (by the file that placed it, then its number there; the first is the
+one found): u32 hash, u32 its number, u16 its
 file, u16 flags (1: an actor, 2: in an interior), 3 f32 position, 3 f32
 rotation, f32 scale, u32 its cell's name's offset, u32 its ID's offset, in
 the names; then the names, NUL-terminated (docs/formats.md).
@@ -36,15 +37,21 @@ _WORD = re.compile(r'"([^"\r\n]*)"|([^\s",;()\[\]=<>!+*/]+)')
 
 def script_words(world) -> set[str]:
     """Every word and quoted string in the scripts' text, lowercase: the IDs
-    a script could name (and much else, which matches no object)."""
-    words: set[str] = set()
+    a script could name (and much else, which matches no object). Scripts
+    are the SCPT records' text and the dialogue responses' results (INFO
+    BNAM), which OpenMW runs as scripts too."""
+    texts = []
     for key, (rec, _file) in world.records.items():
-        if key[0] != "SCPT" or rec.deleted:
-            continue
-        text = rec.first("SCTX")
-        if text is None:
-            continue
-        for quoted, bare in _WORD.findall(text.data.decode(ENCODING, "replace")):
+        if key[0] == "SCPT" and not rec.deleted and rec.first("SCTX") is not None:
+            texts.append(rec.first("SCTX").data)
+    for dialogue in world.dialogues.values():
+        for merged in dialogue.infos:
+            result = merged.record.first("BNAM")
+            if result is not None:
+                texts.append(result.data)
+    words: set[str] = set()
+    for text in texts:
+        for quoted, bare in _WORD.findall(text.decode(ENCODING, "replace")):
             # id->Function: the bare word ends at the arrow's "-"
             word = (quoted or bare.rstrip("-")).strip().lower()
             if word:
@@ -66,7 +73,6 @@ def far_refs(world) -> bytes:
             names.extend(value.encode(ENCODING, "replace") + b"\0")
         return at[value]
 
-    order = 0
     for cell in world.cells.values():
         key = cell_key(cell.header)
         if key is None:
@@ -91,7 +97,7 @@ def far_refs(world) -> bytes:
             entries.append(
                 (
                     name_hash(spelled),
-                    order,
+                    ref_id,  # (file, number): the load order's order
                     ref_id[1],
                     ref_id[0],
                     flags,
@@ -101,7 +107,6 @@ def far_refs(world) -> bytes:
                     text(spelled),
                 )
             )
-            order += 1
     entries.sort(key=lambda e: (e[0], e[1]))
     body = b"".join(
         ENTRY.pack(h, number, file, flags, *pos_rot, scale, cell_at, id_at)

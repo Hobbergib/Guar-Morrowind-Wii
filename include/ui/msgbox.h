@@ -5,12 +5,11 @@
  *
  * A MessageBox with buttons opens this box in the middle of the screen. It
  * takes the controller (ui/msgboxview.h) until a button is chosen; while
- * it's open MenuMode is 1 and game time waits, as OpenMW's isGuiMode()
- * counts the box, and scripts go on. The chosen button closes the box on
- * the next msgbox_frame() (OpenMW's onFrame), and then GetButtonPressed
- * gives its number once (later calls -1, until another box is answered).
- * Opening a box while one is still open replaces it, with a warning, as
- * OpenMW does.
+ * it's open MenuMode is 1 and game time and the world wait (the player,
+ * doors), as OpenMW's isGuiMode() counts the box, and scripts go on. The chosen button closes the
+ * box on the next msgbox_frame() (OpenMW's onFrame), and then GetButtonPressed gives its number
+ * once (later calls -1, until another box is answered). Opening a box while one is still open
+ * replaces it, with a warning, as OpenMW does.
  *
  * The controller's rules are OpenMW's (onControllerButtonEvent): the first
  * button is focused; up or left and down or right move the focus round,
@@ -27,9 +26,11 @@
 
 #include <stdbool.h>
 
-#define MSGBOX_TEXT        2048 /* as long as a script's message can be (SCRIPTVM_TEXT) */
-#define MSGBOX_LABEL_BYTES 3072 /* all the buttons' labels, with their ends */
-#define MSGBOX_BUTTONS     255  /* as many as a MessageBox can have (SCRIPTVM_BUTTONS) */
+#include "script/scriptvm.h" /* the limits: a script's message and its buttons */
+
+#define MSGBOX_TEXT        SCRIPTVM_TEXT    /* as long as a script's message can be */
+#define MSGBOX_LABEL_BYTES 3072             /* all the buttons' labels, with their ends */
+#define MSGBOX_BUTTONS     SCRIPTVM_BUTTONS /* as many as a MessageBox can have */
 
 /* Opens the box: the message and its buttons (count >= 1). Labels that
  * don't fit in MSGBOX_LABEL_BYTES are shown empty, with a warning. */

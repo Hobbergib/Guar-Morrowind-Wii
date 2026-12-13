@@ -58,8 +58,9 @@ expect said 1 nosuchscript
 run StopScript ReportEvery
 
 log a MessageBox with buttons: answered with the D-pad and A, MenuMode while
-log it's open, the game waiting (no time passes, the stick doesn't walk), and
-log GetButtonPressed giving the button once
+log it's open, the game waiting (no time passes, the stick doesn't walk, the
+log player lifted 100 into the air doesn't fall), and GetButtonPressed giving
+log the button once
 run StartScript ButtonCheck
 wait 2
 expect msgbox North
@@ -79,6 +80,7 @@ expect global TestButton 1
 expect global TestButtonAgain -1
 expect global TestButtonWait 0
 expect global TestButtonMoved 0 1
+expect global TestButtonFell 0 1
 
 log an object in another cell, named by a script: found (pack/farrefs.bin),
 log as far as a float goes from here, and disabled when its cell comes in
