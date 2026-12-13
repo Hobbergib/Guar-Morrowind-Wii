@@ -815,6 +815,7 @@ def _convert_in_memory(nif) -> dict:
             out["convert"] = "nothing to draw"
             return out
         model = build_model(flat)
+        out["notes"] = sorted(set(flat.notes))  # and what building it repaired
     except MeshError as e:
         return {"convert": f"error: {e}"}
     gmd = write_gmd(model)

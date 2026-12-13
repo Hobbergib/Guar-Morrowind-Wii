@@ -300,6 +300,50 @@ class BuildTest(unittest.TestCase):
         self.assertEqual(batch.attributes, ATTR_NORMAL | ATTR_UV)
         self.assertEqual(batch.indices[:3], [(0, 0, 0), (1, 0, 0), (2, 0, 0)])
 
+    def test_broken_normals_made_from_triangles(self):
+        # MOP's w_nord_battleaxe and ex_dwrv_steamstack00 have NaN normals
+        flat = flatten_model(read_nif(barrel()))
+        data = flat.shapes[0].data
+        nan = float("nan")
+        data.normals = list(data.normals)
+        a, b, c = flat.shapes[0].triangles[0]
+        data.normals[3 * a : 3 * a + 3] = [nan, nan, nan]
+        model = build_model(flat)
+        self.assertIn("broken normals (NaN) made from their triangles", flat.notes)
+        for n in model.normals:
+            self.assertTrue(all(-64 <= x <= 64 for x in n))
+            self.assertGreater(sum(x * x for x in n), 60 * 60)  # a unit normal
+        # the vertex's normal faces the way its triangles do
+        world = [
+            flat.shapes[0].transform.apply(data.vertices[i : i + 3]) for i in (3 * a, 3 * b, 3 * c)
+        ]
+        e1 = [world[1][k] - world[0][k] for k in range(3)]
+        e2 = [world[2][k] - world[0][k] for k in range(3)]
+        face = (
+            e1[1] * e2[2] - e1[2] * e2[1],
+            e1[2] * e2[0] - e1[0] * e2[2],
+            e1[0] * e2[1] - e1[1] * e2[0],
+        )
+        # the first triangle's first corner is vertex a
+        first_batch = next(bt for bt in model.batches if bt.indices)
+        made = model.normals[first_batch.indices[0][1]]
+        self.assertGreater(sum(made[k] * face[k] for k in range(3)), 0)
+
+    def test_broken_texture_coordinates_clamped(self):
+        # Atlas's ex_colony_door04 and ex_colony_bardoor have u = -3e38
+        flat = flatten_model(read_nif(barrel()))
+        data = flat.shapes[0].data
+        uvs = list(data.uv_sets[0])
+        uvs[0] = -2.98e38
+        uvs[2] = float("inf")
+        data.uv_sets = [uvs] + list(data.uv_sets[1:])
+        model = build_model(flat)
+        self.assertIn("texture coordinates past 16 bits (broken data) clamped", flat.notes)
+        usable = [abs(x) for x in uvs if abs(x) <= 32767]
+        self.assertEqual(model.uv_frac, uv_frac_for(max(usable)))
+        self.assertTrue(all(-32768 <= x <= 32767 for uv in model.uvs for x in uv))
+        write_gmd(model)  # packs: no "argument out of range"
+
     def test_uv_frac(self):
         self.assertEqual(uv_frac_for(0.0), 14)
         self.assertEqual(uv_frac_for(1.0), 14)
