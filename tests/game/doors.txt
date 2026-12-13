@@ -41,20 +41,21 @@ expect message isn't in the pack
 expect cell Test Room
 
 log a swinging door (north-east): open, then shut
-# test_box's script disabled two objects as Test Room came in (make_world.py)
-expect changes 2
-view 45 0
-wait 2
-expect facing Swinging Door
-press activate
-wait 90
+# test_box's script disabled two objects and test_mover's moved itself as
+# Test Room came in (make_world.py)
 expect changes 3
 view 45 0
 wait 2
 expect facing Swinging Door
 press activate
 wait 90
-expect changes 2
+expect changes 4
+view 45 0
+wait 2
+expect facing Swinging Door
+press activate
+wait 90
+expect changes 3
 
 log a door whose model has no collision (north-west): faced by its sphere
 view 315 0

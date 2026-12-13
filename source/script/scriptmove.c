@@ -42,8 +42,10 @@ static void follow(ScriptRuntime *rt, const ScriptTarget *t)
 }
 
 /* An object (not the player) placed as t now says: the world state's move.
- * order: -1 keeps how it was turned, 0 OpenMW's usual order, 1 SetAngle's
- * inverse one. elsewhere: it went to another cell. */
+ * order: -1 keeps how it was turned; 1 the inverse order World::
+ * rotateObject turns objects in by default ("needed for MW
+ * compatibility"); 0 the usual one (SetAngle u, v, w, and the cells' own).
+ * elsewhere: it went to another cell. */
 static void place(ScriptRuntime *rt, ScriptTarget *t, int order, bool elsewhere)
 {
     WorldPlacement p;
@@ -121,8 +123,8 @@ static void set_pos(ScriptRuntime *rt, ScriptGetRef get)
     move_to(rt, &t, pos);
 }
 
-/* SetAngle: x, y and z turn in OpenMW's inverse order (as Morrowind's
- * SetAngle does), u, v and w in the usual one. */
+/* SetAngle: x, y and z turn in the inverse order (as Morrowind's SetAngle
+ * does), u, v and w in the usual one (the editor's). */
 static void set_angle(ScriptRuntime *rt, ScriptGetRef get)
 {
     ScriptTarget t;
@@ -157,7 +159,7 @@ static void rotate(ScriptRuntime *rt, ScriptGetRef get)
     int i = t.is_player ? 2 : axis_index(axis);
     if (i >= 0)
         rot[i] += amount;
-    turn(rt, &t, rot, 0);
+    turn(rt, &t, rot, 1);
 }
 
 /* Move (along its own axes, as it's turned) and MoveWorld: so many units a
@@ -226,7 +228,7 @@ static void position(ScriptRuntime *rt, ScriptGetRef get)
     }
     memcpy(t.pos, pos, sizeof t.pos);
     float rot[3] = { t.rot[0], t.rot[1], yaw };
-    turn(rt, &t, rot, 0);
+    turn(rt, &t, rot, 1);
 }
 
 /* PositionCell: into the cell named (an interior, or else outside). */
@@ -257,7 +259,7 @@ static void position_cell(ScriptRuntime *rt, ScriptGetRef get)
     t.rot[2] = yaw;
     if (t.actor)
         t.rot[2] = normalize_angle(yaw);
-    place(rt, &t, 0, !same);
+    place(rt, &t, 1, !same);
     if (!same)
         log_info("script", "%s goes to %s: not drawn there until objects can cross cells", t.object,
                  interior ? cell : "outside");
@@ -272,7 +274,7 @@ static void set_at_start(ScriptRuntime *rt, ScriptGetRef get)
     if (t.is_player)
         return; /* the player's reference has no cell's placement (Guar's) */
     memcpy(t.pos, t.start_pos, sizeof t.pos);
-    turn(rt, &t, t.start_rot, 0);
+    turn(rt, &t, t.start_rot, 1);
 }
 
 static void get_scale(ScriptRuntime *rt, ScriptGetRef get)
