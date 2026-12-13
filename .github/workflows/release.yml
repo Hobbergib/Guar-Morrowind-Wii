@@ -69,13 +69,15 @@ jobs:
       # with it when it runs, so macOS doesn't ask about a second program).
       - name: Script compiler
         run: python tools/scriptc/build.py --portable --out build/scriptc/${{ matrix.scriptc }}
+      # The compiler's absolute path as this OS writes it (Git Bash's $PWD
+      # on Windows is /d/..., which PyInstaller can't read).
       - name: Bundle the setup program
-        run: >
-          pyinstaller --onefile --name guar-setup --paths tools/converter
-          --hidden-import release_version --distpath bundle --workpath build/pyinstaller
-          --specpath build/pyinstaller
-          --add-binary "$PWD/build/scriptc/${{ matrix.scriptc }}${{ matrix.sep }}."
-          tools/converter/guarconv.py
+        run: |
+          scriptc="$(python -c "import os; print(os.path.abspath('build/scriptc/${{ matrix.scriptc }}'))")"
+          pyinstaller --onefile --name guar-setup --paths tools/converter \
+            --hidden-import release_version --distpath bundle --workpath build/pyinstaller \
+            --specpath build/pyinstaller --add-binary "$scriptc${{ matrix.sep }}." \
+            tools/converter/guarconv.py
       - uses: actions/download-artifact@v4
         with:
           name: app
