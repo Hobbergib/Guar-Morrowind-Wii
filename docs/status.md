@@ -334,6 +334,7 @@ A short, current snapshot: what's done, what's been measured, where the code dif
 
 ## Open questions
 
+- **The recommended opt-in set** (roadmap Phase 8, before actors): the Morrowind Optimization Patch and Project Atlas checked against the converter (their GitHub repositories, core meshes only, no game data needed): 3,481 of the patch's 3,866 meshes and 599 of Atlas's 620 convert; the rest are skinned or particles (left out as the game's own are) but four, listed in the roadmap. Which small fix plugins go in (the maintainer: one delaying the Dark Brotherhood's attacks) is the maintainer's choice; OpenMW's own `[Game]` options become Guar settings instead.
 - **Flicker where surfaces meet** (seen again by the maintainer in Thirsk, at the foot of a tapestry by a door frame, as on a Raven Rock plank before): two surfaces in nearly the same place, the depth test picking one or the other. If OpenMW (or the original game) shows the same spot steady, the converter's 16-bit positions have probably closed a small gap between them (a big model's positions step by its size / 32767), and such models need finer positions. Worth checking in OpenMW at the same spot: `coc "Solstheim, Thirsk"`.
 - **Crackly music in Dolphin** (slightly): probably Dolphin's audio; the next Wii batch says.
 - **Settled: the console's compiler is OpenMW's, linked into the Wii build** (the maintainer's choice): about 0.7 MB more of guar.dol (Measured). Left to measure on the Wii: how long a line takes.
