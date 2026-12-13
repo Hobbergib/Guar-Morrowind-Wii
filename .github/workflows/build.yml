@@ -52,5 +52,9 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.x"
+      # The script compiler, as the release's setup program carries it; the
+      # converter's script tests then run on this OS too.
+      - name: Script compiler
+        run: python tools/scriptc/build.py --portable
       - name: Converter tests
         run: python -m unittest discover -s tools/converter/tests
