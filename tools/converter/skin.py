@@ -33,6 +33,10 @@ WEIGHT_STEPS = 8  # weights in eighths
 MAX_INFLUENCES = 4  # bones a vertex keeps
 PALETTE_SIZE = 10  # GX_PNMTX0 to GX_PNMTX9
 WEIGHT_UNIT = 256  # what a whole weight is in the file
+# What the Wii holds for one model (SKINPOSE_MAX_* in include/scene/skinpose.h).
+MAX_BONES = 128
+MAX_BINDINGS = 256
+MAX_ENVELOPES = 512
 
 SKIN_HEADER = struct.Struct(">HHHHIIIII4x")  # 32 bytes
 SKIN_BONE = struct.Struct(">hH12f")  # 52 bytes: parent, name offset, local 3x4
@@ -63,16 +67,23 @@ class SkinBones:
     by_record: dict[int, int] = field(default_factory=dict)
 
     def add(self, nif: NifFile, index: int, local_of) -> int:
-        """The bone for node record index, adding it and its ancestors."""
-        if index in self.by_record:
-            return self.by_record[index]
-        parent_index = self.node_parents.get(index)
-        parent = self.add(nif, parent_index, local_of) if parent_index is not None else -1
-        rec = nif.get(index)
-        self.by_record[index] = len(self.names)
-        self.names.append(rec.name)
-        self.parents.append(parent)
-        self.local.append(local_of(rec))
+        """The bone for node record index, adding it and its ancestors.
+        ValueError if a node is its own ancestor (a damaged file)."""
+        chain = []  # index, then its ancestors not added yet
+        at = index
+        while at is not None and at not in self.by_record:
+            if at in chain:
+                raise ValueError("a node is its own ancestor")
+            chain.append(at)
+            at = self.node_parents.get(at)
+        parent = self.by_record[at] if at is not None else -1
+        for record in reversed(chain):
+            rec = nif.get(record)
+            self.by_record[record] = len(self.names)
+            self.names.append(rec.name)
+            self.parents.append(parent)
+            self.local.append(local_of(rec))
+            parent = self.by_record[record]
         return self.by_record[index]
 
     def world(self) -> list:
@@ -96,20 +107,31 @@ def shape_skin(
     nif: NifFile, shape: Record, vertex_count: int, bones: SkinBones, local_of, transform_of
 ) -> ShapeSkin | None:
     """The skin of a shape with an NiSkinInstance, or None if its data is
-    missing or doesn't match its bones."""
-    instance = nif.get(shape.skin)
-    data = nif.get(getattr(instance, "data", -1)) if instance is not None else None
-    if data is None or len(data.bones) != len(instance.bones):
+    missing, isn't a skin's, or doesn't match its bones."""
+
+    def record(link) -> Record | None:  # None for a link outside the file, too
+        return nif.records[link] if isinstance(link, int) and 0 <= link < len(nif.records) else None
+
+    instance = record(shape.skin)
+    if instance is None or instance.type != "NiSkinInstance":
         return None
-    if any(nif.get(b) is None for b in instance.bones):
+    data = record(getattr(instance, "data", -1))
+    if data is None or data.type != "NiSkinData" or len(data.bones) != len(instance.bones):
         return None
+    for b in instance.bones:  # each a node (an NiAVObject: flags and a transform)
+        if not (hasattr(record(b), "flags") and hasattr(record(b), "translation")):
+            return None
     influences: list[list[tuple[int, float]]] = [[] for _ in range(vertex_count)]
     for k, bone in enumerate(data.bones):
         for vertex, weight in bone["weights"]:
             if vertex < vertex_count and weight > 0.0:
                 influences[vertex].append((k, weight))
+    try:
+        bone_ids = [bones.add(nif, b, local_of) for b in instance.bones]
+    except ValueError:
+        return None
     return ShapeSkin(
-        bones=[bones.add(nif, b, local_of) for b in instance.bones],
+        bones=bone_ids,
         to_bone=[transform_of(b["rotation"], b["translation"], b["scale"]) for b in data.bones],
         post=transform_of(data.rotation, data.translation, data.scale),
         influences=influences,
@@ -226,30 +248,50 @@ def pack_skin(section: SkinSection) -> bytes:
 
 
 def unpack_skin(data: bytes) -> dict:
-    """The skin section back, for tests and reports: lists of plain values."""
+    """The skin section back, for tests and reports: lists of plain values.
+    ValueError (or struct.error) if it's damaged: checked as the Wii checks
+    it (scene/skinpose.c's skinpose_view)."""
     counts = SKIN_HEADER.unpack_from(data)
     n_bones, n_bindings, n_envelopes, n_palettes = counts[:4]
     bones_at, bindings_at, envelopes_at, palettes_at, names_at = counts[4:9]
+    for at, n, item in (
+        (bones_at, n_bones, SKIN_BONE.size),
+        (bindings_at, n_bindings, SKIN_BINDING.size),
+        (envelopes_at, n_envelopes, SKIN_ENVELOPE.size),
+        (palettes_at, n_palettes, SKIN_PALETTE.size),
+    ):
+        if at % 4 or at + n * item > len(data):
+            raise ValueError("an array is outside the skin section")
+    if n_bones > MAX_BONES or n_bindings > MAX_BINDINGS or n_envelopes > MAX_ENVELOPES:
+        raise ValueError("more bones, bindings or envelopes than the Wii holds")
 
     def name(offset: int) -> str:
         start = names_at + offset
-        return data[start : data.index(b"\0", start)].decode("latin-1")
+        return data[start : data.index(b"\0", start)].decode("latin-1")  # ValueError if unended
 
     bones = []
     for i in range(n_bones):
         parent, at, *m = SKIN_BONE.unpack_from(data, bones_at + SKIN_BONE.size * i)
+        if not -1 <= parent < i:
+            raise ValueError("a bone's parent doesn't come before it")
         bones.append({"name": name(at), "parent": parent, "local": m})
     bindings = []
     for i in range(n_bindings):
         bone, *m = SKIN_BINDING.unpack_from(data, bindings_at + SKIN_BINDING.size * i)
+        if bone >= n_bones:
+            raise ValueError("a binding's bone isn't listed")
         bindings.append({"bone": bone, "to_bone": m[:12], "post": m[12:]})
     envelopes = []
     for i in range(n_envelopes):
         count, *flat = SKIN_ENVELOPE.unpack_from(data, envelopes_at + SKIN_ENVELOPE.size * i)
+        if count > MAX_INFLUENCES or any(flat[2 * k] >= n_bindings for k in range(count)):
+            raise ValueError("an envelope's bindings aren't listed")
         envelopes.append([(flat[2 * k], flat[2 * k + 1]) for k in range(count)])
     palettes = []
     for i in range(n_palettes):
         count, *ids = SKIN_PALETTE.unpack_from(data, palettes_at + SKIN_PALETTE.size * i)
+        if count > PALETTE_SIZE or any(e >= n_envelopes for e in ids[:count]):
+            raise ValueError("a palette's envelopes aren't listed")
         palettes.append(ids[:count])
     return {"bones": bones, "bindings": bindings, "envelopes": envelopes, "palettes": palettes}
 

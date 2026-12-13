@@ -52,12 +52,18 @@ bool skinpose_view(const uint8_t *section, uint32_t size, uint16_t batch_count, 
             if (palettes[i].envelopes[k] >= h->envelope_count)
                 return false;
     }
-    view->header = h;
-    view->bones = bones;
-    view->bindings = bindings;
-    view->envelopes = envelopes;
-    view->palettes = palettes;
+    skinpose_point(section, view);
     return true;
+}
+
+void skinpose_point(const uint8_t *section, SkinView *view)
+{
+    const SkinHeader *h = (const SkinHeader *)section;
+    view->header = h;
+    view->bones = (const SkinBone *)(section + h->bones_offset);
+    view->bindings = (const SkinBinding *)(section + h->bindings_offset);
+    view->envelopes = (const SkinEnvelope *)(section + h->envelopes_offset);
+    view->palettes = (const SkinPalette *)(section + h->palettes_offset);
 }
 
 void skinpose_mul(const SkinMtx a, const SkinMtx b, SkinMtx out)

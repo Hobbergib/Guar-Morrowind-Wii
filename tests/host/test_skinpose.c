@@ -83,6 +83,9 @@ static void test_rest_and_a_moved_bone(void)
     make(&s);
     SkinView view;
     CHECK(skinpose_view((const uint8_t *)&s, sizeof s, 2, &view), "a good section checks out");
+    SkinView pointed;
+    skinpose_point((const uint8_t *)&s, &pointed);
+    CHECK(memcmp(&pointed, &view, sizeof view) == 0, "pointing finds what checking found");
     skinpose_rest(&view, s_world, s_binding, s_envelope);
     for (int e = 0; e < 3; e++)
         for (int r = 0; r < 3; r++)

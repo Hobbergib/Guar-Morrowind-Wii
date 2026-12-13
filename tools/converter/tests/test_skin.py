@@ -156,6 +156,50 @@ class SkinnedModelTest(unittest.TestCase):
             self.assertTrue(all(s % 3 == 0 and s // 3 < len(batch.palette) for s in slots))
         self.assertEqual(sum(b.triangle_count for b in model.batches), len(triangles))
 
+    def test_past_the_wiis_limits_is_refused(self):
+        from unittest import mock
+
+        from mesh import MeshError
+
+        data = two_bone_model([(0, 1.0)], [(1, 1.0)])
+        with mock.patch.object(skin, "MAX_BONES", 2), self.assertRaises(MeshError) as caught:
+            build_model(flatten_model(read_nif(data)))  # 3 bones: Root, Bone A, Bone B
+        self.assertIn("too many bones", str(caught.exception))
+
+    def test_a_skin_that_doesnt_read_is_left_out(self):
+        nif = read_nif(two_bone_model([(0, 1.0)], [(1, 1.0)]))
+        shape = next(r for r in nif.records if r.type == "NiTriShape")
+        shape.skin = len(nif.records) + 5  # a link past the file's end
+        flat = flatten_model(nif)
+        self.assertEqual(flat.skipped, {"skinned, with a skin that doesn't read": 1})
+
+    def test_a_node_that_is_its_own_ancestor(self):
+        with self.assertRaises(ValueError):
+            skin.SkinBones({4: 7, 7: 4}).add(None, 4, None)
+        nif = read_nif(two_bone_model([(0, 1.0)], [(1, 1.0)]))
+        bone = next(r for r in nif.records if r.name == "Bone A")
+        bone.children = list(bone.children) + [bone.index]  # lists itself
+        root = nif.get(nif.roots[0])
+        root.children = [c for c in root.children if c != bone.index]  # its only parent now
+        flat = flatten_model(nif)
+        self.assertEqual(flat.skipped.get("skinned, with a skin that doesn't read"), 1)
+
+    def test_a_damaged_skin_section_is_reported(self):
+        from mesh import GMD_HEADER, MeshError
+
+        data = bytearray(write_gmd(build_model(flatten_model(read_nif(two_bone_model(
+            [(0, 1.0)], [(1, 1.0)]
+        ))))))  # fmt: skip
+        skin_at = GMD_HEADER.unpack_from(data)[20]
+        bad = bytearray(data)
+        bad[skin_at + 8 : skin_at + 12] = (1 << 30).to_bytes(4, "big")  # bones far away
+        with self.assertRaises(MeshError):
+            read_gmd(bytes(bad))
+        bad = bytearray(data)
+        bad[skin_at + 2 : skin_at + 4] = (0).to_bytes(2, "big")  # no bindings, still used
+        with self.assertRaises(MeshError):
+            read_gmd(bytes(bad))
+
     def test_unskinned_models_keep_version_2(self):
         from test_nif import barrel
 

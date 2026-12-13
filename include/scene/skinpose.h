@@ -79,6 +79,10 @@ typedef struct SkinView {
  * not. The section must be 4-byte aligned. */
 bool skinpose_view(const uint8_t *section, uint32_t size, uint16_t batch_count, SkinView *view);
 
+/* Points view at a section skinpose_view has already accepted (when the
+ * model was loaded), without checking it again: for drawing. */
+void skinpose_point(const uint8_t *section, SkinView *view);
+
 /* The envelopes' matrices for the bones at rest: world[] (bone_count) and
  * binding[] (binding_count) are scratch, envelope[] (envelope_count) the
  * result. */

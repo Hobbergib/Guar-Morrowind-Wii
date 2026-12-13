@@ -683,6 +683,15 @@ def build_model(
 
     skin_section = None
     if bindings:
+        for what, count, limit in (
+            ("bones", len(flat.bones.names), skin.MAX_BONES),
+            ("bone bindings", len(bindings), skin.MAX_BINDINGS),
+            ("bone and weight mixes", len(envelopes), skin.MAX_ENVELOPES),
+        ):
+            if count > limit:
+                raise MeshError(
+                    f"too many {what} for the Wii's skinning: {count} (at most {limit})"
+                )
         skin_section = skin.SkinSection(
             bones=flat.bones,
             bindings=[key for key, _ in sorted(bindings.items(), key=lambda kv: kv[1])],
@@ -1033,7 +1042,16 @@ def read_gmd(data: bytes, name: str = "<gmd>") -> GxModel:
     arrays = fields[10:18]
     collision_at, collision_size = fields[18:20]
     skin_at, skin_size = fields[20:22]
-    skin_data = skin.unpack_skin(data[skin_at : skin_at + skin_size]) if skin_size else None
+    skin_data = None
+    if skin_size:
+        try:
+            if skin_at + skin_size > len(data):
+                raise ValueError("it runs past the end of the file")
+            skin_data = skin.unpack_skin(data[skin_at : skin_at + skin_size])
+            if len(skin_data["palettes"]) != num_batches:
+                raise ValueError("its palettes don't match the batches")
+        except (struct.error, ValueError) as e:
+            raise MeshError(f"{name}: damaged skin section ({e})") from None
 
     pos = GMD_HEADER_SIZE + GMD_BATCH.size * num_batches
     pos += -pos % 32

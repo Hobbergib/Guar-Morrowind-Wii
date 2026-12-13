@@ -24,8 +24,9 @@ lights their slots don't already hold. Negative lights (which darken) and
 lights that start off aren't converted; flicker and pulse are recorded for
 later.
 
-Not converted yet: terrain, actors with skinned models, and moved
-references (MVRF), which stay in their original cell.
+Not converted yet: terrain, actors with skinned models (creatures and NPCs
+wait for animation; skinned placed objects such as banners are drawn), and
+moved references (MVRF), which stay in their original cell.
 """
 
 from __future__ import annotations
@@ -36,7 +37,7 @@ from dataclasses import dataclass, field
 
 from budget import model_pack_name
 from esm import ENCODING, cell_key
-from mesh import GMD_HEADER
+from mesh import GMD_HEADER, GMD_VERSION_SKINNED
 from pack import normalize
 
 GCL_MAGIC = b"GCEL"
@@ -477,6 +478,11 @@ def model_bounds(gmd: bytes) -> tuple[tuple[float, float, float], float]:
     return tuple(fields[6:9]), fields[9]
 
 
+def model_skinned(gmd: bytes) -> bool:
+    """Whether a .gmd file is a skinned model (one with a skin section)."""
+    return GMD_HEADER.unpack_from(gmd)[1] == GMD_VERSION_SKINNED
+
+
 def light_attenuation(fallback: dict, radius: float, exterior: bool) -> tuple[float, float, float]:
     """OpenMW's SceneUtil::configureLight: constant, linear, and quadratic
     attenuation from Morrowind.ini's [LightAttenuation] values."""
@@ -603,17 +609,21 @@ def build_cells(
     attach_points: dict[str, tuple] | None = None,
     fallback: dict | None = None,
     models_for: dict[tuple[str, object], str] | None = None,
+    skinned: set[str] | None = None,
 ) -> list[CellFile]:
     """bounds: model pack name -> its bounding sphere, for every model in
     the pack. attach_points: model pack name -> its AttachLight node, for
     models that have one (lights hang there). fallback: Morrowind.ini's
     values (ini.load), for light attenuation. models_for: (cell label,
     reference) -> a model to draw that one placed object with instead of
-    its own (canvas.py's)."""
+    its own (canvas.py's). skinned: the pack's skinned models; actors
+    using one are left out until actors move (drawn, they'd stand frozen
+    in their bind pose)."""
     from ini_keys import DEFAULTS
 
     attach_points = attach_points or {}
     models_for = models_for or {}
+    skinned = skinned or set()
     fallback = fallback if fallback is not None else DEFAULTS
     objects = object_models(world)
     scripts_of = object_scripts(world)
@@ -687,7 +697,7 @@ def build_cells(
             model, kind = objects[obj]
             model = models_for.get((cf.label, ref_id), model)
             actor = kind in ACTOR_TYPES
-            if model not in bounds:
+            if model not in bounds or (actor and model in skinned):
                 cf.skipped += 1
                 continue
             center, radius = bounds[model]
