@@ -1,30 +1,43 @@
 """A canvas of Guar's own for one painting in the game, chosen by pack build.
 
-pick() chooses the painting: a model named for a painting or portrait (else
-a tapestry, else a banner) placed once in the whole game, inside an
-ordinary building (not an interior that behaves like an exterior, as
-Mournhold's squares do), with an opaque texture no other model uses (its
-canvas; the frame's wood is shared, and a see-through one would lose its
-shape). pack build writes this canvas under that texture's name, so only
-that painting changes; if nothing qualifies, nothing does. With
-GUAR_CANVAS=1 in the environment, pack build says where it is.
+pick() chooses one placed object: a painting or portrait (else a tapestry,
+else a banner; by its model's name) inside an ordinary building (not an
+interior that behaves like an exterior, as Mournhold's squares do). pack
+build gives that one object a copy of its model whose canvas is this
+picture (texture()), so every other copy of the model stays as it was.
+The canvas is the model's texture named for what it is (or one no other
+kind of model uses); if it had see-through texels, the picture keeps them,
+so a ragged banner stays ragged. With GUAR_CANVAS=1 in the environment,
+pack build says where it is.
 
 The picture comes from the maintainer and isn't under the GPL. It's made
 to look like an old painting on parchment (dark, sepia, with paper grain,
 stains, folds and burnt edges) to sit among the game's own, and stored as a
-DXT1 DDS (128x128, mipmaps), so it goes through the converter like any
-texture.
+DXT1 DDS (128x128, mipmaps).
 """
 
 from __future__ import annotations
 
 import base64
 import zlib
+from dataclasses import dataclass
 
 from pack import normalize
+from texture import (
+    GX_TF_RGB5A3,
+    GxTexture,
+    convert,
+    decode_gx_level,
+    level_rgba,
+    read_dds,
+    read_gtx,
+    rgba_level_to_16bit,
+    write_gtx,
+)
 
 KEYWORDS = (("painting", "portrait"), ("tapestry",), ("banner",))
-CANVAS_WORDS = ("paint", "portrait", "canvas")
+CANVAS_WORDS = ("paint", "portrait", "canvas", "tapestry", "banner")
+NAME_CHARS = "0123456789abcdefghijklmnopqrstuvwxyz"
 
 _DDS = (
     "RERTIHwAAAAHEAoAgAAAAIAAAAAAIAAAAAAAAAgAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
@@ -198,43 +211,86 @@ _DDS = (
 )
 
 
+@dataclass
+class Spot:
+    texture: str  # the canvas's texture, as the model names it
+    model: str  # the model's pack name
+    cell: str  # the cell's label
+    ref: object  # the placed object, as build_cells knows it
+    pos: tuple  # where it is in the cell
+
+
 def dds() -> bytes:
     """The canvas, as a DDS file."""
     return base64.b64decode(_DDS)
 
 
-def pick(
-    model_textures: dict[str, list[str]],
-    placements: dict[str, list[tuple[str, bool]]],
-    see_through: set[str] = frozenset(),
-) -> tuple[str, str, str] | None:
-    """The texture to replace, its model, and the cell it's in; None if no
-    model qualifies. model_textures: each model's textures (pack names);
-    placements: each model's placed objects, as (cell, ordinary interior);
-    see_through: textures with transparent texels."""
-    users: dict[str, set[str]] = {}
+def _tier(model: str) -> int | None:
+    base = normalize(model).rsplit("/", 1)[-1]
+    return next((i for i, words in enumerate(KEYWORDS) if any(w in base for w in words)), None)
+
+
+def pick(model_textures: dict[str, list[str]], placements: dict[str, list[tuple]]) -> Spot | None:
+    """The placed object to give the canvas; None if none qualifies.
+    model_textures: each model's textures (pack names); placements: each
+    model's placed objects, as (cell, ordinary interior, reference,
+    position) (cells.placements_by_model)."""
+    others: set[str] = set()  # textures that models of other kinds use
     for model, textures in model_textures.items():
-        for t in textures:
-            users.setdefault(normalize(t), set()).add(normalize(model))
+        if _tier(model) is None:
+            others.update(normalize(t) for t in textures)
     best = None
     for model, textures in model_textures.items():
         m = normalize(model)
-        base = m.rsplit("/", 1)[-1]
-        tier = next((i for i, words in enumerate(KEYWORDS) if any(w in base for w in words)), None)
-        placed = placements.get(m, [])
-        if tier is None or len(placed) != 1 or not placed[0][1]:
-            continue  # one copy, in an ordinary building
-        own = sorted(
-            (
-                normalize(t)
-                for t in textures
-                if users[normalize(t)] == {m} and normalize(t) not in see_through
-            ),
-            key=lambda t: (not any(w in t for w in CANVAS_WORDS), t),
-        )
-        if not own:
+        tier = _tier(m)
+        inside = [p for p in placements.get(m, []) if p[1]]
+        if tier is None or not inside:
             continue
-        key = (tier, len(textures) == 1, zlib.crc32(m.encode()))
+        named = [t for t in textures if any(w in normalize(t) for w in CANVAS_WORDS)]
+        own = [t for t in textures if normalize(t) not in others]
+        canvas = sorted(named) or sorted(own)
+        if not canvas:
+            continue
+        key = (tier, zlib.crc32(m.encode()))
         if best is None or key < best[0]:
-            best = (key, own[0], m, placed[0][0])
-    return best[1:] if best else None
+            spot = min(inside, key=lambda p: zlib.crc32(f"{p[0]}|{p[2]}".encode()))
+            best = (key, Spot(canvas[0], m, spot[0], spot[2], spot[3]))
+    return best[1] if best else None
+
+
+def free_name(name: str, taken: set[str]) -> str:
+    """A pack name as long as name, not in taken (normalized names): the
+    end of its stem changed."""
+    stem, dot, ext = name.rpartition(".")
+    for width in (1, 2):
+        head = stem[:-width]
+        for i in range(len(NAME_CHARS) ** width):
+            tail = ""
+            for _ in range(width):
+                i, c = divmod(i, len(NAME_CHARS))
+                tail += NAME_CHARS[c]
+            candidate = f"{head}{tail}{dot}{ext}"
+            if normalize(candidate) not in taken and normalize(candidate) != normalize(name):
+                return candidate
+    raise ValueError(f"no free name like {name}")
+
+
+def texture(original_gtx: bytes | None, max_size: int = 512) -> bytes:
+    """The canvas as a .gtx: CMPR, or, when the texture it replaces has
+    see-through texels, RGB5A3 with that texture's alpha (its shape)."""
+    image = read_dds(dds(), "canvas")
+    original = read_gtx(original_gtx) if original_gtx else None
+    if original is None or not original.has_alpha:
+        tex, _warnings = convert(image, max_size=max_size)
+        return write_gtx(tex)
+    ow, oh, orgba = decode_gx_level(original, 0)
+    chunks = []
+    for level in range(len(image.levels)):
+        w, h = image.level_size(level)
+        rgba = bytearray(level_rgba(image, level))
+        for y in range(h):
+            for x in range(w):
+                rgba[(y * w + x) * 4 + 3] = orgba[((y * oh // h) * ow + x * ow // w) * 4 + 3]
+        chunks.append(rgba_level_to_16bit(bytes(rgba), w, h, GX_TF_RGB5A3))
+    tex = GxTexture(image.width, image.height, GX_TF_RGB5A3, len(chunks), True, b"".join(chunks))
+    return write_gtx(tex)

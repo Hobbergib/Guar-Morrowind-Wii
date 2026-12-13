@@ -471,6 +471,7 @@ def main(out: Path) -> None:
         "tx_slab": color_texture((60, 170, 80)),
         "tx_nc": color_texture((200, 60, 60)),
         "tx_dense": color_texture((150, 90, 200)),
+        "tx_painting_test": color_texture((40, 60, 160)),  # pack build's canvas goes on one
     }
     for stem, data in textures.items():
         (out / "textures" / f"{stem}.dds").write_bytes(data)
@@ -483,6 +484,10 @@ def main(out: Path) -> None:
             "NoCollision", (-48, -8, 0), (48, 8, 160), extra_text="NC", texture="tx_nc.tga"
         ),
         "dense": grid_floor("Dense", 64, 32.0),
+        # a painting, placed twice: pack build gives one of them its canvas
+        "furn_painting_test": box(
+            "Painting", (-64, -2, 0), (64, 2, 128), texture="tx_painting_test.tga"
+        ),
         # Step Room's, placed at its middle (tests/game/physics.txt)
         "step30": box("Step30", (-60, 150, 0), (60, 450, 30), texture="tx_slab.tga"),
         "step50": box("Step50", (150, -60, 0), (450, 60, 50), texture="tx_nc.tga"),
@@ -613,6 +618,7 @@ def main(out: Path) -> None:
             "NPC_", "player", sub("RNAM", zstring("Test Race")), sub("FLAG", struct.pack("<i", 0))
         ),
         named("STAT", "test_floor", sub("MODL", zstring("t\\floor.nif"))),
+        named("STAT", "test_painting", sub("MODL", zstring("t\\furn_painting_test.nif"))),
         named("STAT", "dense_floor", sub("MODL", zstring("t\\dense.nif"))),
         door_record("door_in", "t\\door.nif", "Front Door"),
         door_record("door_out", "t\\door.nif", "Way Out"),
@@ -645,6 +651,7 @@ def main(out: Path) -> None:
             placed(109, "test_bad", (-300.0, 300.0, 600.0)),
             placed(110, "test_missing", (300.0, -300.0, 600.0)),
             placed(111, "test_mover", (-300.0, -300.0, 600.0)),
+            placed(112, "test_painting", (900.0, -900.0, 1200.0)),  # out of everyone's way
         ),
         named("STAT", "basement", sub("MODL", zstring("t\\floor.nif"))),
         *[
@@ -660,6 +667,7 @@ def main(out: Path) -> None:
             placed(402, "step50"),
             placed(403, "ramp30"),
             placed(404, "ramp60"),
+            placed(405, "test_painting", (900.0, -900.0, 1200.0)),
         ),
         interior_with_light(
             "Dense Room",

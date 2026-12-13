@@ -76,6 +76,7 @@ from mesh import (  # noqa: E402
     gmd_vertices_sent,
     node_position,
     read_gmd,
+    rename_gmd_texture,
     test_blended_cutouts,
     write_gmd,
 )
@@ -1271,31 +1272,33 @@ def _pack_texture_worker(job: tuple[str, str, int]) -> dict:
         tex, _warnings = convert(image, max_size=max_size)
     except TextureError as e:
         return {"name": out_name, "error": str(e)}
-    return {
-        "name": out_name,
-        "gtx": write_gtx(tex),
-        "cutout": _is_cutout(tex),
-        "alpha": tex.has_alpha,
-    }
+    return {"name": out_name, "gtx": write_gtx(tex), "cutout": _is_cutout(tex)}
 
 
 def _paint_canvas(
-    writer, model_textures: dict, cell_files: list, see_through: set, max_size: int
-) -> None:
-    """canvas.py's picture in place of one painting's canvas."""
-    placements: dict[str, list[tuple[str, bool]]] = {}
-    for c in cell_files:
-        ordinary = c.interior and not c.quasi_exterior  # not Mournhold's squares
-        for model, placed in c.models.items():
-            placements.setdefault(normalize(model), []).extend([(c.label, ordinary)] * len(placed))
-    chosen = canvas.pick(model_textures, placements, see_through)
-    if chosen is None:
-        return
-    texture, model, cell = chosen
-    tex, _warnings = convert(read_dds(canvas.dds(), "canvas"), max_size=max_size)
-    writer.replace(texture, write_gtx(tex))
+    writer, world, model_textures: dict, bounds: dict, attach_points: dict, max_size: int
+) -> dict:
+    """canvas.py's picture on one placed painting: a copy of its model with
+    the canvas's texture renamed to the picture. Returns build_cells'
+    models_for (that object -> the copy)."""
+    spot = canvas.pick(model_textures, cells.placements_by_model(world))
+    if spot is None:
+        return {}
+    taken = set(writer.files)
+    texture = canvas.free_name(spot.texture, taken)
+    model = canvas.free_name(spot.model, taken)
+    writer.add(model, rename_gmd_texture(writer.files[spot.model], spot.texture, texture))
+    writer.add(texture, canvas.texture(writer.files.get(normalize(spot.texture)), max_size))
+    bounds[normalize(model)] = bounds[spot.model]
+    if spot.model in attach_points:
+        attach_points[normalize(model)] = attach_points[spot.model]
     if os.environ.get("GUAR_CANVAS"):
-        print(f"canvas: {texture} on {model}, in {cell}", file=sys.stderr)
+        x, y, z = spot.pos
+        print(
+            f'canvas: {spot.model} in {spot.cell} at {x:.0f} {y:.0f} {z:.0f}: coc "{spot.cell}"',
+            file=sys.stderr,
+        )
+    return {(spot.cell, spot.ref): normalize(model)}
 
 
 def _is_cutout(tex) -> bool:
@@ -1356,7 +1359,6 @@ def build_pack(resolved: Resolved, out: Path, models: list[str] | None, max_size
     gmds: dict[str, bytes] = {}  # model pack name -> .gmd, added once textures are known
     model_textures: dict[str, list[str]] = {}  # model pack name -> its textures (for canvas)
     cutouts: set[str] = set()  # textures that became 1-bit cut-outs
-    see_through: set[str] = set()  # textures with transparent texels (for canvas)
 
     with concurrent.futures.ProcessPoolExecutor(
         initializer=_worker_init, initargs=(resolved,)
@@ -1431,8 +1433,6 @@ def build_pack(resolved: Resolved, out: Path, models: list[str] | None, max_size
                 writer.add(r["name"], r["gtx"])
                 if r["cutout"]:
                     cutouts.add(normalize(r["name"]))
-                if r["alpha"]:
-                    see_through.add(normalize(r["name"]))
 
     # Blended batches whose texture became a cut-out are drawn as cut-outs.
     tested = 0
@@ -1451,15 +1451,15 @@ def build_pack(resolved: Resolved, out: Path, models: list[str] | None, max_size
     # Cells: the placed objects whose models are in the pack.
     cells_start = time.time()
     fallback, _ini_path, _from_ini = ini.load(resolved.base)
+    models_for = _paint_canvas(writer, world, model_textures, bounds, attach_points, max_size)
     cell_files = [
         c
-        for c in cells.build_cells(world, bounds, attach_points, fallback)
+        for c in cells.build_cells(world, bounds, attach_points, fallback, models_for)
         if c.models or c.scripted
     ]
     for c in cell_files:
         writer.add(c.pack_name, c.data)
     writer.add(cells.CELLS_LIST_NAME, cells.cells_list(cell_files))
-    _paint_canvas(writer, model_textures, cell_files, see_through, max_size)
     # The game's bitmap fonts, for the Wii's text.
     fonts, font_notes = font.game_fonts(vfs, fallback)
     for pack_name, gfn, _info in fonts:
