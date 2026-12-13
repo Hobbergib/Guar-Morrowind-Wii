@@ -7,7 +7,7 @@ Use this every time there's a new build to try. The first-time setup (installing
 1. **Open a terminal and go to the project:**
 
    ```sh
-   cd ~/Morrowind-Wii
+   cd ~/TES3-Wii
    ```
 
 2. **Get the latest code for the branch being tested.** The branch name is at the top of the pull request page ("wants to merge … from `claude/…`"). While a pull request is open, that's where new work lives. After it's merged, use `main`.
@@ -96,7 +96,7 @@ ninja dolphin-emu-nogui
 Then:
 
 ```sh
-cd ~/Morrowind-Wii
+cd ~/TES3-Wii
 DOLPHIN_NOGUI=~/dolphin-src/build/Binaries/dolphin-emu-nogui make autotest
 DOLPHIN_NOGUI=~/dolphin-src/build/Binaries/dolphin-emu-nogui make autotest-shots
 ```
@@ -108,7 +108,7 @@ A script also runs on the Wii or in your own Dolphin: copy it to the SD card as 
 `guarconv install` does what a player's setup does: it copies the build (`guar.dol`, as `make` leaves it) and `hbc/` to `apps/guar/`, builds the pack straight into `guar/data/`, and converts the music if ffmpeg is installed, so it replaces `make sd` and `make sddata` together. It lists the cards and drives it finds and asks which; or name one:
 
 ```sh
-cd ~/Morrowind-Wii
+cd ~/TES3-Wii
 make
 python3 tools/converter/guarconv.py install --drive /run/media/$USER/WII
 ```
@@ -128,7 +128,7 @@ With the Wii on the same network as the PC, a new build can go over Wi-Fi instea
 3. Each time, with the Homebrew Channel open:
 
    ```sh
-   cd ~/Morrowind-Wii
+   cd ~/TES3-Wii
    git pull
    make run
    ```
@@ -215,15 +215,15 @@ On the PC, `python3 tools/converter/guarconv.py budget --cell X Y --top 25` (the
 Type `shot` in the console (it closes, and the next frame is saved), or press **F12** on the USB keyboard. `perf` takes one by itself. They're saved next to the log on the Wii's drive, and
 
 ```sh
-cd ~/Morrowind-Wii && make sdlog SD=/run/media/user/WIIUSB
+cd ~/TES3-Wii && make sdlog SD=/run/media/user/WIIUSB
 ```
 
-shows the log, then moves the pictures to `~/Morrowind-Wii/shots/` as PNGs (`shot-001.png`, ...), each listed with what it shows, and removes them from the drive. The first time, it also makes `guar/logs/shots.bin` on the drive (12 MB, room for 16 pictures): The Wii writes pictures in the background while you play (on a slow USB stick that can take several seconds each; loading may be a little slower meanwhile), and the log says when each is saved. If 16 aren't fetched yet, the log says it's full. Attach the PNGs to your message. They're pictures of the game, so they stay out of git (`shots/` is ignored).
+shows the log, then moves the pictures to `~/TES3-Wii/shots/` as PNGs (`shot-001.png`, ...), each listed with what it shows, and removes them from the drive. The first time, it also makes `guar/logs/shots.bin` on the drive (12 MB, room for 16 pictures): The Wii writes pictures in the background while you play (on a slow USB stick that can take several seconds each; loading may be a little slower meanwhile), and the log says when each is saved. If 16 aren't fetched yet, the log says it's full. Attach the PNGs to your message. They're pictures of the game, so they stay out of git (`shots/` is ignored).
 
 **Clean pictures** (for the README, or to show someone): hide the debug overlay first (**Z + D-pad Down** on a GameCube controller, **1 + 2** on a Wii Remote, **ZL + ZR** on a Classic Controller). On the cell page that hides all the text too, apart from a door's name, messages, and the dot mid-view. In Dolphin, **F9** takes a picture at Dolphin's own resolution (sharper than the Wii's), saved in `~/.local/share/dolphin-emu/ScreenShots/`. To play the real game in Dolphin, tick **Config > Wii > SD Card Settings > Enable Folder Synchronization** once, then:
 
 ```sh
-cd ~/Morrowind-Wii
+cd ~/TES3-Wii
 python3 tools/converter/guarconv.py install --drive ~/.local/share/dolphin-emu/Load/WiiSDSync
 make dolphin
 ```
