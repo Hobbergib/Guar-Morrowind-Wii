@@ -687,9 +687,12 @@ def main(out: Path) -> None:
                 1.5 * math.pi,
             ),
         ),
+        # in a region: GetPCCell there compares with its name (console.txt)
+        named("REGN", "test_region", sub("FNAM", zstring("Test Region"))),
         exterior(
             -2,
             -9,
+            [sub("RGNN", zstring("test_region"))],
             door_to("door_in", 300, (X0, Y0 + 150.0, 0.0), "Test Room", (0.0, 0.0, 0.0), 0.0),
             door_to(
                 "door_dense",

@@ -146,7 +146,8 @@ Written by `guarconv pack build` (`tools/converter/cells.py`); read by `scene/ce
 | 92 | 4 | Doors' offset (after the identities), or 0: no doors |
 | 96 | 4 | Scripted objects' offset (after the doors, a multiple of 4), or 0: none |
 | 100 | 4 | Names' offset (after the scripted objects, a multiple of 4), or 0: no placed objects |
-| 104 | 24 | Reserved, zero |
+| 104 | 4 | The cell's name for scripts (GetPCCell), NUL-terminated, or 0: none (packs from before it). As OpenMW's World::getCellName: an interior's or a named exterior's own name, else its region's name (or the region's ID), else the sDefaultCellname setting ("Wilderness") |
+| 108 | 20 | Reserved, zero |
 
 ### Model table (16 bytes per model)
 

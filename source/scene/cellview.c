@@ -1276,6 +1276,22 @@ const char *cellview_label(void)
     return s_label;
 }
 
+const char *cellview_cell_name(void)
+{
+    if (!cellview_in_world())
+        return NULL;
+    if (s_mode == MODE_INTERIOR) {
+        CellSlot *in = shown_interior();
+        return in && in->cell_ok && in->cell.display_name[0] ? in->cell.display_name : s_label;
+    }
+    /* Outside: the exterior cell the player stands in, whose file has its name. */
+    guVector feet;
+    cellview_player_position(&feet);
+    CellSlot *s =
+        cellslots_find_exterior((int)floorf(feet.x / CELL_SIZE), (int)floorf(feet.y / CELL_SIZE));
+    return s && s->state == SLOT_SHOWN && s->cell_ok ? s->cell.display_name : NULL;
+}
+
 bool cellview_facing(char *name, size_t name_size, char *to, size_t to_size)
 {
     if (!s_facing_door)

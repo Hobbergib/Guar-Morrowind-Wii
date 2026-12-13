@@ -136,6 +136,13 @@ bool cell_load(Cell *c, const char *pack_name, Arena *arena)
         }
     }
 
+    /* Its name for scripts: an interior's or a named exterior's own, else
+     * its region's, else sDefaultCellname (the converter's choice, as
+     * OpenMW's World::getCellName). Packs from before have none. */
+    c->display_name = h->display_name_offset ? cell_string(c, h->display_name_offset) : NULL;
+    if (!c->display_name)
+        c->display_name = "";
+
     /* The asset cache reads the models in pack order (scene/assets.h). */
     for (int i = 0; i < c->model_count; i++) {
         const GclModel *m = &c->model_table[i];
