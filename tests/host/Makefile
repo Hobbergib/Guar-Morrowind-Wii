@@ -6,7 +6,7 @@ CFLAGS  := -std=gnu11 -O1 -g -Wall -Wextra -Werror -iquote ../../include
 ROOT    := ../..
 OUT     := build
 
-TESTS   := test_swing test_pointer test_framepace test_console test_log test_pack test_ima test_checksum test_blockalloc test_worldstate test_mover test_movement test_headbob test_coltree test_eyepoint test_fontlayout test_focus test_mwscript test_scriptvm test_scriptlocals test_globalscripts
+TESTS   := test_swing test_pointer test_framepace test_console test_log test_pack test_ima test_checksum test_blockalloc test_worldstate test_mover test_movement test_headbob test_coltree test_eyepoint test_fontlayout test_focus test_mwscript test_scriptvm test_scriptlocals test_globalscripts test_scriptnames
 
 .PHONY: all clean
 all: $(addprefix $(OUT)/,$(TESTS))
@@ -119,3 +119,7 @@ $(OUT)/test_scriptlocals: test_scriptlocals.c $(ROOT)/source/script/scriptlocals
 $(OUT)/test_globalscripts: test_globalscripts.c $(ROOT)/source/script/globalscripts.c $(ROOT)/source/script/scriptlocals.c $(ROOT)/include/script/globalscripts.h $(ROOT)/include/script/scripttarget.h
 	@mkdir -p $(OUT)
 	$(CC) $(CFLAGS) -o $@ test_globalscripts.c $(ROOT)/source/script/globalscripts.c $(ROOT)/source/script/scriptlocals.c
+
+$(OUT)/test_scriptnames: test_scriptnames.c $(ROOT)/source/script/scriptnames.c $(ROOT)/include/script/scriptnames.h
+	@mkdir -p $(OUT)
+	$(CC) $(CFLAGS) -o $@ test_scriptnames.c $(ROOT)/source/script/scriptnames.c

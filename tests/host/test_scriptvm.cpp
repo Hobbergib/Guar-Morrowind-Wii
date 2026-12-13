@@ -692,8 +692,27 @@ int main()
     checkProgram("unknown segment", { 0x40000000u });                    // segment 1
     checkProgram("unknown segment 0 opcode", { 5u << 24 });
     checkProgram("unknown segment 3 opcode", { 0xC0000000u | (7u << 8) });
+    {
+        // The port says which game opcode stopped it (to name the function).
+        int segment = 0;
+        uint32_t opcode = 0;
+        if (!scriptvm_unknown(&segment, &opcode) || segment != 3 || opcode != 7)
+        {
+            std::cout << "scriptvm_unknown: not segment 3, opcode 7\n";
+            s_failures++;
+        }
+    }
     checkProgram("unknown segment 2 opcode", { 0x80000000u | (3u << 20) });
     checkProgram("jump past the end", { jumpForward | 100 });
+    {
+        int segment = 0;
+        uint32_t opcode = 0;
+        if (scriptvm_unknown(&segment, &opcode))
+        {
+            std::cout << "scriptvm_unknown: still set after a run that didn't meet one\n";
+            s_failures++;
+        }
+    }
     checkProgram("store short then stop", { push | 2, push | 70000, seg5 | 0 });
     checkProgram("report", { push | 5, push | 0, seg5 | 58 }, {}, {}, { "report %d and ^PCName" });
     checkProgram("report with too little", { push | 0, seg5 | 58 }, {}, {}, { "report %d" });

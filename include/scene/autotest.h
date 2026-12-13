@@ -42,6 +42,8 @@
  *   expect global <name> above <value>
  *   expect disabled <id>         an object in the active cells is disabled
  *   expect enabled <id>          ...or isn't
+ *   expect missing <function> <n>  a function Guar doesn't have stopped n
+ *                                scripts
  *   shot <label>                 a screenshot (gfx/screenshot.h), labeled; waits
  *                                until it's saved
  *   log <text>                   a line in the log, to find a place in it

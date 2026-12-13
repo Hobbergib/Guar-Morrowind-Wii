@@ -136,6 +136,10 @@ const char *scriptvm_string_literal(ScriptRuntime *rt, int index);
  * there, and the Wii's processor saturates instead). */
 int32_t scriptvm_float_to_int(float value);
 
+/* Whether the last run stopped at a game opcode nobody added, and which
+ * (to name the function: script/scriptnames.h). */
+bool scriptvm_unknown(int *segment, uint32_t *opcode);
+
 /* Forget every added game opcode (for tests). */
 void scriptvm_clear(void);
 

@@ -18,6 +18,7 @@
 #include "scene/player.h"
 #include "ui/menu.h"
 #include "script/localscripts.h"
+#include "script/scriptnames.h"
 #include "world/globals.h"
 #include "world/worldstate.h"
 
@@ -173,6 +174,23 @@ static void expect(char *what)
         snprintf(text, sizeof text, "global %.60s is %s%g (%s %g)", name, above ? "above " : "",
                  (double)want, type == ' ' ? "no such global," : "it's", (double)have);
         result(type != ' ' && (above ? have > want : fabsf(have - want) <= within), text);
+    } else if (strncmp(what, "missing ", 8) == 0) {
+        /* "missing <function> <count>": scripts it stopped (script/scriptnames.h) */
+        char name[64];
+        unsigned want = 0, have = 0;
+        if (sscanf(what + 8, "%63s %u", name, &want) != 2) {
+            result(false, "expect missing <function> <count>");
+            return;
+        }
+        ScriptMissing m[SCRIPTNAMES_MISSING];
+        int n = scriptnames_missing(m, SCRIPTNAMES_MISSING);
+        for (int i = 0; i < n; i++) {
+            const char *found = scriptnames_find(m[i].segment, m[i].opcode);
+            if (found && strcasecmp(found, name) == 0)
+                have = m[i].count;
+        }
+        snprintf(text, sizeof text, "scripts stopped at %.60s: %u (%u)", name, want, have);
+        result(have == want, text);
     } else if (strncmp(what, "disabled ", 9) == 0 || strncmp(what, "enabled ", 8) == 0) {
         bool want_disabled = what[0] == 'd';
         const char *id = what + (want_disabled ? 9 : 8);

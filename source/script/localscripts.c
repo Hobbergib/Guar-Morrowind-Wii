@@ -13,10 +13,12 @@
 #include "scene/gcl.h"
 #include "script/globalscripts.h"
 #include "script/localscripts.h"
+#include "script/scriptnames.h"
 #include "script/scriptrun.h"
 #include "world/cellslots.h"
 
 #define START_SCRIPTS_NAME "pack/startscripts.txt"
+#define FUNCTIONS_NAME     "pack/functions.txt"
 #define WARNED_MAX         128 /* scripts warned about once */
 
 static bool s_ready;
@@ -87,6 +89,9 @@ void localscripts_init(void)
               globalscripts_init(memory + table + LOCALSCRIPTS_DATA, globals);
     console_add_command("scripts", "scripts           the global scripts, and objects' variables",
                         cmd_scripts);
+    if (!scriptnames_load(gamedata_load_text(FUNCTIONS_NAME, NULL)))
+        log_info("script", "no %s in the pack: missing functions are named by number",
+                 FUNCTIONS_NAME);
     if (!s_ready)
         return;
     log_info("script", "room for %d objects' variables and %d global scripts", LOCALSCRIPTS_OBJECTS,
@@ -314,4 +319,20 @@ static void cmd_scripts(int argc, char **argv)
     log_info("script", "%u objects' scripts, %.2f ms (at most %.2f); %d global scripts running",
              (unsigned)s_last_objects, s_last_us / 1000.0, s_peak_us / 1000.0, running);
     s_peak_us = 0;
+    /* What to do next: the functions Guar doesn't have that stopped scripts. */
+    ScriptMissing missing[10];
+    int n = scriptnames_missing(missing, 10);
+    if (n == 0)
+        return;
+    char line[512]; /* the console wraps it */
+    int used = snprintf(line, sizeof line, "missing functions that stopped scripts:");
+    for (int i = 0; i < n && used < (int)sizeof line; i++) {
+        const char *name = scriptnames_find(missing[i].segment, missing[i].opcode);
+        char number[24];
+        snprintf(number, sizeof number, "0x%x", (unsigned)missing[i].opcode);
+        used += snprintf(line + used, sizeof line - (size_t)used, " %s %u%s", name ? name : number,
+                         (unsigned)missing[i].count, i + 1 < n ? "," : "");
+    }
+    console_print(line);
+    log_info("script", "%s", line);
 }

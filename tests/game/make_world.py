@@ -38,7 +38,8 @@ start) runs BoxScript every frame: counts its runs and the CellChanged it
 sees, keeps its distance to the player and its height, and the first time
 disables test_target (a static, high up to the north-east) and starts HelperScript on
 itself, which counts five runs, disables the box and stops. test_bad's
-BadScript counts once and stops for good at Random -1.
+BadScript counts once and stops for good at Random -1, and test_missing's
+MissingScript at GetHealth, which Guar doesn't have yet.
 
 The game's font is Fonts/test_font.fnt and .tex, named by a Morrowind.ini
 beside Data Files: debugfont.c's 8 x 8 glyphs at twice the size, each cut
@@ -311,6 +312,15 @@ endif
 End
 """
 
+# GetHealth isn't in Guar yet: the script stops there, and says so.
+MISSING_SCRIPT = """Begin MissingScript
+float health
+set TestMissing to TestMissing + 1
+set health to GetHealth
+set TestMissing to 100
+End
+"""
+
 BAD_SCRIPT = """Begin BadScript
 float roll
 set TestBad to TestBad + 1
@@ -407,6 +417,7 @@ def main(out: Path) -> None:
                 ("TestTargetDisabled", "s"),
                 ("TestHelper", "s"),
                 ("TestBad", "s"),
+                ("TestMissing", "s"),
             )
         ],
         script("Main", MAIN_SCRIPT),
@@ -415,6 +426,7 @@ def main(out: Path) -> None:
         script("BoxScript", BOX_SCRIPT),
         script("HelperScript", HELPER_SCRIPT),
         script("BadScript", BAD_SCRIPT),
+        script("MissingScript", MISSING_SCRIPT),
         named("SSCR", "FrameCounter", sub("DATA", zstring("1"))),
         named("SSCR", "NoTarget", sub("DATA", zstring("2"))),
         named(
@@ -430,6 +442,12 @@ def main(out: Path) -> None:
             sub("SCRI", zstring("BadScript")),
         ),
         named("STAT", "test_target", sub("MODL", zstring("t\\door.nif"))),
+        named(
+            "ACTI",
+            "test_missing",
+            sub("MODL", zstring("t\\door.nif")),
+            sub("SCRI", zstring("MissingScript")),
+        ),
         named("RACE", "Test Race", sub("FNAM", zstring("Test Race")), sub("RADT", radt)),
         named(
             "NPC_", "player", sub("RNAM", zstring("Test Race")), sub("FLAG", struct.pack("<i", 0))
@@ -465,6 +483,7 @@ def main(out: Path) -> None:
             placed(107, "test_box", (0.0, 0.0, 400.0)),
             placed(108, "test_target", (300.0, 300.0, 800.0)),
             placed(109, "test_bad", (-300.0, 300.0, 600.0)),
+            placed(110, "test_missing", (300.0, -300.0, 600.0)),
         ),
         named("STAT", "basement", sub("MODL", zstring("t\\floor.nif"))),
         *[
