@@ -39,6 +39,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import alphareport  # noqa: E402
 import budget  # noqa: E402
+import canvas  # noqa: E402
 import cells  # noqa: E402
 import drivesetup  # noqa: E402
 import font  # noqa: E402
@@ -1273,6 +1274,24 @@ def _pack_texture_worker(job: tuple[str, str, int]) -> dict:
     return {"name": out_name, "gtx": write_gtx(tex), "cutout": _is_cutout(tex)}
 
 
+def _paint_canvas(writer, model_textures: dict, cell_files: list, max_size: int) -> None:
+    """canvas.py's picture in place of one painting's canvas."""
+    placements: dict[str, list[tuple[str, bool]]] = {}
+    for c in cell_files:
+        for model, placed in c.models.items():
+            placements.setdefault(normalize(model), []).extend(
+                [(c.label, c.interior)] * len(placed)
+            )
+    chosen = canvas.pick(model_textures, placements)
+    if chosen is None:
+        return
+    texture, model, cell = chosen
+    tex, _warnings = convert(read_dds(canvas.dds(), "canvas"), max_size=max_size)
+    writer.replace(texture, write_gtx(tex))
+    if os.environ.get("GUAR_CANVAS"):
+        print(f"canvas: {texture} on {model}, in {cell}", file=sys.stderr)
+
+
 def _is_cutout(tex) -> bool:
     """A 1-bit cut-out: CMPR with transparent texels."""
     return tex.has_alpha and tex.format_name == "CMPR"
@@ -1329,6 +1348,7 @@ def build_pack(resolved: Resolved, out: Path, models: list[str] | None, max_size
     collision_models = collision_triangles = collision_bytes = 0
     no_collision: dict[str, int] = {}  # why -> models
     gmds: dict[str, bytes] = {}  # model pack name -> .gmd, added once textures are known
+    model_textures: dict[str, list[str]] = {}  # model pack name -> its textures (for canvas)
     cutouts: set[str] = set()  # textures that became 1-bit cut-outs
 
     with concurrent.futures.ProcessPoolExecutor(
@@ -1364,6 +1384,7 @@ def build_pack(resolved: Resolved, out: Path, models: list[str] | None, max_size
                     not_dds.setdefault(out_name, source)
                 else:
                     textures.setdefault(out_name, source)
+                    model_textures.setdefault(normalize(rel), []).append(out_name)
 
         # Terrain: every exterior cell's land, and its ground textures.
         terrain_start = time.time()
@@ -1429,6 +1450,7 @@ def build_pack(resolved: Resolved, out: Path, models: list[str] | None, max_size
     for c in cell_files:
         writer.add(c.pack_name, c.data)
     writer.add(cells.CELLS_LIST_NAME, cells.cells_list(cell_files))
+    _paint_canvas(writer, model_textures, cell_files, max_size)
     # The game's bitmap fonts, for the Wii's text.
     fonts, font_notes = font.game_fonts(vfs, fallback)
     for pack_name, gfn, _info in fonts:
