@@ -693,6 +693,7 @@ static void go_to(const char *pack_name, const char *label, const guVector *dest
         if (there && there->state == SLOT_SHOWN && !s_place_camera) {
             s_yaw = yaw;
             eye_over(dest);
+            s_last_eye = s_eye; /* a jump, not a speed to load ahead for */
             place_player(true);
             return;
         }
