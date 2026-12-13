@@ -43,7 +43,7 @@ GCL_MAGIC = b"GCEL"
 GCL_VERSION = 5
 # 128 bytes: the fields, the scripted objects' and the names' offsets, then
 # 6 reserved u32
-GCL_HEADER = struct.Struct(">4sHHIIII4B4B4Bf3f3f3ffIIIIII24x")
+GCL_HEADER = struct.Struct(">4sHHIIII4B4B4Bf3f3f3ffIIIIIII20x")
 GCL_MODEL = struct.Struct(">IIII")  # name offset, first ref, ref count, reserved
 # 3x4 matrix, sphere center and radius, then the light in each of the 8 slots: 80 bytes
 GCL_REF = struct.Struct(">12f3ff8H")
@@ -205,6 +205,7 @@ class CellFile:
     interior: bool
     snowy: bool = False  # an exterior in a region with snow or blizzards
     quasi_exterior: bool = False  # an interior that behaves like an exterior (Mournhold's squares)
+    display_name: str = ""  # the cell's name for scripts (cell_display_name)
     models: dict[str, list[Placed]] = field(default_factory=dict)
     lights: list[Light] = field(default_factory=list)
     skipped: int = 0  # placed objects whose models aren't in the pack
@@ -304,10 +305,11 @@ def cell_display_name(world, key: tuple, name: str = "") -> str:
             return own
         region = cell.header.string("RGNN") or ""
         rec = world.get("REGN", region) if region else None
-        if rec is not None and rec.string("FNAM"):
-            return rec.string("FNAM")
+        if rec is not None:  # its name, or its ID if it has none (OpenMW)
+            return rec.string("FNAM") or rec.string("NAME") or region
     gmst = world.get("GMST", "sDefaultCellname")
-    return (gmst.string("STRV") if gmst is not None else None) or "Wilderness"
+    value = gmst.string("STRV") if gmst is not None else None
+    return value if value is not None else "Wilderness"
 
 
 def door_of(world, ref, obj: str) -> Door:
@@ -621,6 +623,7 @@ def build_cells(
         cf = CellFile(
             cell_pack_name(key, name), name if interior else f"{key[2]},{key[3]}", interior
         )
+        cf.display_name = cell_display_name(world, key, name)
         data = cell.header.first("DATA")
         cf.quasi_exterior = (
             interior
@@ -835,6 +838,10 @@ def write_gcl(header, cf: CellFile, entrance, snowy: bool = False) -> bytes:
             body += GCL_REF_NAME.pack(name_hash(p.obj), seen[p.obj])
         body += strings
 
+    # The cell's name for scripts (GetPCCell), NUL-terminated.
+    display_name_offset = GCL_HEADER.size + len(body)
+    body += cf.display_name.encode(ENCODING, "replace") + b"\0"
+
     head = GCL_HEADER.pack(
         GCL_MAGIC,
         GCL_VERSION,
@@ -857,6 +864,7 @@ def write_gcl(header, cf: CellFile, entrance, snowy: bool = False) -> bytes:
         doors_offset,
         scripts_offset,
         names_offset,
+        display_name_offset,
     )
     return head + bytes(body)
 
@@ -942,6 +950,9 @@ def read_gcl(data: bytes) -> dict:
         "doors": doors,
         "scripted": scripted,  # objects with local scripts, in OpenMW's order
         "names": names,  # (hash, object ID) for each of refs
+        "display_name": (
+            data[f[36] : data.index(b"\0", f[36])].decode(ENCODING) if f[36] else ""
+        ),  # the cell's name for scripts (GetPCCell)
     }
 
 

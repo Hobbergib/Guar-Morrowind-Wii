@@ -44,6 +44,7 @@ typedef struct Cell {
     GclRef *moved_refs; /* a copy in the cell's arena, made the first time one moves */
     const GclRefId *ref_ids;
     const GclRefName *ref_names; /* per ref: its object's ID (NULL: none) */
+    const char *display_name;    /* its name for scripts, as OpenMW's getCellName ("": none) */
     u8 *ref_hidden;              /* per ref: 1 if disabled or deleted (world state) */
     u32 world_generation;        /* the world state's generation last applied (0: never) */
     AssetId *model_ids;          /* one per model_table entry (ASSET_NONE: damaged) */

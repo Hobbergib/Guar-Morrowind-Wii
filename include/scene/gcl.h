@@ -32,10 +32,11 @@ struct GclHeader {
     u32 light_count;
     u32 lights_offset;
     u32 ids_offset;
-    u32 doors_offset;   /* 0: none */
-    u32 scripts_offset; /* the objects with local scripts; 0: none */
-    u32 names_offset;   /* every placed object's ID (GclRefName); 0: none */
-    u32 reserved[6];
+    u32 doors_offset;        /* 0: none */
+    u32 scripts_offset;      /* the objects with local scripts; 0: none */
+    u32 names_offset;        /* every placed object's ID (GclRefName); 0: none */
+    u32 display_name_offset; /* the cell's name for scripts (GetPCCell); 0: none (older packs) */
+    u32 reserved[5];
 };
 
 /* A placed object whose record has a script (its local script); the table

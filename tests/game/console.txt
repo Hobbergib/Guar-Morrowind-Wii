@@ -29,6 +29,15 @@ expect missing gethealth 1
 log a line longer than the console is wide
 run set TestCount to 1 + 2 + 3 + 4 + 5 + 6 + 7 + 8 + 9 + 10 + 11 + 12 + 13 + 14 + 15 + 16
 expect global TestCount 136
+log GetInterior, and GetPCCell: the start of the cell's name, any case
+run set TestCount to GetInterior
+expect global TestCount 1
+run set TestCount to GetPCCell "test ro"
+expect global TestCount 1
+run set TestCount to GetPCCell "Step Room"
+expect global TestCount 0
+run set TestCount to GetPCCell "Test Room, upstairs"
+expect global TestCount 0
 
 log the selected object: pick test_bad, up to the north-west, then its
 log functions and its script's variables (BadScript set marker to 7)
@@ -56,4 +65,11 @@ run script ConsoleCoe
 wait loaded
 expect cell Exterior -2, -9
 expect near -12288 -69632 0 3
+log outside: not an interior, and the cell's name is its region's
+run set TestCount to GetInterior
+expect global TestCount 0
+run set TestCount to GetPCCell "test region"
+expect global TestCount 1
+run set TestCount to GetPCCell "Wilderness"
+expect global TestCount 0
 exit

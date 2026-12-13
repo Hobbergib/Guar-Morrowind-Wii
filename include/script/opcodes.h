@@ -10,6 +10,8 @@
 #define OP_COE                         0x2000226
 #define OP_TOGGLE_COLLISION            0x2000130 /* Control */
 #define OP_CELL_CHANGED                0x2000000 /* Cell */
+#define OP_GET_INTERIOR                0x2000131
+#define OP_GET_PC_CELL                 0x2000136
 #define OP_GET_JOURNAL_INDEX           0x2000135 /* Dialogue */
 #define OP_ON_ACTIVATE                 0x200000d /* Misc */
 #define OP_ON_ACTIVATE_EXPLICIT        0x2000306

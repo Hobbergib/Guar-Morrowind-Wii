@@ -409,6 +409,7 @@ class PackCellsTest(unittest.TestCase):
     def test_interior(self):
         gcl = cells.read_gcl(self.reader.read("cells/int/seyda neen, shop.gcl"))
         self.assertEqual(gcl["version"], 5)
+        self.assertEqual(gcl["display_name"], "Seyda Neen, Shop")
         self.assertEqual(
             gcl["flags"],
             cells.GCL_FLAG_INTERIOR | cells.GCL_FLAG_HAS_ENTRANCE | cells.GCL_FLAG_HAS_LIGHTING,
@@ -438,6 +439,13 @@ class PackCellsTest(unittest.TestCase):
         gcl = cells.read_gcl(self.reader.read("cells/ext/-2,-9.gcl"))
         self.assertEqual(gcl["flags"], cells.GCL_FLAG_SNOWY)  # in a snowy region
         self.assertEqual(len(gcl["refs"]), 1)
+        # its name for GetPCCell: no name of its own, so its region's (here
+        # the region's ID: it has no FNAM)
+        self.assertEqual(gcl["display_name"], "Hirstaang Forest Region")
+        # no name and no region: sDefaultCellname, Morrowind.esm's if the
+        # load order hasn't one
+        guard = cells.read_gcl(self.reader.read("cells/ext/6,6.gcl"))
+        self.assertEqual(guard["display_name"], "Wilderness")
         self.assertIsNone(self.reader.find("cells/ext/5,5.gcl"))  # nothing to draw
 
     def test_scripted_objects(self):

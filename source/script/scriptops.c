@@ -1,6 +1,7 @@
 #include <math.h>
 #include <stdio.h>
 #include <string.h>
+#include <strings.h>
 
 #include <ogc/lwp_watchdog.h>
 
@@ -311,6 +312,26 @@ static void op_cell_changed(ScriptRuntime *rt, uint32_t arg)
     scriptvm_push_int(rt, cellview_cell_changed() ? 1 : 0);
 }
 
+/* OpenMW's OpGetInterior: 1 in an interior (Mournhold's squares too). */
+static void op_get_interior(ScriptRuntime *rt, uint32_t arg)
+{
+    (void)arg;
+    scriptvm_push_int(rt, cellview_in_world() && cellview_in_interior());
+}
+
+/* OpenMW's OpGetPCCell: whether the player's cell's name starts with the
+ * text, any case (ciCompareLen over the text's length). */
+static void op_get_pc_cell(ScriptRuntime *rt, uint32_t arg)
+{
+    (void)arg;
+    const char *name = scriptops_pop_string(rt);
+    if (rt->failed)
+        return;
+    const char *current = cellview_cell_name();
+    size_t n = strlen(name);
+    scriptvm_push_int(rt, current && strlen(current) >= n && strncasecmp(current, name, n) == 0);
+}
+
 /* No journal yet: every quest is at 0, as at the start of a game. */
 static void op_get_journal_index(ScriptRuntime *rt, uint32_t arg)
 {
@@ -439,6 +460,8 @@ void scriptops_init(void)
         ScriptOpcode run;
     } k_ops[] = {
         { OP_CELL_CHANGED, op_cell_changed },
+        { OP_GET_INTERIOR, op_get_interior },
+        { OP_GET_PC_CELL, op_get_pc_cell },
         { OP_COC, op_coc },
         { OP_COE, op_coe },
         { OP_TOGGLE_COLLISION, op_toggle_collision },
