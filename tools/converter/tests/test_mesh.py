@@ -203,7 +203,7 @@ class FlattenTest(unittest.TestCase):
         self.assertEqual(flat.shapes, [])
         self.assertEqual(
             flat.skipped,
-            {"skinned (not converted yet)": 1, "particles (not converted yet)": 1},
+            {"skinned, with a skin that doesn't read": 1, "particles (not converted yet)": 1},
         )
 
     def test_strips_unrolled_with_alternating_winding(self):

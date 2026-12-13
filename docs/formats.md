@@ -41,7 +41,7 @@ The file is meant to be loaded whole into one 32-byte-aligned buffer (then `DCFl
 | Offset | Size | Field |
 |---|---|---|
 | 0 | 4 | Magic `GMDL` |
-| 4 | 2 | Version: 2 (1 had no collision; the engine needs a rebuilt pack) |
+| 4 | 2 | Version: 2, or 3 for a skinned model (one with a skin section). 1 had no collision; the engine needs a rebuilt pack |
 | 6 | 2 | Number of batches |
 | 8 | 2 | Number of textures |
 | 10 | 1 | Fractional bits of texture coordinates (`frac` for `GX_VA_TEX0`) |
@@ -54,7 +54,8 @@ The file is meant to be loaded whole into one 32-byte-aligned buffer (then `DCFl
 | 48 | 8 | Colors: offset, count |
 | 56 | 8 | Texture coordinates: offset, count |
 | 64 | 8 | Collision section: offset (a multiple of 32), size; both 0 if the model has none |
-| 72 | 24 | Reserved, zero |
+| 72 | 8 | Skin section (version 3): offset (a multiple of 32), size; both 0 in version 2 |
+| 80 | 16 | Reserved, zero |
 
 An array with a count of 0 has offset 0. The batch table follows the header at offset 96.
 
@@ -66,7 +67,7 @@ An array with a count of 0 has offset 0. The batch table follows the header at o
 | 4 | 4 | Display list size in bytes (a multiple of 32) |
 | 8 | 2 | Texture index, or 0xFFFF for none |
 | 10 | 2 | Triangle count (capped at 65535; for statistics) |
-| 12 | 1 | Vertex attributes: bit 0 normal, bit 1 color, bit 2 texture coordinate. Position is always present |
+| 12 | 1 | Vertex attributes: bit 0 normal, bit 1 color, bit 2 texture coordinate, bit 3 matrix slot (a skinned batch: see the skin section). Position is always present |
 | 13 | 1 | Vertex colors: 0 unused, 1 emissive, 2 ambient and diffuse (NiVertexColorProperty, resolved as OpenMW does) |
 | 14 | 2 | Alpha flags, as NiAlphaProperty: bit 0 blending, bits 1–4 source factor, bits 5–8 destination factor, bit 9 alpha test, bits 10–12 test function, bit 13 no sorting. 0 = opaque |
 | 16 | 1 | Alpha test threshold (0–255) |
@@ -98,9 +99,29 @@ A position's model-space value is `center + scale × p`, so the engine puts `tra
 
 ### Display lists
 
+A skinned batch's vertices start with their matrix slot, a byte (`GX_VA_PTNMTXIDX`, `GX_DIRECT`): 0, 3, ... 27 for `GX_PNMTX0` to `GX_PNMTX9`, then the indices as below. Its positions and normals are in skin space: the slot's matrix places them (see the skin section).
+
 Each batch's list is a series of `GX_TRIANGLESTRIP` commands (byte `0x9A`: strip, vertex format 2), then `GX_TRIANGLES` commands (`0x92`) for the triangles no strip took, each followed by a u16 vertex count (at most 65,535), padded with `GX_NOP` (0x00) to a multiple of 32 bytes. Strips follow GX's order: triangle k is vertices k, k+1, k+2, with every odd triangle's winding flipped, so all keep the original front face. The converter joins triangles into strips because GX transforms every vertex it's sent; a strip of n triangles sends n + 2 vertices instead of 3n. Files written before strips (lists only) are still valid. Every vertex is a run of u16 indices (`GX_INDEX16`) in GX's attribute order: position, then normal, color, and texture coordinate if the batch has them. Front faces are counterclockwise, as in the NIF files.
 
 Before `GX_CallDispList`, set the vertex descriptor to match the batch (`GX_SetVtxDesc(GX_VA_POS, GX_INDEX16)` and so on; `GX_NONE` for attributes the batch lacks), the arrays with `GX_SetArray`, and `GX_VTXFMT2`'s attribute formats.
+
+### Skin section
+
+Written by `tools/converter/skin.py` (version 3 only); read by `scene/skinpose.c`. A skinned shape keeps its vertices in skin space, and each vertex moves by the weighted sum of its bones' matrices, as OpenMW's RigGeometry: per bone binding, `post × world × to_bone` (column vectors), where `world` is the bone's place in the skeleton, `to_bone` the NiSkinData's skin-to-bone transform for it, and `post` the NiSkinData's own. Each distinct mix of bindings and weights is an **envelope**: one matrix, the weighted sum, which the Wii works out per draw and loads into a slot. Weights are in eighths and a vertex keeps its four strongest bones; a batch uses at most ten envelopes (its palette). All big-endian; offsets from the section's start; arrays 4-byte aligned.
+
+| Offset | Size | Field |
+|---|---|---|
+| 0 | 8 | Counts (u16 each): bones, bindings, envelopes, palettes (one per batch) |
+| 8 | 20 | Offsets (u32 each): bones, bindings, envelopes, palettes, names |
+| 28 | 4 | Reserved, zero |
+
+- **Bones** (52 bytes): the parent (s16, an earlier bone, or −1), the name's offset in the names (u16), and the bone's transform relative to its parent (3×4 f32, row-major: rotation times scale, then translation; libogc's `Mtx`), as the file stands (the rest pose). Every ancestor of a bound bone is listed, parents first; the root's own transform is the identity unless it's a skeleton's `Bip01`, as for drawing.
+- **Bindings** (100 bytes): the bone (u16), 2 reserved bytes, `to_bone` (3×4 f32), `post` (3×4 f32).
+- **Envelopes** (20 bytes): how many bindings (u8, at most 4), 3 reserved bytes, then 4 × (binding u16, weight u16 in 256ths; the weights sum to 256). A vertex with no weights has an empty envelope: it collapses to the origin, as in OpenMW.
+- **Palettes** (24 bytes), one per batch in batch order: how many envelopes (u8, at most 10; 0 for a batch that isn't skinned), a reserved byte, 10 × envelope (u16), 2 reserved bytes. Slot k holds palette entry k.
+- **Names**: NUL-terminated, Windows-1252.
+
+The model's center and scale quantize skin-space and model-space positions alike, and its bounding sphere covers the skinned shapes where the rest pose puts them.
 
 ### Collision section
 

@@ -88,7 +88,7 @@ Hot data (display lists, collision, the actors being processed) goes in MEM1. Bu
 - `core/`: arenas, the frame timer, the settings registry and file, the debug console, the log, storage (SD and USB), and game data (the pack)
 - `gfx/`: video and GX setup, 2D drawing, later the 3D renderer (TEV material setups, fog, EFB-copy effects)
 - `input/`: device polling, action mapping, pointer, last-used-device tracking
-- `scene/`: converted models (`model.c`: checking `.gmd` files and drawing their display lists), the shared asset cache that loads models and textures (`assets.c`), cells and land (`cell.c`, `terrain.c`), the cell and model viewer pages (`cellview.c`, `modelviewer.c`), and wireframe lines (`wireframe.c`); later skinning
+- `scene/`: converted models (`model.c`: checking `.gmd` files and drawing their display lists; `skinpose.c`: a skinned model's matrices for GX's matrix palette), the shared asset cache that loads models and textures (`assets.c`), cells and land (`cell.c`, `terrain.c`), the cell and model viewer pages (`cellview.c`, `modelviewer.c`), and wireframe lines (`wireframe.c`); later skinning
 - `world/`: the cell slots and the loader that streams cells into them (`cellslots.c`)
 - `audio/`: music (IMA ADPCM through ASND)
 - `ui/`: the menus (`menu.c`: the main menu, the hint bar, held directions repeating; `optionsmenu.c`: settings on tabs), the focus model (`focus.c`), the menus' text and colours (`uitext.c`), the console's on-screen keyboard (`consolepad.c`, `padkeys.c`) and a script's MessageBox with buttons (`msgbox.c`, drawn by `msgboxview.c`).
