@@ -91,6 +91,73 @@ void mover_init(Mover *m, V3 feet, V3 half)
     m->inertia = v3(0, 0, 0);
     m->on_ground = false;
     m->on_slope = false;
+    m->stuck_frames = 0;
+    m->last_stuck = v3(0, 0, 0);
+}
+
+/* addMarginToDelta: a push out goes the collision margin further. */
+static V3 add_margin(V3 delta)
+{
+    if (length2(delta) == 0.0f)
+        return delta;
+    return add(delta, scale(normalized(delta), COLLISION_MARGIN));
+}
+
+void mover_unstuck(Mover *m, V3 movement, const PhysTri *tris, int count)
+{
+    /* No AI nor player attempted to move: the position is assumed correct. */
+    if (length2(movement) == 0.0f)
+        return;
+    V3 position = m->feet;
+    if (m->stuck_frames >= 10) {
+        if (length2(sub(m->last_stuck, m->feet)) < 100.0f)
+            return;
+        m->stuck_frames = 0;
+        m->last_stuck = v3(0, 0, 0);
+    }
+    /* A 3D approximation of the movement, to judge the player's intent. */
+    V3 velocity = movement;
+    if (!m->on_ground || m->on_slope)
+        velocity = add(velocity, m->inertia);
+    V3 reference = add(position, v3(0, 0, m->half.z));
+    V3 good = reference;
+
+    BoxContacts first, next;
+    box_contacts(m->half, reference, velocity, tris, count, &first);
+    if (first.distance < 0.0f) {
+        m->stuck_frames++;
+        m->last_stuck = m->feet;
+        /* Try moving out by what the overlaps add up to, each axis no
+         * further than the largest single push along it. */
+        V3 delta = first.sum;
+        if (fabsf(delta.x) > first.max.x)
+            delta = scale(delta, first.max.x / fabsf(delta.x));
+        if (fabsf(delta.y) > first.max.y)
+            delta = scale(delta, first.max.y / fabsf(delta.y));
+        if (fabsf(delta.z) > first.max.z)
+            delta = scale(delta, first.max.z / fabsf(delta.z));
+        good = add(reference, add_margin(delta));
+        box_contacts(m->half, good, velocity, tris, count, &next);
+        if (next.distance > first.distance) {
+            position = sub(good, v3(0, 0, m->half.z)); /* less inside of things */
+        } else {
+            /* Again, only upwards (fixes some bad coc floors). */
+            good = add(reference, add_margin(v3(0, 0, fabsf(delta.z))));
+            box_contacts(m->half, good, velocity, tris, count, &next);
+            if (next.distance > first.distance) {
+                position = sub(good, v3(0, 0, m->half.z));
+            } else {
+                good = add(reference, add_margin(v3(0, 0, 10.0f)));
+                box_contacts(m->half, good, velocity, tris, count, &next);
+                if (next.distance > first.distance)
+                    position = sub(good, v3(0, 0, m->half.z));
+            }
+        }
+    } else {
+        m->stuck_frames = 0;
+        m->last_stuck = v3(0, 0, 0);
+    }
+    m->feet = position;
 }
 
 /* Can't step down onto air or non-walkable slopes (or actors). */
@@ -335,6 +402,12 @@ void mover_move(Mover *m, V3 movement, float dt, const PhysTri *tris, int count)
                 }
             }
         }
+        /* Stuck actors count as on flat ground: buggy collisions when
+         * inside of things can break ground detection. */
+        if (m->stuck_frames > 0) {
+            on_ground = true;
+            on_slope = false;
+        }
     }
     if (on_ground && !on_slope) {
         m->inertia = v3(0, 0, 0);
@@ -357,9 +430,34 @@ bool mover_trace_down(Mover *m, float max_height, const PhysTri *tris, int count
         m->on_ground = false;
         return false;
     }
-    m->feet = sub(add(t.end, v3(0, 0, GROUND_OFFSET)), v3(0, 0, m->half.z));
     m->on_ground = true;
-    m->on_slope = !mover_walkable(t.normal);
     m->inertia = v3(0, 0, 0);
+    /* Check we actually found a valid spawn point, with an infinitely thin
+     * ray this time (some broken door destinations in Morrowind.esm need
+     * it, where the box would overlap other geometry). */
+    V3 landed = sub(t.end, v3(0, 0, m->half.z));
+    float ray = 0.0f;
+    V3 ray_normal = v3(0, 0, 1);
+    bool ray_hit = false;
+    for (int i = 0; i < count; i++) {
+        PhysTri rel = { { sub(tris[i].v[0], m->feet), sub(tris[i].v[1], m->feet),
+                          sub(tris[i].v[2], m->feet) } };
+        float d;
+        if (ray_hits_triangle(v3(0, 0, -1), &rel, &d) && d <= max_height && (!ray_hit || d < ray)) {
+            ray = d;
+            ray_hit = true;
+            ray_normal = normalized(cross(sub(rel.v[1], rel.v[0]), sub(rel.v[2], rel.v[0])));
+            if (ray_normal.z < 0.0f) /* Bullet's faces the ray's start */
+                ray_normal = scale(ray_normal, -1.0f);
+        }
+    }
+    V3 ray_point = sub(m->feet, v3(0, 0, ray));
+    if (ray_hit && (length2(sub(ray_point, landed)) > 35.0f * 35.0f || !mover_walkable(t.normal))) {
+        m->on_slope = !mover_walkable(ray_normal);
+        m->feet = add(ray_point, v3(0, 0, GROUND_OFFSET));
+        return true;
+    }
+    m->on_slope = !mover_walkable(t.normal);
+    m->feet = add(landed, v3(0, 0, GROUND_OFFSET));
     return true;
 }

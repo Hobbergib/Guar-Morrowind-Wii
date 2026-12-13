@@ -35,3 +35,4 @@ __pycache__/
 tools/converter/release_version.py
 release/
 /tools/scriptc/build/
+/tools/physref/build/

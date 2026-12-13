@@ -27,5 +27,23 @@ for GoogleTest.
 Used by `tools/scriptc` (the converter's script compiler, on the PC); the Wii
 will build the same files for its console (roadmap, Phase 7).
 
+## OpenMW's movement code
+
+Also from that commit, unchanged: `apps/openmw/mwphysics/` `movementsolver`,
+`stepper`, `trace`, `actorconvexcallback`, `contacttestwrapper`,
+`constants.hpp` and `collisiontype.hpp`, and `components/misc/constants.hpp`:
+how OpenMW moves an actor (on Bullet). Guar's stand-ins, with only what those
+use: `mwphysics/` `physicssystem.hpp` (the frame data, its fields not const),
+`actor.hpp`, `object.hpp`, `ptrholder.hpp`, `projectile.hpp`,
+`projectileconvexcallback.hpp`; `mwworld/esmstore.hpp`,
+`mwbase/environment.hpp`, `components/esm3/loadgmst.hpp` (game settings, for
+storms, never looked up), and `components/misc/convert.hpp` (OpenSceneGraph
+to Bullet vectors).
+
+Used by `tools/physref`, which moves OpenMW's actor and Guar's
+(`source/physics/mover.c`) the same way through the same shapes and compares
+them step by step (`make test`, on a PC with a double-precision Bullet and
+OpenSceneGraph; see its Makefile).
+
 To update: copy those files again from a newer OpenMW, run `make test`, and
 record the commit here.

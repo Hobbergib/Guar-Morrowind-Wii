@@ -57,6 +57,23 @@ bool ray_hits_triangle(V3 dir, const PhysTri *t, float *distance);
  * For telling whether a swinging door pushes further into the player. */
 float box_triangle_depth(V3 half, const PhysTri *t);
 
+/* What OpenMW's unstuck learns from Bullet's contact test of the actor's
+ * box (MovementSolver.cpp's ContactCollectionCallback): of the triangles
+ * the box overlaps, each with the least move that frees it (Bullet's
+ * penetration depth; here by the same separating axes), leaving out those
+ * it moves the same way as. Bullet also reports triangles within about
+ * 0.02 of touching; those aren't here. */
+typedef struct BoxContacts {
+    float distance; /* the deepest overlap, as a negative distance; 0 if none */
+    V3 normal;      /* its way out */
+    V3 sum;         /* every overlap's way out times its depth, added */
+    V3 max;         /* the largest of those along each axis (sizes) */
+} BoxContacts;
+
+/* The box (half sizes half) at center, moving at velocity. */
+void box_contacts(V3 half, V3 center, V3 velocity, const PhysTri *tris, int count,
+                  BoxContacts *out);
+
 /* Whether the line from the origin along dir (a unit vector) meets the
  * sphere at center, and where it goes in (*distance). From inside the
  * sphere it counts only when it points within half the radius of the
