@@ -202,5 +202,55 @@ class InstallQuestionTest(unittest.TestCase):
         self.assertIn("going on without them", out)
 
 
+class FallbackTest(unittest.TestCase):
+    """A build with the recommended mods that fails falls back to the game
+    alone; any other profile's failure stays a failure (rule 6)."""
+
+    def run_install_pack(self, results, recommended):
+        built = []
+
+        def fake_build(resolved, out, models, max_size):
+            built.append(resolved.profile.name)
+            result = results[len(built) - 1]
+            if isinstance(result, Exception):
+                raise result
+            return result
+
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp) / "Data Files"
+            base.mkdir()
+            mods = Path(tmp) / "mods"
+            mods.mkdir()
+            from profiles import Profile, Resolved
+
+            resolved = Resolved(Profile("recommended", data=[mods]), base, [base, mods], [], [])
+            out = io.StringIO()
+            with (
+                mock.patch.object(guarconv, "build_pack", fake_build),
+                mock.patch.object(guarconv, "resolve", lambda p, b: Resolved(p, b, [b], [], [])),
+                contextlib.redirect_stdout(out),
+            ):
+                status, what = guarconv._install_pack(resolved, Path(tmp) / "guar.pak", recommended)
+        return status, what.profile.name, built, out.getvalue()
+
+    def test_a_failed_build_with_the_mods_builds_the_game_alone(self):
+        status, what, built, out = self.run_install_pack([1, 0], True)
+        self.assertEqual((status, what, built), (0, "vanilla", ["recommended", "vanilla"]))
+        self.assertIn("building the game alone instead", out)
+
+    def test_a_crash_with_the_mods_too(self):
+        status, what, built, out = self.run_install_pack([ValueError("bad nif"), 0], True)
+        self.assertEqual((status, what), (0, "vanilla"))
+        self.assertIn("bad nif", out)
+
+    def test_a_good_build_is_kept(self):
+        status, what, built, _ = self.run_install_pack([0], True)
+        self.assertEqual((status, what, built), (0, "recommended", ["recommended"]))
+
+    def test_other_profiles_still_fail(self):
+        status, _what, built, _ = self.run_install_pack([1], False)
+        self.assertEqual((status, built), (1, ["recommended"]))
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -52,6 +52,6 @@ Then run guar-setup again.
 - **"Couldn't find Morrowind"**: type or paste the path of Morrowind's folder when it asks (the one with `Data Files` in it).
 - **"No SD card or USB drive found"**: check it's plugged in and, on Linux, open it in the file manager first. Or run guar-setup with `--drive` and the drive's folder.
 - **"Not FAT32"**: the Wii can't read it. Copy off anything you want to keep, then format it as FAT32 (Windows: right-click the drive, *Format*; macOS: Disk Utility, *MS-DOS (FAT)*; Linux: GNOME Disks or KDE Partition Manager).
-- **"The recommended mods didn't download"**: guar-setup goes on with the game alone. Check your internet connection and run it again; it picks up where the download stopped.
+- **"The recommended mods didn't download"**: guar-setup goes on with the game alone. Check your internet connection and run it again; it picks up where the download stopped. If a build with them ever fails, it builds the game alone too, so Guar still installs.
 - **Guar doesn't appear in the Homebrew Channel**: check the card has an `apps/guar` folder with `boot.dol` in it.
 - **Something else**: Guar writes a log on the card, in `guar/logs/guar.log`. Include it when you report a problem.
