@@ -225,6 +225,47 @@ class FlattenTest(unittest.TestCase):
             shape_triangles(data)
 
 
+def lod_node(name, children, levels):
+    """An NiLODNode: a switch node (initial index 0), its center, and a
+    (min, max) range per level."""
+    out = node(name, children=children) + u32(0) + f32(0, 0, 0) + u32(len(levels))
+    return out + b"".join(f32(lo, hi) for lo, hi in levels)
+
+
+class LodTest(unittest.TestCase):
+    """OpenMW shows one level at a time; Guar draws the one shown up close
+    (the Optimization Patch's trees and lamps had both levels drawn)."""
+
+    def shapes_drawn(self, levels):
+        tri = [(0, 1, 2)]
+        data = nif(
+            [
+                ("NiNode", node("Root", children=[1])),
+                ("NiLODNode", lod_node("LOD", [2, 4], levels)),
+                ("NiTriShape", shape("Near", 3)),
+                ("NiTriShapeData", tri_shape_data(QUAD, [(0, 1, 2), (0, 2, 3)])),
+                ("NiTriShape", shape("Far", 5)),
+                ("NiTriShapeData", tri_shape_data(QUAD[:3], tri)),
+            ]
+        )
+        flat = flatten_model(read_nif(data))
+        return [inst.shape.name for inst in flat.shapes]
+
+    def test_the_near_level_only(self):
+        self.assertEqual(self.shapes_drawn([(0.0, 2000.0), (2000.0, 12000.0)]), ["Near"])
+
+    def test_overlapping_ranges_take_the_last(self):
+        # both hold distance 0: OpenMW keeps the later child's
+        self.assertEqual(self.shapes_drawn([(0.0, 12000.0), (0.0, 2000.0)]), ["Far"])
+
+    def test_none_from_zero_take_the_nearest(self):
+        self.assertEqual(self.shapes_drawn([(500.0, 2000.0), (100.0, 400.0)]), ["Far"])
+
+    def test_a_child_without_a_range_is_never_drawn(self):
+        self.assertEqual(self.shapes_drawn([(1000.0, 2000.0)]), ["Near"])
+        self.assertEqual(self.shapes_drawn([]), [])
+
+
 class MaterialTest(unittest.TestCase):
     def material(self, data):
         return flatten_model(read_nif(data)).shapes[0].material
