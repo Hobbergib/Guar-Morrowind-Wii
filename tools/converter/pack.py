@@ -86,6 +86,13 @@ class PackWriter:
             raise PackError(f"{name} is in the pack twice")
         self.files[key] = data
 
+    def replace(self, name: str, data: bytes) -> None:
+        """A file already added, with other contents."""
+        key = normalize(name)
+        if key not in self.files:
+            raise PackError(f"{name} isn't in the pack")
+        self.files[key] = data
+
     def write(self, path: str | Path) -> list[PackEntry]:
         path = Path(path)
         names = sorted(self.files, key=name_hash)
