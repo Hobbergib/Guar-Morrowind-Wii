@@ -30,6 +30,7 @@ import io
 import multiprocessing
 import os
 import re
+import struct
 import sys
 import time
 from collections import defaultdict
@@ -42,6 +43,7 @@ import budget  # noqa: E402
 import canvas  # noqa: E402
 import cells  # noqa: E402
 import drivesetup  # noqa: E402
+import farrefs  # noqa: E402
 import font  # noqa: E402
 import ini  # noqa: E402
 import music  # noqa: E402
@@ -1487,6 +1489,8 @@ def build_pack(resolved: Resolved, out: Path, models: list[str] | None, max_size
     writer.add(scripts.GLOBALS_NAME, scripts.globals_list(world))
     writer.add(scripts.START_SCRIPTS_NAME, scripts.start_scripts(world))
     writer.add(scripts.SCRIPT_IDS_NAME, scripts.script_ids(world))
+    far = farrefs.far_refs(world)
+    writer.add(farrefs.FARREFS_NAME, far)
     placed = sum(len(p) for c in cell_files for p in c.models.values())
     lights = sum(len(c.lights) for c in cell_files)
     cells_seconds = time.time() - cells_start
@@ -1592,6 +1596,11 @@ def build_pack(resolved: Resolved, out: Path, models: list[str] | None, max_size
                 f"{c['complete']} of {c['scripts']} scripts call only those"
                 + (" (guarconv scripts check lists the rest)" if c["missing"] else "")
             )
+    far_count = struct.unpack_from(">I", far, 8)[0]
+    print(
+        f"  objects scripts name, for finding them outside the active cells: {far_count} "
+        f"({human_size(len(far))})"
+    )
     for note in font_notes:
         print(f"  font: {note}; the Wii uses its debug font there")
     if missing:

@@ -428,6 +428,15 @@ set TestReports to TestReports + 1
 End
 """
 
+# An object in another cell, named by a script run in Test Room: found
+# through pack/farrefs.bin, and disabled there (tests/game/scripts.txt).
+FAR_CHECK = """Begin FarCheck
+"far_crate"->Disable
+set TestFarZ to "far_crate"->GetPos z
+set TestFarDist to "far_crate"->GetDistance player
+End
+"""
+
 # Teleporting as MWScript (tests/game/console.txt runs them).
 CONSOLE_COC = """Begin ConsoleCoc
 COC "Step Room"
@@ -557,6 +566,8 @@ def main(out: Path) -> None:
                 ("TestMoverBackAngle", "f"),
                 ("TestMoverRotated", "f"),
                 ("TestFilled", "s"),
+                ("TestFarZ", "f"),
+                ("TestFarDist", "f"),
                 ("TestReports", "s"),
             )
         ],
@@ -584,6 +595,8 @@ def main(out: Path) -> None:
         script("FillStarter", FILL_STARTER),
         *[script(f"Fill{i:03}", fill_script(i)) for i in range(FILL_SCRIPTS)],
         script("ReportEvery", REPORT_EVERY),
+        script("FarCheck", FAR_CHECK),
+        named("STAT", "far_crate", sub("MODL", zstring("t\\door.nif"))),
         script("ConsoleCoc", CONSOLE_COC),
         script("ConsoleCoe", CONSOLE_COE),
         named(
@@ -668,6 +681,7 @@ def main(out: Path) -> None:
             placed(403, "ramp30"),
             placed(404, "ramp60"),
             placed(405, "test_painting", (900.0, -900.0, 1200.0)),
+            placed(406, "far_crate", (-900.0, 900.0, 1200.0)),  # FarCheck's
         ),
         interior_with_light(
             "Dense Room",

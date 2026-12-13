@@ -55,4 +55,14 @@ wait 30
 expect global TestReports above 20
 expect said 1 nosuchscript
 run StopScript ReportEvery
+
+log an object in another cell, named by a script: found (pack/farrefs.bin),
+log as far as a float goes from here, and disabled when its cell comes in
+run script FarCheck
+wait 1
+expect global TestFarZ 1200
+expect global TestFarDist above 1e30
+run coc "Step Room"
+wait loaded
+expect disabled far_crate
 exit
