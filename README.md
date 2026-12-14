@@ -4,15 +4,30 @@ A Wii engine for *The Elder Scrolls III: Morrowind*, running your own copy of th
 
 **Pre-alpha: a world to walk, not yet a game.**
 
+<p align="center">
+  <img src="docs/images/seyda-neen.png" alt="Seyda Neen" width="32%">
+  <img src="docs/images/balmora.png" alt="Balmora" width="32%">
+  <img src="docs/images/ald-ruhn.png" alt="Ald-ruhn" width="32%">
+  <br>
+  <img src="docs/images/bitter-coast.png" alt="The Bitter Coast" width="32%">
+  <img src="docs/images/molag-mar.png" alt="Near Molag Mar" width="32%">
+</p>
+<p align="center"><sub>Seyda Neen, Balmora, Ald-ruhn, the Bitter Coast and near Molag Mar, drawn by Guar in Dolphin from the maintainer's own copy of the game, with the recommended mods.</sub></p>
+
 | Works | Not yet |
 |---|---|
 | The whole map: a 3×3 of exterior cells streams around you, the cells ahead load early; interiors | People and creatures |
 | Models, land, lights, fog, the exploration music | Water, sky, weather, effects |
 | Walking, jumping, stairs and slopes: OpenMW's movement code, ported | Items, combat, magic |
-| Doors: to other cells, swinging, locked | Dialogue, quests, scripts |
+| Doors: to other cells, swinging, locked | Dialogue, quests |
+| Scripts: every object's and the global ones run each frame, with OpenMW's compiler; the first of the game's functions (moving objects, message boxes, game time) | Most of the game's script functions |
+| A console that runs MWScript (`coc`, `coe`, ...), with an on-screen keyboard for controllers | Animation: skinned models (banners) stand at rest |
 | 60 fps in Vivec and Raven Rock, an even 30 where it can't keep up | Inventory, map and journal; saving |
 | GameCube controller, Wii Remote and Nunchuk, Classic Controller | |
 | The game's own font; an Options menu with every setting | |
+| Optional mods that lighten the models (the Morrowind Optimization Patch and Project Atlas), offered by the setup program | |
+
+Tested in Dolphin with the real game: every exterior cell and all but three interiors (the three OpenMW's own rules also leave with nothing to stand on) put you on your feet, and the towns can be walked through.
 
 Behavior follows [OpenMW](https://openmw.org) where it differs from the original game.
 
@@ -38,7 +53,7 @@ python3 tools/converter/guarconv.py install   # Guar and your converted game ont
 
 ## License
 
-GPL-3.0-only, like OpenMW, apart from the Homebrew Channel icon (`hbc/icon.png`), which shows the game. Guar contains none of the game's files and isn't affiliated with Bethesda Softworks; you need your own copy of Morrowind.
+GPL-3.0-only, like OpenMW, apart from the Homebrew Channel icon (`hbc/icon.png`) and the screenshots of the game in `docs/images/` (`seyda-neen.png`, `balmora.png`, `ald-ruhn.png`, `bitter-coast.png`, `molag-mar.png`), which show the game. Guar contains none of the game's files and isn't affiliated with Bethesda Softworks; you need your own copy of Morrowind.
 
 ## AI disclosure
 

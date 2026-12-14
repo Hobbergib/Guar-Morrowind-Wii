@@ -1,6 +1,6 @@
 """Builds scriptc (the converter's script compiler, scriptc.cpp with
 OpenMW's compiler) with the host's C++ compiler, on any OS, without make:
-for CI on Windows and macOS, and the release's setup programs, which carry
+for CI on Windows, and the release's setup programs, which carry
 it inside them (tools/converter/scripts.py finds it there).
 
 The compiler is $CXX, else c++ (Linux, macOS) or g++ (Windows: MinGW-w64).

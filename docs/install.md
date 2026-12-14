@@ -11,7 +11,7 @@ Guar runs Morrowind on a Wii, using your own copy of the game. It's an early tes
 
 ## Setting it up
 
-1. Download the zip for your computer from Guar's releases page and unzip it anywhere.
+1. Download the zip for your computer (Windows or Linux; there's no Mac version) from Guar's releases page and unzip it anywhere.
 2. Put the SD card or USB drive in your computer. On Linux, open it in the file manager once, so it's mounted.
 3. Start **guar-setup** from the unzipped folder:
    - **Windows:** double-click `guar-setup.exe`. If Windows says it protected your PC, choose *More info*, then *Run anyway* (Guar isn't signed).
