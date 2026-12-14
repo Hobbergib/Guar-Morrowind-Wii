@@ -41,7 +41,7 @@ The file is meant to be loaded whole into one 32-byte-aligned buffer (then `DCFl
 | Offset | Size | Field |
 |---|---|---|
 | 0 | 4 | Magic `GMDL` |
-| 4 | 2 | Version: 2, or 3 for a skinned model (one with a skin section). 1 had no collision; the engine needs a rebuilt pack |
+| 4 | 2 | Version: 2; 3 for a skinned model (one with a skin section); 4 for an animated one (a skin section and an animation section). 1 had no collision; the engine needs a rebuilt pack |
 | 6 | 2 | Number of batches |
 | 8 | 2 | Number of textures |
 | 10 | 1 | Fractional bits of texture coordinates (`frac` for `GX_VA_TEX0`) |
@@ -54,8 +54,10 @@ The file is meant to be loaded whole into one 32-byte-aligned buffer (then `DCFl
 | 48 | 8 | Colors: offset, count |
 | 56 | 8 | Texture coordinates: offset, count |
 | 64 | 8 | Collision section: offset (a multiple of 32), size; both 0 if the model has none |
-| 72 | 8 | Skin section (version 3): offset (a multiple of 32), size; both 0 in version 2 |
-| 80 | 16 | Reserved, zero |
+| 72 | 8 | Skin section (versions 3 and 4): offset (a multiple of 32), size; both 0 in version 2 |
+| 80 | 8 | Animation section (version 4): offset (a multiple of 32), size; both 0 before |
+| 88 | 4 | Flags (u32, version 4): bit 0, some shapes are skinned in the NIF (not only moved by the animation: actors with the model wait for animation, as version 3's) |
+| 92 | 4 | Reserved, zero |
 
 An array with a count of 0 has offset 0. The batch table follows the header at offset 96.
 
@@ -121,7 +123,22 @@ Written by `tools/converter/skin.py` (version 3 only); read by `scene/skinpose.c
 - **Palettes** (24 bytes), one per batch in batch order: how many envelopes (u8, at most 10; 0 for a batch that isn't skinned), a reserved byte, 10 × envelope (u16), 2 reserved bytes. Slot k holds palette entry k.
 - **Names**: NUL-terminated, Windows-1252.
 
-The model's center and scale quantize skin-space and model-space positions alike, and its bounding sphere covers the skinned shapes where the rest pose puts them.
+The model's center and scale quantize skin-space and model-space positions alike, and its bounding sphere covers the skinned shapes where the rest pose puts them (an animated model's: wherever its animation takes them, below).
+
+### Animation section
+
+Written by `tools/converter/anim.py` (version 4 only); read by `scene/animkeys.c`. The keyframe animations a model plays by itself, as OpenMW plays them: an active NiKeyframeController's, at or under an NiBSAnimationNode or NiBSParticleNode whose flags have AutoPlay (0x20). Each track moves one bone of the skin section's skeleton; a shape under an animated node that isn't skinned in the NIF is bound to its own node with all its weight (one bone), so the Wii poses it the same way. Every copy plays in step, by one clock: OpenMW's rendering simulation time, which stops while the game is paused. The bounding sphere covers the animated shapes at 64 poses across the longest track's cycle (the corners of each envelope's box of vertices: an upper bound). All big-endian; offsets from the section's start.
+
+| Offset | Size | Field |
+|---|---|---|
+| 0 | 2 | Tracks (u16, at most 128) |
+| 2 | 2 | Reserved, zero |
+| 4 | 4 | Tracks' offset (u32) |
+| 8 | 4 | Keys' offset (u32): one pool of f32 |
+| 12 | 4 | Floats in the pool (u32) |
+
+- **Tracks** (96 bytes): the bone (u16), the mode (u8: 0 cycle, 2 reverse, 4 constant, OpenMW's extrapolation modes from the controller's flags; a 6 is written as 4, as OpenMW's switch defaults), a reserved byte; frequency, phase, start and stop (4 × f32; the track's time is `frequency × clock + phase`, kept within start and stop by the mode, OpenMW's ControllerFunction); the bone's own rotation (9 × f32, row-major), translation (3 × f32) and scale (f32), which a channel without keys keeps; then three channels, rotation, translation and scale, each 8 bytes: keys (u16; 0, none), kind (u8: 1 straight, 2 Hermite, 5 step), a reserved byte, the first key's float in the pool (u32).
+- **Keys**: each the time, then the value (rotation: a quaternion w, x, y, z; translation: x, y, z; scale: one), then for Hermite keys the in and out tangents (as wide as the value). Times rise. Rotations are spherically interpolated (OpenMW's slerp, the short way) or stepped; translations and scales straight, by a cubic Hermite curve (quadratic keys; TCB keys, whose tangents the converter works out as OpenMW's KeyMapT does at load), or stepped (a step takes the next key's value past halfway, as OpenMW's constant keys). Rotations given as three separate angles (XYZ keys) are sampled at 30 a second into quaternion keys.
 
 ### Collision section
 

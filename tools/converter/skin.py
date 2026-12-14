@@ -307,14 +307,17 @@ def mat_mul(a: list[float], b: list[float]) -> list[float]:
     return out
 
 
-def envelope_matrices(section: dict) -> list[list[float]]:
-    """Each envelope's matrix in the rest pose, as the Wii works them out
-    (scene/model.c): bones' world from their locals, each binding's
-    post * world * to_bone, then the weighted sums."""
+def envelope_matrices(section: dict, locals_=None) -> list[list[float]]:
+    """Each envelope's matrix in the rest pose (or with these bone locals,
+    anim.py's), as the Wii works them out (scene/model.c): bones' world from
+    their locals, each binding's post * world * to_bone, then the weighted
+    sums."""
+    if locals_ is None:
+        locals_ = [bone["local"] for bone in section["bones"]]
     world: list[list[float]] = []
-    for bone in section["bones"]:
+    for bone, local in zip(section["bones"], locals_):
         p = bone["parent"]
-        world.append(mat_mul(world[p], bone["local"]) if p >= 0 else bone["local"])
+        world.append(mat_mul(world[p], local) if p >= 0 else local)
     binding = [
         mat_mul(b["post"], mat_mul(world[b["bone"]], b["to_bone"])) for b in section["bindings"]
     ]

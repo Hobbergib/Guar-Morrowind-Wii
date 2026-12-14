@@ -17,6 +17,11 @@ the land and facing west, across the border.
 Step Room (coc only; you start at 0 0 0 facing north) has, 150 from the
 middle: north, a step 30 high (OpenMW steps up 34); east, one 50 high;
 south, a ramp of 30 degrees (walkable up to 46); west, one of 60.
+High up to the north (tests/game/shots/skinned.txt, tests/game/anim.txt):
+a skinned banner bent by its bones at rest, and either side of it two
+models that animate by themselves (AutoPlay): on the left a banner whose
+lower bone swings it from side to side, on the right a box sliding to and
+fro.
 
 The player is a man of "Test Race", 1.1 tall, and the first-person
 skeleton (xbase_anim.1st.nif, posed by xbase_anim.1st.kf's idle) has its
@@ -66,7 +71,7 @@ sys.path.insert(0, str(ROOT / "tools" / "converter" / "tests"))
 from esm import Header, write_content_file, zstring  # noqa: E402
 from test_cells import interior_with_light, placed  # noqa: E402
 from test_collision import string_extra  # noqa: E402
-from test_firstperson import IDLE_KEYS, keyframe_data, kf_nif, skeleton_nif  # noqa: E402
+from test_firstperson import IDLE_KEYS, key_map, keyframe_data, kf_nif, skeleton_nif  # noqa: E402
 from test_font import make_fnt, make_tex  # noqa: E402
 from test_loadorder import exterior, named, sub  # noqa: E402
 from test_nif import (  # noqa: E402
@@ -117,13 +122,32 @@ def textured(name, vertices, triangles, extra_text=None, texture="tx_test.tga"):
     return nif(records)
 
 
-def skinned_banner(name, texture):
+AUTOPLAY = 0x2C  # a node's flags with NiBSAnimationNode's AutoPlay (0x20)
+
+
+def keyframe_controller(data, start=0.0, stop=2.0):
+    """An active NiKeyframeController, cycling over start..stop."""
+    return i32(-1) + u16(0x08) + f32(1.0, 0.0, start, stop) + i32(-1) + i32(data)
+
+
+def y_turn(degrees):
+    """A quaternion (w, x, y, z): a turn about y."""
+    half = math.radians(degrees) / 2
+    return (math.cos(half), 0.0, math.sin(half), 0.0)
+
+
+def skinned_banner(name, texture, animated=False):
     """A banner skinned to two bones, as the game's animated ones are: 80
     wide, hanging 160 down from its top bone; the lower bone, at the
     middle, stands turned 60 degrees about y in the file (its rest pose)
     though the skin is bound straight, so drawn right the lower half swings
     sideways in the banner's own plane, a bent flag seen from the front
-    (scene/skinpose.c). No collision ("NC")."""
+    (scene/skinpose.c). No collision ("NC").
+
+    animated: the root is an NiBSAnimationNode with AutoPlay and the lower
+    bone's keyframe controller swings it from 60 degrees one side to 60 the
+    other and back, every two seconds (scene/animkeys.c): a flag in the
+    wind."""
     xs, zs = (-40.0, 0.0, 40.0), (0.0, -40.0, -80.0, -120.0, -160.0)
     vertices = [(x, 0.0, z) for z in zs for x in xs]
     triangles = []
@@ -147,13 +171,22 @@ def skinned_banner(name, texture):
     turned = (c, 0.0, s, 0.0, 1.0, 0.0, -s, 0.0, c)
     skin_data = f32(*IDENTITY) + f32(0, 0, 0) + f32(1.0) + u32(2) + i32(-1)
     skin_data += skin_bone(top, (0, 0, 0)) + skin_bone(low, (0, 0, 80))
-    root = object_net(name, extra=10) + u16(0x0C) + f32(0, 0, 0) + f32(*IDENTITY) + f32(1)
+    root = object_net(name, extra=10) + u16(AUTOPLAY if animated else 0x0C)
+    root += f32(0, 0, 0) + f32(*IDENTITY) + f32(1)
     root += f32(0, 0, 0) + links() + boolean(False) + links(1, 3) + links()
+    low = bone_node("Bone Low", [], (0, 0, -80), turned)
+    if animated:  # its controller: record 11
+        low = object_net("Bone Low", controller=11) + low[len(object_net("Bone Low")) :]
+    swing = [(t,) + y_turn(a) for t, a in ((0.0, 60.0), (1.0, -60.0), (2.0, 60.0))]
+    animation = [
+        ("NiKeyframeController", keyframe_controller(12)),
+        ("NiKeyframeData", key_map(1, swing) + u32(0) + u32(0)),
+    ]
     return nif(
         [
-            ("NiNode", root),
+            ("NiBSAnimationNode" if animated else "NiNode", root),
             ("NiNode", bone_node("Bone Top", [2], (0, 0, 0))),
-            ("NiNode", bone_node("Bone Low", [], (0, 0, -80), turned)),
+            ("NiNode", low),
             ("NiTriShape", shape("Tri " + name, 4, properties=[7, 8], skin=5)),
             ("NiTriShapeData", tri_shape_data(vertices, triangles)),
             ("NiSkinInstance", i32(6) + i32(0) + links(1, 2)),
@@ -162,6 +195,36 @@ def skinned_banner(name, texture):
             ("NiMaterialProperty", material_property()),
             ("NiSourceTexture", source_texture(texture)),
             ("NiStringExtraData", string_extra("NC")),
+        ]
+        + (animation if animated else [])
+    )
+
+
+def sliding_box(name, texture):
+    """A rigid box 40 across under a node an AutoPlay NiBSAnimationNode's
+    keyframe controller slides 100 along x and back every two seconds: a
+    part moved by an animation without a skin (mesh.py binds it to its node
+    as one bone). No collision ("NC")."""
+    v = [(x, y, z) for z in (-20, 20) for y in (-20, 20) for x in (-20, 20)]
+    faces = [(0, 2, 3, 1), (4, 5, 7, 6), (0, 1, 5, 4), (2, 6, 7, 3), (0, 4, 6, 2), (1, 3, 7, 5)]
+    tris = [t for a, b, c, d in faces for t in ((a, b, c), (a, c, d))]
+    root = object_net(name, extra=6) + u16(AUTOPLAY) + f32(0, 0, 0) + f32(*IDENTITY) + f32(1)
+    root += f32(0, 0, 0) + links() + boolean(False) + links(1) + links()
+    slide = object_net("Slide", controller=7) + u16(0x0C) + f32(0, 0, 0) + f32(*IDENTITY)
+    slide += f32(1) + f32(0, 0, 0) + links() + boolean(False) + links(2) + links()
+    keys = [(0.0, -50.0, 0.0, 0.0), (1.0, 50.0, 0.0, 0.0), (2.0, -50.0, 0.0, 0.0)]
+    return nif(
+        [
+            ("NiBSAnimationNode", root),
+            ("NiNode", slide),
+            ("NiTriShape", shape("Tri " + name, 3, properties=[4, 5])),
+            ("NiTriShapeData", tri_shape_data(v, tris)),
+            ("NiTexturingProperty", texturing_property(8)),
+            ("NiMaterialProperty", material_property()),
+            ("NiStringExtraData", string_extra("NC")),
+            ("NiKeyframeController", keyframe_controller(9)),
+            ("NiSourceTexture", source_texture(texture)),
+            ("NiKeyframeData", u32(0) + key_map(1, keys) + u32(0)),
         ]
     )
 
@@ -575,6 +638,8 @@ def main(out: Path) -> None:
         "tx_dense": color_texture((150, 90, 200)),
         "tx_painting_test": color_texture((40, 60, 160)),  # pack build's canvas goes on one
         "tx_banner": color_texture((200, 160, 40)),  # the skinned banner
+        "tx_banner_anim": color_texture((200, 60, 160)),  # the animated one
+        "tx_slider": color_texture((60, 180, 220)),  # the sliding box
     }
     for stem, data in textures.items():
         (out / "textures" / f"{stem}.dds").write_bytes(data)
@@ -590,6 +655,9 @@ def main(out: Path) -> None:
         # a painting, placed twice: pack build gives one of them its canvas
         # skinned, bent by its bones (Step Room, high up: tests/game/shots)
         "furn_banner_test": skinned_banner("Banner", "tx_banner.tga"),
+        # animated by themselves (AutoPlay), beside it (tests/game/anim.txt)
+        "furn_banner_anim": skinned_banner("AnimBanner", "tx_banner_anim.tga", animated=True),
+        "furn_slider_test": sliding_box("Slider", "tx_slider.tga"),
         "furn_painting_test": box(
             "Painting", (-64, -2, 0), (64, 2, 128), texture="tx_painting_test.tga"
         ),
@@ -737,6 +805,8 @@ def main(out: Path) -> None:
         named("STAT", "test_floor", sub("MODL", zstring("t\\floor.nif"))),
         named("STAT", "test_painting", sub("MODL", zstring("t\\furn_painting_test.nif"))),
         named("STAT", "test_banner", sub("MODL", zstring("t\\furn_banner_test.nif"))),
+        named("STAT", "test_banner_anim", sub("MODL", zstring("t\\furn_banner_anim.nif"))),
+        named("STAT", "test_slider", sub("MODL", zstring("t\\furn_slider_test.nif"))),
         named("STAT", "dense_floor", sub("MODL", zstring("t\\dense.nif"))),
         door_record("door_in", "t\\door.nif", "Front Door"),
         door_record("door_out", "t\\door.nif", "Way Out"),
@@ -788,6 +858,8 @@ def main(out: Path) -> None:
             placed(405, "test_painting", (900.0, -900.0, 1200.0)),
             placed(406, "far_crate", (-900.0, 900.0, 1200.0)),  # FarCheck's
             placed(407, "test_banner", (0.0, 250.0, 450.0)),  # high, out of the tests' way
+            placed(408, "test_banner_anim", (-220.0, 250.0, 450.0)),  # left of it, swinging
+            placed(409, "test_slider", (220.0, 250.0, 380.0)),  # right of it, sliding
         ),
         interior_with_light(
             "Dense Room",

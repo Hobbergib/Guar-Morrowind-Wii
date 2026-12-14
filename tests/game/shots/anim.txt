@@ -1,0 +1,15 @@
+# Models that animate by themselves (AutoPlay; tests/game/make_world.py),
+# high in Step Room: on the left a banner swinging from side to side by its
+# lower bone, on the right a box sliding to and fro, the skinned banner at
+# rest between them. Half a second apart, so the two pictures differ: the
+# left banner's lower half and the box have moved, the middle banner not.
+
+run coc "Step Room"
+wait loaded
+run set debug.overlay 0
+view 0 45
+wait 2
+shot anim-1: the swinging banner and the sliding box
+wait 30
+shot anim-2: half a second later, both moved
+exit

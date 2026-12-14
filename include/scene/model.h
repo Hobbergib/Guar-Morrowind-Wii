@@ -135,4 +135,9 @@ void model_end(void);
  * debug overlay calls it once a frame. */
 u32 model_take_draw_calls(void);
 
+/* Seconds of play for the animations models play by themselves
+ * (scene/animkeys.h): OpenMW's rendering simulation time, stopped while the
+ * game is paused. Set once a frame, before drawing. */
+void model_set_clock(double seconds);
+
 #endif
