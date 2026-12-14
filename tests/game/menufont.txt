@@ -1,0 +1,43 @@
+# The menus' font (ui.font, a Wii-specific choice in Options): the three
+# free fonts the repository carries, each read from the pack when chosen,
+# with its line cut to its letters by the converter. The made-up game has
+# no Magic Cards or Century Gothic, so choosing those falls back to its
+# own font (lines 20 tall). Ends on the default, so settings.cfg is clean.
+
+expect setting ui.font fira
+expect menufont fira 20
+run set ui.font alegreya
+wait 1
+expect menufont alegreya 20
+run set ui.font Montserrat
+wait 1
+expect setting ui.font montserrat
+expect menufont montserrat 18
+run set ui.font gothic
+wait 1
+expect menufont game 20
+
+log the main menu and Options in a font chosen while they're open
+run coc "Test Room"
+wait loaded
+press menu
+wait 1
+press down
+wait 1
+press activate
+wait 1
+expect menu Options, Graphics: View distance
+run set ui.font alegreya
+wait 1
+expect menufont alegreya 20
+expect menu Options, Graphics: View distance
+press back
+wait 1
+expect menu Main menu: Options
+press back
+wait 1
+run set ui.font fira
+wait 1
+expect menufont fira 20
+expect setting ui.font fira
+exit

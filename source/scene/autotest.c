@@ -158,18 +158,35 @@ static void expect(char *what)
         result(inside, text);
     } else if (strncmp(what, "font ", 5) == 0) {
         float want = (float)atof(what + 5);
+        const Font *font = font_game();
+        f32 have = font ? font_line_height(font) : 0.0f;
         snprintf(text, sizeof text, "the game's font, size %.0f (%s, size %.0f)", (double)want,
-                 font_ready() ? "loaded" : "not loaded", (double)font_line_height());
-        result(font_ready() && font_line_height() == want, text);
+                 font ? "loaded" : "not loaded", (double)have);
+        result(font && have == want, text);
+    } else if (strncmp(what, "menufont ", 9) == 0) {
+        /* "menufont <name> <size>": the menus' font, as ui.font names it
+         * (or "game" when they fall back to the game's), and its line. */
+        char want[32];
+        float size = 0.0f;
+        if (sscanf(what + 9, "%31s %f", want, &size) != 2) {
+            result(false, "expect menufont <name> <size>");
+            return;
+        }
+        const Font *font = font_menu();
+        f32 have = font ? font_line_height(font) : 0.0f;
+        snprintf(text, sizeof text, "the menus' font %s, size %.0f (%s, size %.0f)", want,
+                 (double)size, font_menu_name(), (double)have);
+        result(strcmp(font_menu_name(), want) == 0 && have == size, text);
     } else if (strncmp(what, "textwidth ", 10) == 0) {
         char *rest;
         float want = strtof(what + 10, &rest);
         while (*rest == ' ')
             rest++;
-        float have = font_text_width(rest);
+        const Font *font = font_game();
+        float have = font ? font_text_width(font, rest) : 0.0f;
         snprintf(text, sizeof text, "\"%.60s\" %.0f wide in the game's font (%.1f)", rest,
                  (double)want, (double)have);
-        result(font_ready() && have == want, text);
+        result(font && have == want, text);
     } else if (strncmp(what, "global ", 7) == 0) {
         /* "global <name> <value> [within]", or "global <name> above <value>" */
         char name[64];

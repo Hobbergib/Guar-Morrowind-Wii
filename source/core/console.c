@@ -173,12 +173,21 @@ static void print_setting(const Setting *s)
     char value[32];
     settings_format(s, value, sizeof value);
     const char *mark = settings_is_default(s) ? "" : "*";
-    if (s->type == SETTING_BOOL)
+    if (s->type == SETTING_BOOL) {
         console_printf("%s%s = %s (on/off): %s", mark, s->key, value, s->help);
-    else if (s->type == SETTING_INT)
+    } else if (s->names) {
+        char names[160];
+        size_t len = 0;
+        names[0] = '\0';
+        for (int i = 0; i <= (int)s->max && len < sizeof names; i++)
+            len += (size_t)snprintf(names + len, sizeof names - len, "%s%s", i ? "/" : "",
+                                    s->names[i]);
+        console_printf("%s%s = %s (%s): %s", mark, s->key, value, names, s->help);
+    } else if (s->type == SETTING_INT) {
         console_printf("%s%s = %s (%.0f-%.0f): %s", mark, s->key, value, s->min, s->max, s->help);
-    else
+    } else {
         console_printf("%s%s = %s (%.2f-%.2f): %s", mark, s->key, value, s->min, s->max, s->help);
+    }
 }
 
 static void cmd_help(int argc, char **argv)

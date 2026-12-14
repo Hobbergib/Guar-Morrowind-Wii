@@ -50,13 +50,15 @@ static const char *debug_wrap(const char *text, f32 max_width)
 
 f32 uitext_line_height(void)
 {
-    return font_ready() ? font_line_height() : 8.0f * DEBUG_SCALE;
+    const Font *f = font_menu();
+    return f ? font_line_height(f) : 8.0f * DEBUG_SCALE;
 }
 
 f32 uitext_width(const char *text)
 {
-    if (font_ready())
-        return font_text_width(text);
+    const Font *f = font_menu();
+    if (f)
+        return font_text_width(f, text);
     const char *end = strchr(text, '\n');
     size_t len = end ? (size_t)(end - text) : strlen(text);
     return (f32)len * 8.0f * DEBUG_SCALE;
@@ -64,8 +66,9 @@ f32 uitext_width(const char *text)
 
 void uitext_size(const char *text, f32 max_width, f32 *width, f32 *height)
 {
-    if (font_ready()) {
-        font_text_size(text, max_width, width, height);
+    const Font *f = font_menu();
+    if (f) {
+        font_text_size(f, text, max_width, width, height);
         return;
     }
     text = debug_wrap(text, max_width);
@@ -84,8 +87,9 @@ void uitext_size(const char *text, f32 max_width, f32 *width, f32 *height)
 
 f32 uitext_draw(f32 x, f32 y, f32 max_width, GXColor color, const char *text)
 {
-    if (font_ready())
-        return font_draw(x, y, max_width, color, text);
+    const Font *f = font_menu();
+    if (f)
+        return font_draw(f, x, y, max_width, color, text);
     text = debug_wrap(text, max_width);
     debugtext_draw(x, y, DEBUG_SCALE, color, text);
     int lines = 1;

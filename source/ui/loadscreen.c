@@ -26,14 +26,16 @@
 
 /* openmw_loading_screen.layout: the box is 300 x 48 (wider for longer
  * text: the text's width plus the 40 around it), 8 above the bottom; the
- * text 5 down; the bar 16 in from each side, 26 down, 6 tall. */
+ * text 5 down; the bar 16 in from each side, 26 down, 6 tall. The 26 and
+ * 48 are for its 16-pixel font: here the bar is 5 below the text and the
+ * box 16 below the bar, so a taller menu font makes the box taller. */
 #define BOX_MIN_WIDTH 300.0f
-#define BOX_HEIGHT    48.0f
 #define BOX_BOTTOM    8.0f
 #define TEXT_TOP      5.0f
 #define TEXT_PADDING  40.0f
 #define BAR_INSET     16.0f
-#define BAR_TOP       26.0f
+#define BAR_GAP       5.0f  /* text to bar */
+#define BAR_BELOW     16.0f /* bar to the box's bottom */
 #define BAR_HEIGHT    6.0f
 
 /* "#{OMWEngine:LoadingInterior}" and LoadingExterior, in OpenMW's English. */
@@ -293,19 +295,21 @@ static void draw_box(void)
     f32 width = uitext_width(k_label) + TEXT_PADDING;
     if (width < BOX_MIN_WIDTH)
         width = BOX_MIN_WIDTH;
+    f32 bar_top = TEXT_TOP + uitext_line_height() + BAR_GAP;
+    f32 box_h = bar_top + BAR_HEIGHT + BAR_BELOW;
     f32 middle = UI_WIDTH * 0.5f;
-    f32 x = middle - width * 0.5f, y = UI_HEIGHT - BOX_HEIGHT - BOX_BOTTOM;
-    uitext_panel(x, y, width, BOX_HEIGHT);
+    f32 x = middle - width * 0.5f, y = UI_HEIGHT - box_h - BOX_BOTTOM;
+    uitext_panel(x, y, width, box_h);
     uitext_draw_centered(middle, y + TEXT_TOP, k_ui_normal, k_label);
     /* LoadingScreen::updateProgressBar: the track grows from the left, at
      * most one short of the whole line. */
     f32 bar_x = x + BAR_INSET, bar_w = width - 2.0f * BAR_INSET;
-    uiskin_box(bar_x - 2.0f, y + BAR_TOP - 2.0f, bar_w + 4.0f, BAR_HEIGHT + 4.0f);
+    uiskin_box(bar_x - 2.0f, y + bar_top - 2.0f, bar_w + 4.0f, BAR_HEIGHT + 4.0f);
     f32 track = s_fill * bar_w;
     if (track > bar_w - 1.0f)
         track = bar_w - 1.0f;
     if (track >= 1.0f)
-        draw2d_rect(bar_x, y + BAR_TOP, track, BAR_HEIGHT, k_bar);
+        draw2d_rect(bar_x, y + bar_top, track, BAR_HEIGHT, k_bar);
 }
 
 void loadscreen_draw(void)
