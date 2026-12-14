@@ -250,6 +250,81 @@ static void test_walks_off_a_ledge(void)
     CHECK(m.feet.x > 400.0f);
 }
 
+/* Ground exactly as far down as OpenMW looks for it after a step (62 + 2
+ * past the feet) isn't found: a touch only at the very end of a trace isn't
+ * a hit (Bullet's). The player falls, as in OpenMW, rather than snapping 63
+ * down (tools/physref's "ledge down 63"). */
+static void test_ledge_just_past_stepping_down(void)
+{
+    s_count = 0;
+    floor_at(0, -1000, 100);
+    wall_x(100, -63, 0);
+    floor_at(-63, 100, 2000);
+    Mover m;
+    mover_init(&m, p(0, 0, 1), k_half);
+    run(&m, 0, 0, 0.2f);
+    CHECK(m.on_ground);
+    float lowest_drop = 0.0f, z = m.feet.z;
+    for (int i = 0; i < 90; i++) {
+        mover_step(&m, 300, 0, 1.0f / 60.0f, s_tris, s_count);
+        lowest_drop = fmaxf(lowest_drop, z - m.feet.z);
+        z = m.feet.z;
+    }
+    CHECK(lowest_drop < 30.0f); /* fell over a few steps, never 63 at once */
+    CHECK(m.on_ground && fabsf(m.feet.z + 62.0f) < 0.5f);
+
+    /* The trace itself: touching only at its end is no hit. */
+    Trace t;
+    sweep_box(k_half, p(500, 0, 66.5f - 63.0f + 64.0f), p(500, 0, 66.5f - 63.0f), s_tris, s_count,
+              &t);
+    CHECK(!t.hit);
+}
+
+/* Placed on a slope too steep to stand on, OpenMW puts the feet where a
+ * thin line straight down meets it (MovementSolver::traceDown), not where
+ * the box first touches it, which is higher. */
+static void test_traced_down_onto_a_steep_slope(void)
+{
+    s_count = 0;
+    float a = 60.0f * 3.14159265f / 180.0f;
+    /* rising along +x from (0, 0) */
+    quad(p(0, -1000, 0), p(1000 * cosf(a), -1000, 1000 * sinf(a)),
+         p(1000 * cosf(a), 1000, 1000 * sinf(a)), p(0, 1000, 0));
+    Mover m;
+    mover_init(&m, p(300, 0, 2000), k_half);
+    CHECK(mover_trace_down(&m, 4000, s_tris, s_count));
+    float surface = 300.0f * tanf(a);
+    CHECK(fabsf(m.feet.z - (surface + 1.0f)) < 0.1f);
+    CHECK(m.on_ground && m.on_slope);
+    CHECK(fabsf(m.feet.x - 300.0f) < 0.001f);
+}
+
+/* An actor overlapping a wall is pushed out before it moves, as OpenMW's
+ * unstuck does, and counts as standing while stuck; not trying to move, it
+ * stays where it is. */
+static void test_pushed_out_of_a_wall(void)
+{
+    s_count = 0;
+    floor_at(0, -1000, 1000);
+    quad(p(10, -200, 0), p(10, 200, 0), p(10, 200, 300), p(10, -200, 300));
+    Mover m;
+    mover_init(&m, p(0, 0, 1), k_half);
+    m.on_ground = true;
+    mover_unstuck(&m, p(0, 0, 0), s_tris, s_count);
+    CHECK(m.feet.x == 0.0f && m.stuck_frames == 0); /* not moving: left alone */
+    mover_unstuck(&m, p(150, 20, 0), s_tris, s_count);
+    CHECK(m.stuck_frames == 1);
+    CHECK(fabsf(m.feet.x + 19.2f) < 0.01f); /* 29 - 10 out, and the margin */
+    BoxContacts c;
+    box_contacts(k_half, p(m.feet.x, m.feet.y, m.feet.z + k_half.z), p(150, 20, 0), s_tris, s_count,
+                 &c);
+    CHECK(c.distance == 0.0f); /* out */
+    mover_move(&m, p(150, 20, 0), 1.0f / 60.0f, s_tris, s_count);
+    CHECK(m.on_ground && !m.on_slope); /* stuck counts as standing */
+    mover_unstuck(&m, p(150, 20, 0), s_tris, s_count);
+    CHECK(m.stuck_frames == 0); /* free again */
+}
+
 static void test_box_trace(void)
 {
     s_count = 0;
@@ -518,6 +593,9 @@ int main(void)
     test_room_of_pieces();
     test_jumps();
     test_fall_speed();
+    test_ledge_just_past_stepping_down();
+    test_traced_down_onto_a_steep_slope();
+    test_pushed_out_of_a_wall();
     if (s_failures) {
         fprintf(stderr, "mover: %d checks failed\n", s_failures);
         return 1;

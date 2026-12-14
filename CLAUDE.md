@@ -32,6 +32,7 @@ Read these before making design decisions:
 make doctor        # check the toolchain
 make               # build guar.dol (needs devkitPro: DEVKITPRO, DEVKITPPC)
 make test          # converter tests + host-side engine tests (no devkitPro needed)
+make physref       # OpenMW's own movement code beside Guar's (needs Bullet + OpenSceneGraph; in make test)
 make autotest      # scripted runs in headless Dolphin (DOLPHIN_NOGUI=...; docs/testing.md)
 make format        # clang-format + ruff with pinned versions (CI runs make format-check)
 make dolphin       # build and run in Dolphin

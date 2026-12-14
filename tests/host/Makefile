@@ -6,7 +6,7 @@ CFLAGS  := -std=gnu11 -O1 -g -Wall -Wextra -Werror -iquote ../../include
 ROOT    := ../..
 OUT     := build
 
-TESTS   := test_swing test_pointer test_framepace test_console test_log test_pack test_ima test_checksum test_blockalloc test_worldstate test_mover test_movement test_headbob test_coltree test_eyepoint test_fontlayout test_focus test_mwscript test_scriptvm test_scriptlocals test_globalscripts test_scriptnames test_gametime test_consolecompile test_padkeys test_farrefs test_msgbox test_skinpose
+TESTS   := test_swing test_pointer test_framepace test_console test_log test_pack test_ima test_checksum test_blockalloc test_worldstate test_mover test_movement test_headbob test_coltree test_eyepoint test_fontlayout test_focus test_mwscript test_scriptvm test_scriptlocals test_globalscripts test_scriptnames test_gametime test_consolecompile test_padkeys test_farrefs test_msgbox test_skinpose test_fixedstep
 
 .PHONY: all clean
 all: $(addprefix $(OUT)/,$(TESTS))
@@ -62,6 +62,10 @@ $(OUT)/test_mover: test_mover.c $(ROOT)/source/physics/sweep.c $(ROOT)/source/ph
 		$(ROOT)/include/physics/sweep.h $(ROOT)/include/physics/mover.h
 	@mkdir -p $(OUT)
 	$(CC) $(CFLAGS) -o $@ test_mover.c $(ROOT)/source/physics/sweep.c $(ROOT)/source/physics/mover.c -lm
+
+$(OUT)/test_fixedstep: test_fixedstep.c $(ROOT)/source/physics/fixedstep.c $(ROOT)/include/physics/fixedstep.h
+	@mkdir -p $(OUT)
+	$(CC) $(CFLAGS) -o $@ test_fixedstep.c $(ROOT)/source/physics/fixedstep.c -lm
 
 $(OUT)/test_movement: test_movement.c $(ROOT)/source/physics/movement.c \
 		$(ROOT)/include/physics/movement.h $(ROOT)/include/physics/mover.h

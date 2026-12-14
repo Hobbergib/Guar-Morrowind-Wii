@@ -102,7 +102,9 @@ static bool touch_triangle(V3 h, V3 a, V3 b, V3 c, V3 v, float *t_out, V3 *norma
         if (t_enter > t_exit)
             return false;
     }
-    if (t_enter > 1.0f || t_exit < 0.0f)
+    /* A touch only at the very end isn't a hit: Bullet keeps hits closer
+     * than the closest so far, which starts at the end. */
+    if (t_enter >= 1.0f || t_exit < 0.0f)
         return false;
     if (t_enter <= 0.0f)
         normal = least_normal;
@@ -227,7 +229,9 @@ bool ray_hits_triangle(V3 dir, const PhysTri *t, float *distance)
     return true;
 }
 
-float box_triangle_depth(V3 h, const PhysTri *t)
+/* The least move that frees a box (half sizes h) at the origin from
+ * triangle t, and its way (*normal); 0 if they're apart. */
+static float box_triangle_out(V3 h, const PhysTri *t, V3 *normal)
 {
     V3 a = t->v[0], b = t->v[1], c = t->v[2];
     V3 edges[3] = { sub(b, a), sub(c, b), sub(a, c) };
@@ -243,6 +247,7 @@ float box_triangle_depth(V3 h, const PhysTri *t)
         axes[n++] = cross(edges[i], v3(0, 0, 1));
     }
     float least = FLT_MAX;
+    *normal = v3(0, 0, 1);
     for (int k = 0; k < n; k++) {
         float l2 = dot(axes[k], axes[k]);
         if (l2 < 1e-12f)
@@ -251,12 +256,48 @@ float box_triangle_depth(V3 h, const PhysTri *t)
         float p0 = dot(a, L), p1 = dot(b, L), p2 = dot(c, L);
         float r = h.x * fabsf(L.x) + h.y * fabsf(L.y) + h.z * fabsf(L.z);
         /* How far the box must move along L to come out either way. */
-        float out = fminf(r - fminf(p0, fminf(p1, p2)), fmaxf(p0, fmaxf(p1, p2)) + r);
-        if (out < 0.0f)
-            return 0.0f; /* apart along this axis */
-        least = fminf(least, out);
+        float back = r - fminf(p0, fminf(p1, p2)), ahead = fmaxf(p0, fmaxf(p1, p2)) + r;
+        float out = fminf(back, ahead);
+        if (out <= 0.0f)
+            return 0.0f; /* apart (or only touching) along this axis */
+        if (out < least) {
+            least = out;
+            *normal = ahead < back ? L : scale(L, -1.0f);
+        }
     }
     return least;
+}
+
+float box_triangle_depth(V3 h, const PhysTri *t)
+{
+    V3 normal;
+    return box_triangle_out(h, t, &normal);
+}
+
+void box_contacts(V3 half, V3 center, V3 velocity, const PhysTri *tris, int count, BoxContacts *out)
+{
+    out->distance = 0.0f;
+    out->normal = out->sum = out->max = v3(0, 0, 0);
+    for (int i = 0; i < count; i++) {
+        PhysTri t = { { sub(tris[i].v[0], center), sub(tris[i].v[1], center),
+                        sub(tris[i].v[2], center) } };
+        V3 normal;
+        float depth = box_triangle_out(half, &t, &normal);
+        if (depth <= 0.0f)
+            continue;
+        /* Moving the way it would push us out: not in the way. */
+        if (dot(normal, velocity) > 0.0f)
+            continue;
+        V3 delta = scale(normal, depth);
+        out->sum = add(out->sum, delta);
+        out->max.x = fmaxf(out->max.x, fabsf(delta.x));
+        out->max.y = fmaxf(out->max.y, fabsf(delta.y));
+        out->max.z = fmaxf(out->max.z, fabsf(delta.z));
+        if (-depth < out->distance) {
+            out->distance = -depth;
+            out->normal = normal;
+        }
+    }
 }
 
 bool ray_hits_sphere(V3 dir, V3 center, float radius, float *distance)

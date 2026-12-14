@@ -61,7 +61,7 @@ Use this every time there's a new build to try. The first-time setup (installing
 
 ## Automated runs
 
-Most checking happens without the Wii: `make test` runs the PC tests, and `make autotest` runs the game in Dolphin with no window, following scripts in `tests/game/` in a made-up game that `tests/game/make_world.py` writes (no Morrowind files needed):
+Most checking happens without the Wii: `make test` runs the PC tests (among them `tools/physref`, which runs OpenMW's own movement code on Bullet beside Guar's through 51 shapes and fails if they part; it needs Bullet with double precision and OpenSceneGraph, `sudo apt install libbullet-dev libopenscenegraph-dev` on Debian or Ubuntu, and says so and skips without them; `make physref` runs it alone), and `make autotest` runs the game in Dolphin with no window, following scripts in `tests/game/` in a made-up game that `tests/game/make_world.py` writes (no Morrowind files needed):
 
 - `doors.txt`: doors in and out, locked, leading to places the pack doesn't have, swinging, with no collision, onto a floor of 8,192 triangles.
 - `walk.txt`: running, strafing, jumping (OpenMW's speeds).

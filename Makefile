@@ -238,7 +238,7 @@ autotest-shots: autotest-world
 	python3 tools/autotest.py --pack $(AUTOTEST)/guar.pak --user $(AUTOTEST)/dolphin \
 		--dol $(OUTPUT).dol --shots $(AUTOTEST)/shots tests/game/shots/*.txt
 
-.PHONY: doctor scriptc test format format-check sdlog wiicheck autotest autotest-world autotest-shots
+.PHONY: doctor scriptc physref test format format-check sdlog wiicheck autotest autotest-world autotest-shots
 doctor:
 	@sh tools/doctor.sh
 
@@ -249,9 +249,16 @@ HOSTCXX ?= c++
 scriptc:
 	@$(MAKE) --no-print-directory -C tools/scriptc CXX=$(HOSTCXX)
 
+# OpenMW's own movement code beside Guar's (tools/physref), when the PC has
+# Bullet (double precision) and OpenSceneGraph; it says so and skips if not.
+HOSTCC ?= cc
+physref:
+	@$(MAKE) --no-print-directory -C tools/physref check CXX=$(HOSTCXX) CC=$(HOSTCC)
+
 test: scriptc
 	python3 -m unittest discover -s tools/converter/tests
 	$(MAKE) --no-print-directory -C tests/host
+	@$(MAKE) --no-print-directory -C tools/physref check CXX=$(HOSTCXX) CC=$(HOSTCC)
 
 sddata:
 	@if [ ! -d "$(SD)" ]; then \

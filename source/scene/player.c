@@ -3,9 +3,12 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include <ogc/lwp_watchdog.h>
+
 #include "core/gamedata.h"
 #include "core/log.h"
 #include "core/settings.h"
+#include "physics/fixedstep.h"
 #include "physics/mover.h"
 #include "physics/movement.h"
 #include "scene/cell.h"
@@ -32,9 +35,11 @@
 static PhysTri s_tris[MAX_TRIS];
 static int s_count;
 static Mover s_mover;
-static guVector s_feet;
-static guVector s_placed; /* where player_place() put the feet */
-static f32 s_falling;     /* seconds since last standing */
+static guVector s_feet;      /* where physics has the feet */
+static guVector s_last_from; /* where the last physics step began */
+static FixedStep s_steps;    /* physics at 60 steps a second, as OpenMW's */
+static guVector s_placed;    /* where player_place() put the feet */
+static f32 s_falling;        /* seconds since last standing */
 static bool s_fell_away;
 static bool s_landed;      /* logged where the player first stood after placing */
 static bool s_first_step;  /* logged what's near on the first step after placing */
@@ -58,6 +63,7 @@ static const MoveStats k_fresh = { 40.0f, 5.0f, 5.0f }; /* Speed, Athletics, Acr
 
 void player_init(void)
 {
+    fixedstep_init(&s_steps);
     settings_add_bool("input.always_run", &s_always_run,
                       "run, rather than walk, with the stick (its push sets the speed)");
     movement_defaults(&s_move);
@@ -108,6 +114,7 @@ void player_place(const guVector *feet, bool settle)
     s_settle = settle;
     if (settle)
         s_feet.z += SETTLE_LIFT;
+    s_last_from = s_feet;
     s_placed = *feet;
     s_falling = 0.0f;
     s_landed = false;
@@ -193,20 +200,30 @@ bool player_walk(f32 forward, f32 side, f32 yaw, f32 dt, bool jump, guVector *fe
     V3 move = movement_velocity(&s_move, &k_fresh, forward, side, yaw, s_always_run,
                                 s_mover.on_ground, jump);
     s_speed = sqrtf(move.x * move.x + move.y * move.y);
+    /* OpenMW's physics: fixed steps, as many as the time built up holds,
+     * each with this frame's movement (a jump's too, as OpenMW's frame
+     * data keeps it for all the frame's steps). */
+    f32 step_dt;
+    unsigned steps = fixedstep_begin(&s_steps, dt, &step_dt);
+    f32 span = (f32)steps * step_dt;
     V3 in = s_mover.inertia;
     f32 along = sqrtf(move.x * move.x + move.y * move.y) + sqrtf(in.x * in.x + in.y * in.y);
-    f32 fall = fabsf(in.z) * dt + MOVER_GRAVITY * dt * dt;
-    f32 rise = (move.z + fmaxf(in.z, 0.0f)) * dt;
+    f32 fall = fabsf(in.z) * span + MOVER_GRAVITY * span * span;
+    f32 rise = (move.z * (f32)steps + fmaxf(in.z, 0.0f)) * span;
     if (s_settle) {
         /* Onto the ground first, as OpenMW places actors. */
         s_settle = false;
         gather(fmaxf(s_half.x, s_half.y) + GATHER_SLACK, SETTLE_DEPTH + GATHER_SLACK,
                2.0f * s_half.z + GATHER_SLACK);
         s_mover.feet.x = s_mover.feet.y = s_mover.feet.z = 0.0f;
-        if (mover_trace_down(&s_mover, SETTLE_DEPTH, s_tris, s_count))
+        if (mover_trace_down(&s_mover, SETTLE_DEPTH, s_tris, s_count)) {
+            s_feet.x += s_mover.feet.x;
+            s_feet.y += s_mover.feet.y;
             s_feet.z += s_mover.feet.z;
+        }
+        s_last_from = s_feet;
     }
-    gather(fmaxf(s_half.x, s_half.y) + along * dt + MOVER_STEP_UP + GATHER_SLACK,
+    gather(fmaxf(s_half.x, s_half.y) + along * span + MOVER_STEP_UP + GATHER_SLACK,
            MOVER_STEP_DOWN + fall + GATHER_SLACK,
            2.0f * s_half.z + MOVER_STEP_UP + fall + rise + GATHER_SLACK);
     if (s_first_step) {
@@ -215,10 +232,26 @@ bool player_walk(f32 forward, f32 side, f32 yaw, f32 dt, bool jump, guVector *fe
                  s_feet.y, s_feet.z, s_count);
     }
     s_mover.feet.x = s_mover.feet.y = s_mover.feet.z = 0.0f;
-    mover_move(&s_mover, move, dt, s_tris, s_count);
+    V3 from = s_mover.feet;
+    u64 start = gettime();
+    for (unsigned i = 0; i < steps; i++) {
+        from = s_mover.feet;
+        mover_unstuck(&s_mover, move, s_tris, s_count); /* PreStep */
+        mover_move(&s_mover, move, step_dt, s_tris, s_count);
+    }
+    if (steps) {
+        fixedstep_took(&s_steps, (f32)ticks_to_microsecs(gettime() - start) * 1e-6f, steps);
+        s_last_from.x = s_feet.x + from.x;
+        s_last_from.y = s_feet.y + from.y;
+        s_last_from.z = s_feet.z + from.z;
+    }
     s_feet.x += s_mover.feet.x;
     s_feet.y += s_mover.feet.y;
     s_feet.z += s_mover.feet.z;
+    /* Where it was last stuck, from the new origin (the feet). */
+    s_mover.last_stuck.x -= s_mover.feet.x;
+    s_mover.last_stuck.y -= s_mover.feet.y;
+    s_mover.last_stuck.z -= s_mover.feet.z;
     if (s_mover.on_ground) {
         s_left = s_feet;
         s_left_count = s_count;
@@ -243,7 +276,12 @@ bool player_walk(f32 forward, f32 side, f32 yaw, f32 dt, bool jump, guVector *fe
         player_place(&s_placed, false);
         s_fell_away = true;
     }
-    *feet = s_feet;
+    /* Drawn between where the last step began and ended, by the time left
+     * over (OpenMW's interpolateMovements). */
+    f32 blend = fixedstep_blend(&s_steps);
+    feet->x = s_last_from.x + (s_feet.x - s_last_from.x) * blend;
+    feet->y = s_last_from.y + (s_feet.y - s_last_from.y) * blend;
+    feet->z = s_last_from.z + (s_feet.z - s_last_from.z) * blend;
     return true;
 }
 
