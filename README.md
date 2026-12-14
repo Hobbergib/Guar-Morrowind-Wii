@@ -5,11 +5,14 @@ A Wii engine for *The Elder Scrolls III: Morrowind*, running your own copy of th
 **Pre-alpha: a world to walk, not yet a game.**
 
 <p align="center">
+  <img src="docs/images/seyda-neen.png" alt="Seyda Neen" width="32%">
+  <img src="docs/images/balmora.png" alt="Balmora" width="32%">
   <img src="docs/images/ald-ruhn.png" alt="Ald-ruhn" width="32%">
+  <br>
   <img src="docs/images/bitter-coast.png" alt="The Bitter Coast" width="32%">
   <img src="docs/images/molag-mar.png" alt="Near Molag Mar" width="32%">
 </p>
-<p align="center"><sub>Ald-ruhn, the Bitter Coast and near Molag Mar, drawn by Guar in Dolphin from the maintainer's own copy of the game, with the recommended mods.</sub></p>
+<p align="center"><sub>Seyda Neen, Balmora, Ald-ruhn, the Bitter Coast and near Molag Mar, drawn by Guar in Dolphin from the maintainer's own copy of the game, with the recommended mods.</sub></p>
 
 | Works | Not yet |
 |---|---|
@@ -50,7 +53,7 @@ python3 tools/converter/guarconv.py install   # Guar and your converted game ont
 
 ## License
 
-GPL-3.0-only, like OpenMW, apart from the Homebrew Channel icon (`hbc/icon.png`) and the screenshots of the game in `docs/images/` (`ald-ruhn.png`, `bitter-coast.png`, `molag-mar.png`), which show the game. Guar contains none of the game's files and isn't affiliated with Bethesda Softworks; you need your own copy of Morrowind.
+GPL-3.0-only, like OpenMW, apart from the Homebrew Channel icon (`hbc/icon.png`) and the screenshots of the game in `docs/images/` (`seyda-neen.png`, `balmora.png`, `ald-ruhn.png`, `bitter-coast.png`, `molag-mar.png`), which show the game. Guar contains none of the game's files and isn't affiliated with Bethesda Softworks; you need your own copy of Morrowind.
 
 ## AI disclosure
 
