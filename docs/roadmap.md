@@ -32,7 +32,7 @@ These decisions affect data formats. Account for them from the phase listed, eve
 |---|---|---|
 | **Plugins and patches are merged offline by the converter**, using a load order: Morrowind.esm, then Tribunal and Bloodmoon, then `.esp` files and patches (such as an expansion delay patch). Changing plugins or patches means re-running the converter. *(Done: `loadorder.py` merges any load order.)* | Phase 2 | Phase 11 |
 | **Vanilla by default; mods only on purpose.** See "Content policy" below. The converter never picks up extra content on its own. | Phase 2 | Phase 11 |
-| **The converter is cross-platform from the first line.** It must run on Linux, Windows, and macOS: `pathlib` for all paths, no shell-specific commands, and case-insensitive file lookups. Morrowind's data assumes Windows-style case-insensitivity, but Linux and macOS filesystems may be case-sensitive. *(CI tests it on all three.)* | Phase 1 (CI) | Phase 5b |
+| **The converter is cross-platform from the first line.** It must run on Linux and Windows (macOS dropped: the maintainer's decision): `pathlib` for all paths, no shell-specific commands, and case-insensitive file lookups. Morrowind's data assumes Windows-style case-insensitivity, but Linux filesystems are case-sensitive. *(CI tests it on both.)* | Phase 1 (CI) | Phase 5b |
 | **Saves store stable IDs, not pack indices.** Pack indices change whenever the load order or converter changes. Saves reference records by their original string ID (or a stable hash of it) and resolve it on load. Placed objects are identified by (content file, reference number), as the load-order merge already does. Saves also record the load order and warn if it no longer matches. | Phase 4 (world-state pool) | Phase 10 |
 | **One settings registry.** Every tunable (graphics, quality of life, debug, controls) is registered in one place with its key, type, range, default, category, and whether it needs a restart. The menu and the settings file are both generated from it. | Phase 1 | Phase 6 |
 | **Behavior follows OpenMW, not vanilla.** See "Behavior baseline" below. When vanilla and OpenMW differ, OpenMW's behavior is the default and the reference implementation. | Phase 2 onward | Every phase |
@@ -122,7 +122,7 @@ Everything here speeds up every later phase.
 - [ ] **Continuous integration.**
   - [x] Builds the Wii engine with devkitPro's Docker image.
   - [x] Runs the converter tests and PC-side engine tests on Linux, and checks formatting.
-  - [x] Runs the converter tests on Windows and macOS too.
+  - [x] Runs the converter tests on Windows too (macOS until it was dropped).
 
 **Done when:** a run produces a readable log file on both SD and USB, and the overlay shows live stats. *Met on a PAL Wii (SD card, then a FAT32 USB stick).*
 
@@ -211,9 +211,9 @@ The tech demo is when other people will want to try it, so installing has to be 
 
 - The converter writes a complete, ready-to-run layout straight to the chosen drive: the Homebrew Channel app folder (`apps/guar/` with `boot.dol`, `meta.xml`, icon) plus the data pack. *Done (`guarconv install`): the app, the pack, and the music with ffmpeg. Not yet tried on a real card.*
 - Running the converter with no arguments starts a short guided mode. Command-line flags stay for advanced users and scripts. *Done: it finds Morrowind or asks, lists the drives (warning about ones that aren't FAT32), and asks which.*
-- No "install Python first": ship the converter as one self-contained executable per OS for Windows, macOS, and Linux, built by CI. *Done in CI's release workflow (PyInstaller, one file; Linux, Windows, and Macs with Apple and Intel chips), with the guide in each zip; it runs on GitHub (each OS's program tried on a made-up game). Where players download it is open (the repository is private).*
+- No "install Python first": ship the converter as one self-contained executable per OS for Windows and Linux, built by CI. *Done in CI's release workflow (PyInstaller, one file; Linux and Windows; the Mac builds were dropped), with the guide in each zip; it runs on GitHub (each OS's program tried on a made-up game). Where players download it is open (the repository is private).*
 - Auto-detection of the game on each OS, verified on real installs rather than trusted from documentation.
-- **Clean up the repository's front page and guides** (the maintainer's request): the README and docs are written for development and read as scattered. Players get simple steps: a guide for each main Linux distribution first (Arch/CachyOS, Debian/Ubuntu, Fedora), then Windows and macOS, even where the maintainer can't test them. Developer notes move out of the player's way. *Started: the README is a short front page (what works, what doesn't, how to build), the developer notes moved unchanged to `docs/development.md`, and `docs/install.md` is the player's guide (with each OS's steps and each main distribution's ffmpeg command).*
+- **Clean up the repository's front page and guides** (the maintainer's request): the README and docs are written for development and read as scattered. Players get simple steps: a guide for each main Linux distribution first (Arch/CachyOS, Debian/Ubuntu, Fedora), then Windows, even where the maintainer can't test them. Developer notes move out of the player's way. *Started: the README is a short front page (what works, what doesn't, how to build), the developer notes moved unchanged to `docs/development.md`, and `docs/install.md` is the player's guide (with each OS's steps and each main distribution's ffmpeg command).*
 
 The packaging details (PyInstaller or something else, code signing, whether the converter should become C++) are decided when this phase starts, based on what's easiest to maintain then.
 
