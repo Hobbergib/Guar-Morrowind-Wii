@@ -8,6 +8,7 @@
 #include "ui/focus.h"
 #include "ui/menu.h"
 #include "ui/optionsmenu.h"
+#include "ui/uiskin.h"
 #include "ui/uitext.h"
 
 #define REPEAT_DELAY_MS    400 /* holding a direction repeats after this... */
@@ -186,7 +187,7 @@ MenuEvent menu_update(int *page)
 void menu_draw_focus(float x, float y, float w, float h)
 {
     draw2d_rect(x, y, w, h, k_ui_focus);
-    draw2d_rect_outline(x, y, w, h, 1.0f, k_ui_over);
+    uiskin_button(x, y, w, h);
 }
 
 /* One hint: the button's icon (or its name, for combos) and what it does.
@@ -218,7 +219,7 @@ void menu_draw_hints(const MenuHint *hints)
     f32 h = uitext_line_height() + 8.0f, icon_h = h - 4.0f;
     f32 left = draw2d_left(), right = draw2d_right();
     f32 y = UI_HEIGHT - UI_SAFE_Y - h;
-    draw2d_rect(left, y, right - left, h, k_ui_panel);
+    uiskin_window(left - UISKIN_BORDER, y, right - left + 2.0f * UISKIN_BORDER, h);
 
     /* Measure, then draw centered. */
     f32 x = 0.0f;
@@ -248,6 +249,8 @@ static void draw_main(void)
         const UiRect *r = &rects[i];
         if (i == s_focus)
             menu_draw_focus(r->x, r->y, r->w, r->h);
+        else
+            uiskin_button(r->x, r->y, r->w, r->h);
         uitext_draw_centered(r->x + r->w * 0.5f, r->y + BUTTON_PAD,
                              i == s_focus ? k_ui_over : k_ui_normal, s_items[i].label);
     }

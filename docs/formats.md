@@ -314,6 +314,10 @@ Written by `guarconv music build` (`tools/converter/music.py`, with ffmpeg); rea
 
 Header (32 bytes, big-endian): magic `GMUS`, version u16 (1), channels u16 (2), sample rate u32 (48000; the engine refuses other rates), block size u32 (1024), frames per block u32 (1017), block count u32, frames u32 (the track's length), 4 reserved bytes. Then the blocks, as in Microsoft's IMA ADPCM WAV: per channel a 4-byte header (the first sample, s16 little-endian, then the step index), then 4-byte groups of 8 samples (low nibble first), the channels taking turns. The engine decodes with ffmpeg's exact step formula, `((2 × delta + 1) × step) >> 3`, and matches ffmpeg's decoding sample for sample (`tests/host/test_ima.c`).
 
+## Window pieces: `ui/*.gtx`
+
+Written by `pack build` (`tools/converter/uiskin.py`): the game's window textures that OpenMW's MyGUI skins use (`textures\menu_thick_border_*`, `menu_thin_border_*`, `menu_button_frame_*`, `menu_head_block_*`, `menu_divider`), each a `.gtx` (above) of its own size in RGB5A3, one level, at `ui/<name without menu_>.gtx`. All are powers of two, so GX repeats an edge along a side. Read by `ui/uiskin.c`; with any missing, the menus are drawn plain.
+
 ## Splash pictures: `splash/*.gtx` and `pack/splash.txt`
 
 Written by `pack build` (`tools/converter/splash.py`): each image under `Splash` (loose or in an archive) becomes a `.gtx` (above) of 640 x 480 RGB565, one level, at its name with `.gtx` for its extension (`Splash\Splash_Netch.tga` becomes `splash/splash_netch.gtx`). When two share a name but for the extension (a mod's `.dds` beside the game's `.tga`), both keep it, `splash/splash_netch.tga.gtx` and `splash/splash_netch.dds.gtx`, as OpenMW shows both. `pack/splash.txt` lists their pack names, one a line. The Wii's loading screen picks from that list (`ui/loadscreen.c`).

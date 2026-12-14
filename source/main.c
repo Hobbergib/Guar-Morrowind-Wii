@@ -68,6 +68,7 @@
 #include "ui/buttonicon.h"
 #include "ui/consolepad.h"
 #include "ui/loadscreen.h"
+#include "ui/uiskin.h"
 #include "ui/msgbox.h"
 #include "ui/menu.h"
 #include "ui/msgboxview.h"
@@ -369,6 +370,7 @@ int main(int argc, char **argv)
     gamedata_init();
     font_init();       /* the game's font, from the pack */
     loadscreen_init(); /* before cellview_init(): the start shows a splash */
+    uiskin_init();     /* the game's window textures, from the pack */
     scriptrun_init();  /* the game's globals and compiled scripts */
 
     input_init();
@@ -513,8 +515,9 @@ int main(int argc, char **argv)
              * there; the splash command's previews show on either page. */
             if (page == PAGE_CELL || !loadscreen_active())
                 loadscreen_draw();
-            f32 top = debugoverlay_draw(TEXT_X, PERFBAR_Y + 14.0f);
-            if (page != PAGE_CELL || debugoverlay_visible()) /* hidden: a clean view */
+            /* The menus hide the debug text too: nothing shows through them. */
+            f32 top = menu_is_open() ? PERFBAR_Y : debugoverlay_draw(TEXT_X, PERFBAR_Y + 14.0f);
+            if (!menu_is_open() && (page != PAGE_CELL || debugoverlay_visible()))
                 debugtext_draw(TEXT_X, top - 14.0f, 1, k_text_dim,
                                "Start or +: menu   Exit: HOME or Start+Z");
             consoleview_draw();

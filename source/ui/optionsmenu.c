@@ -10,6 +10,7 @@
 #include "ui/focus.h"
 #include "ui/menu.h"
 #include "ui/optionsmenu.h"
+#include "ui/uiskin.h"
 #include "ui/uitext.h"
 
 typedef enum Tab {
@@ -358,7 +359,7 @@ static void format_value(const Setting *s, char *buf, size_t size)
 static void draw_info(void)
 {
     f32 x = PANEL_X + 16.0f, y = info_y(), w = PANEL_W - 32.0f;
-    draw2d_rect(PANEL_X + 8.0f, y - 8.0f, PANEL_W - 16.0f, 1.0f, k_ui_border);
+    uiskin_divider(PANEL_X + 8.0f, y - 8.0f, PANEL_W - 16.0f);
     const Setting *s = focused_setting();
     if (!s) {
         uitext_draw(x, y, w, k_ui_disabled,
@@ -388,7 +389,8 @@ static void draw_info(void)
 void optionsmenu_draw(void)
 {
     uitext_panel(PANEL_X, PANEL_TOP, PANEL_W, panel_bottom() - PANEL_TOP);
-    uitext_draw_centered(UI_WIDTH * 0.5f, PANEL_TOP + 8.0f, k_ui_header, "Options");
+    uiskin_caption(PANEL_X + UISKIN_BORDER, PANEL_TOP + UISKIN_BORDER,
+                   PANEL_W - 2.0f * UISKIN_BORDER, "Options");
 
     UiRect tabs[TAB_COUNT];
     tab_rects(tabs);
