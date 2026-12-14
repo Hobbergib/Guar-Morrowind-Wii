@@ -180,7 +180,8 @@ void loadscreen_init(void)
 
     size_t size = 0;
     s_list = gamedata_load_text(SPLASH_LIST, &size);
-    for (char *line = s_list; line && *line && s_count < MAX_SPLASHES;) {
+    char *line = s_list;
+    while (line && *line && s_count < MAX_SPLASHES) {
         char *end = strchr(line, '\n');
         if (end)
             *end = '\0';
@@ -188,6 +189,9 @@ void loadscreen_init(void)
             s_names[s_count++] = line;
         line = end ? end + 1 : line + strlen(line);
     }
+    if (line && *line) /* the list goes on past MAX_SPLASHES */
+        log_warn("loadscreen", "more than %d splash pictures in the pack: the rest aren't shown",
+                 MAX_SPLASHES);
     log_info("loadscreen", "%d splash pictures%s", s_count,
              s_count ? "" : " (none in the pack: loading at start-up shows black)");
     console_add_command(

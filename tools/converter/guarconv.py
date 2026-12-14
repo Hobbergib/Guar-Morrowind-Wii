@@ -1516,9 +1516,10 @@ def build_pack(resolved: Resolved, out: Path, models: list[str] | None, max_size
         writer.add(pack_name, gfn)
     # The loading screen's splash pictures (OpenMW's splash/ folder).
     splashes, splash_notes = [], []
-    for name in splash.find(vfs.names()):
+    found = splash.find(vfs.names())
+    for name, pack_name in zip(found, splash.pack_names(found)):
         try:
-            splashes.append((splash.pack_name(name), splash.convert(name, vfs.read(name))))
+            splashes.append((pack_name, splash.convert(name, vfs.read(name))))
         except splash.SplashError as e:
             splash_notes.append(f"{name}: {e}")
     for pack_name, gtx in splashes:

@@ -4,6 +4,7 @@ Each script (scene/autotest.h: run, wait, view, stick, press, expect) goes
 onto Dolphin's emulated SD card as guar/autotest.txt with a pack, the game
 runs headless with no video, and its log (sent to Dolphin's output) is
 read: every "expect" line logs ok or FAILED, and the run ends at "done".
+A read or write Dolphin reports as invalid (the Wii would crash) fails it.
 With --shots, Dolphin draws the game (Vulkan), and each "shot" line's
 picture becomes a PNG named after its label.
 
@@ -62,6 +63,7 @@ XFBToTextureEnable = False
 LOGGER_INI = """[Logs]
 OSREPORT = True
 OSREPORT_HLE = True
+MASTER = True
 [Options]
 Verbosity = 4
 WriteToConsole = True
@@ -133,6 +135,11 @@ def run(dolphin: str, user: Path, dol: Path, timeout: float) -> tuple[list[str],
                 continue
             if line is None:
                 break
+            if "Invalid read from" in line or "Invalid write to" in line:
+                # Dolphin's warning (MASTER log) for an access the Wii would
+                # crash on; with no MMU emulated, the game carries on.
+                lines.append("FAILED: Dolphin: " + line.split("Warning: ", 1)[-1].strip())
+                continue
             if "OSREPORT" not in line:
                 continue
             text = line.split(": ", 1)[-1].strip()  # after Dolphin's prefix

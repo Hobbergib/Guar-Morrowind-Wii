@@ -55,6 +55,16 @@ def pack_name(vfs_name: str) -> str:
     return stem[: stem.rfind(".")] + ".gtx"
 
 
+def pack_names(vfs_names: list[str]) -> list[str]:
+    """pack_name for each, but a picture whose name without its extension
+    another one shares (a mod's .dds beside the game's .tga) keeps its
+    extension: splash/splash_netch.tga.gtx. OpenMW lists both."""
+    plain = [pack_name(n) for n in vfs_names]
+    return [
+        n.replace("\\", "/") + ".gtx" if plain.count(p) > 1 else p for n, p in zip(vfs_names, plain)
+    ]
+
+
 # --------------------------------------------------------------------------
 # Reading pictures
 # --------------------------------------------------------------------------
