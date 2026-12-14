@@ -18,6 +18,7 @@
 #include "scene/perfprobe.h"
 #include "scene/player.h"
 #include "ui/consolepad.h"
+#include "ui/loadscreen.h"
 #include "ui/menu.h"
 #include "ui/msgbox.h"
 #include "ui/msgboxview.h"
@@ -102,6 +103,11 @@ static void expect(char *what)
         const char *message = cellview_message();
         snprintf(text, sizeof text, "the message \"%.60s\" (shown: \"%.90s\")", what + 8, message);
         result(contains(message, what + 8), text);
+    } else if (strncmp(what, "loadscreen ", 11) == 0) {
+        const char *last = loadscreen_last();
+        snprintf(text, sizeof text, "the loading screen showed \"%.60s\" (\"%.90s\")", what + 11,
+                 last);
+        result(contains(last, what + 11), text);
     } else if (strncmp(what, "changes ", 8) == 0) {
         unsigned want = (unsigned)atoi(what + 8), have = (unsigned)worldstate_count();
         snprintf(text, sizeof text, "%u objects changed in the world state (%u)", want, have);

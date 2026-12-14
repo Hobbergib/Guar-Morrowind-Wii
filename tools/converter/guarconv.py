@@ -51,6 +51,7 @@ import ini  # noqa: E402
 import music  # noqa: E402
 import optin  # noqa: E402
 import scripts  # noqa: E402
+import splash  # noqa: E402
 import terrain  # noqa: E402
 from bsa import BsaArchive, BsaError, normalize_name  # noqa: E402
 from collision import (  # noqa: E402
@@ -1513,6 +1514,17 @@ def build_pack(resolved: Resolved, out: Path, models: list[str] | None, max_size
     fonts, font_notes = font.game_fonts(vfs, fallback)
     for pack_name, gfn, _info in fonts:
         writer.add(pack_name, gfn)
+    # The loading screen's splash pictures (OpenMW's splash/ folder).
+    splashes, splash_notes = [], []
+    for name in splash.find(vfs.names()):
+        try:
+            splashes.append((splash.pack_name(name), splash.convert(name, vfs.read(name))))
+        except splash.SplashError as e:
+            splash_notes.append(f"{name}: {e}")
+    for pack_name, gtx in splashes:
+        writer.add(pack_name, gtx)
+    if splashes:
+        writer.add(splash.LIST_NAME, splash.splash_list([n for n, _g in splashes]))
     # The scripts, compiled by OpenMW's compiler (scriptc), and the globals.
     compiled_scripts: dict[str, bytes] = {}
     script_results: list = []
@@ -1556,6 +1568,7 @@ def build_pack(resolved: Resolved, out: Path, models: list[str] | None, max_size
         f"cells: {len(cell_files)}",
         f"terrain: {len(terrain_files)}",
         *(f"font: {n} from {i['name']}.fnt" for n, _g, i in fonts),
+        f"splash: {len(splashes)}",
         f"scripts: {len(compiled_scripts)}",
         "",
     ]
@@ -1650,6 +1663,13 @@ def build_pack(resolved: Resolved, out: Path, models: list[str] | None, max_size
     )
     for note in font_notes:
         print(f"  font: {note}; the Wii uses its debug font there")
+    print(
+        f"  splash: {len(splashes)} loading-screen pictures, 640 x 480 RGB565, "
+        f"{human_size(sum(len(g) for _n, g in splashes))}"
+        + ("" if splashes else " (none under Splash: the loading screen is plain)")
+    )
+    for note in splash_notes:
+        print(f"  splash: left out {note}")
     if missing:
         print(f"  textures named by models but missing from the game: {len(missing)}")
     for source in sorted(not_dds.values())[:10]:

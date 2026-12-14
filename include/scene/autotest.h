@@ -32,6 +32,9 @@
  *   expect eye <x> <y> <z> <within>  the eye is that far from the feet
  *                                (east, north, up)
  *   expect changes <n>           the world state holds n changed objects
+ *   expect loadscreen <text>     the last loading screen showed text: "splash
+ *                                <pack name>", "frame" or "black"
+ *                                (ui/loadscreen.h)
  *   expect font <size>           the game's font is loaded, lines size tall
  *   expect textwidth <n> <text>  text is n pixels wide in the game's font
  *   expect menu <text>           what the menu has focused contains text

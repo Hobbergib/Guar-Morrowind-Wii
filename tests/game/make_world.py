@@ -77,6 +77,10 @@ The game's font is Fonts/test_font.fnt and .tex, named by a Morrowind.ini
 beside Data Files: debugfont.c's 8 x 8 glyphs at twice the size, each cut
 to the columns it uses, a texel of kerning each side, lines 20 tall.
 
+The loading screen's one splash picture (tests/game/loadscreen.txt) is
+Splash/Splash_Test.tga, 64 x 64: red at the top left, green at the top
+right, blue at the bottom left, white at the bottom right.
+
 Usage: python3 tests/game/make_world.py OUT_DIR
 """
 
@@ -113,6 +117,7 @@ from test_nif import (  # noqa: E402
     u32,
 )
 from test_scripts import script  # noqa: E402
+from test_splash import tga  # noqa: E402
 from test_terrain import land, ltex  # noqa: E402
 from test_texture import dds  # noqa: E402
 
@@ -650,6 +655,19 @@ def door_record(obj, model, name):
     return named("DOOR", obj, sub("MODL", zstring(model)), sub("FNAM", zstring(name)))
 
 
+def splash_picture() -> bytes:
+    red, green, blue, white = (255, 0, 0), (0, 255, 0), (0, 0, 255), (255, 255, 255)
+    return tga(
+        64,
+        64,
+        [
+            (red if x < 32 else green) if y < 32 else (blue if x < 32 else white)
+            for y in range(64)
+            for x in range(64)
+        ],
+    )
+
+
 def main(out: Path) -> None:
     meshes = out / "meshes" / "t"
     meshes.mkdir(parents=True, exist_ok=True)
@@ -1025,6 +1043,9 @@ def main(out: Path) -> None:
     (out / "Fonts" / "test_font.fnt").write_bytes(fnt)
     (out / "Fonts" / "test_font.tex").write_bytes(tex)
     (out.parent / "Morrowind.ini").write_text("[Fonts]\r\nFont 0=test_font\r\n", encoding="cp1252")
+    # The loading screen's splash picture: a colour in each quarter.
+    (out / "Splash").mkdir(exist_ok=True)
+    (out / "Splash" / "Splash_Test.tga").write_bytes(splash_picture())
     print(f"wrote a test game to {out}")
 
 

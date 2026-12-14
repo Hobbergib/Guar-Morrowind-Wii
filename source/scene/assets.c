@@ -388,6 +388,18 @@ AssetStats assets_stats(void)
     return stats;
 }
 
+int assets_waiting(void)
+{
+    if (!s_region)
+        return 0;
+    int waiting = 0;
+    lock();
+    for (int i = 0; i < ASSETS_MAX; i++)
+        waiting += s_assets[i].state == ASSET_WANTED || s_assets[i].state == ASSET_LOADING;
+    unlock();
+    return waiting;
+}
+
 /* Room for a block of size bytes for asset id, or false if the files in
  * use leave too little. Loader thread, lock held; it lets go of the lock
  * while it waits for the main loop to slide files together. */
