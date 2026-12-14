@@ -200,7 +200,7 @@ static f32 rows_y(void)
 
 static f32 panel_bottom(void)
 {
-    return UI_HEIGHT - UI_SAFE_Y - menu_hints_height() - 8.0f;
+    return menu_room_bottom();
 }
 
 static f32 info_y(void)
