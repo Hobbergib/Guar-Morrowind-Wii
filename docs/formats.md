@@ -316,7 +316,7 @@ Header (32 bytes, big-endian): magic `GMUS`, version u16 (1), channels u16 (2), 
 
 ## Splash pictures: `splash/*.gtx` and `pack/splash.txt`
 
-Written by `pack build` (`tools/converter/splash.py`): each image under `Splash` (loose or in an archive) becomes a `.gtx` (above) of 640 x 480 RGB565, one level, at its name with `.gtx` for its extension (`Splash\Splash_Netch.tga` becomes `splash/splash_netch.gtx`). `pack/splash.txt` lists their pack names, one a line. The Wii's loading screen picks from that list (`ui/loadscreen.c`).
+Written by `pack build` (`tools/converter/splash.py`): each image under `Splash` (loose or in an archive) becomes a `.gtx` (above) of 640 x 480 RGB565, one level, at its name with `.gtx` for its extension (`Splash\Splash_Netch.tga` becomes `splash/splash_netch.gtx`). When two share a name but for the extension (a mod's `.dds` beside the game's `.tga`), both keep it, `splash/splash_netch.tga.gtx` and `splash/splash_netch.dds.gtx`, as OpenMW shows both. `pack/splash.txt` lists their pack names, one a line. The Wii's loading screen picks from that list (`ui/loadscreen.c`).
 
 ## `.gfn`: font
 

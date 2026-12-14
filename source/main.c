@@ -508,7 +508,11 @@ int main(int argc, char **argv)
                 cellview_draw_2d(TEXT_X, UI_SAFE_Y + 16.0f);
             else
                 modelviewer_draw_2d(TEXT_X, UI_SAFE_Y + 16.0f);
-            loadscreen_draw(); /* over the page, under the console and menus */
+            /* Over the page, under the console and menus. A place loads
+             * on the cell page only (cellview_update), so its screen waits
+             * there; the splash command's previews show on either page. */
+            if (page == PAGE_CELL || !loadscreen_active())
+                loadscreen_draw();
             f32 top = debugoverlay_draw(TEXT_X, PERFBAR_Y + 14.0f);
             if (page != PAGE_CELL || debugoverlay_visible()) /* hidden: a clean view */
                 debugtext_draw(TEXT_X, top - 14.0f, 1, k_text_dim,

@@ -244,8 +244,10 @@ void modelviewer_draw_2d(f32 x, f32 y)
                        "Convert some with guarconv mesh convert and copy them to guar/data");
         return;
     }
-    debugtext_printf(x, y, 2, k_text, "Model %d/%d", s_current + 1, s_model_count);
-    debugtext_draw(x, y + 20.0f, 1, k_text, s_models[s_current]);
+    /* The page can draw before its first update has picked a model. */
+    int shown = s_current >= 0 ? s_current : s_wanted;
+    debugtext_printf(x, y, 2, k_text, "Model %d/%d", shown + 1, s_model_count);
+    debugtext_draw(x, y + 20.0f, 1, k_text, s_models[shown]);
     const Model *m = shown_model();
     if (s_state == VIEW_LOADING) {
         debugtext_draw(x, y + 34.0f, 1, k_text_dim, "Loading...");

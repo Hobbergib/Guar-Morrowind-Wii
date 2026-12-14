@@ -77,6 +77,17 @@ class FindTest(unittest.TestCase):
         self.assertEqual(splash.pack_name("splash\\splash_netch.tga"), "splash/splash_netch.gtx")
         self.assertEqual(splash.pack_name("splash\\a.b\\c.dds"), "splash/a.b/c.gtx")
 
+    def test_pack_names_keep_the_extension_when_stems_match(self):
+        names = ["splash\\splash_netch.dds", "splash\\splash_netch.tga", "splash\\splash_guar.tga"]
+        self.assertEqual(
+            splash.pack_names(names),
+            [
+                "splash/splash_netch.dds.gtx",
+                "splash/splash_netch.tga.gtx",
+                "splash/splash_guar.gtx",
+            ],
+        )
+
 
 class TgaTest(unittest.TestCase):
     RED, GREEN, BLUE, WHITE = (255, 0, 0), (0, 255, 0), (0, 0, 255), (255, 255, 255)
