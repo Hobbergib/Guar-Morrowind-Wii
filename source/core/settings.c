@@ -47,6 +47,8 @@ static bool add(const char *key, SettingType type, void *value, float min, float
     s->min = min;
     s->max = max;
     s->help = help;
+    s->names = NULL;
+    s->labels = NULL;
     s->default_value = current(s);
     return true;
 }
@@ -64,6 +66,23 @@ bool settings_add_int(const char *key, int *value, int min, int max, const char 
 bool settings_add_float(const char *key, float *value, float min, float max, const char *help)
 {
     return add(key, SETTING_FLOAT, value, min, max, help);
+}
+
+bool settings_add_choice(const char *key, int *value, const char *const *names,
+                         const char *const *labels, int count, const char *help)
+{
+    if (count < 1 || !add(key, SETTING_INT, value, 0.0f, (float)(count - 1), help))
+        return false;
+    s_settings[s_count - 1].names = names;
+    s_settings[s_count - 1].labels = labels;
+    return true;
+}
+
+const char *settings_choice_label(const Setting *setting, int i)
+{
+    if (!setting->names || i < 0 || i > (int)setting->max)
+        return NULL;
+    return setting->labels ? setting->labels[i] : setting->names[i];
 }
 
 int settings_count(void)
@@ -112,6 +131,13 @@ bool settings_parse(const Setting *setting, const char *text)
         return true;
     }
 
+    for (int i = 0; setting->names && i <= (int)setting->max; i++) {
+        if (strcasecmp(text, setting->names[i]) == 0 ||
+            (setting->labels && strcasecmp(text, setting->labels[i]) == 0)) {
+            store(setting, (float)i);
+            return true;
+        }
+    }
     char *end;
     float v = strtof(text, &end);
     if (end == text || *end != '\0' || !isfinite(v))
@@ -172,7 +198,12 @@ void settings_format(const Setting *setting, char *buf, size_t size)
 {
     switch (setting->type) {
     case SETTING_BOOL: snprintf(buf, size, "%s", *(bool *)setting->value ? "on" : "off"); break;
-    case SETTING_INT: snprintf(buf, size, "%d", *(int *)setting->value); break;
+    case SETTING_INT:
+        if (setting->names)
+            snprintf(buf, size, "%s", setting->names[*(int *)setting->value]);
+        else
+            snprintf(buf, size, "%d", *(int *)setting->value);
+        break;
     case SETTING_FLOAT: snprintf(buf, size, "%.2f", *(float *)setting->value); break;
     }
 }

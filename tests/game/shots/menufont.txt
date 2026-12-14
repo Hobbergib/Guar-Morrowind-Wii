@@ -1,0 +1,23 @@
+# The menus in each free menu font (ui.font): the main menu, then Options.
+
+run coc "Test Room"
+wait loaded
+run set debug.overlay 0
+run set ui.font fira
+press menu
+wait 2
+shot menufont: main menu, Fira Sans
+press down
+wait 1
+press activate
+wait 2
+shot menufont: Options, Fira Sans
+run set ui.font alegreya
+wait 2
+shot menufont: Options, Alegreya Sans
+run set ui.font montserrat
+wait 2
+shot menufont: Options, Montserrat
+run set ui.font fira
+run set debug.overlay 1
+exit

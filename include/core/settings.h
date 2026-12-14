@@ -34,6 +34,10 @@ typedef struct Setting {
     float min, max;      /* allowed range (not used for bool) */
     float default_value; /* the variable's value when it was registered */
     const char *help;    /* one short line */
+    /* A choice (an int from 0 to count - 1) names its values: names in the
+     * file and the console, labels in the menu. NULL for other settings. */
+    const char *const *names;
+    const char *const *labels;
 } Setting;
 
 /* Register a variable. Its current value becomes the default. Returns false
@@ -42,12 +46,22 @@ bool settings_add_bool(const char *key, bool *value, const char *help);
 bool settings_add_int(const char *key, int *value, int min, int max, const char *help);
 bool settings_add_float(const char *key, float *value, float min, float max, const char *help);
 
+/* An int that picks one of count named values (0 to count - 1). The file
+ * and the console use names[i] ("fira"); the menu shows labels[i] ("Fira
+ * Sans"). Both arrays must live as long as the registry. */
+bool settings_add_choice(const char *key, int *value, const char *const *names,
+                         const char *const *labels, int count, const char *help);
+
+/* The menu's name for a choice's value i (NULL if s isn't a choice or i is
+ * out of range). */
+const char *settings_choice_label(const Setting *setting, int i);
+
 int settings_count(void);
 const Setting *settings_at(int index);
 const Setting *settings_find(const char *key);
 
-/* Set from text ("1.5", "on", "false", ...), clamped to the range. Returns
- * false and leaves the value alone if the text isn't a valid value. */
+/* Set from text ("1.5", "on", "false", a choice's name or number, ...), clamped to the range.
+ * Returns false and leaves the value alone if the text isn't a valid value. */
 bool settings_parse(const Setting *setting, const char *text);
 
 void settings_reset(const Setting *setting);
@@ -62,7 +76,7 @@ bool settings_step(const Setting *setting, int direction);
 float settings_step_size(const Setting *setting);
 bool settings_is_default(const Setting *setting);
 
-/* The current value as text: "1.50", "12", "on". */
+/* The current value as text: "1.50", "12", "on", a choice's name. */
 void settings_format(const Setting *setting, char *buf, size_t size);
 
 /*

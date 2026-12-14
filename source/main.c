@@ -368,7 +368,7 @@ int main(int argc, char **argv)
     diskbench_init();
     logfile_start();
     gamedata_init();
-    font_init();       /* the game's font, from the pack */
+    font_init();       /* the game's font and the menus', from the pack */
     loadscreen_init(); /* before cellview_init(): the start shows a splash */
     uiskin_init();     /* the game's window textures, from the pack */
     scriptrun_init();  /* the game's globals and compiled scripts */
@@ -413,6 +413,7 @@ int main(int argc, char **argv)
     for (;;) {
         frametime_begin();
         arena_reset(&frame_arena);
+        font_update(); /* a menu font just chosen in Options */
         input_update();
         autotest_frame(); /* a scripted run stands in for the controller */
         keyboard_update();

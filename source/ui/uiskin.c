@@ -6,6 +6,7 @@
 #include "core/log.h"
 #include "core/mem2.h"
 #include "gfx/draw2d.h"
+#include "gfx/font.h"
 #include "gfx/texture.h"
 #include "ui/uiskin.h"
 #include "ui/uitext.h"
@@ -193,15 +194,21 @@ static void head_block(f32 x, f32 y, f32 w, f32 h)
 void uiskin_caption(f32 x, f32 y, f32 w, const char *title)
 {
     /* MW_Caption: the title, with a head block each side of it, a gap of
-     * the title's own between. */
+     * the title's own between. Titles are in the game's font, whichever
+     * font the menus' text is in. */
     const f32 gap = 8.0f;
-    f32 text_w = uitext_width(title);
+    const Font *font = font_game();
+    f32 text_w = font ? font_text_width(font, title) : uitext_width(title);
+    f32 line_h = font ? font_line_height(font) : uitext_line_height();
     f32 middle = x + w * 0.5f;
     f32 text_left = middle - text_w * 0.5f - gap, text_right = middle + text_w * 0.5f + gap;
-    f32 text_y = y + (UISKIN_CAPTION_H - uitext_line_height()) * 0.5f;
+    f32 text_y = y + (UISKIN_CAPTION_H - line_h) * 0.5f;
     if (s_ready) {
         head_block(x, y, text_left - x, UISKIN_CAPTION_H);
         head_block(text_right, y, x + w - text_right, UISKIN_CAPTION_H);
     }
-    uitext_draw_centered(middle, text_y, k_ui_header, title);
+    if (font)
+        font_draw_centered(font, middle, text_y, k_ui_header, title);
+    else
+        uitext_draw_centered(middle, text_y, k_ui_header, title);
 }

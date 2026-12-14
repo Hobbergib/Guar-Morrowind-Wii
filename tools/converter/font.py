@@ -35,12 +35,23 @@ entries is the glyph the Wii draws for that byte.
 The texture becomes an IA4 atlas (4-bit intensity and alpha, a byte a
 texel): only the glyphs' rectangles, packed in rows, a texel apart.
 docs/formats.md has the .gfn layout.
+
+Menu fonts (fonts/menu/*.gfn, a Wii-specific choice in Options) are built
+"tight": each font's line is cut to its letters' ink, from the top of the
+tallest letter or digit to the bottom of the lowest descender, plus a
+texel above and below, and its glyphs move up to match. The game's fonts
+leave different room above and below their letters (Century Gothic sits
+two pixels lower in its line than Magic Cards), so without this the same
+layout would put each font's text at a different height; with it, a line's
+box is where its letters are, and centring a box centres the text.
 """
 
 from __future__ import annotations
 
+import math
 import struct
 from dataclasses import dataclass
+from pathlib import Path
 
 MAGIC = b"GFNT"
 VERSION = 1
@@ -56,6 +67,19 @@ CURSOR = 124  # "|", OpenMW's text cursor (FontCodeType::Cursor)
 
 # Pack names, by OpenMW's font id, and the fallback key that names each.
 FONTS = {"fonts/default.gfn": "Fonts_Font_0", "fonts/scroll.gfn": "Fonts_Font_2"}
+
+# The menu fonts from the game's data: pack name, and the .fnt's name (every
+# copy of the game has these). The free ones are baked by
+# tools/make_menufonts.py into tools/converter/menufonts/.
+MENU_FONTS = {
+    "fonts/menu/magiccards.gfn": "magic_cards_regular",
+    "fonts/menu/gothic.gfn": "century_gothic_font_regular",
+    "fonts/menu/gothiclarge.gfn": "century_gothic_big",
+}
+MENU_FONT_DIR = Path(__file__).resolve().parent / "menufonts"
+TIGHT_MARGIN = 1  # texels above and below the ink of a tight line
+TIGHT_ALPHA = 64  # how opaque a texel must be to count as ink
+INK_CHARS = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789"
 
 # loadBitmapFont's stand-ins: (glyph, the character it stands in for).
 # Only the Windows-1252 ones; the Cyrillic two are for Windows-1251.
@@ -255,11 +279,42 @@ def ia4(r: int, g: int, b: int, a: int) -> int:
     return ((a * 15 + 127) // 255) << 4 | (luma * 15 + 127) // 255
 
 
-def build_gfn(fnt: bytes, tex: bytes) -> tuple[bytes, dict]:
+def ink_rows(font: BitmapFont, pixels: bytes, tex_width: int, tex_height: int) -> tuple[int, int]:
+    """The top and bottom of the ink of the letters and digits, in the
+    line's pixels (0 is the line's top): from the top of the tallest to
+    the bottom of the lowest."""
+    top, bottom = math.inf, -math.inf
+    for c in INK_CHARS:
+        g = font.glyphs[c]
+        x, y, w, h = _texel_rect(g, tex_width, tex_height)
+        rows = [
+            r
+            for r in range(h)
+            if any(pixels[((y + r) * tex_width + x + i) * 4 + 3] >= TIGHT_ALPHA for i in range(w))
+        ]
+        if not rows:
+            continue
+        # The texture's rows are drawn int(height) tall from the bearing.
+        scale = int(g.height) / h if h else 1.0
+        bearing = font.size - g.ascent
+        top = min(top, bearing + rows[0] * scale)
+        bottom = max(bottom, bearing + (rows[-1] + 1) * scale)
+    if top == math.inf:
+        raise FontError("no letters or digits to measure")
+    return math.floor(top), math.ceil(bottom)
+
+
+def build_gfn(fnt: bytes, tex: bytes, tight: bool = False) -> tuple[bytes, dict]:
     """A .gfn from a .fnt and its .tex, and what went into it (for the
-    build's summary)."""
+    build's summary). tight: a menu font, its line cut to its letters (see
+    the module's notes)."""
     tex_width, tex_height, pixels = read_tex(tex)
     font = load_font(fnt, tex_width, tex_height)
+    line_size, shift = font.size, 0.0
+    if tight:
+        top, bottom = ink_rows(font, pixels, tex_width, tex_height)
+        line_size = float(bottom - top + 2 * TIGHT_MARGIN)
+        shift = float(top - TIGHT_MARGIN)
 
     # One atlas rectangle per distinct texture rectangle.
     rects: dict[tuple[int, int, int, int], int] = {}
@@ -315,7 +370,7 @@ def build_gfn(fnt: bytes, tex: bytes) -> tuple[bytes, dict]:
             float(int(g.height)),
             g.width + g.kerning_right,
             g.kerning_left,
-            font.size - g.ascent,
+            font.size - g.ascent - shift,
         )
 
     texel_offset = HEADER_SIZE + GLYPHS * GLYPH_SIZE
@@ -324,7 +379,7 @@ def build_gfn(fnt: bytes, tex: bytes) -> tuple[bytes, dict]:
         MAGIC,
         VERSION,
         GX_TF_IA4,
-        font.size,
+        line_size,
         atlas_width,
         atlas_height,
         texel_offset,
@@ -333,7 +388,7 @@ def build_gfn(fnt: bytes, tex: bytes) -> tuple[bytes, dict]:
     )
     assert len(header) == HEADER_SIZE and len(table) == GLYPHS * GLYPH_SIZE
     info = {
-        "size": font.size,
+        "size": line_size,
         "texture": font.texture,
         "atlas": (atlas_width, atlas_height),
         "glyphs": len(sources),
@@ -366,4 +421,34 @@ def game_fonts(vfs, fallback: dict) -> tuple[list[tuple[str, bytes, dict]], list
             continue
         info["name"] = name
         fonts.append((pack_name, gfn, info))
+    return fonts, notes
+
+
+def menu_fonts(vfs) -> tuple[list[tuple[str, bytes, dict]], list[str]]:
+    """The fonts the Options menu offers for the menus' text: the game's
+    (built tight from the player's data) and the free ones baked into the
+    repository. (pack name, .gfn, info) each, and a note for each missing."""
+    fonts, notes = [], []
+    for pack_name, name in MENU_FONTS.items():
+        fnt_path = f"fonts\\{name}.fnt"
+        if fnt_path not in vfs:
+            notes.append(f"{pack_name}: no fonts\\{name}.fnt")
+            continue
+        try:
+            fnt = vfs.read(fnt_path)
+            _size, texture, _glyphs = read_fnt(fnt)
+            tex_path = f"fonts\\{texture.lower()}.tex"
+            if tex_path not in vfs:
+                notes.append(f"{pack_name}: {name}.fnt's texture fonts\\{texture}.tex is missing")
+                continue
+            gfn, info = build_gfn(fnt, vfs.read(tex_path), tight=True)
+        except FontError as e:
+            notes.append(f"{pack_name}: {name}.fnt: {e}")
+            continue
+        info["name"] = name
+        fonts.append((pack_name, gfn, info))
+    for path in sorted(MENU_FONT_DIR.glob("*.gfn")):
+        data = path.read_bytes()
+        size = struct.unpack_from(">f", data, 8)[0]
+        fonts.append((f"fonts/menu/{path.name}", data, {"name": path.stem, "size": size}))
     return fonts, notes

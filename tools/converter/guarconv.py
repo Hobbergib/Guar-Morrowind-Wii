@@ -1515,6 +1515,10 @@ def build_pack(resolved: Resolved, out: Path, models: list[str] | None, max_size
     fonts, font_notes = font.game_fonts(vfs, fallback)
     for pack_name, gfn, _info in fonts:
         writer.add(pack_name, gfn)
+    # The menu fonts the Options menu offers (a Wii-specific choice).
+    menu_fonts, menu_font_notes = font.menu_fonts(vfs)
+    for pack_name, gfn, _info in menu_fonts:
+        writer.add(pack_name, gfn)
     # The loading screen's splash pictures (OpenMW's splash/ folder).
     splashes, splash_notes = [], []
     found = splash.find(vfs.names())
@@ -1575,6 +1579,7 @@ def build_pack(resolved: Resolved, out: Path, models: list[str] | None, max_size
         f"cells: {len(cell_files)}",
         f"terrain: {len(terrain_files)}",
         *(f"font: {n} from {i['name']}.fnt" for n, _g, i in fonts),
+        f"menu fonts: {len(menu_fonts)}",
         f"splash: {len(splashes)}",
         f"ui: {len(ui_pieces)}",
         f"scripts: {len(compiled_scripts)}",
@@ -1671,6 +1676,13 @@ def build_pack(resolved: Resolved, out: Path, models: list[str] | None, max_size
     )
     for note in font_notes:
         print(f"  font: {note}; the Wii uses its debug font there")
+    print(
+        f"  menu fonts: {len(menu_fonts)} for Options to choose from "
+        f"({', '.join(i['name'] for _n, _g, i in menu_fonts)}), "
+        f"{human_size(sum(len(g) for _n, g, _i in menu_fonts))}"
+    )
+    for note in menu_font_notes:
+        print(f"  menu font: {note}; Options doesn't offer it")
     print(
         f"  splash: {len(splashes)} loading-screen pictures, 640 x 480 RGB565, "
         f"{human_size(sum(len(g) for _n, g in splashes))}"

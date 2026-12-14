@@ -405,9 +405,45 @@ static void test_quoted_arguments(void)
           "an open quote runs to the end: %s", s_args[1]);
 }
 
+static void test_choice(void)
+{
+    static const char *const names[] = { "magic", "fira", "gothic" };
+    static const char *const labels[] = { "Magic Cards", "Fira Sans", "Century Gothic" };
+    static int font = 1;
+    setup();
+    CHECK(settings_add_choice("ui.font", &font, names, labels, 3, "the font"), "choice added");
+    CHECK(!settings_add_choice("ui.none", &font, names, labels, 0, ""), "no values: refused");
+    const Setting *s = settings_find("ui.font");
+    CHECK(s->default_value == 1.0f && s->min == 0.0f && s->max == 2.0f, "0 to count - 1");
+    CHECK(strcmp(settings_choice_label(s, 2), "Century Gothic") == 0, "label");
+    CHECK(settings_choice_label(s, 3) == NULL && settings_choice_label(s, -1) == NULL,
+          "out of range: no label");
+    CHECK(settings_choice_label(settings_find("test.frames"), 0) == NULL, "not a choice");
+
+    CHECK(settings_parse(s, "GOTHIC") && font == 2, "by name, any case (%d)", font);
+    CHECK(settings_parse(s, "Magic Cards") && font == 0, "by label (%d)", font);
+    CHECK(settings_parse(s, "1") && font == 1, "by number (%d)", font);
+    CHECK(!settings_parse(s, "comic") && font == 1, "unknown name refused (%d)", font);
+    CHECK(settings_parse(s, "9") && font == 2, "number clamped (%d)", font);
+    CHECK(settings_step(s, 1) == false && font == 2, "stepping stops at the last");
+    CHECK(settings_step(s, -1) && font == 1, "steps by one (%d)", font);
+
+    char value[32];
+    font = 2;
+    settings_format(s, value, sizeof value);
+    CHECK(strcmp(value, "gothic") == 0, "formatted as its name (%s)", value);
+    char buf[512];
+    settings_write_text(buf, sizeof buf);
+    CHECK(strstr(buf, "ui.font = gothic\n") != NULL, "written by name:\n%s", buf);
+    font = 1;
+    CHECK(settings_read_text(buf, NULL) == 1 && font == 2, "read back (%d)", font);
+    font = 1;
+}
+
 int main(void)
 {
     test_quoted_arguments();
+    test_choice();
     test_registry();
     test_registry_full();
     test_step();

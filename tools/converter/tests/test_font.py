@@ -191,6 +191,67 @@ class FontTest(unittest.TestCase):
         self.assertEqual(len(notes), 1)
         self.assertIn("daedric_font", notes[0])
 
+    def test_tight_line_is_the_letters_ink(self):
+        # A and B are drawn from 4 (16 - ascent 12) to 14: a line of 10 plus
+        # a texel above and below, everything moved up by 3.
+        data, info = font.build_gfn(self.fnt, self.tex, tight=True)
+        gfn = parse_gfn(data)
+        self.assertEqual(gfn["size"], 12.0)
+        self.assertEqual(info["size"], 12.0)
+        self.assertEqual(gfn["glyphs"][ord("A")][8], 1.0)
+        self.assertEqual(gfn["glyphs"][ord("'")][8], 1.0)  # moved with the letters
+        # the rest of a glyph is as it was
+        loose = parse_gfn(font.build_gfn(self.fnt, self.tex)[0])
+        self.assertEqual(gfn["glyphs"][ord("A")][:8], loose["glyphs"][ord("A")][:8])
+
+    def test_tight_ignores_faint_texels(self):
+        tex = solid_tex(
+            32,
+            16,
+            {
+                (0, 0, 6, 10): (255, 255, 255, 255),
+                (0, 0, 6, 2): (255, 255, 255, font.TIGHT_ALPHA - 1),
+                (8, 0, 4, 10): (128, 128, 128, 255),
+                (8, 0, 4, 2): (128, 128, 128, font.TIGHT_ALPHA - 1),
+            },
+        )
+        # the ink is 6 to 14: the faint rows don't count
+        gfn = parse_gfn(font.build_gfn(self.fnt, tex, tight=True)[0])
+        self.assertEqual(gfn["size"], 10.0)
+        self.assertEqual(gfn["glyphs"][ord("A")][8], -1.0)
+
+    def test_tight_needs_letters(self):
+        fnt = make_fnt(16.0, "t", {ord("'"): (16, 0, 2, 3, 1.0, 1.0, 12.0)}, (32, 16))
+        with self.assertRaises(font.FontError):
+            font.build_gfn(fnt, self.tex, tight=True)
+
+    def test_menu_fonts(self):
+        import tempfile
+
+        with tempfile.TemporaryDirectory() as tmp:
+            fonts = Path(tmp) / "Fonts"
+            fonts.mkdir()
+            (fonts / "Magic_Cards_Regular.fnt").write_bytes(
+                make_fnt(16.0, "Magic_Cards_Regular", self.glyphs, (32, 16))
+            )
+            (fonts / "magic_cards_regular.tex").write_bytes(self.tex)
+            vfs = Vfs()
+            vfs.add_dir(tmp)
+            found, notes = font.menu_fonts(vfs)
+        names = [f[0] for f in found]
+        self.assertEqual(names[0], "fonts/menu/magiccards.gfn")
+        self.assertEqual(parse_gfn(found[0][1])["size"], 12.0)  # tight
+        self.assertEqual(len(notes), 2)  # no Century Gothic
+        # the free fonts baked into the repository, as they are
+        baked = sorted(p.name for p in font.MENU_FONT_DIR.glob("*.gfn"))
+        self.assertEqual(names[1:], [f"fonts/menu/{n}" for n in baked])
+        self.assertEqual(baked, ["alegreya.gfn", "fira.gfn", "montserrat.gfn"])
+        for _name, data, info in found[1:]:
+            gfn = parse_gfn(data)
+            self.assertEqual(gfn["magic"], b"GFNT")
+            self.assertEqual(info["size"], gfn["size"])
+            self.assertEqual(len(data), gfn["offset"] + gfn["length"])
+
 
 if __name__ == "__main__":
     unittest.main()

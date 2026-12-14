@@ -1476,12 +1476,13 @@ static void draw_centered(f32 y, int scale, GXColor color, const char *text)
  * the debug font at scale without one. */
 static void draw_game_text(f32 y, int scale, GXColor color, const char *text)
 {
-    if (!font_ready()) {
+    const Font *font = font_game();
+    if (!font) {
         draw_centered(y, scale, color, text);
         return;
     }
     f32 middle = (draw2d_left() + draw2d_right()) * 0.5f;
-    font_draw_centered(middle, y, color, text);
+    font_draw_centered(font, middle, y, color, text);
 }
 
 /* A message's next line, wrapped to the screen at spaces (or at '\n'):
@@ -1489,9 +1490,9 @@ static void draw_game_text(f32 y, int scale, GXColor color, const char *text)
 #define MESSAGE_WIDTH (UI_WIDTH - 2.0f * UI_SAFE_X - 32.0f)
 static size_t message_line(const char *text, size_t *next)
 {
-    const FontData *font = font_data();
+    const Font *font = font_game();
     if (font)
-        return fontlayout_line(font, text, MESSAGE_WIDTH, next);
+        return fontlayout_line(font_data(font), text, MESSAGE_WIDTH, next);
     size_t chars = (size_t)(MESSAGE_WIDTH / 16.0f); /* the debug font at scale 2 */
     size_t len = strcspn(text, "\n");
     if (len <= chars) {
@@ -1510,7 +1511,7 @@ static size_t message_line(const char *text, size_t *next)
  * so a longer one grows upwards. */
 static void draw_message(f32 bottom, GXColor color, const char *text)
 {
-    f32 line_height = font_ready() ? font_line_height() : 16.0f;
+    f32 line_height = font_game() ? font_line_height(font_game()) : 16.0f;
     int lines = 0;
     for (size_t at = 0, next; text[at]; at += next ? next : 1) {
         message_line(text + at, &next);

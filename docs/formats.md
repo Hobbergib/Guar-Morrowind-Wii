@@ -326,6 +326,8 @@ Written by `pack build` (`tools/converter/splash.py`): each image under `Splash`
 
 Written by `guarconv pack build` (`tools/converter/font.py`); read by `gfx/fontlayout.c` and drawn by `gfx/font.c`. The game's own bitmap font, which OpenMW uses for its interface: the one Morrowind.ini names (`Fonts_Font_0`, the game's `magic_cards_regular`), from `Fonts/<name>.fnt` and its `.tex` in the player's data. In the pack as `fonts/default.gfn` (and `fonts/scroll.gfn` from `Fonts_Font_2`, the Daedric one, for later).
 
+The menus' fonts (`fonts/menu/<name>.gfn`, the choices of the `ui.font` setting) are the same format, built "tight": the line is cut to the ink of the letters and digits (from the top of the tallest to the bottom of the lowest descender, texels at least a quarter opaque) plus a texel above and below, the size is that height, and every glyph's bearing y moves up to match. `magiccards`, `gothic` and `gothiclarge` are built from the player's `magic_cards_regular`, `century_gothic_font_regular` and `century_gothic_big`; `alegreya`, `fira` and `montserrat` are copied from `tools/converter/menufonts/`, which `tools/make_menufonts.py` bakes from the free fonts (anti-aliased with Pillow into a `.fnt` and `.tex` as the game's would be, then built the same way).
+
 | Offset | Size | Field |
 |---|---|---|
 | 0 | 4 | Magic `GFNT` |
@@ -415,6 +417,7 @@ Written by `guarconv pack build` (`tools/converter/pack.py`); read by `core/pack
 - `pack/actors.txt`: what the player is made of, a line each (read by `scene/player.c`): `player <x> <y> <z>`, the collision box's half extents (`base_anim.nif`'s "Bounding Box"); `eye <neck x y z> <eye x y z>`, the first-person eye and the neck joint it turns about, from the feet (x right, y forward, z up), scaled by the race's height (`tools/converter/firstperson.py`); `gmst <name> <value>`, a game setting movement uses. A line the Wii doesn't know is skipped.
 - `terrain/<x>,<y>.gtr`: each exterior cell's land (see `.gtr` above).
 - `fonts/default.gfn`, `fonts/scroll.gfn`: the game's fonts (see `.gfn` above), when the data has them.
+- `fonts/menu/*.gfn`: the menus' fonts, the choices of `ui.font` (see `.gfn` above): the game's three when the data has them, and the three free ones always.
 - `scripts/<id>.gsc`: each compiled script (see `.gsc` above); `pack/globals.txt`: the global variables.
 - `pack/startscripts.txt`: the global scripts a new game starts, a line each: `main` (OpenMW's `GlobalScripts::addStartup` starts it whatever the data), then each start script (`SSCR`'s `NAME`), once each whatever its case.
 - `pack/scriptids.bin`: what the Wii's console compiler asks the game, as OpenMW's CompilerContext answers it: every ID a script can name (the records of the types `isId` searches, and the scripts), with the script each carries, for other scripts' variables. Big-endian: `GSID`, version u16 (1), reserved u16, number of IDs u32, size of the names u32; then for each ID, sorted by hash, the hash of its name (u64: 64-bit FNV-1a over its Windows-1252 bytes with ASCII letters lowercased, `\` as `/`, leading slashes dropped, as `pack_hash`) and its script (u32: the offset of the script's name in the names, `0x7FFFFFFF` for none; the top bit set when the ID is itself a script); then the scripts' names, NUL-terminated, each once.

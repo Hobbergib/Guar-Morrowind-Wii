@@ -125,14 +125,29 @@ bool menu_pointer(float *x, float *y)
     return s_pointer_active;
 }
 
-/* The main menu's buttons: a column in the middle of the screen. */
+/* The hint bar's height (menu_draw_hints). */
+static f32 hints_height(void)
+{
+    return uitext_line_height() + 8.0f;
+}
+
+/* The main menu's buttons: a column in the middle of the space above the
+ * hint bar, as wide as the widest label needs (at least BUTTON_WIDTH). With
+ * a tall font and many items the padding shrinks so the panel fits. */
+#define PANEL_MARGIN 16.0f
 static void layout(UiRect *rects)
 {
-    f32 h = uitext_line_height() + 2.0f * BUTTON_PAD;
-    f32 total = (f32)s_count * h + (f32)(s_count - 1) * BUTTON_GAP;
-    f32 x = (UI_WIDTH - BUTTON_WIDTH) * 0.5f, y = (UI_HEIGHT - total) * 0.5f;
+    f32 widest = BUTTON_WIDTH;
     for (int i = 0; i < s_count; i++)
-        rects[i] = (UiRect){ x, y + (f32)i * (h + BUTTON_GAP), BUTTON_WIDTH, h };
+        widest = fmaxf(widest, uitext_width(s_items[i].label) + 4.0f * BUTTON_PAD);
+    f32 top = UI_SAFE_Y, bottom = UI_HEIGHT - UI_SAFE_Y - hints_height() - 8.0f;
+    f32 room = bottom - top - 2.0f * PANEL_MARGIN - (f32)(s_count - 1) * BUTTON_GAP;
+    f32 pad = fmaxf(3.0f, fminf(BUTTON_PAD, (room / (f32)s_count - uitext_line_height()) * 0.5f));
+    f32 h = uitext_line_height() + 2.0f * pad;
+    f32 total = (f32)s_count * h + (f32)(s_count - 1) * BUTTON_GAP;
+    f32 x = floorf((UI_WIDTH - widest) * 0.5f), y = floorf((top + bottom - total) * 0.5f);
+    for (int i = 0; i < s_count; i++)
+        rects[i] = (UiRect){ x, y + (f32)i * (h + BUTTON_GAP), widest, h };
 }
 
 static MenuEvent update_main(int *page)
@@ -216,7 +231,7 @@ void menu_draw_hints(const MenuHint *hints)
 {
     const f32 spacing = 24.0f;
     InputDevice device = input_last_device();
-    f32 h = uitext_line_height() + 8.0f, icon_h = h - 4.0f;
+    f32 h = hints_height(), icon_h = h - 4.0f;
     f32 left = draw2d_left(), right = draw2d_right();
     f32 y = UI_HEIGHT - UI_SAFE_Y - h;
     uiskin_window(left - UISKIN_BORDER, y, right - left + 2.0f * UISKIN_BORDER, h);
@@ -242,16 +257,16 @@ static void draw_main(void)
 {
     UiRect rects[MAX_ITEMS];
     layout(rects);
-    const f32 margin = 16.0f;
+    const f32 margin = PANEL_MARGIN;
     f32 top = rects[0].y - margin, bottom = rects[s_count - 1].y + rects[s_count - 1].h + margin;
-    uitext_panel(rects[0].x - margin, top, BUTTON_WIDTH + 2.0f * margin, bottom - top);
+    uitext_panel(rects[0].x - margin, top, rects[0].w + 2.0f * margin, bottom - top);
     for (int i = 0; i < s_count; i++) {
         const UiRect *r = &rects[i];
         if (i == s_focus)
             menu_draw_focus(r->x, r->y, r->w, r->h);
         else
             uiskin_button(r->x, r->y, r->w, r->h);
-        uitext_draw_centered(r->x + r->w * 0.5f, r->y + BUTTON_PAD,
+        uitext_draw_centered(r->x + r->w * 0.5f, r->y + (r->h - uitext_line_height()) * 0.5f,
                              i == s_focus ? k_ui_over : k_ui_normal, s_items[i].label);
     }
     static const MenuHint hints[] = {

@@ -1,4 +1,5 @@
 #include <ctype.h>
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -44,6 +45,7 @@ static const Placement k_places[] = {
     { "video.width", TAB_GRAPHICS, "Picture width" },
     { "render.point_lights", TAB_GRAPHICS, "Light from lamps and fires" },
     { "render.max_point_lights", TAB_GRAPHICS, "Lights per object" },
+    { "ui.font", TAB_GRAPHICS, "Menu font" },
     { "input.always_run", TAB_GAMEPLAY, "Always run" },
     { "camera.head_bobbing", TAB_GAMEPLAY, "Head bobbing" },
     { "camera.head_bobbing_step", TAB_GAMEPLAY, "Head bobbing: step" },
@@ -211,12 +213,17 @@ static int visible_rows(void)
     return n > 1 ? n : 1;
 }
 
-/* The tabs, each as wide as its name: all of them when they fit across,
+/* The tabs, each as wide as its name and a pad: all of them when they fit across,
  * else as many as fit around the current one (the others get no width). */
 static void tab_rects(UiRect *rects)
 {
-    const f32 pad = 16.0f, room = PANEL_W - 48.0f;
-    f32 widths[TAB_COUNT];
+    /* 16 around each name, or as little as 12 when that lets them all fit (less runs names
+     * together). */
+    const f32 room = PANEL_W - 48.0f;
+    f32 names = 0.0f, widths[TAB_COUNT];
+    for (int i = 0; i < TAB_COUNT; i++)
+        names += uitext_width(k_tab_names[i]);
+    f32 pad = fminf(16.0f, fmaxf(12.0f, floorf((room - names) / (f32)TAB_COUNT)));
     for (int i = 0; i < TAB_COUNT; i++)
         widths[i] = uitext_width(k_tab_names[i]) + pad;
     int first = (int)s_tab, last = (int)s_tab;
@@ -327,6 +334,10 @@ static void format_number(const Setting *s, float v, char *buf, size_t size)
         snprintf(buf, size, "%s", v != 0.0f ? "On" : "Off");
         return;
     }
+    if (s->names) {
+        snprintf(buf, size, "%s", settings_choice_label(s, (int)v));
+        return;
+    }
     if (s->type == SETTING_INT) {
         snprintf(buf, size, "%d", (int)v);
         return;
@@ -374,7 +385,7 @@ static void draw_info(void)
     f32 used = uitext_draw(x, y, w, k_ui_normal, help);
     char def[32], line[192];
     format_number(s, s->default_value, def, sizeof def);
-    if (s->type == SETTING_BOOL) {
+    if (s->type == SETTING_BOOL || s->names) {
         snprintf(line, sizeof line, "Default %s", def);
     } else {
         char lo[32], hi[32], step[32];
