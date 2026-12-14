@@ -677,7 +677,7 @@ ACCUM_ROOTS = ("bip01", "root bone")  # addAnimSource's movement roots, bip01 fi
 
 
 def actor_animation(
-    nif: NifFile, sources: list[KfFile], group: str = "idle"
+    nif: NifFile, sources: list[KfFile], group: str = "idle", last_pose: bool = False
 ) -> tuple[dict[int, Track], Group] | None:
     """An actor's group played as OpenMW plays it: sources in the order
     addAnimSource added them (a bipedal creature's xbase_anim.kf, then its
@@ -687,7 +687,8 @@ def actor_animation(
     root is the first source's bip01 (else root bone) the model has; it
     is reset only when the group's file moves it. None if no source has
     the group. The root (record 0) isn't animated: its transform isn't
-    drawn (flatten_model)."""
+    drawn (flatten_model). last_pose: the group held at its stop, as a
+    death that has played (playDeath from its end: startpoint 1, no loops)."""
     nodes = node_map(nif)
     playing = None
     for kf in reversed(sources):
@@ -698,6 +699,8 @@ def actor_animation(
     if playing is None:
         return None
     kf, times = playing
+    if last_pose:
+        times = Group(times.stop, times.stop, times.stop, times.stop)
     tracks: dict[int, Track] = {}
     for name, (ctrl, data) in kf.controllers.items():
         index = nodes.get(name)

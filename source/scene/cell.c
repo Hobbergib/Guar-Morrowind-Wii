@@ -10,6 +10,8 @@
 #include "scene/gcl.h"
 #include "scene/wireframe.h"
 
+_Static_assert(sizeof(GclActor) == 32, "a .gcl creature entry is 32 bytes");
+
 static bool fail(const char *name, const char *why)
 {
     log_warn("cell", "%s: %s", name, why);
@@ -42,7 +44,7 @@ bool cell_load(Cell *c, const char *pack_name, Arena *arena)
     const GclHeader *h = (const GclHeader *)c->file;
     if (c->file_size < sizeof *h || memcmp(h->magic, "GCEL", 4) != 0)
         return fail(pack_name, "not a .gcl file");
-    if (h->version != 5)
+    if (h->version != 6)
         return fail(pack_name, "unsupported .gcl version (build the pack again)");
     if (!table_in_file(c, h->models_offset, h->model_count, (u32)sizeof(GclModel)) ||
         !table_in_file(c, h->refs_offset, h->ref_count, (u32)sizeof(GclRef)) ||
@@ -117,6 +119,35 @@ bool cell_load(Cell *c, const char *pack_name, Arena *arena)
                 !cell_string(c, s->script)) {
                 c->header = NULL;
                 return fail(pack_name, "damaged (a scripted object's entry)");
+            }
+        }
+    }
+
+    if (h->actors_offset) {
+        u32 count = 0;
+        if (in_file(c, h->actors_offset, 8) && !(h->actors_offset & 3))
+            count = *(const u32 *)(c->file + h->actors_offset);
+        if (!count || count > c->ref_count ||
+            !in_file(c, h->actors_offset + 8, count * (u32)sizeof(GclActor))) {
+            c->header = NULL;
+            return fail(pack_name, "damaged (the creatures' table is outside the file)");
+        }
+        c->actors = (const GclActor *)(c->file + h->actors_offset + 8);
+        c->actor_settled = arena_alloc(arena, count, 4);
+        if (!c->actor_settled) {
+            c->header = NULL;
+            return fail(pack_name, "no room in the arena for its tables");
+        }
+        memset(c->actor_settled, 0, count);
+        c->actor_count = count;
+        for (u32 i = 0; i < count; i++) {
+            const GclActor *a = &c->actors[i];
+            bool sane = a->ref < c->ref_count;
+            for (int k = 0; k < 3; k++)
+                sane = sane && isfinite(a->half[k]) && a->half[k] >= 0.0f && isfinite(a->offset[k]);
+            if (!sane) {
+                c->header = NULL;
+                return fail(pack_name, "damaged (a creature's entry)");
             }
         }
     }

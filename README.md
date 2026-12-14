@@ -11,13 +11,16 @@ Guar is a homebrew engine that plays *The Elder Scrolls III: Morrowind* on the N
   <br>
   <img src="docs/images/bitter-coast.png" alt="The Bitter Coast" width="32%">
   <img src="docs/images/molag-mar.png" alt="Near Molag Mar" width="32%">
+  <br>
+  <img src="docs/images/guar.png" alt="A guar near Seyda Neen" width="48%">
+  <img src="docs/images/bamz-amschend.png" alt="Steam centurions in Bamz-Amschend" width="48%">
 </p>
-<p align="center"><sub>Seyda Neen, Balmora, Ald-ruhn, the Bitter Coast and near Molag Mar, drawn by Guar in Dolphin from the maintainer's own copy of the game, with the recommended mods.</sub></p>
+<p align="center"><sub>Seyda Neen, Balmora, Ald-ruhn, the Bitter Coast and near Molag Mar; a guar in its idle near Seyda Neen and steam centurions in Bamz-Amschend; drawn by Guar in Dolphin from the maintainer's own copy of the game (the first five with the recommended mods).</sub></p>
 
 | Works | Not yet |
 |---|---|
 | The whole map: a 3×3 of exterior cells streams around you, the cells ahead load early; interiors | People |
-| Creatures, standing in their idle | Creatures on the ground, moving, fighting |
+| Creatures, standing on the ground in their idle; the dead lying dead | Creatures moving and fighting |
 | Models, land, lights, fog, the exploration music | Water, sky, weather, effects |
 | Models that move by themselves: banners in the wind, spouts, machinery | Sound effects |
 | Walking, jumping, stairs and slopes: OpenMW's movement code, ported | Items, combat, magic |
@@ -55,7 +58,7 @@ python3 tools/converter/guarconv.py install   # Guar and your converted game ont
 
 ## License
 
-GPL-3.0-only, like OpenMW, apart from the Homebrew Channel icon (`hbc/icon.png`) and the screenshots of the game in `docs/images/` (`seyda-neen.png`, `balmora.png`, `ald-ruhn.png`, `bitter-coast.png`, `molag-mar.png`), which show the game. Guar contains none of the game's files and isn't affiliated with Bethesda Softworks; you need your own copy of Morrowind.
+GPL-3.0-only, like OpenMW, apart from the Homebrew Channel icon (`hbc/icon.png`) and the screenshots of the game in `docs/images/` (`seyda-neen.png`, `balmora.png`, `ald-ruhn.png`, `bitter-coast.png`, `molag-mar.png`, `guar.png`, `bamz-amschend.png`), which show the game. Guar contains none of the game's files and isn't affiliated with Bethesda Softworks; you need your own copy of Morrowind.
 
 ## AI disclosure
 

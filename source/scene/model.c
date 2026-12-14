@@ -8,6 +8,7 @@
 #include "core/settings.h"
 #include "gfx/video.h"
 #include "scene/assets.h"
+#include "scene/actorsettle.h"
 #include "scene/animkeys.h"
 #include "scene/model.h"
 #include "scene/skinpose.h"
@@ -397,6 +398,7 @@ static void cmd_anim(int argc, char **argv)
     (void)argv;
     console_printf("play clock %.2f s; animated models posed last frame: %u", s_clock,
                    (unsigned)s_animated_posed_last);
+    console_printf("creatures put on the ground: %u", (unsigned)actorsettle_count());
 }
 
 void model_init(void)

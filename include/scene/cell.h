@@ -33,6 +33,7 @@ typedef struct GclRefId GclRefId;
 typedef struct GclDoor GclDoor;
 typedef struct GclScripted GclScripted;
 typedef struct GclRefName GclRefName;
+typedef struct GclActor GclActor;
 
 typedef struct Cell {
     u8 *file;
@@ -59,6 +60,9 @@ typedef struct Cell {
     u16 *ref_door;               /* per ref: its door's index + 1, or 0; NULL without doors */
     const GclScripted *scripted; /* the objects with local scripts (script/localscripts.c) */
     u32 scripted_count;
+    const GclActor *actors; /* the placed creatures (scene/actorsettle.c) */
+    u32 actor_count;
+    u8 *actor_settled;      /* per actor: 1 once put on the ground since the cell loaded */
     GXLightObj *light_objs; /* rebuilt each frame in view space */
     u32 checksum;           /* of the file, when it loaded (cell_intact) */
     f32 max_radius;         /* the biggest placed object's bounding sphere */
