@@ -108,6 +108,23 @@ void uitext_draw_right(f32 right, f32 y, GXColor color, const char *text)
     uitext_draw(right - uitext_width(text), y, -1.0f, color, text);
 }
 
+f32 uitext_width_scaled(const char *text, f32 scale)
+{
+    return font_menu() ? uitext_width(text) * scale : uitext_width(text) * 0.5f;
+}
+
+void uitext_draw_in(f32 x, f32 y, f32 w, f32 h, f32 scale, GXColor color, const char *text)
+{
+    const Font *f = font_menu();
+    if (!f) {
+        f32 tw = uitext_width(text) * 0.5f; /* the debug font at its own size */
+        debugtext_draw(x + (w - tw) * 0.5f, y + (h - 8.0f) * 0.5f, 1, color, text);
+        return;
+    }
+    f32 tw = font_text_width(f, text) * scale, th = font_line_height(f) * scale;
+    font_draw_scaled(f, x + (w - tw) * 0.5f, y + (h - th) * 0.5f, scale, color, text);
+}
+
 void uitext_panel(f32 x, f32 y, f32 w, f32 h)
 {
     uiskin_window(x, y, w, h);

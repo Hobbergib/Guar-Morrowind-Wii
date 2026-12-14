@@ -32,6 +32,13 @@ f32 uitext_draw(f32 x, f32 y, f32 max_width, GXColor color, const char *text);
 void uitext_draw_centered(f32 x, f32 y, GXColor color, const char *text);
 void uitext_draw_right(f32 right, f32 y, GXColor color, const char *text);
 
+/* One line scale times the menus' text size, centered in the box (x, y,
+ * w, h); the debug font draws it at its own size. For labels on icons. */
+void uitext_draw_in(f32 x, f32 y, f32 w, f32 h, f32 scale, GXColor color, const char *text);
+
+/* How wide uitext_draw_in draws text at scale. */
+f32 uitext_width_scaled(const char *text, f32 scale);
+
 /* A panel: a window, as ui/uiskin.h draws it. */
 void uitext_panel(f32 x, f32 y, f32 w, f32 h);
 
