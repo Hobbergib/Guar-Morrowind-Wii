@@ -1,0 +1,27 @@
+# The perf command (scene/perfprobe.c) in a script: "wait perf" waits until
+# it has drawn the view its twelve ways, and every setting it changes to
+# measure is back afterwards. tests/realgame/perf.txt uses the same on the
+# real game.
+
+run coe -2 -9
+wait loaded
+run perf
+wait perf
+expect console half distance
+expect setting render.lighting on
+expect setting render.textures on
+expect setting render.terrain on
+expect setting render.objects on
+expect setting render.geometry on
+expect setting view.distance 6144.00
+expect setting view.short_distance 3072.00
+log a second one straight after, facing another way
+view 90 0
+run perf
+wait perf
+expect said 2 ms a frame (budget
+expect setting render.point_lights on
+expect setting render.max_point_lights 3
+expect setting render.viewport 1.00
+expect setting render.fog on
+expect setting render.clipping on

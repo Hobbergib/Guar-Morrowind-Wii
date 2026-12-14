@@ -15,6 +15,7 @@
 #include "input/input.h"
 #include "scene/autotest.h"
 #include "scene/cellview.h"
+#include "scene/perfprobe.h"
 #include "scene/player.h"
 #include "ui/consolepad.h"
 #include "ui/menu.h"
@@ -29,6 +30,7 @@
 #define SCRIPT_MAX    8192
 #define LOADED_FRAMES 1800 /* "wait loaded" gives up after this (30 s) */
 #define SHOT_FRAMES   1800 /* "shot" gives up on the picture being saved after this */
+#define PERF_FRAMES   7200 /* "wait perf" gives up after this (2 minutes) */
 
 static char s_script[SCRIPT_MAX];
 static bool s_running, s_finished;
@@ -37,6 +39,7 @@ static int s_line;
 static int s_wait;         /* frames left to wait */
 static bool s_wait_loaded; /* waiting for the cell */
 static bool s_wait_shot;   /* waiting for a picture to be saved */
+static bool s_wait_perf;   /* waiting for perf to finish */
 static int s_stick_frames; /* frames left holding the stick */
 static f32 s_forward, s_side;
 static bool s_hold; /* the stick stays where "stick" left it, with no frame count */
@@ -306,6 +309,10 @@ static bool run_line(char *line)
         s_wait_loaded = true;
         s_wait = LOADED_FRAMES;
         return false;
+    } else if (strcmp(line, "wait perf") == 0) {
+        s_wait_perf = true;
+        s_wait = PERF_FRAMES;
+        return false;
     } else if (strncmp(line, "wait ", 5) == 0) {
         s_wait = atoi(line + 5);
         return s_wait <= 0;
@@ -414,6 +421,16 @@ void autotest_frame(void)
         } else if (--s_wait <= 0) {
             s_wait_shot = false;
             result(false, "the picture saved in time");
+        }
+        return;
+    }
+    if (s_wait_perf) {
+        if (!perfprobe_busy()) {
+            s_wait_perf = false;
+            s_wait = 0;
+        } else if (--s_wait <= 0) {
+            s_wait_perf = false;
+            result(false, "perf finished in time");
         }
         return;
     }
