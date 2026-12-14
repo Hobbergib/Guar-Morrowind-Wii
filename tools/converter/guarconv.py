@@ -1238,14 +1238,15 @@ def cmd_mesh_preview(args: argparse.Namespace) -> int:
 # ---- pack ------------------------------------------------------------------------
 
 
-def _pack_model_worker(job: tuple[str, list[str], str]) -> dict:
+def _pack_model_worker(job: tuple[str, list[str], str, bool]) -> dict:
     """Converts one model for the pack: its .gmd bytes and the textures it
     names (output path -> game file), or what went wrong. job: the model's
     game path, the .kf files of the creature drawn with it (actors.py), in
     OpenMW's order, if any, and the group converted with it: the idle, or a
-    death's last pose (a copy of the model named after it). A creature's
-    model gets no collision triangles: OpenMW's actors collide by their box."""
-    name, kf_names, group = job
+    death's last pose (a copy of the model named after it), and whether a
+    creature is drawn with it: then it gets no collision triangles (OpenMW's
+    actors collide by their box)."""
+    name, kf_names, group, actor_model = job
     assert _worker_vfs is not None
     missing: list[str] = []
     sources: dict[str, str] = {}
@@ -1269,7 +1270,7 @@ def _pack_model_worker(job: tuple[str, list[str], str]) -> dict:
                 _output_texture_path, vfs=_worker_vfs, missing=missing, sources=sources
             ),
         )
-        if kf_names:
+        if actor_model:
             collision = {"none": "an actor (its box collides)", "triangles": 0, "bytes": 0}
         else:
             collision = attach_collision(model, nif)
@@ -1396,8 +1397,11 @@ def build_pack(resolved: Resolved, out: Path, models: list[str] | None, max_size
     # its creatures play (the idle; a dead one's last pose).
     creatures = actors.Creatures(world, vfs)
     actor_jobs = creatures.jobs(world)
+    creature_models = {c.model for c in creatures.by_id.values()}
     jobs = [
-        (n, kfs, group) for n in names for group, kfs in (actor_jobs.get(n) or [(actors.IDLE, [])])
+        (n, kfs, group, n in creature_models)
+        for n in names
+        for group, kfs in (actor_jobs.get(n) or [(actors.IDLE, [])])
     ]
 
     with concurrent.futures.ProcessPoolExecutor(

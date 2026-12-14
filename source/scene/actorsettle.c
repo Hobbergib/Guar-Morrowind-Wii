@@ -55,49 +55,85 @@ static int gather(const f32 lo[3], const f32 hi[3], const f32 origin[3])
         s_full_warned = true;
         log_warn("actors",
                  "more than %d collision triangles under a creature at %.0f %.0f: "
-                 "some left out",
+                 "left where it is",
                  MAX_TRIS, origin[0], origin[1]);
     }
     return count;
 }
 
+/* Whether every exterior cell whose objects could reach lo..hi (the cells
+ * round it) is shown with its models all in: one still loading has no
+ * triangles yet, and a creature on its bridge or rock would fall through. */
+static bool neighbours_ready(const f32 lo[3], const f32 hi[3])
+{
+    int x0 = (int)floorf(lo[0] / CELL_SIZE) - 1, x1 = (int)floorf(hi[0] / CELL_SIZE) + 1;
+    int y0 = (int)floorf(lo[1] / CELL_SIZE) - 1, y1 = (int)floorf(hi[1] / CELL_SIZE) + 1;
+    for (int x = x0; x <= x1; x++) {
+        for (int y = y0; y <= y1; y++) {
+            const CellSlot *s = cellslots_find_exterior(x, y);
+            if (!s)
+                continue; /* not loaded: nothing of it in the scene */
+            if (s->state != SLOT_SHOWN)
+                return false;
+            if (!s->cell_ok || cell_assets_complete(&s->cell))
+                continue;
+            f32 reach = s->cell.max_radius + GATHER_SLACK;
+            if (hi[0] < x * CELL_SIZE - reach || lo[0] > (x + 1) * CELL_SIZE + reach ||
+                hi[1] < y * CELL_SIZE - reach || lo[1] > (y + 1) * CELL_SIZE + reach)
+                continue; /* its objects can't reach the creature */
+            return false;
+        }
+    }
+    return true;
+}
+
 /* World::adjustPosition for one creature of own's cell, from where it is
- * now; ground: the cell it stands in (its own, or a neighbour outside). */
-static void settle(const CellSlot *own, const CellSlot *ground, const GclActor *a,
+ * now; ground: the cell it stands in (its own, or a neighbour outside).
+ * False to try again later: a cell round it is still loading. */
+static bool settle(const CellSlot *own, const CellSlot *ground, const GclActor *a,
                    WorldPlacement *p)
 {
+    /* Only the traced are moved. OpenMW lifts fliers, swimmers and actors
+     * without a box 20 too, each time their cell loads, then its physics
+     * and AI move them; Guar has neither yet, so the lift would pile up a
+     * visit at a time (docs/status.md). */
+    if (!(a->flags & GCL_ACTOR_SETTLES))
+        return true;
     f32 z = p->pos[2];
     f32 land;
     if (!ground->interior && ground->terrain_ok &&
         terrain_height(&ground->terrain, p->pos[0], p->pos[1], &land))
         z = fmaxf(z, land);
     z += SETTLE_LIFT;
-    if (a->flags & GCL_ACTOR_SETTLES) {
-        V3 half = { a->half[0], a->half[1], a->half[2] };
-        V3 offset = { a->offset[0], a->offset[1], a->offset[2] };
-        f32 origin[3] = { p->pos[0], p->pos[1], z };
-        f32 lo[3], hi[3];
-        for (int k = 0; k < 3; k++) {
-            lo[k] = origin[k] + a->offset[k] - a->half[k] - GATHER_SLACK;
-            hi[k] = origin[k] + a->offset[k] + a->half[k] + GATHER_SLACK;
-        }
-        lo[2] -= SETTLE_DEPTH;
-        int count = gather(lo, hi, origin);
-        V3 landed;
-        bool on_slope;
-        V3 here = { 0.0f, 0.0f, 0.0f };
-        if (mover_trace_down_box(half, offset, here, SETTLE_DEPTH, s_tris, count, &landed,
-                                 &on_slope))
-            z = fminf(z, z + landed.z);
+    V3 half = { a->half[0], a->half[1], a->half[2] };
+    V3 offset = { a->offset[0], a->offset[1], a->offset[2] };
+    f32 origin[3] = { p->pos[0], p->pos[1], z };
+    f32 lo[3], hi[3];
+    for (int k = 0; k < 3; k++) {
+        lo[k] = origin[k] + a->offset[k] - a->half[k] - GATHER_SLACK;
+        hi[k] = origin[k] + a->offset[k] + a->half[k] + GATHER_SLACK;
     }
+    lo[2] -= SETTLE_DEPTH;
+    if (!ground->interior && !neighbours_ready(lo, hi))
+        return false;
+    int count = gather(lo, hi, origin);
+    if (count >= MAX_TRIS)
+        return true; /* some left out: the floor might be one, so it stays put */
+    V3 landed;
+    bool on_slope;
+    V3 here = { 0.0f, 0.0f, 0.0f };
+    if (!mover_trace_down_box(half, offset, here, SETTLE_DEPTH, s_tris, count, &landed, &on_slope))
+        return true; /* nothing below: left where it is (not lifted again each visit) */
+    z = fminf(z, z + landed.z);
     if (z == p->pos[2])
-        return;
+        return true;
     WorldRef ref;
     f32 center[3], radius;
     if (!cell_ref_info(&own->cell, a->ref, &ref, center, &radius))
-        return;
+        return true;
     p->pos[2] = z;
     worldsave_check(worldstate_move(ref, p), "put a creature on the ground");
+    return true;
 }
 
 void actorsettle_update(const guVector *player)
@@ -121,7 +157,8 @@ void actorsettle_update(const guVector *player)
             const CellSlot *ground = s->interior ? s : ground_slot(p.pos[0], p.pos[1]);
             if (!ground)
                 continue; /* what it stands on is still loading */
-            settle(s, ground, a, &p);
+            if (!settle(s, ground, a, &p))
+                continue; /* a cell round it is still loading */
             c->actor_settled[n] = 1;
             s_settled++;
         }

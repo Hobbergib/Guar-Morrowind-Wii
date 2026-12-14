@@ -20,14 +20,35 @@ expect console 1.00
 run clear
 run "test_beast_dead"->GetPos z
 expect console 1.00
-# test_biped's model has no collision: only 20 up from 250
+# test_biped's model has no collision, and test_flier flies: neither is
+# traced, and neither is lifted (OpenMW lifts them 20, then its physics and
+# AI move them; Guar has neither yet: docs/status.md)
 run clear
 run "test_biped"->GetPos z
-expect console 270.0000
-# test_flier flies: 20 up from 200, not traced
+expect console 250.0000
 run clear
 run "test_flier"->GetPos z
-expect console 220.0000
+expect console 200.0000
+# Loaded twice more, each is settled again from where it is: none creeps up
+run coc "Test Room"
+wait loaded
+run coc "Creature Room"
+wait loaded
+run coc "Test Room"
+wait loaded
+run coc "Creature Room"
+wait loaded
+view 0 20
+wait 30
+run clear
+run "test_beast"->GetPos z
+expect console 1.00
+run clear
+run "test_flier"->GetPos z
+expect console 200.0000
+run clear
+run "test_biped"->GetPos z
+expect console 250.0000
 view 180 -45
 wait 5
 run anim

@@ -14,8 +14,12 @@
  * (tools/converter/actors.py, .gcl's creatures table). Where it lands is the
  * world state's move (world/worldstate.h), as a script's SetPos, so it's
  * drawn there and saved; each time its cell loads it's settled again from
- * there, as OpenMW does with each new actor. Memory: 36 KB of .bss for the
- * collision triangles under one creature.
+ * there, as OpenMW does with each new actor. Only the traced move: fliers,
+ * swimmers and creatures without a box stay where they are (OpenMW lifts
+ * them 20 each time, then its physics and AI move them), as does one with
+ * nothing below it or too many triangles to be sure of its floor. Outside,
+ * a creature waits until the cells round it have their models in. Memory:
+ * 36 KB of .bss for the collision triangles under one creature.
  */
 #ifndef GUAR_SCENE_ACTORSETTLE_H
 #define GUAR_SCENE_ACTORSETTLE_H
