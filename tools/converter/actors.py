@@ -87,6 +87,15 @@ def cell_water(header) -> float | None:
     return None if level != level else level
 
 
+def swim_height_scale(world) -> float:
+    """fSwimHeightScale, from the load order or OpenMW's default."""
+    rec = world.get("GMST", "fSwimHeightScale")
+    sub = rec.first("FLTV") if rec is not None else None
+    if sub is not None and len(sub.data) >= 4:
+        return struct.unpack_from("<f", sub.data)[0]
+    return SWIM_HEIGHT_SCALE
+
+
 @dataclass
 class Creature:
     model: str  # the model drawn (game path): the corrected one
@@ -104,13 +113,7 @@ class Creatures:
     def __init__(self, world, vfs):
         self.vfs = vfs
         self.by_id: dict[str, Creature] = {}
-        rec = world.get("GMST", "fSwimHeightScale")
-        sub = rec.first("FLTV") if rec is not None else None
-        self.swim_scale = (
-            struct.unpack_from("<f", sub.data)[0]
-            if sub is not None and len(sub.data) >= 4
-            else SWIM_HEIGHT_SCALE
-        )
+        self.swim_scale = swim_height_scale(world)
         for key, (rec, _source) in world.records.items():
             if len(key) != 2 or key[0] != "CREA" or rec.deleted:
                 continue

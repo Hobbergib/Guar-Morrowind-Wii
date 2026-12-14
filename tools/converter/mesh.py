@@ -350,11 +350,7 @@ def flatten_model(
     if actor is not None:
         tracks.update(actor[0])
 
-    def local_of(rec: Record) -> Transform:
-        # As walk: the root's own transform is ignored, except a skeleton's.
-        if rec.index == 0 and hasattr(rec, "children") and rec.name.lower() != "bip01":
-            return Transform()
-        return node_transform(rec)
+    local_of = local_transform
 
     def transform_of(rotation, translation, scale) -> Transform:
         return Transform(tuple(rotation), tuple(translation), scale)
@@ -457,6 +453,25 @@ def flatten_model(
         rec = nif.get(root)
         markers = rec is not None and hasattr(rec, "extra") and _has_marker_string(nif, rec)
         walk(root, Transform(), {}, "", markers, False)
+    finish_animation(result, tracks, actor)
+    return result
+
+
+def local_transform(rec: Record) -> Transform:
+    """A node's transform as flatten_model draws it: the root's own is
+    ignored, except a skeleton's (OpenMW's loader)."""
+    if rec.index == 0 and hasattr(rec, "children") and rec.name.lower() != "bip01":
+        return Transform()
+    return node_transform(rec)
+
+
+def finish_animation(
+    result: FlattenResult,
+    tracks: dict[int, anim.Track],
+    actor: tuple[dict[int, anim.Track], anim.Group] | None,
+) -> None:
+    """The animated nodes among the result's bones get their tracks, and an
+    actor's group, its movement root as a bone."""
     if result.bones is not None and any(s.skin for s in result.shapes):
         # The animated nodes among the bones (any skeleton's, too).
         result.tracks = {
@@ -470,7 +485,6 @@ def flatten_model(
             result.group = anim.Group(
                 group.start, group.stop, group.loop_start, group.loop_stop, accum
             )
-    return result
 
 
 # --------------------------------------------------------------------------

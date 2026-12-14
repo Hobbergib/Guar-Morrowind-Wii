@@ -83,6 +83,14 @@ The loading screen's one splash picture (tests/game/loadscreen.txt) is
 Splash/Splash_Test.tga, 64 x 64: red at the top left, green at the top
 right, blue at the bottom left, white at the bottom right.
 
+NPC Room (coc only; tests/game/npcs.txt) has test_npc 400 ahead, facing
+you, placed 300 up: dressed as OpenMW dresses NPCs (npcs.py, attach.py) on
+meshes/xbase_anim.nif's skeleton, with its race's skin for the chest (an
+upright banner skinned to Bip01 and Bone Low, swung by xbase_anim.kf's
+idle) and its record's head (a box on the Head node, 160 up). Test Race is
+1.1 tall for a man. Its box is the skeleton's Bounding Box, 60 wide.
+test_npc_dead, to the right, has no health: not drawn yet.
+
 Usage: python3 tests/game/make_world.py OUT_DIR
 """
 
@@ -165,7 +173,9 @@ def y_turn(degrees):
     return (math.cos(half), 0.0, math.sin(half), 0.0)
 
 
-def skinned_banner(name, texture, animated=False, top_bone="Bone Top", upright=False):
+def skinned_banner(
+    name, texture, animated=False, top_bone="Bone Top", upright=False, facing_north=False
+):
     """A banner skinned to two bones, as the game's animated ones are: 80
     wide, hanging 160 down from its top bone; the lower bone, at the
     middle, stands turned 60 degrees about y in the file (its rest pose)
@@ -178,7 +188,8 @@ def skinned_banner(name, texture, animated=False, top_bone="Bone Top", upright=F
     other and back, every two seconds (scene/animkeys.c): a flag in the
     wind. top_bone: the top bone's name (a creature's: Bip01). upright: it
     stands 160 up from that bone instead, as a creature stands on its
-    origin (the lower bone is then the upper one)."""
+    origin (the lower bone is then the upper one). facing_north: its front
+    faces +y (an actor's front, seen from ahead of it), not -y."""
     up = -1.0 if upright else 1.0
     xs, zs = (-40.0, 0.0, 40.0), tuple(up * z for z in (0.0, -40.0, -80.0, -120.0, -160.0))
     vertices = [(x, 0.0, z) for z in zs for x in xs]
@@ -188,7 +199,7 @@ def skinned_banner(name, texture, animated=False, top_bone="Bone Top", upright=F
             a = row * 3 + col
             b, c, d = a + 1, a + 4, a + 3
             triangles += [(a, d, c), (a, c, b)]
-    if upright:  # mirrored: wound the other way to face the same way
+    if upright != facing_north:  # mirrored (upright) or turned: wound the other way
         triangles = [(a, c, b) for a, b, c in triangles]
     top = [(v, 1.0) for v in range(6)] + [(v, 0.5) for v in range(6, 9)]
     low = [(v, 0.5) for v in range(6, 9)] + [(v, 1.0) for v in range(9, 15)]
@@ -653,6 +664,43 @@ def global_record(name, kind, value):
     return named("GLOB", name, sub("FNAM", kind.encode()), sub("FLTV", struct.pack("<f", value)))
 
 
+def npc_skeleton():
+    """NPC Room's xbase_anim.nif: a Bounding Box 60 x 60 x 128 standing on
+    the origin; Bip01 > Bone Low (80 up) > Head (80 up), and Bip01 > Chest
+    (80 up), the node the chest part needs (OpenMW skips a part whose node
+    the skeleton hasn't, even a skinned one)."""
+    bounds = u32(1) + f32(0, 0, 64) + f32(*IDENTITY) + f32(30, 30, 64)
+
+    def bone(name, children, z):
+        out = object_net(name) + u16(0x0C) + f32(0, 0, z) + f32(*IDENTITY) + f32(1.0)
+        return out + f32(0, 0, 0) + links() + boolean(False) + links(*children) + links()
+
+    return nif(
+        [
+            ("NiNode", node("base_anim.NIF", children=[1, 2])),
+            ("NiNode", node("Bounding Box", bounds=bounds)),
+            ("NiNode", bone("Bip01", [3, 5], 0.0)),
+            ("NiNode", bone("Bone Low", [4], 80.0)),
+            ("NiNode", bone("Head", [], 80.0)),
+            ("NiNode", bone("Chest", [], 80.0)),
+        ]
+    )
+
+
+def npc_record(obj, health):
+    """An NPC of Test Race wearing test_head; NPDT (52 bytes): level,
+    attributes, skills, then health (0: it starts dead)."""
+    npdt = struct.pack("<h8B27BxHHH4xi", 1, *[40] * 8, *[10] * 27, health, 0, 0, 0)
+    return named(
+        "NPC_",
+        obj,
+        sub("RNAM", zstring("Test Race")),
+        sub("BNAM", zstring("test_head")),
+        sub("FLAG", struct.pack("<i", 0)),
+        sub("NPDT", npdt),
+    )
+
+
 def door_record(obj, model, name):
     return named("DOOR", obj, sub("MODL", zstring(model)), sub("FNAM", zstring(name)))
 
@@ -689,6 +737,7 @@ def main(out: Path) -> None:
         "tx_slider": color_texture((60, 180, 220)),  # the sliding box
         "tx_beast": color_texture((90, 200, 120)),  # Creature Room's creatures
         "tx_biped": color_texture((230, 230, 230)),
+        "tx_npc": color_texture((220, 140, 90)),  # NPC Room's NPC
     }
     for stem, data in textures.items():
         (out / "textures" / f"{stem}.dds").write_bytes(data)
@@ -763,6 +812,18 @@ def main(out: Path) -> None:
     )
     (out / "meshes" / "xbase_anim.kf").write_bytes(
         kf_nif([(0.0, "Idle: Start"), (2.0, "Idle: Stop")], [("Bone Low", biped_swing)])
+    )
+
+    # NPC Room's NPC (the docstring): base_anim's skeleton, wearing its
+    # race's skinned chest and the head its record names
+    (out / "meshes" / "xbase_anim.nif").write_bytes(npc_skeleton())
+    bodies = out / "meshes" / "b"
+    bodies.mkdir(exist_ok=True)
+    (bodies / "test_chest.nif").write_bytes(
+        skinned_banner("Chest", "tx_npc.tga", top_bone="Bip01", upright=True, facing_north=True)
+    )
+    (bodies / "test_head.nif").write_bytes(
+        box("Head", (-20, -20, 0), (20, 20, 40), texture="tx_npc.tga")
     )
 
     def door_to(obj, number, pos, dest_cell, dest_pos, dest_yaw, lock=0, rot_z=0.0):
@@ -922,6 +983,23 @@ def main(out: Path) -> None:
             sub("FLAG", struct.pack("<I", 0x08)),
             sub("NPDT", bytes(40) + struct.pack("<i", 0) + bytes(52)),
         ),
+        # BYDT: the part (0 head, 3 chest), vampire, flags, type (0 skin)
+        named(
+            "BODY",
+            "test_head",
+            sub("MODL", zstring("b\\test_head.nif")),
+            sub("FNAM", zstring("Test Race")),
+            sub("BYDT", bytes([0, 0, 0, 0])),
+        ),
+        named(
+            "BODY",
+            "test_chest",
+            sub("MODL", zstring("b\\test_chest.nif")),
+            sub("FNAM", zstring("Test Race")),
+            sub("BYDT", bytes([3, 0, 0, 0])),
+        ),
+        npc_record("test_npc", 50),
+        npc_record("test_npc_dead", 0),
         door_record("door_in", "t\\door.nif", "Front Door"),
         door_record("door_out", "t\\door.nif", "Way Out"),
         door_record("door_locked", "t\\door.nif", "Locked Door"),
@@ -984,6 +1062,14 @@ def main(out: Path) -> None:
             placed(452, "test_biped", (150.0, 700.0, 250.0)),
             placed(453, "test_flier", (450.0, 900.0, 200.0)),
             placed(454, "test_beast_dead", (-500.0, 900.0, 100.0)),
+        ),
+        interior_with_light(
+            "NPC Room",
+            0x00404040,
+            0x00FFFFFF,
+            placed(470, "test_floor"),  # the first static: where coc puts you
+            placed(471, "test_npc", (0.0, 400.0, 300.0), rot=(0.0, 0.0, math.pi)),
+            placed(472, "test_npc_dead", (300.0, 400.0, 0.0)),
         ),
         interior_with_light(
             "Dense Room",

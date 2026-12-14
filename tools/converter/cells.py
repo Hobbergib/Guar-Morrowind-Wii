@@ -286,6 +286,28 @@ def actor_box_placed(box, matrix) -> tuple:
     return half, offset
 
 
+def race_proportions(placed: Placed, proportions, center, radius: float) -> None:
+    """An NPC drawn with its race's proportions (Npc::adjustScale, for
+    drawing only): sideways by its weight, upwards by its height. Its
+    matrix takes them before it turns (actors turn only about z)."""
+    weight, height = proportions
+    for row in placed.matrix:
+        row[0] *= weight
+        row[1] *= weight
+        row[2] *= height
+    cx, cy, cz = center
+    placed.center = tuple(m[0] * cx + m[1] * cy + m[2] * cz + m[3] for m in placed.matrix)
+    placed.radius = radius * max(abs(weight), abs(height))
+
+
+def swimming(box, z: float, ref_scale: float, water: float | None, swim_scale: float) -> bool:
+    """World::isSwimming where an actor is placed: fSwimHeightScale of its
+    box's height above its feet is below the water."""
+    if water is None or box is None:
+        return False
+    return z + swim_scale * 2.0 * box[0][2] * ref_scale < water
+
+
 def place(pos, rot, scale: float, actor: bool, center, radius: float) -> Placed:
     r = rotation_matrix(rot, actor)
     matrix = [[r[i][0] * scale, r[i][1] * scale, r[i][2] * scale, pos[i]] for i in range(3)]
@@ -660,6 +682,7 @@ def build_cells(
     skinned: set[str] | None = None,
     creatures=None,
     idling: set[str] | None = None,
+    npcs=None,
 ) -> list[CellFile]:
     """bounds: model pack name -> its bounding sphere, for every model in
     the pack. attach_points: model pack name -> its AttachLight node, for
@@ -672,7 +695,9 @@ def build_cells(
     animation (actors.py). creatures: actors.Creatures, what each creature
     is drawn with (its corrected model, or a dead one's copy in its last
     pose), its record's scale (which multiplies its reference's) and its
-    collision box."""
+    collision box. npcs: npcs.Npcs, each NPC's look (a model of its own,
+    pack build's), race proportions and collision box; dead ones are left
+    out for now."""
     from ini_keys import DEFAULTS
 
     attach_points = attach_points or {}
@@ -725,7 +750,8 @@ def build_cells(
                     )
             if obj in HIDDEN_MARKERS:
                 continue
-            if obj not in objects and obj not in light_ids:
+            npc = npcs.by_id.get(obj) if npcs is not None else None
+            if obj not in objects and obj not in light_ids and npc is None:
                 continue  # no model: leveled lists, markers, sounds
             data = next((s.data for s in subs if s.tag == "DATA" and len(s.data) >= 24), None)
             if data is None:
@@ -752,9 +778,15 @@ def build_cells(
                             flags,
                         )
                     )
-            if obj not in objects:
+            if npc is not None:
+                if npc.dead:
+                    cf.skipped += 1  # dead NPCs come later
+                    continue
+                model, kind = npc.look.pack_name(), "NPC_"
+            elif obj not in objects:
                 continue  # a light without a model
-            model, kind = objects[obj]
+            else:
+                model, kind = objects[obj]
             if creature:
                 group = creatures.group(obj, pos_rot[2], ref_scale, water)
                 model = creatures.pack_name(obj, group)
@@ -775,6 +807,13 @@ def build_cells(
                 placed.box = actor_box_placed(creatures.box(obj), placed.matrix)
                 placed.settles = creatures.settles(obj, pos_rot[2], ref_scale, water)
                 placed.dead = creatures.by_id[obj].dead
+            if npc is not None:
+                box = npcs.box(obj)
+                placed.box = actor_box_placed(box, placed.matrix)
+                placed.settles = box is not None and not swimming(
+                    box, pos_rot[2], ref_scale, water, npcs.swim_scale
+                )
+                race_proportions(placed, npc.scale, center, radius * scale)
             cf.models.setdefault(model, []).append(placed)
         # OpenMW's order: by type, then as the cell lists them (stable sort)
         cf.scripted.sort(key=lambda s: type_order[scripts_of[s.obj.lower()][0]])
