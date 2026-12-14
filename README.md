@@ -1,6 +1,6 @@
-# Guar
+# Guar: Morrowind on the Wii
 
-A Wii engine for *The Elder Scrolls III: Morrowind*, running your own copy of the game. A converter on your PC turns the game's files into Wii formats; the Wii streams the world from an SD card or USB drive.
+Guar is a homebrew engine that plays *The Elder Scrolls III: Morrowind* on the Nintendo Wii, from your own copy of the game. A converter on your PC turns the game's files into Wii formats; the Wii streams the world from an SD card or USB drive.
 
 **Pre-alpha: a world to walk, not yet a game.**
 
@@ -18,11 +18,12 @@ A Wii engine for *The Elder Scrolls III: Morrowind*, running your own copy of th
 |---|---|
 | The whole map: a 3×3 of exterior cells streams around you, the cells ahead load early; interiors | People and creatures |
 | Models, land, lights, fog, the exploration music | Water, sky, weather, effects |
+| Models that move by themselves: banners in the wind, spouts, machinery | Sound effects |
 | Walking, jumping, stairs and slopes: OpenMW's movement code, ported | Items, combat, magic |
 | Doors: to other cells, swinging, locked | Dialogue, quests |
 | Scripts: every object's and the global ones run each frame, with OpenMW's compiler; the first of the game's functions (moving objects, message boxes, game time) | Most of the game's script functions |
-| A console that runs MWScript (`coc`, `coe`, ...), with an on-screen keyboard for controllers | Animation: skinned models (banners) stand at rest |
-| 60 fps in Vivec and Raven Rock, an even 30 where it can't keep up | Inventory, map and journal; saving |
+| A console that runs MWScript (`coc`, `coe`, ...), with an on-screen keyboard for controllers | Inventory, map and journal; saving |
+| 60 fps in Vivec and Raven Rock, an even 30 where it can't keep up | |
 | GameCube controller, Wii Remote and Nunchuk, Classic Controller | |
 | The game's own font; an Options menu with every setting | |
 | Optional mods that lighten the models (the Morrowind Optimization Patch and Project Atlas), offered by the setup program | |

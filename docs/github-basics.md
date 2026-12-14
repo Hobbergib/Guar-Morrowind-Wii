@@ -6,7 +6,7 @@ A short guide to the parts of GitHub and git this project uses.
 
 | Word | Meaning |
 |---|---|
-| **Repository (repo)** | The project: all its files and their full history. Ours is `Hobbergib/TES3-Wii` (it was `Hobbergib/Morrowind-Wii`); the folder on your PC is `~/TES3-Wii`. |
+| **Repository (repo)** | The project: all its files and their full history. Ours is `Hobbergib/Guar-Morrowind-Wii` (it was `Hobbergib/TES3-Wii`, and `Hobbergib/Morrowind-Wii` before that; GitHub sends the old addresses to the new one); the folder on your PC is `~/Guar-Morrowind-Wii`. |
 | **Commit** | One saved change, with a message saying what changed and why. |
 | **Branch** | A separate line of commits. `main` is the official version; new work happens on other branches (like `claude/keen-hopper-91o7ot`) until it's ready. |
 | **Pull request (PR)** | A request to merge a branch into `main`. It shows the changes, the test results, and the discussion. |
