@@ -1580,7 +1580,12 @@ def build_pack(resolved: Resolved, out: Path, models: list[str] | None, max_size
         f"textures: {len(textures)}",
         f"cells: {len(cell_files)}",
         f"terrain: {len(terrain_files)}",
-        *(f"font: {n} from {i['name']}.fnt" for n, _g, i in fonts),
+        *(
+            f"font: {n} is OpenMW's {i['name']}"
+            if i.get("stand_in")
+            else f"font: {n} from {i['name']}.fnt"
+            for n, _g, i in fonts
+        ),
         f"menu fonts: {len(menu_fonts)}",
         f"splash: {len(splashes)}",
         f"ui: {len(ui_pieces)}",
@@ -1642,6 +1647,12 @@ def build_pack(resolved: Resolved, out: Path, models: list[str] | None, max_size
     else:
         print("  player: no first-person skeleton with a head; the Wii's eye is 110 up")
     for pack_name, gfn, i in fonts:
+        if i.get("stand_in"):
+            print(
+                f"  font: {pack_name} is OpenMW's {i['name']}, size {i['size']:g}, "
+                f"{human_size(len(gfn))}"
+            )
+            continue
         print(
             f"  font: {pack_name} from {i['name']}.fnt, size {i['size']:g}: {i['glyphs']} "
             f"glyphs from a {i['source'][0]} x {i['source'][1]} texture into "
@@ -1677,7 +1688,7 @@ def build_pack(resolved: Resolved, out: Path, models: list[str] | None, max_size
         f"({human_size(len(far))})"
     )
     for note in font_notes:
-        print(f"  font: {note}; the Wii uses its debug font there")
+        print(f"  font: {note}")
     print(
         f"  menu fonts: {len(menu_fonts)} for Options to choose from "
         f"({', '.join(i['name'] for _n, _g, i in menu_fonts)}), "

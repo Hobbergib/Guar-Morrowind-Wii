@@ -72,10 +72,12 @@ jobs:
         run: |
           scriptc="$(python -c "import os; print(os.path.abspath('build/scriptc/${{ matrix.scriptc }}'))")"
           menufonts="$(python -c "import os; print(os.path.abspath('tools/converter/menufonts'))")"
+          fallbackfonts="$(python -c "import os; print(os.path.abspath('tools/converter/fallbackfonts'))")"
           pyinstaller --onefile --name guar-setup --paths tools/converter \
             --hidden-import release_version --distpath bundle --workpath build/pyinstaller \
             --specpath build/pyinstaller --add-binary "$scriptc${{ matrix.sep }}." \
             --add-data "$menufonts${{ matrix.sep }}menufonts" \
+            --add-data "$fallbackfonts${{ matrix.sep }}fallbackfonts" \
             tools/converter/guarconv.py
       - uses: actions/download-artifact@v4
         with:

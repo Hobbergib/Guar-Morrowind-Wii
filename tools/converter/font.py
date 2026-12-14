@@ -78,6 +78,10 @@ MENU_FONTS = {
     "fonts/menu/gothiclarge.gfn": "century_gothic_big",
 }
 MENU_FONT_DIR = Path(__file__).resolve().parent / "menufonts"
+# OpenMW's free font for a missing Fonts:Font 0 (FontLoader::loadFonts),
+# baked by tools/make_fallbackfont.py.
+STAND_IN_FONT = Path(__file__).resolve().parent / "fallbackfonts" / "standin.gfn"
+STAND_IN_FOR = "fonts/default.gfn"
 TIGHT_MARGIN = 1  # texels above and below the ink of a tight line
 TIGHT_ALPHA = 64  # how opaque a texel must be to count as ink
 FONT_COLORS_NAME = "pack/fontcolors.txt"
@@ -308,10 +312,13 @@ def ink_rows(font: BitmapFont, pixels: bytes, tex_width: int, tex_height: int) -
     return math.floor(top), math.ceil(bottom)
 
 
-def build_gfn(fnt: bytes, tex: bytes, tight: bool = False) -> tuple[bytes, dict]:
+def build_gfn(
+    fnt: bytes, tex: bytes, tight: bool = False, stand_ins: bool = True
+) -> tuple[bytes, dict]:
     """A .gfn from a .fnt and its .tex, and what went into it (for the
     build's summary). tight: a menu font, its line cut to its letters (see
-    the module's notes)."""
+    the module's notes). stand_ins: loadBitmapFont's, for a game font;
+    without them, byte i shows glyph i (a font baked from TrueType)."""
     tex_width, tex_height, pixels = read_tex(tex)
     font = load_font(fnt, tex_width, tex_height)
     line_size, shift = font.size, 0.0
@@ -357,7 +364,7 @@ def build_gfn(fnt: bytes, tex: bytes, tight: bool = False) -> tuple[bytes, dict]
     texel_data = _ia4_tiles(texels, atlas_width, atlas_height)
 
     table = bytearray()
-    for glyph in glyph_for_byte():
+    for glyph in glyph_for_byte() if stand_ins else range(GLYPHS):
         g = font.glyphs[glyph]
         index = glyph_rect[glyph]
         if index < 0:
@@ -403,29 +410,46 @@ def build_gfn(fnt: bytes, tex: bytes, tight: bool = False) -> tuple[bytes, dict]
 
 def game_fonts(vfs, fallback: dict) -> tuple[list[tuple[str, bytes, dict]], list[str]]:
     """The fonts for the pack: (pack name, .gfn, info) for each the data
-    has, and a note for each it doesn't (OpenMW would use its own free font
-    there; the Wii falls back to its debug font)."""
+    has, and a note for each it doesn't. As in OpenMW, the game's font
+    (Fonts:Font 0) that can't be read is MysticCards (info "stand_in");
+    the scroll font isn't drawn yet, so it gets no stand-in (OpenMW's is
+    DemonicLetters)."""
     fonts, notes = [], []
     for pack_name, key in FONTS.items():
-        name = str(fallback.get(key, ""))
-        fnt_path = f"fonts\\{name.lower()}.fnt"
-        if not name or fnt_path not in vfs:
-            notes.append(f"{pack_name}: no fonts\\{name}.fnt ({key})")
-            continue
-        try:
-            fnt = vfs.read(fnt_path)
-            _size, texture, _glyphs = read_fnt(fnt)
-            tex_path = f"fonts\\{texture.lower()}.tex"
-            if tex_path not in vfs:
-                notes.append(f"{pack_name}: {name}.fnt's texture fonts\\{texture}.tex is missing")
-                continue
-            gfn, info = build_gfn(fnt, vfs.read(tex_path))
-        except FontError as e:
-            notes.append(f"{pack_name}: {name}.fnt: {e}")
-            continue
-        info["name"] = name
-        fonts.append((pack_name, gfn, info))
+        found = _game_font(vfs, fallback, pack_name, key, notes)
+        if found is not None:
+            fonts.append(found)
+        elif pack_name == STAND_IN_FOR and STAND_IN_FONT.is_file():
+            gfn = STAND_IN_FONT.read_bytes()
+            size = struct.unpack_from(">f", gfn, 8)[0]
+            fonts.append((pack_name, gfn, {"name": "MysticCards", "size": size, "stand_in": True}))
+            notes[-1] += "; OpenMW's MysticCards instead"
+        else:
+            notes[-1] += "; the Wii uses its debug font there"
     return fonts, notes
+
+
+def _game_font(vfs, fallback: dict, pack_name: str, key: str, notes: list[str]):
+    """One of the game's fonts as (pack name, .gfn, info), or None with a
+    note saying why."""
+    name = str(fallback.get(key, ""))
+    fnt_path = f"fonts\\{name.lower()}.fnt"
+    if not name or fnt_path not in vfs:
+        notes.append(f"{pack_name}: no fonts\\{name}.fnt ({key})")
+        return None
+    try:
+        fnt = vfs.read(fnt_path)
+        _size, texture, _glyphs = read_fnt(fnt)
+        tex_path = f"fonts\\{texture.lower()}.tex"
+        if tex_path not in vfs:
+            notes.append(f"{pack_name}: {name}.fnt's texture fonts\\{texture}.tex is missing")
+            return None
+        gfn, info = build_gfn(fnt, vfs.read(tex_path))
+    except FontError as e:
+        notes.append(f"{pack_name}: {name}.fnt: {e}")
+        return None
+    info["name"] = name
+    return pack_name, gfn, info
 
 
 def menu_fonts(vfs) -> tuple[list[tuple[str, bytes, dict]], list[str]]:
