@@ -13,6 +13,7 @@
 #include "gfx/texture.h"
 #include "gfx/video.h"
 #include "ui/loadscreen.h"
+#include "ui/uiskin.h"
 #include "ui/uitext.h"
 
 #define SPLASH_LIST      "pack/splash.txt"
@@ -299,7 +300,7 @@ static void draw_box(void)
     /* LoadingScreen::updateProgressBar: the track grows from the left, at
      * most one short of the whole line. */
     f32 bar_x = x + BAR_INSET, bar_w = width - 2.0f * BAR_INSET;
-    draw2d_rect_outline(bar_x, y + BAR_TOP, bar_w, BAR_HEIGHT, 1.0f, k_ui_border);
+    uiskin_box(bar_x - 2.0f, y + BAR_TOP - 2.0f, bar_w + 4.0f, BAR_HEIGHT + 4.0f);
     f32 track = s_fill * bar_w;
     if (track > bar_w - 1.0f)
         track = bar_w - 1.0f;

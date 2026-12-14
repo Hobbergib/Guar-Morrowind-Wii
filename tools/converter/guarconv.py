@@ -53,6 +53,7 @@ import optin  # noqa: E402
 import scripts  # noqa: E402
 import splash  # noqa: E402
 import terrain  # noqa: E402
+import uiskin  # noqa: E402
 from bsa import BsaArchive, BsaError, normalize_name  # noqa: E402
 from collision import (  # noqa: E402
     ACTORS_NAME,
@@ -1526,6 +1527,11 @@ def build_pack(resolved: Resolved, out: Path, models: list[str] | None, max_size
         writer.add(pack_name, gtx)
     if splashes:
         writer.add(splash.LIST_NAME, splash.splash_list([n for n, _g in splashes]))
+    # The interface's window pieces (OpenMW's MyGUI skins, the game's textures).
+    vfs_names = set(vfs.names())
+    ui_pieces, ui_missing = uiskin.build(vfs_names, vfs.read)
+    for pack_name, gtx in ui_pieces:
+        writer.add(pack_name, gtx)
     # The scripts, compiled by OpenMW's compiler (scriptc), and the globals.
     compiled_scripts: dict[str, bytes] = {}
     script_results: list = []
@@ -1570,6 +1576,7 @@ def build_pack(resolved: Resolved, out: Path, models: list[str] | None, max_size
         f"terrain: {len(terrain_files)}",
         *(f"font: {n} from {i['name']}.fnt" for n, _g, i in fonts),
         f"splash: {len(splashes)}",
+        f"ui: {len(ui_pieces)}",
         f"scripts: {len(compiled_scripts)}",
         "",
     ]
@@ -1671,6 +1678,11 @@ def build_pack(resolved: Resolved, out: Path, models: list[str] | None, max_size
     )
     for note in splash_notes:
         print(f"  splash: left out {note}")
+    print(
+        f"  ui: {len(ui_pieces)} window pieces, "
+        f"{human_size(sum(len(g) for _n, g in ui_pieces))}"
+        + (f"; missing {len(ui_missing)}: menus drawn plain" if ui_missing else "")
+    )
     if missing:
         print(f"  textures named by models but missing from the game: {len(missing)}")
     for source in sorted(not_dds.values())[:10]:

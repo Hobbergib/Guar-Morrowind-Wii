@@ -6,6 +6,7 @@
 #include "ui/menu.h"
 #include "ui/msgbox.h"
 #include "ui/msgboxview.h"
+#include "ui/uiskin.h"
 #include "ui/uitext.h"
 
 /* InteractiveMessageBox's paddings. */
@@ -132,7 +133,7 @@ void msgboxview_draw(void)
         if (focused)
             menu_draw_focus(r->x, r->y, r->w, r->h);
         else
-            draw2d_rect_outline(r->x, r->y, r->w, r->h, 1.0f, k_ui_border);
+            uiskin_button(r->x, r->y, r->w, r->h);
         uitext_draw(r->x + LABEL_LEFT_PAD, r->y + LABEL_TOP_PAD, -1.0f,
                     focused ? k_ui_over : k_ui_normal, msgbox_button(i));
     }

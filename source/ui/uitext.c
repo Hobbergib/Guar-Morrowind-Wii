@@ -3,6 +3,7 @@
 #include "gfx/debugtext.h"
 #include "gfx/draw2d.h"
 #include "gfx/font.h"
+#include "ui/uiskin.h"
 #include "ui/uitext.h"
 
 const GXColor k_ui_normal = { 202, 165, 96, 255 };
@@ -105,6 +106,5 @@ void uitext_draw_right(f32 right, f32 y, GXColor color, const char *text)
 
 void uitext_panel(f32 x, f32 y, f32 w, f32 h)
 {
-    draw2d_rect(x, y, w, h, k_ui_panel);
-    draw2d_rect_outline(x, y, w, h, 2.0f, k_ui_border);
+    uiskin_window(x, y, w, h);
 }

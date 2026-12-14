@@ -32,7 +32,7 @@ f32 uitext_draw(f32 x, f32 y, f32 max_width, GXColor color, const char *text);
 void uitext_draw_centered(f32 x, f32 y, GXColor color, const char *text);
 void uitext_draw_right(f32 right, f32 y, GXColor color, const char *text);
 
-/* A panel: the background with a frame. */
+/* A panel: a window, as ui/uiskin.h draws it. */
 void uitext_panel(f32 x, f32 y, f32 w, f32 h);
 
 #endif
