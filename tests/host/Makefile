@@ -59,9 +59,11 @@ $(OUT)/test_worldstate: test_worldstate.c $(ROOT)/source/world/worldstate.c $(RO
 	$(CC) $(CFLAGS) -o $@ test_worldstate.c $(ROOT)/source/world/worldstate.c
 
 $(OUT)/test_mover: test_mover.c $(ROOT)/source/physics/sweep.c $(ROOT)/source/physics/mover.c \
-		$(ROOT)/include/physics/sweep.h $(ROOT)/include/physics/mover.h
+		$(ROOT)/source/physics/actorsweep.c $(ROOT)/include/physics/sweep.h \
+		$(ROOT)/include/physics/mover.h $(ROOT)/include/physics/actorsweep.h
 	@mkdir -p $(OUT)
-	$(CC) $(CFLAGS) -o $@ test_mover.c $(ROOT)/source/physics/sweep.c $(ROOT)/source/physics/mover.c -lm
+	$(CC) $(CFLAGS) -o $@ test_mover.c $(ROOT)/source/physics/sweep.c $(ROOT)/source/physics/mover.c \
+		$(ROOT)/source/physics/actorsweep.c -lm
 
 $(OUT)/test_fixedstep: test_fixedstep.c $(ROOT)/source/physics/fixedstep.c $(ROOT)/include/physics/fixedstep.h
 	@mkdir -p $(OUT)

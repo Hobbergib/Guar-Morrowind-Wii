@@ -36,7 +36,7 @@ CFLAGS   := -std=gnu11 -O2 -Wall -Wextra -I $(GUAR)/include
 OMW_SRC  := $(addprefix $(OPENMW)/apps/openmw/mwphysics/,movementsolver.cpp stepper.cpp trace.cpp \
             actorconvexcallback.cpp contacttestwrapper.cpp)
 OMW_OBJ  := $(patsubst $(OPENMW)/apps/openmw/mwphysics/%.cpp,$(OUT)/obj/%.o,$(OMW_SRC))
-GUAR_OBJ := $(OUT)/obj/mover.o $(OUT)/obj/sweep.o
+GUAR_OBJ := $(OUT)/obj/mover.o $(OUT)/obj/sweep.o $(OUT)/obj/actorsweep.o
 HEADERS  := $(wildcard $(OPENMW)/apps/openmw/*/*.hpp $(OPENMW)/apps/openmw/*/*.h \
             $(OPENMW)/components/misc/*.hpp $(OPENMW)/components/esm3/*.hpp $(GUAR)/include/physics/*.h)
 EXE      := $(OUT)/physref

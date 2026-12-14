@@ -42,16 +42,19 @@ struct GclHeader {
 
 /* A placed creature (tools/converter/actors.py): its collision box, for
  * putting it on the ground as OpenMW's World::adjustPosition does
- * (scene/actorsettle.c). The table is a u32 count and a reserved u32, then
- * these. */
+ * (scene/actorsettle.c) and for walking into (scene/cellcollide.c). The table is a u32 count and a
+ * reserved u32, then these. */
 struct GclActor {
     u32 ref;   /* its index in the placed objects */
-    u16 flags; /* GCL_ACTOR_SETTLES */
+    u16 flags; /* GCL_ACTOR_SETTLES, GCL_ACTOR_DEAD */
     u16 reserved;
     f32 half[3];   /* the box's half extents, as placed (scaled; world-aligned) */
     f32 offset[3]; /* the box's center from the creature's origin, as placed */
 };
 #define GCL_ACTOR_SETTLES 0x0001 /* traced down onto the ground (it neither flies nor swims) */
+/* It starts dead: OpenMW turns a dead actor's collision off once its death
+ * has played (Actors::update), and one that starts dead lies there already. */
+#define GCL_ACTOR_DEAD 0x0002
 
 /* A placed object whose record has a script (its local script); the table
  * is a u32 count and a reserved u32, then these, then their strings. In

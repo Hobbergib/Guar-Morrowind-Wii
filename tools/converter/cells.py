@@ -66,6 +66,7 @@ REF_ID_NO_COLLISION = 0x0002  # its triangles don't collide (items; actors, whos
 # reserved u32.
 GCL_ACTOR = struct.Struct(">IHH3f3f")
 ACTOR_SETTLES = 0x0001  # World::adjustPosition traces it down onto the ground
+ACTOR_DEAD = 0x0002  # starts dead: OpenMW turns its collision off once it lies there
 NO_LIGHT = 0xFFFF
 # A door that leads somewhere: its reference (an index into the refs), where
 # it puts the player (position, rotation as DODT has it), flags, lock level,
@@ -186,6 +187,7 @@ class Placed:
     item: bool = False  # can be picked up: no collision (ITEM_TYPES)
     box: tuple | None = None  # an actor's: (half extents, center offset), world-aligned
     settles: bool = False  # an actor traced down onto the ground (World::adjustPosition)
+    dead: bool = False  # an actor that starts dead (no health in its record)
     door: Door | None = None  # a door that leads somewhere
     lights: list[int] = field(default_factory=list)  # indices into the cell's lights
     slots: tuple[int, ...] = (NO_LIGHT,) * 8  # the light in each GX slot
@@ -772,6 +774,7 @@ def build_cells(
             if creature:
                 placed.box = actor_box_placed(creatures.box(obj), placed.matrix)
                 placed.settles = creatures.settles(obj, pos_rot[2], ref_scale, water)
+                placed.dead = creatures.by_id[obj].dead
             cf.models.setdefault(model, []).append(placed)
         # OpenMW's order: by type, then as the cell lists them (stable sort)
         cf.scripted.sort(key=lambda s: type_order[scripts_of[s.obj.lower()][0]])
@@ -923,7 +926,8 @@ def write_gcl(header, cf: CellFile, entrance, snowy: bool = False) -> bytes:
         body += struct.pack(">II", len(placed_actors), 0)
         for i, p in placed_actors:
             half, offset = p.box
-            body += GCL_ACTOR.pack(i, ACTOR_SETTLES if p.settles else 0, 0, *half, *offset)
+            flags = (ACTOR_SETTLES if p.settles else 0) | (ACTOR_DEAD if p.dead else 0)
+            body += GCL_ACTOR.pack(i, flags, 0, *half, *offset)
 
     # The cell's name for scripts (GetPCCell), NUL-terminated.
     display_name_offset = GCL_HEADER.size + len(body)

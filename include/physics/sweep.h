@@ -41,6 +41,7 @@ typedef struct Trace {
     V3 end;         /* the box's center there */
     V3 normal;      /* the touched surface's, toward the box (up if nothing) */
     V3 point;       /* where it touched: the lowest point of the touch */
+    bool actor;     /* what it touched is another actor's box (physics/actorsweep.h) */
 } Trace;
 
 /* Moves a box (half sizes half) from center start toward end. */
