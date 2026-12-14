@@ -420,28 +420,25 @@ void mover_move(Mover *m, V3 movement, float dt, const PhysTri *tris, int count)
     m->feet = sub(new_position, v3(0, 0, m->half.z));
 }
 
-bool mover_trace_down(Mover *m, float max_height, const PhysTri *tris, int count)
+bool mover_trace_down_box(V3 half, V3 offset, V3 position, float max_height, const PhysTri *tris,
+                          int count, V3 *out, bool *on_slope)
 {
-    World w = { m->half, tris, count };
-    V3 position = add(m->feet, v3(0, 0, m->half.z));
+    World w = { half, tris, count };
+    V3 from = add(position, offset);
     Trace t;
-    trace(&w, position, add(position, v3(0, 0, -max_height)), &t);
-    if (!t.hit) {
-        m->on_ground = false;
+    trace(&w, from, add(from, v3(0, 0, -max_height)), &t);
+    if (!t.hit)
         return false;
-    }
-    m->on_ground = true;
-    m->inertia = v3(0, 0, 0);
     /* Check we actually found a valid spawn point, with an infinitely thin
      * ray this time (some broken door destinations in Morrowind.esm need
      * it, where the box would overlap other geometry). */
-    V3 landed = sub(t.end, v3(0, 0, m->half.z));
+    V3 landed = sub(t.end, offset);
     float ray = 0.0f;
     V3 ray_normal = v3(0, 0, 1);
     bool ray_hit = false;
     for (int i = 0; i < count; i++) {
-        PhysTri rel = { { sub(tris[i].v[0], m->feet), sub(tris[i].v[1], m->feet),
-                          sub(tris[i].v[2], m->feet) } };
+        PhysTri rel = { { sub(tris[i].v[0], position), sub(tris[i].v[1], position),
+                          sub(tris[i].v[2], position) } };
         float d;
         if (ray_hits_triangle(v3(0, 0, -1), &rel, &d) && d <= max_height && (!ray_hit || d < ray)) {
             ray = d;
@@ -451,13 +448,29 @@ bool mover_trace_down(Mover *m, float max_height, const PhysTri *tris, int count
                 ray_normal = scale(ray_normal, -1.0f);
         }
     }
-    V3 ray_point = sub(m->feet, v3(0, 0, ray));
+    V3 ray_point = sub(position, v3(0, 0, ray));
     if (ray_hit && (length2(sub(ray_point, landed)) > 35.0f * 35.0f || !mover_walkable(t.normal))) {
-        m->on_slope = !mover_walkable(ray_normal);
-        m->feet = add(ray_point, v3(0, 0, GROUND_OFFSET));
+        *on_slope = !mover_walkable(ray_normal);
+        *out = add(ray_point, v3(0, 0, GROUND_OFFSET));
         return true;
     }
-    m->on_slope = !mover_walkable(t.normal);
-    m->feet = add(landed, v3(0, 0, GROUND_OFFSET));
+    *on_slope = !mover_walkable(t.normal);
+    *out = add(landed, v3(0, 0, GROUND_OFFSET));
+    return true;
+}
+
+bool mover_trace_down(Mover *m, float max_height, const PhysTri *tris, int count)
+{
+    V3 feet;
+    bool on_slope;
+    if (!mover_trace_down_box(m->half, v3(0, 0, m->half.z), m->feet, max_height, tris, count, &feet,
+                              &on_slope)) {
+        m->on_ground = false;
+        return false;
+    }
+    m->on_ground = true;
+    m->inertia = v3(0, 0, 0);
+    m->on_slope = on_slope;
+    m->feet = feet;
     return true;
 }

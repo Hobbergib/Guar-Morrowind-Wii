@@ -165,7 +165,7 @@ Written by `guarconv pack build` (`tools/converter/cells.py`); read by `scene/ce
 | Offset | Size | Field |
 |---|---|---|
 | 0 | 4 | Magic `GCEL` |
-| 4 | 2 | Version: 5 (4 had no scales for scripted objects, 3 no scripted objects or names, 2 no identities, 1 no lights; the engine needs a rebuilt pack) |
+| 4 | 2 | Version: 6 (5 had no creatures' table, 4 no scales for scripted objects, 3 no scripted objects or names, 2 no identities, 1 no lights; the engine needs a rebuilt pack) |
 | 6 | 2 | Flags: 1 interior, 2 the start is where OpenMW puts the player in an interior (World::findInteriorPosition: a door's destination, or the first static), 4 has its own lighting, 8 an exterior in a snowy region (its region's weather has snow or blizzards: Solstheim's), where the engine sees less far |
 | 8 | 4 | Number of models |
 | 12 | 4 | Number of placed objects |
@@ -186,7 +186,8 @@ Written by `guarconv pack build` (`tools/converter/cells.py`); read by `scene/ce
 | 96 | 4 | Scripted objects' offset (after the doors, a multiple of 4), or 0: none |
 | 100 | 4 | Names' offset (after the scripted objects, a multiple of 4), or 0: no placed objects |
 | 104 | 4 | The cell's name for scripts (GetPCCell), NUL-terminated, or 0: none (packs from before it). As OpenMW's World::getCellName: an interior's or a named exterior's own name, else its region's name (or the region's ID), else the sDefaultCellname setting ("Wilderness") |
-| 108 | 20 | Reserved, zero |
+| 108 | 4 | Creatures' offset (after the names, a multiple of 4), or 0: none |
+| 112 | 16 | Reserved, zero |
 
 ### Model table (16 bytes per model)
 
@@ -225,7 +226,7 @@ One per placed object, in the same order: who the object is, for the world state
 |---|---|---|
 | 0 | 4 | Its number in the content file that created it (the low 24 bits of `FRMR`) |
 | 4 | 2 | That file's place in the load order: the `content:` lines of `pack/info.txt`, from 0. A plugin that changes a master's object keeps the master's file and number |
-| 6 | 2 | Flags: 1 an actor (turns about Z only), 2 no collision (an item that can be picked up: OpenMW gives them none) |
+| 6 | 2 | Flags: 1 an actor (turns about Z only), 2 its triangles don't collide (an item that can be picked up: OpenMW gives them none; an actor, which collides by its box instead) |
 
 ### Doors
 
@@ -257,6 +258,20 @@ The objects whose records have a script (`SCRI`): their local scripts, which run
 | 36 | 4 | Its scale (f32, `XSCL`; 1 without one) |
 | 40 | 4 | Offset of its object's ID, as the game spells it |
 | 44 | 4 | Offset of its script's ID |
+
+### Creatures
+
+The placed creatures, for putting them on the ground as OpenMW's `World::adjustPosition` does (`scene/actorsettle.c`): a u32 count and a reserved u32, then 32 bytes for each.
+
+| Offset | Size | Field |
+|---|---|---|
+| 0 | 4 | The creature: an index into the placed objects |
+| 4 | 2 | Flags: 1 traced down onto the ground (it has a box, and doesn't fly or swim where it's placed) |
+| 6 | 2 | Reserved, zero |
+| 8 | 12 | Its collision box's half extents (f32), as placed: scaled by its reference's and its record's scale; a box OpenMW turns with the creature (not square, or off its center) is the world-aligned box round it turned |
+| 20 | 12 | The box's center from the creature's origin (f32), as placed: scaled and turned |
+
+The box is OpenMW's (`PhysicsSystem::addActor`, `MWPhysics::Actor`): the drawn model's "Bounding Box" node, else the record's own model's, else the box round that model's collision triangles, standing on the origin. A creature with no box has zeros and isn't traced (it only goes 20 up).
 
 ### Names (8 bytes each)
 

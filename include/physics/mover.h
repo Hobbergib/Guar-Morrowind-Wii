@@ -68,6 +68,15 @@ void mover_step(Mover *m, float vx, float vy, float dt, const PhysTri *tris, int
  * and left where it is, if there's nothing. */
 bool mover_trace_down(Mover *m, float max_height, const PhysTri *tris, int count);
 
+/* MovementSolver::traceDown for any actor's box: a box of half sizes half,
+ * its center offset from the actor's position, traced straight down from
+ * position within max_height, then the thin line from the position itself
+ * (as above). True with *out where the actor's position lands (1 above
+ * what it stands on) and *on_slope; false if there's nothing below. The
+ * triangles are relative to the same origin as position. */
+bool mover_trace_down_box(V3 half, V3 offset, V3 position, float max_height, const PhysTri *tris,
+                          int count, V3 *out, bool *on_slope);
+
 /* Whether a surface with this (unit, world) normal can be stood on. */
 bool mover_walkable(V3 normal);
 

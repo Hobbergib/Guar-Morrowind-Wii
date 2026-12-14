@@ -35,6 +35,7 @@ import math
 import struct
 from dataclasses import dataclass, field
 
+import actors
 import anim
 from budget import model_pack_name
 from esm import ENCODING, cell_key
@@ -42,10 +43,10 @@ from mesh import GMD_FLAG_SKIN, GMD_HEADER, GMD_VERSION_ANIMATED, GMD_VERSION_SK
 from pack import normalize
 
 GCL_MAGIC = b"GCEL"
-GCL_VERSION = 5
-# 128 bytes: the fields, the scripted objects', the names' and the display
-# name's offsets, then 5 reserved u32
-GCL_HEADER = struct.Struct(">4sHHIIII4B4B4Bf3f3f3ffIIIIIII20x")
+GCL_VERSION = 6
+# 128 bytes: the fields, the scripted objects', the names', the display
+# name's and the actors' offsets, then 4 reserved u32
+GCL_HEADER = struct.Struct(">4sHHIIII4B4B4Bf3f3f3ffIIIIIIII16x")
 GCL_MODEL = struct.Struct(">IIII")  # name offset, first ref, ref count, reserved
 # 3x4 matrix, sphere center and radius, then the light in each of the 8 slots: 80 bytes
 GCL_REF = struct.Struct(">12f3ff8H")
@@ -58,7 +59,13 @@ GCL_REF_ID = struct.Struct(">IHH")
 # ("chest_01"->Disable): the ID's hash (name_hash) and its string's offset
 GCL_REF_NAME = struct.Struct(">II")
 REF_ID_ACTOR = 0x0001  # turns about Z only (creatures, NPCs)
-REF_ID_NO_COLLISION = 0x0002  # nothing collides with it (items, as in OpenMW)
+REF_ID_NO_COLLISION = 0x0002  # its triangles don't collide (items; actors, whose box does)
+# The placed creatures (actors.py): the placed object, flags, then its
+# collision box's half extents and its center's offset from the creature's
+# origin, scaled and turned as placed: 32 bytes. After a u32 count and a
+# reserved u32.
+GCL_ACTOR = struct.Struct(">IHH3f3f")
+ACTOR_SETTLES = 0x0001  # World::adjustPosition traces it down onto the ground
 NO_LIGHT = 0xFFFF
 # A door that leads somewhere: its reference (an index into the refs), where
 # it puts the player (position, rotation as DODT has it), flags, lock level,
@@ -177,6 +184,8 @@ class Placed:
     obj: str = ""  # its object's ID, as the cell spells it
     actor: bool = False
     item: bool = False  # can be picked up: no collision (ITEM_TYPES)
+    box: tuple | None = None  # an actor's: (half extents, center offset), world-aligned
+    settles: bool = False  # an actor traced down onto the ground (World::adjustPosition)
     door: Door | None = None  # a door that leads somewhere
     lights: list[int] = field(default_factory=list)  # indices into the cell's lights
     slots: tuple[int, ...] = (NO_LIGHT,) * 8  # the light in each GX slot
@@ -252,6 +261,27 @@ def rotation_matrix(rot: tuple[float, float, float], actor: bool) -> list[list[f
         [ca * sc + sa * sb * cc, ca * cc - sa * sb * sc, -sa * cb],
         [sa * sc - ca * sb * cc, sa * cc + ca * sb * sc, ca * cb],
     ]
+
+
+def actor_box_placed(box, matrix) -> tuple:
+    """A creature's collision box as placed: its half extents and its
+    center's offset from the creature's origin, scaled and turned by its
+    matrix (MWPhysics::Actor: getScaledMeshTranslation). OpenMW turns a box
+    that isn't square and centered with the creature (RotatingBox); Guar's
+    sweep keeps boxes aligned with the world, so such a box is the one
+    round the turned box (docs/status.md). No box: zeros, and not traced."""
+    if box is None:
+        return (0.0, 0.0, 0.0), (0.0, 0.0, 0.0)
+    (hx, hy, hz), (cx, cy, cz) = box
+    m = [row[:3] for row in matrix]
+    offset = tuple(m[i][0] * cx + m[i][1] * cy + m[i][2] * cz for i in range(3))
+    scale = math.sqrt(sum(m[i][0] ** 2 for i in range(3)))
+    ratio = hx / hy if hy else 0.0
+    if cx == 0.0 and cy == 0.0 and 1.0 / 1.1 <= ratio <= 1.1:  # OpenMW's default: Aabb
+        half = (hx * scale, hy * scale, hz * scale)
+    else:
+        half = tuple(abs(m[i][0]) * hx + abs(m[i][1]) * hy + abs(m[i][2]) * hz for i in range(3))
+    return half, offset
 
 
 def place(pos, rot, scale: float, actor: bool, center, radius: float) -> Placed:
@@ -626,7 +656,7 @@ def build_cells(
     fallback: dict | None = None,
     models_for: dict[tuple[str, object], str] | None = None,
     skinned: set[str] | None = None,
-    actor_models: dict[str, tuple[str, float]] | None = None,
+    creatures=None,
     idling: set[str] | None = None,
 ) -> list[CellFile]:
     """bounds: model pack name -> its bounding sphere, for every model in
@@ -636,10 +666,11 @@ def build_cells(
     reference) -> a model to draw that one placed object with instead of
     its own (canvas.py's). skinned: the pack's skinned models; actors
     using one are left out (drawn, they'd stand frozen in their bind
-    pose), unless it's in idling: models converted with an actor's idle
-    (actors.py). actor_models: actor ID -> (the model it's drawn with, where
-    that isn't its record's: a creature's corrected model; its record's
-    scale, which multiplies its reference's), actors.py's."""
+    pose), unless it's in idling: models converted with an actor's
+    animation (actors.py). creatures: actors.Creatures, what each creature
+    is drawn with (its corrected model, or a dead one's copy in its last
+    pose), its record's scale (which multiplies its reference's) and its
+    collision box."""
     from ini_keys import DEFAULTS
 
     attach_points = attach_points or {}
@@ -648,10 +679,6 @@ def build_cells(
     idling = idling or set()
     fallback = fallback if fallback is not None else DEFAULTS
     objects = object_models(world)
-    actor_models = actor_models or {}
-    for obj, (model, _scale) in actor_models.items():
-        if obj in objects:
-            objects[obj] = (model, objects[obj][1])
     scripts_of = object_scripts(world)
     type_order = {t: i for i, t in enumerate(SCRIPTED_TYPES)}
     light_ids = light_objects(world)
@@ -668,6 +695,7 @@ def build_cells(
             cell_pack_name(key, name), name if interior else f"{key[2]},{key[3]}", interior
         )
         cf.display_name = cell_display_name(world, key, name)
+        water = actors.cell_water(cell.header)
         for ref_id, ref in cell.refs.items():
             subs = ref.subrecords
             if any(s.tag == "DELE" for s in subs):
@@ -703,8 +731,10 @@ def build_cells(
             pos_rot = struct.unpack_from("<6f", data)
             scale_sub = next((s.data for s in subs if s.tag == "XSCL" and len(s.data) >= 4), None)
             scale = struct.unpack_from("<f", scale_sub)[0] if scale_sub else 1.0
-            if obj in actor_models:
-                scale *= actor_models[obj][1]  # Creature::adjustScale
+            ref_scale = scale
+            creature = creatures is not None and obj in creatures.by_id
+            if creature:
+                scale *= creatures.by_id[obj].scale  # Creature::adjustScale
             if obj in light_ids:
                 light_radius, color, flags, light_model = light_ids[obj]
                 if not flags & (LIGHT_NEGATIVE | LIGHT_OFF_BY_DEFAULT):
@@ -723,6 +753,9 @@ def build_cells(
             if obj not in objects:
                 continue  # a light without a model
             model, kind = objects[obj]
+            if creature:
+                group = creatures.group(obj, pos_rot[2], ref_scale, water)
+                model = creatures.pack_name(obj, group)
             model = models_for.get((cf.label, ref_id), model)
             actor = kind in ACTOR_TYPES
             if model not in bounds or (actor and model in skinned and model not in idling):
@@ -736,6 +769,9 @@ def build_cells(
             placed.item = kind in ITEM_TYPES
             if kind == "DOOR":
                 placed.door = door_of(world, ref, obj)
+            if creature:
+                placed.box = actor_box_placed(creatures.box(obj), placed.matrix)
+                placed.settles = creatures.settles(obj, pos_rot[2], ref_scale, water)
             cf.models.setdefault(model, []).append(placed)
         # OpenMW's order: by type, then as the cell lists them (stable sort)
         cf.scripted.sort(key=lambda s: type_order[scripts_of[s.obj.lower()][0]])
@@ -796,7 +832,9 @@ def write_gcl(header, cf: CellFile, entrance, snowy: bool = False) -> bytes:
         )
     ids_offset = GCL_HEADER.size + len(body)
     for p in refs:
-        ref_flags = (REF_ID_ACTOR if p.actor else 0) | (REF_ID_NO_COLLISION if p.item else 0)
+        ref_flags = (REF_ID_ACTOR if p.actor else 0) | (
+            REF_ID_NO_COLLISION if p.item or p.actor else 0
+        )
         body += GCL_REF_ID.pack(p.ref_id[1], p.ref_id[0], ref_flags)
 
     doors = [(i, p.door) for i, p in enumerate(refs) if p.door is not None]
@@ -876,6 +914,17 @@ def write_gcl(header, cf: CellFile, entrance, snowy: bool = False) -> bytes:
             body += GCL_REF_NAME.pack(name_hash(p.obj), seen[p.obj])
         body += strings
 
+    # The placed creatures: their boxes, for putting them on the ground.
+    actors_offset = 0
+    placed_actors = [(i, p) for i, p in enumerate(refs) if p.box is not None]
+    if placed_actors:
+        body += bytes(-(GCL_HEADER.size + len(body)) % 4)
+        actors_offset = GCL_HEADER.size + len(body)
+        body += struct.pack(">II", len(placed_actors), 0)
+        for i, p in placed_actors:
+            half, offset = p.box
+            body += GCL_ACTOR.pack(i, ACTOR_SETTLES if p.settles else 0, 0, *half, *offset)
+
     # The cell's name for scripts (GetPCCell), NUL-terminated.
     display_name_offset = GCL_HEADER.size + len(body)
     body += cf.display_name.encode(ENCODING, "replace") + b"\0"
@@ -903,6 +952,7 @@ def write_gcl(header, cf: CellFile, entrance, snowy: bool = False) -> bytes:
         scripts_offset,
         names_offset,
         display_name_offset,
+        actors_offset,
     )
     return head + bytes(body)
 
@@ -966,6 +1016,12 @@ def read_gcl(data: bytes) -> dict:
                     "script": name(s[12]),
                 }
             )
+    actors = []
+    if f[37]:
+        count = struct.unpack_from(">I", data, f[37])[0]
+        for i in range(count):
+            a = GCL_ACTOR.unpack_from(data, f[37] + 8 + GCL_ACTOR.size * i)
+            actors.append({"ref": a[0], "flags": a[1], "half": a[3:6], "offset": a[6:9]})
     names = []
     if f[35]:
         for i in range(ref_count):
@@ -987,6 +1043,7 @@ def read_gcl(data: bytes) -> dict:
         "ids": ids,  # (number, file, flags) for each of refs
         "doors": doors,
         "scripted": scripted,  # objects with local scripts, in OpenMW's order
+        "actors": actors,  # placed creatures' boxes
         "names": names,  # (hash, object ID) for each of refs
         "display_name": (
             data[f[36] : data.index(b"\0", f[36])].decode(ENCODING) if f[36] else ""

@@ -110,6 +110,42 @@ static void test_traced_down(void)
     CHECK(!m.on_ground && m.feet.z == 120.0f);
 }
 
+/* MovementSolver::traceDown with a creature's box, its center off its
+ * origin: the box lands, and the origin goes where the box puts it, unless
+ * the thin line down from the origin itself meets something more than 35
+ * away from there. */
+static void test_traced_down_with_an_offset_box(void)
+{
+    V3 out;
+    bool on_slope;
+    s_count = 0;
+    floor_at(0, -1000, 1000);
+    CHECK(mover_trace_down_box(p(20, 10, 30), p(0, 0, 30), p(0, 0, 120), 8192.0f, s_tris, s_count,
+                               &out, &on_slope));
+    CHECK(fabsf(out.z - 1.0f) < 0.01f && out.x == 0.0f && !on_slope);
+    /* a box whose center sits 15 up and 10 aside (a long creature turned) */
+    CHECK(mover_trace_down_box(p(20, 10, 15), p(10, 0, 15), p(0, 0, 120), 8192.0f, s_tris, s_count,
+                               &out, &on_slope));
+    CHECK(fabsf(out.z - 1.0f) < 0.01f);
+    /* a ledge 20 high under the box's side, the floor under the origin:
+     * the box rests on the ledge, within 35 of the line's floor */
+    floor_at(20, 5, 1000);
+    CHECK(mover_trace_down_box(p(20, 10, 15), p(10, 0, 15), p(0, 0, 120), 8192.0f, s_tris, s_count,
+                               &out, &on_slope));
+    CHECK(fabsf(out.z - 21.0f) < 0.01f);
+    /* a ledge 50 high: more than 35 above where the line meets the floor,
+     * so the origin goes down the line (OpenMW's broken door spots) */
+    s_count = 0;
+    floor_at(0, -1000, 1000);
+    floor_at(50, 5, 1000);
+    CHECK(mover_trace_down_box(p(20, 10, 15), p(10, 0, 15), p(0, 0, 120), 8192.0f, s_tris, s_count,
+                               &out, &on_slope));
+    CHECK(fabsf(out.z - 1.0f) < 0.01f);
+    s_count = 0;
+    CHECK(!mover_trace_down_box(p(20, 10, 15), p(0, 0, 15), p(0, 0, 120), 8192.0f, s_tris, s_count,
+                                &out, &on_slope)); /* nothing below */
+}
+
 static void test_falls_onto_a_floor(void)
 {
     s_count = 0;
@@ -581,6 +617,7 @@ int main(void)
     test_box_trace();
     test_ray();
     test_traced_down();
+    test_traced_down_with_an_offset_box();
     test_falls_onto_a_floor();
     test_wall_stops_and_slides();
     test_climbs_stairs();

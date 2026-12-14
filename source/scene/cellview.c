@@ -26,6 +26,7 @@
 #include "scene/model.h"
 #include "scene/player.h"
 #include "scene/terrain.h"
+#include "scene/actorsettle.h"
 #include "script/scriptvm.h"
 #include "ui/msgbox.h"
 #include "world/cellslots.h"
@@ -1022,6 +1023,10 @@ void cellview_update(void)
      * (World::update and updatePhysics, paused). Cells still load. */
     bool window = msgbox_is_open();
     doors_update(window ? 0.0f : dt, s_walking);
+    if (!window && s_mode != MODE_NONE && !s_place_camera) {
+        guVector player = feet_under_eye();
+        actorsettle_update(&player); /* creatures onto the ground, as OpenMW's Actors::update */
+    }
     s_facing_door = false;
     update_short_view(dt);
     if (s_mode == MODE_NONE || s_hold_camera || window)

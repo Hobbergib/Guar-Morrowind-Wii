@@ -25,7 +25,7 @@ from test_anim import keyframes, node_with  # noqa: E402
 from test_cells import interior_with_light, placed  # noqa: E402
 from test_firstperson import kf_nif  # noqa: E402
 from test_loadorder import named, sub  # noqa: E402
-from test_nif import QUAD, nif, shape, tri_shape_data  # noqa: E402
+from test_nif import IDENTITY, QUAD, f32, nif, node, shape, tri_shape_data, u32  # noqa: E402
 
 # A creature's .kf, as the game's are: a Walk group, then an Idle that
 # loops between its loop keys.
@@ -248,18 +248,57 @@ class SectionTest(unittest.TestCase):
 
 
 class Files:
-    """A VFS: just which files exist."""
+    """A VFS: files by name (any case), their bytes (b"" if only their
+    being there matters)."""
 
-    def __init__(self, *names):
-        self.names = {n.lower() for n in names}
+    def __init__(self, files):
+        self.files = {k.lower(): v for k, v in files.items()}
 
     def __contains__(self, name):
-        return name.lower() in self.names
+        return name.lower() in self.files
+
+    def read(self, name):
+        return self.files[name.lower()]
+
+
+def box_bounds(extents, center=(0.0, 0.0, 0.0)):
+    return u32(1) + f32(*center) + f32(*IDENTITY) + f32(*extents)
+
+
+def boxed(extents, center):
+    """A creature model whose only node besides its root is a "Bounding
+    Box" with these bounds."""
+    return nif(
+        [
+            ("NiNode", node("Creature", children=[1])),
+            ("NiNode", node("Bounding Box", bounds=box_bounds(extents, center))),
+        ]
+    )
+
+
+def world(*records):
+    with tempfile.TemporaryDirectory() as tmp:
+        path = Path(tmp) / "Morrowind.esm"
+        write_content_file(path, Header(), list(records))
+        return merge([ContentFile.load(path)])
+
+
+def creature(name, model, flags=8, scale=None, health=None):
+    subs = [sub("MODL", zstring(model)), sub("FLAG", struct.pack("<I", flags))]
+    if scale is not None:
+        subs.append(sub("XSCL", struct.pack("<f", scale)))
+    if health is not None:
+        subs.append(sub("NPDT", bytes(40) + struct.pack("<i", health) + bytes(52)))
+    return named("CREA", name, *subs)
+
+
+DEATH_KEYS = KEYS + [(5.0, "death1: start"), (6.0, "death1: stop")]
+DEATH_KEYS += [(7.0, "swimdeath: start"), (8.0, "swimdeath: stop")]
 
 
 class CreatureModelTest(unittest.TestCase):
     def test_the_x_model_when_its_kf_exists(self):
-        vfs = Files("meshes\\r\\xguar.kf")
+        vfs = Files({"meshes\\r\\xguar.kf": b""})
         self.assertEqual(
             actors.corrected_model("meshes\\r\\guar.nif", vfs), ("meshes\\r\\xguar.nif", True)
         )
@@ -267,82 +306,208 @@ class CreatureModelTest(unittest.TestCase):
             actors.corrected_model("meshes\\r\\rat.nif", vfs), ("meshes\\r\\rat.nif", False)
         )
 
-    def world(self, *records):
-        with tempfile.TemporaryDirectory() as tmp:
-            path = Path(tmp) / "Morrowind.esm"
-            write_content_file(path, Header(), list(records))
-            return merge([ContentFile.load(path)])
-
     def test_animation_sources_in_openmws_order(self):
-        world = self.world(
-            named(
-                "CREA",
-                "guar",
-                sub("MODL", zstring("r\\Guar.nif")),
-                sub("FLAG", struct.pack("<I", 8)),
-            ),
-            named(
-                "CREA",
-                "skeleton",
-                sub("MODL", zstring("r\\Skeleton.nif")),
-                sub("FLAG", struct.pack("<I", 9)),  # bipedal
-                sub("XSCL", struct.pack("<f", 1.5)),
-            ),
-            named(
-                "CREA",
-                "liche",
-                sub("MODL", zstring("r\\liche.nif")),
-                sub("FLAG", struct.pack("<I", 9)),
-            ),
-            named(
-                "CREA",
-                "rock",
-                sub("MODL", zstring("r\\rock.nif")),
-                sub("FLAG", struct.pack("<I", 8)),
-            ),
+        w = world(
+            creature("guar", "r\\Guar.nif"),
+            creature("skeleton", "r\\Skeleton.nif", flags=9, scale=1.5),  # bipedal
+            creature("liche", "r\\liche.nif", flags=9),
+            creature("rock", "r\\rock.nif"),
+            creature("dead guar", "r\\guar.nif", health=0),
         )
-        vfs = Files("meshes\\r\\xguar.kf", "meshes\\r\\xskeleton.kf", "meshes\\xbase_anim.kf")
-        models, sources = actors.creature_animations(world, vfs)
-        self.assertEqual(models["guar"], ("meshes/r/xguar.gmd", 1.0))
-        self.assertEqual(models["skeleton"], ("meshes/r/xskeleton.gmd", 1.5))
-        self.assertEqual(models["liche"], ("meshes/r/liche.gmd", 1.0))
-        self.assertEqual(models["rock"], ("meshes/r/rock.gmd", 1.0))
-        self.assertEqual(
-            sources,
+        vfs = Files(
             {
-                "meshes\\r\\xguar.nif": ["meshes\\r\\xguar.kf"],
-                "meshes\\r\\xskeleton.nif": ["meshes\\xbase_anim.kf", "meshes\\r\\xskeleton.kf"],
-                "meshes\\r\\liche.nif": ["meshes\\xbase_anim.kf"],
+                "meshes\\r\\xguar.kf": b"",
+                "meshes\\r\\xskeleton.kf": b"",
+                "meshes\\xbase_anim.kf": b"",
+            }
+        )
+        c = actors.Creatures(w, vfs)
+        self.assertEqual(c.by_id["guar"].model, "meshes\\r\\xguar.nif")
+        self.assertEqual(c.by_id["guar"].plain, "meshes\\r\\guar.nif")
+        self.assertEqual(c.by_id["skeleton"].scale, 1.5)
+        self.assertEqual(c.by_id["rock"].model, "meshes\\r\\rock.nif")
+        self.assertEqual(c.by_id["guar"].sources, ["meshes\\r\\xguar.kf"])
+        self.assertEqual(
+            c.by_id["skeleton"].sources, ["meshes\\xbase_anim.kf", "meshes\\r\\xskeleton.kf"]
+        )
+        self.assertEqual(c.by_id["liche"].sources, ["meshes\\xbase_anim.kf"])
+        self.assertEqual(c.by_id["rock"].sources, [])
+        self.assertTrue(c.by_id["dead guar"].dead)
+        self.assertFalse(c.by_id["guar"].dead)
+        self.assertEqual(c.pack_name("guar", "idle"), "meshes/r/xguar.gmd")
+        self.assertEqual(c.pack_name("guar", "death1"), "meshes/r/xguar.death1.gmd")
+
+
+class BoxTest(unittest.TestCase):
+    def test_the_drawn_models_bounding_box(self):
+        vfs = Files({"meshes\\r\\xguar.nif": boxed((40, 20, 30), (0, 10, 30))})
+        (half, center) = actors.actor_shape(vfs, "meshes\\r\\xguar.nif", "meshes\\r\\guar.nif")
+        self.assertEqual([round(v, 3) for v in half], [40, 20, 30])
+        self.assertEqual([round(v, 3) for v in center], [0, 10, 30])
+
+    def test_else_the_records_own_models(self):
+        vfs = Files(
+            {"meshes\\r\\xguar.nif": beast(), "meshes\\r\\guar.nif": boxed((5, 5, 9), (0, 0, 9))}
+        )
+        half, _center = actors.actor_shape(vfs, "meshes\\r\\xguar.nif", "meshes\\r\\guar.nif")
+        self.assertEqual([round(v, 3) for v in half], [5, 5, 9])
+
+    def test_else_round_its_collision_standing_on_its_origin(self):
+        # the record's own model replaces the x model's shape, as addActor does
+        vfs = Files(
+            {"meshes\\r\\xguar.nif": boxed((0, 0, 0), (0, 0, 0)), "meshes\\r\\guar.nif": beast()}
+        )
+        half, center = actors.actor_shape(vfs, "meshes\\r\\xguar.nif", "meshes\\r\\guar.nif")
+        xs = [v[0] for v in QUAD]
+        self.assertAlmostEqual(half[0], (max(xs) - min(xs)) / 2)
+        self.assertEqual(center, (0.0, 0.0, half[2]))
+
+    def test_none(self):
+        vfs = Files({"meshes\\r\\rock.nif": boxed((0, 0, 0), (0, 0, 0))})
+        self.assertIsNone(actors.actor_shape(vfs, "meshes\\r\\rock.nif", "meshes\\r\\rock.nif"))
+
+    def test_placed_square_and_centered_stays_aligned(self):
+        m = cells.place((0, 0, 0), (0, 0, math.radians(30)), 2.0, True, (0, 0, 0), 1).matrix
+        half, offset = cells.actor_box_placed(((10, 10, 30), (0, 0, 30)), m)
+        self.assertEqual([round(v, 4) for v in half], [20, 20, 60])
+        self.assertEqual([round(v, 4) for v in offset], [0, 0, 60])
+
+    def test_placed_long_or_off_center_is_the_box_round_it_turned(self):
+        m = cells.place((0, 0, 0), (0, 0, math.radians(90)), 1.0, True, (0, 0, 0), 1).matrix
+        half, offset = cells.actor_box_placed(((40, 10, 30), (0, 5, 30)), m)
+        self.assertEqual([round(v, 4) for v in half], [10, 40, 30])
+        self.assertAlmostEqual(math.hypot(offset[0], offset[1]), 5.0)
+        self.assertEqual(round(offset[2], 4), 30)
+
+    def test_no_box(self):
+        self.assertEqual(cells.actor_box_placed(None, [[1, 0, 0, 0]] * 3), ((0, 0, 0), (0, 0, 0)))
+
+
+class SettlingTest(unittest.TestCase):
+    def setUp(self):
+        self.world = world(
+            creature("guar", "r\\guar.nif"),
+            creature("racer", "r\\guar.nif", flags=8 | actors.CREATURE_FLIES),
+            creature("dead racer", "r\\guar.nif", flags=8 | actors.CREATURE_FLIES, health=0),
+            creature("dead guar", "r\\guar.nif", health=0),
+            creature("rock", "r\\rock.nif"),
+        )
+        self.vfs = Files(
+            {
+                "meshes\\r\\xguar.nif": boxed((20, 20, 50), (0, 0, 50)),
+                "meshes\\r\\xguar.kf": beast_kf(DEATH_KEYS),
+                "meshes\\r\\rock.nif": boxed((0, 0, 0), (0, 0, 0)),
+            }
+        )
+        self.c = actors.Creatures(self.world, self.vfs)
+
+    def test_walkers_settle_fliers_and_swimmers_dont(self):
+        c = self.c
+        self.assertTrue(c.settles("guar", 100.0, 1.0, 0.0))
+        self.assertFalse(c.settles("racer", 100.0, 1.0, 0.0))
+        self.assertTrue(c.settles("dead racer", 100.0, 1.0, 0.0))  # the dead don't fly
+        self.assertFalse(c.settles("rock", 100.0, 1.0, 0.0))  # no box: no collision in OpenMW
+        # swimming: 0.9 of its height (100) above its feet below the water
+        self.assertFalse(c.settles("guar", -91.0, 1.0, 0.0))
+        self.assertTrue(c.settles("guar", -89.0, 1.0, 0.0))
+        self.assertTrue(c.settles("guar", -91.0, 1.0, None))  # no water in the cell
+        self.assertFalse(c.settles("guar", -46.0, 0.5, 0.0))  # half as tall
+
+    def test_the_dead_lie_in_their_death(self):
+        c = self.c
+        self.assertEqual(c.group("guar", 0.0, 1.0, 0.0), "idle")
+        self.assertEqual(c.group("dead guar", 0.0, 1.0, 0.0), "death1")
+        self.assertEqual(c.group("dead guar", -200.0, 1.0, 0.0), "swimdeath")
+        self.assertEqual(c.groups("guar"), {"walk", "idle", "death1", "swimdeath"})
+
+    def test_a_death_held_at_its_end(self):
+        model = read_nif(beast())
+        kf = anim.read_kf(read_nif(beast_kf(DEATH_KEYS)))
+        _tracks, group = anim.actor_animation(model, [kf], "death1", last_pose=True)
+        self.assertEqual((group.start, group.loop_start, group.loop_stop), (6.0, 6.0, 6.0))
+        self.assertEqual(anim.group_time(group, 0.0), 6.0)
+        self.assertEqual(anim.group_time(group, 99.0), 6.0)
+
+    def test_what_pack_build_converts(self):
+        w = world(
+            creature("guar", "r\\guar.nif"),
+            creature("dead guar", "r\\guar.nif", health=0),
+            creature("rock", "r\\rock.nif"),
+            interior_with_light("Room", 0, 0, placed(1, "dead guar")),
+        )
+        jobs = actors.Creatures(w, self.vfs).jobs(w)
+        self.assertEqual(
+            jobs,
+            {
+                "meshes\\r\\xguar.nif": [
+                    ("idle", ["meshes\\r\\xguar.kf"]),
+                    ("death1", ["meshes\\r\\xguar.kf"]),
+                ]
             },
         )
 
 
+class CellWaterTest(unittest.TestCase):
+    def test_openmws_water(self):
+        def header(flags, *subs):
+            return named("CELL", "x", sub("DATA", struct.pack("<Iii", flags, 0, 0)), *subs)
+
+        self.assertEqual(actors.cell_water(header(0x00)), 0.0)  # exteriors: always, at 0
+        self.assertIsNone(actors.cell_water(header(0x01)))  # an interior without water
+        self.assertEqual(
+            actors.cell_water(header(0x03, sub("INTV", struct.pack("<i", -40)))), -40.0
+        )
+        self.assertEqual(
+            actors.cell_water(header(0x03, sub("WHGT", struct.pack("<f", 12.5)))), 12.5
+        )
+        self.assertIsNone(actors.cell_water(header(0x03, sub("WHGT", struct.pack("<f", math.nan)))))
+
+
 class PlacedCreatureTest(unittest.TestCase):
-    def test_creatures_stand_in_their_idle_at_their_records_scale(self):
-        records = [
-            named("CREA", "guar", sub("MODL", zstring("r\\guar.nif"))),
-            named("CREA", "rat", sub("MODL", zstring("r\\rat.nif"))),
-            interior_with_light("Room", 0, 0, placed(1, "guar", scale=2.0), placed(2, "rat")),
-        ]
-        with tempfile.TemporaryDirectory() as tmp:
-            path = Path(tmp) / "Morrowind.esm"
-            write_content_file(path, Header(), records)
-            world = merge([ContentFile.load(path)])
-        bounds = {m: ((0.0, 0.0, 0.0), 10.0) for m in ("meshes/r/xguar.gmd", "meshes/r/rat.gmd")}
-        room = {
-            c.label: c
-            for c in cells.build_cells(
-                world,
-                bounds,
-                skinned={"meshes/r/xguar.gmd", "meshes/r/rat.gmd"},
-                actor_models={"guar": ("meshes/r/xguar.gmd", 1.5)},
-                idling={"meshes/r/xguar.gmd"},
-            )
-        }["Room"]
-        # the skinned rat has no idle yet: it waits, frozen in its bind pose otherwise
-        self.assertEqual(sorted(room.models), ["meshes/r/xguar.gmd"])
+    def test_creatures_as_placed(self):
+        w = world(
+            creature("guar", "r\\guar.nif", scale=1.5),
+            creature("dead guar", "r\\guar.nif", health=0),
+            creature("rat", "r\\rat.nif"),
+            interior_with_light(
+                "Room",
+                0,
+                0,
+                placed(1, "guar", pos=(0.0, 0.0, 100.0), scale=2.0),
+                placed(2, "rat"),
+                placed(3, "dead guar", pos=(50.0, 0.0, 20.0)),
+            ),
+        )
+        vfs = Files(
+            {
+                "meshes\\r\\xguar.nif": boxed((20, 20, 50), (0, 0, 50)),
+                "meshes\\r\\xguar.kf": beast_kf(DEATH_KEYS),
+                "meshes\\r\\rat.nif": boxed((5, 5, 5), (0, 0, 5)),
+            }
+        )
+        models = ("meshes/r/xguar.gmd", "meshes/r/xguar.death1.gmd", "meshes/r/rat.gmd")
+        bounds = {m: ((0.0, 0.0, 0.0), 10.0) for m in models}
+        [room] = cells.build_cells(
+            w,
+            bounds,
+            skinned=set(models),
+            creatures=actors.Creatures(w, vfs),
+            idling={"meshes/r/xguar.gmd", "meshes/r/xguar.death1.gmd"},
+        )
+        # the skinned rat has nothing to play: it waits, frozen in its bind pose otherwise
+        self.assertEqual(sorted(room.models), ["meshes/r/xguar.death1.gmd", "meshes/r/xguar.gmd"])
         [guar] = room.models["meshes/r/xguar.gmd"]
         self.assertAlmostEqual(guar.radius, 10.0 * 3.0)  # 2 (the reference) x 1.5 (the record)
+        back = cells.read_gcl(room.data)
+        self.assertEqual(back["version"], 6)
+        boxes = {a["ref"]: a for a in back["actors"]}
+        self.assertEqual(len(boxes), 2)
+        live = [a for a in back["actors"] if a["half"][0] > 50][0]
+        self.assertEqual([round(v, 3) for v in live["half"]], [60, 60, 150])  # x 3
+        self.assertEqual([round(v, 3) for v in live["offset"]], [0, 0, 150])
+        self.assertTrue(all(a["flags"] & cells.ACTOR_SETTLES for a in back["actors"]))
+        # their meshes don't collide: an actor collides by its box
+        self.assertTrue(all(f & cells.REF_ID_NO_COLLISION for _n, _f, f in back["ids"]))
 
 
 if __name__ == "__main__":

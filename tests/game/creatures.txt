@@ -1,15 +1,33 @@
-# Creatures standing in their idle (actors.py, anim.actor_animation,
-# scene/animkeys.c), in Creature Room (tests/game/make_world.py): test_beast
-# on the left, drawn with its x model and its own .kf's idle, and test_biped
-# on the right, bipedal, with xbase_anim.kf's. Looking at them, both are
-# posed every frame by the play clock; looking away, neither.
+# Creatures in Creature Room (tests/game/make_world.py): standing in their
+# idle (actors.py, anim.actor_animation, scene/animkeys.c), and put on the
+# ground as OpenMW's World::adjustPosition puts them when they come within
+# range (scene/actorsettle.c). Looking at them, the three kinds in view are
+# posed every frame by the play clock; looking away, none.
 
 run coc "Creature Room"
 wait loaded
 view 0 20
 wait 30
 run anim
-expect console animated models posed last frame: 2
+expect console animated models posed last frame: 3
+expect console creatures put on the ground: 4
+# test_beast, placed 300 up: traced down onto the floor (its top is 0),
+# 1 above it as OpenMW stands actors
+run clear
+run "test_beast"->GetPos z
+expect console 1.00
+# test_beast_dead, lying in its death: traced down too
+run clear
+run "test_beast_dead"->GetPos z
+expect console 1.00
+# test_biped's model has no collision: only 20 up from 250
+run clear
+run "test_biped"->GetPos z
+expect console 270.0000
+# test_flier flies: 20 up from 200, not traced
+run clear
+run "test_flier"->GetPos z
+expect console 220.0000
 view 180 -45
 wait 5
 run anim

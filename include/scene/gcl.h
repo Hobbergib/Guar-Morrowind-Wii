@@ -36,8 +36,22 @@ struct GclHeader {
     u32 scripts_offset;      /* the objects with local scripts; 0: none */
     u32 names_offset;        /* every placed object's ID (GclRefName); 0: none */
     u32 display_name_offset; /* the cell's name for scripts (GetPCCell); 0: none (older packs) */
-    u32 reserved[5];
+    u32 actors_offset;       /* the placed creatures' boxes (GclActor); 0: none */
+    u32 reserved[4];
 };
+
+/* A placed creature (tools/converter/actors.py): its collision box, for
+ * putting it on the ground as OpenMW's World::adjustPosition does
+ * (scene/actorsettle.c). The table is a u32 count and a reserved u32, then
+ * these. */
+struct GclActor {
+    u32 ref;   /* its index in the placed objects */
+    u16 flags; /* GCL_ACTOR_SETTLES */
+    u16 reserved;
+    f32 half[3];   /* the box's half extents, as placed (scaled; world-aligned) */
+    f32 offset[3]; /* the box's center from the creature's origin, as placed */
+};
+#define GCL_ACTOR_SETTLES 0x0001 /* traced down onto the ground (it neither flies nor swims) */
 
 /* A placed object whose record has a script (its local script); the table
  * is a u32 count and a reserved u32, then these, then their strings. In
@@ -84,8 +98,9 @@ struct GclRefName {
     u32 name; /* offset in the file of the NUL-terminated ID */
 };
 
-#define GCL_REF_ACTOR        0x0001 /* turns about Z only (creatures, NPCs) */
-#define GCL_REF_NO_COLLISION 0x0002 /* nothing collides with it: items, as in OpenMW */
+#define GCL_REF_ACTOR 0x0001 /* turns about Z only (creatures, NPCs) */
+#define GCL_REF_NO_COLLISION \
+    0x0002 /* its triangles don't collide: items, and actors (their box does) */
 
 /* A door that leads somewhere; the doors' table is a u32 count and a
  * reserved u32, then these, then their strings. */

@@ -25,7 +25,7 @@ models that animate by themselves (AutoPlay): on the left a banner whose
 lower bone swings it from side to side, on the right a box sliding to and
 fro.
 
-Creature Room (coc only; tests/game/creatures.txt) has two creatures 300
+Creature Room (coc only; tests/game/creatures.txt) has two creatures 700
 ahead, banners as creatures (two bones, Bip01 at the top), playing their
 idle (actors.py, anim.actor_animation): on the left test_beast, whose
 record names r/test_beast.nif (a red box) but which is drawn with
@@ -36,7 +36,14 @@ that loops from 2.5 to 4: the lower bone swings 60 degrees one way and the
 other, and Bip01 slides 40 sideways (reset: the movement root's sideways
 translation isn't drawn) and rises 20 (kept). On the right test_biped,
 bipedal with no .kf of its own: its idle is meshes/xbase_anim.kf's, the
-lower bone swinging over 2 seconds.
+lower bone swinging over 2 seconds. Both stand on their origin, 160 tall,
+and are placed high up: as OpenMW's World::adjustPosition does when they
+come within range, test_beast is traced down onto the floor (its box is
+its record's own model's collision box, the red box's: the x model has
+none), and test_biped, whose model has no collision ("NC"), only goes 20
+up. Farther back: test_flier (flags: flies), test_beast's model, 20 up
+from 200 and no lower; test_beast_dead (no health), lying in its Death1's
+last pose (the upper half folded over), traced down onto the floor.
 
 The player is a man of "Test Race", 1.1 tall, and the first-person
 skeleton (xbase_anim.1st.nif, posed by xbase_anim.1st.kf's idle) has its
@@ -151,7 +158,7 @@ def y_turn(degrees):
     return (math.cos(half), 0.0, math.sin(half), 0.0)
 
 
-def skinned_banner(name, texture, animated=False, top_bone="Bone Top"):
+def skinned_banner(name, texture, animated=False, top_bone="Bone Top", upright=False):
     """A banner skinned to two bones, as the game's animated ones are: 80
     wide, hanging 160 down from its top bone; the lower bone, at the
     middle, stands turned 60 degrees about y in the file (its rest pose)
@@ -162,8 +169,11 @@ def skinned_banner(name, texture, animated=False, top_bone="Bone Top"):
     animated: the root is an NiBSAnimationNode with AutoPlay and the lower
     bone's keyframe controller swings it from 60 degrees one side to 60 the
     other and back, every two seconds (scene/animkeys.c): a flag in the
-    wind. top_bone: the top bone's name (a creature's: Bip01)."""
-    xs, zs = (-40.0, 0.0, 40.0), (0.0, -40.0, -80.0, -120.0, -160.0)
+    wind. top_bone: the top bone's name (a creature's: Bip01). upright: it
+    stands 160 up from that bone instead, as a creature stands on its
+    origin (the lower bone is then the upper one)."""
+    up = -1.0 if upright else 1.0
+    xs, zs = (-40.0, 0.0, 40.0), tuple(up * z for z in (0.0, -40.0, -80.0, -120.0, -160.0))
     vertices = [(x, 0.0, z) for z in zs for x in xs]
     triangles = []
     for row in range(4):
@@ -171,6 +181,8 @@ def skinned_banner(name, texture, animated=False, top_bone="Bone Top"):
             a = row * 3 + col
             b, c, d = a + 1, a + 4, a + 3
             triangles += [(a, d, c), (a, c, b)]
+    if upright:  # mirrored: wound the other way to face the same way
+        triangles = [(a, c, b) for a, b, c in triangles]
     top = [(v, 1.0) for v in range(6)] + [(v, 0.5) for v in range(6, 9)]
     low = [(v, 0.5) for v in range(6, 9)] + [(v, 1.0) for v in range(9, 15)]
 
@@ -185,11 +197,11 @@ def skinned_banner(name, texture, animated=False, top_bone="Bone Top"):
     c, s = math.cos(math.radians(60)), math.sin(math.radians(60))
     turned = (c, 0.0, s, 0.0, 1.0, 0.0, -s, 0.0, c)
     skin_data = f32(*IDENTITY) + f32(0, 0, 0) + f32(1.0) + u32(2) + i32(-1)
-    skin_data += skin_bone(top, (0, 0, 0)) + skin_bone(low, (0, 0, 80))
+    skin_data += skin_bone(top, (0, 0, 0)) + skin_bone(low, (0, 0, 80 * up))
     root = object_net(name, extra=10) + u16(AUTOPLAY if animated else 0x0C)
     root += f32(0, 0, 0) + f32(*IDENTITY) + f32(1)
     root += f32(0, 0, 0) + links() + boolean(False) + links(1, 3) + links()
-    low = bone_node("Bone Low", [], (0, 0, -80), turned)
+    low = bone_node("Bone Low", [], (0, 0, -80 * up), turned)
     if animated:  # its controller: record 11
         low = object_net("Bone Low", controller=11) + low[len(object_net("Bone Low")) :]
     swing = [(t,) + y_turn(a) for t, a in ((0.0, 60.0), (1.0, -60.0), (2.0, 60.0))]
@@ -699,10 +711,10 @@ def main(out: Path) -> None:
     creatures = out / "meshes" / "r"
     creatures.mkdir(exist_ok=True)
     (creatures / "test_beast.nif").write_bytes(
-        box("Wrong", (-40, -10, -160), (40, 10, 0), texture="tx_nc.tga")
+        box("Wrong", (-40, -10, 0), (40, 10, 160), texture="tx_nc.tga")
     )
     (creatures / "xtest_beast.nif").write_bytes(
-        skinned_banner("Beast", "tx_beast.tga", top_bone="Bip01")
+        skinned_banner("Beast", "tx_beast.tga", top_bone="Bip01", upright=True)
     )
     beast_keys = [
         (0.0, "Walk: Start"),
@@ -711,18 +723,20 @@ def main(out: Path) -> None:
         (2.5, "Idle: Loop Start"),
         (4.0, "Idle: Loop Stop"),
         (4.5, "Idle: Stop"),
+        (5.0, "Death1: Start"),
+        (6.0, "Death1: Stop"),
     ]
     beast_root = keyframe_data(
         translations=[(0, 0, 0, 0), (1, 300, 0, 0), (2, 0, 0, 0), (3.25, 40, 0, 20), (4.5, 0, 0, 0)]
     )
-    beast_swing = keyframe_data(
-        rotations=[(t,) + y_turn(a) for t, a in ((0, 0), (1, 0), (2.5, 60), (3.25, -60), (4, 60))]
-    )
+    # the death: the upper half folds over, 90 degrees, and stays
+    turns = ((0, 0), (1, 0), (2.5, 60), (3.25, -60), (4, 60), (5, 0), (6, 90))
+    beast_swing = keyframe_data(rotations=[(t,) + y_turn(a) for t, a in turns])
     (creatures / "xtest_beast.kf").write_bytes(
-        kf_nif(beast_keys, [("Bip01", beast_root), ("Bone Low", beast_swing)], stop=4.5)
+        kf_nif(beast_keys, [("Bip01", beast_root), ("Bone Low", beast_swing)], stop=6.0)
     )
     (creatures / "test_biped.nif").write_bytes(
-        skinned_banner("Biped", "tx_biped.tga", top_bone="Bip01")
+        skinned_banner("Biped", "tx_biped.tga", top_bone="Bip01", upright=True)
     )
     biped_swing = keyframe_data(
         rotations=[(t,) + y_turn(a) for t, a in ((0, 60), (1, -60), (2, 60))]
@@ -874,6 +888,20 @@ def main(out: Path) -> None:
             sub("MODL", zstring("r\\test_biped.nif")),
             sub("FLAG", struct.pack("<I", 0x09)),
         ),
+        # 0x20: it flies; NPDT's health (at 40) 0: it starts dead
+        named(
+            "CREA",
+            "test_flier",
+            sub("MODL", zstring("r\\test_beast.nif")),
+            sub("FLAG", struct.pack("<I", 0x28)),
+        ),
+        named(
+            "CREA",
+            "test_beast_dead",
+            sub("MODL", zstring("r\\test_beast.nif")),
+            sub("FLAG", struct.pack("<I", 0x08)),
+            sub("NPDT", bytes(40) + struct.pack("<i", 0) + bytes(52)),
+        ),
         door_record("door_in", "t\\door.nif", "Front Door"),
         door_record("door_out", "t\\door.nif", "Way Out"),
         door_record("door_locked", "t\\door.nif", "Locked Door"),
@@ -932,8 +960,10 @@ def main(out: Path) -> None:
             0x00404040,
             0x00FFFFFF,
             placed(450, "test_floor"),  # the first static: where coc puts you
-            placed(451, "test_beast", (-120.0, 300.0, 300.0)),
-            placed(452, "test_biped", (120.0, 300.0, 250.0)),
+            placed(451, "test_beast", (-150.0, 700.0, 300.0)),
+            placed(452, "test_biped", (150.0, 700.0, 250.0)),
+            placed(453, "test_flier", (450.0, 900.0, 200.0)),
+            placed(454, "test_beast_dead", (-500.0, 900.0, 100.0)),
         ),
         interior_with_light(
             "Dense Room",

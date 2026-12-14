@@ -1238,12 +1238,14 @@ def cmd_mesh_preview(args: argparse.Namespace) -> int:
 # ---- pack ------------------------------------------------------------------------
 
 
-def _pack_model_worker(job: tuple[str, list[str]]) -> dict:
+def _pack_model_worker(job: tuple[str, list[str], str]) -> dict:
     """Converts one model for the pack: its .gmd bytes and the textures it
     names (output path -> game file), or what went wrong. job: the model's
-    game path, and the .kf files of the actor drawn with it (actors.py),
-    in OpenMW's order, if any: their idle is converted with it."""
-    name, kf_names = job
+    game path, the .kf files of the creature drawn with it (actors.py), in
+    OpenMW's order, if any, and the group converted with it: the idle, or a
+    death's last pose (a copy of the model named after it). A creature's
+    model gets no collision triangles: OpenMW's actors collide by their box."""
+    name, kf_names, group = job
     assert _worker_vfs is not None
     missing: list[str] = []
     sources: dict[str, str] = {}
@@ -1251,7 +1253,13 @@ def _pack_model_worker(job: tuple[str, list[str]]) -> dict:
         nif = read_nif(_worker_vfs.read(name), name)
         attach = node_position(nif, "AttachLight")  # where a light hangs, if it's a lamp
         kfs = [anim.read_kf(read_nif(_worker_vfs.read(k), k)) for k in kf_names]
-        actor = anim.actor_animation(nif, [kf for kf in kfs if kf is not None]) if kfs else None
+        actor = (
+            anim.actor_animation(
+                nif, [kf for kf in kfs if kf is not None], group, last_pose=group != actors.IDLE
+            )
+            if kfs
+            else None
+        )
         flat = flatten_model(nif, actor)
         if not flat.shapes:
             return {"name": name, "empty": True, "attach": attach}
@@ -1261,11 +1269,18 @@ def _pack_model_worker(job: tuple[str, list[str]]) -> dict:
                 _output_texture_path, vfs=_worker_vfs, missing=missing, sources=sources
             ),
         )
-        collision = attach_collision(model, nif)
+        if kf_names:
+            collision = {"none": "an actor (its box collides)", "triangles": 0, "bytes": 0}
+        else:
+            collision = attach_collision(model, nif)
     except (NifError, MeshError) as e:
         return {"name": name, "error": str(e)}
+    rel = gtx_path(name)[: -len(".gtx")] + ".gmd"
+    if group != actors.IDLE:
+        rel = rel[: -len(".gmd")] + f".{group}.gmd"
     return {
         "name": name,
+        "rel": rel,
         "gmd": write_gmd(model),
         "idles": model.group is not None,
         "collision": collision,
@@ -1377,20 +1392,24 @@ def build_pack(resolved: Resolved, out: Path, models: list[str] | None, max_size
 
     content_files = [ContentFile.load(p) for p in resolved.content]
     world = merge(content_files)
-    # Creatures: the model OpenMW draws each with, and the .kf files of its idle.
-    actor_models, actor_kfs = actors.creature_animations(world, vfs)
-    jobs = [(n, actor_kfs.get(n, [])) for n in names]
+    # Creatures: the model OpenMW draws each with, converted with each group
+    # its creatures play (the idle; a dead one's last pose).
+    creatures = actors.Creatures(world, vfs)
+    actor_jobs = creatures.jobs(world)
+    jobs = [
+        (n, kfs, group) for n in names for group, kfs in (actor_jobs.get(n) or [(actors.IDLE, [])])
+    ]
 
     with concurrent.futures.ProcessPoolExecutor(
         initializer=_worker_init, initargs=(resolved,)
     ) as pool:
         for i, r in enumerate(pool.map(_pack_model_worker, jobs, chunksize=16), 1):
-            if i % 1000 == 0 or i == len(names):
-                print(f"  {i}/{len(names)} models...", file=sys.stderr)
+            if i % 1000 == 0 or i == len(jobs):
+                print(f"  {i}/{len(jobs)} models...", file=sys.stderr)
             if "error" in r:
                 errors.append(r)
                 continue
-            rel = gtx_path(r["name"])[: -len(".gtx")] + ".gmd"
+            rel = r.get("rel") or gtx_path(r["name"])[: -len(".gtx")] + ".gmd"
             if r.get("attach") is not None:
                 attach_points[normalize(rel)] = r["attach"]
             if r.get("empty"):
@@ -1478,7 +1497,7 @@ def build_pack(resolved: Resolved, out: Path, models: list[str] | None, max_size
     cell_files = [
         c
         for c in cells.build_cells(
-            world, bounds, attach_points, fallback, models_for, skinned, actor_models, idling
+            world, bounds, attach_points, fallback, models_for, skinned, creatures, idling
         )
         if c.models or c.scripted
     ]

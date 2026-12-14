@@ -16,7 +16,7 @@ run coe -1 -8
 wait loaded
 run player->Position -3514 -62250 600 0
 wait 20
-view 0 12
+view 0 0
 wait 5
 shot guar
 wait 30
@@ -51,4 +51,12 @@ wait 5
 shot centurions
 wait 30
 shot centurions, half a second later
+log Assumanu: a dead skeleton
+run player->PositionCell 317 120 300 0 "Assumanu"
+wait loaded
+wait 20
+view 0 -40
+wait 5
+shot dead skeleton
+
 exit
