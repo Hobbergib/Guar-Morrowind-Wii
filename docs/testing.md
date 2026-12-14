@@ -76,6 +76,7 @@ Most checking happens without the Wii: `make test` runs the PC tests (among them
 - `consolepad.txt`: the console with a controller: opening it from the main menu, typing a line with the on-screen keyboard and running it, the history, deleting, the word keys, and the game not taking the controller meanwhile.
 - `console.txt`: the console's MWScript: `set ... to`, an expression's value, explicit references, errors as OpenMW's console prints them, a missing function, the picked object's functions and script variables, ToggleCollision, and COC and COE from a script.
 - `font.txt`: the game's font, from a made-up one Morrowind.ini names: its size and how wide some text is, as OpenMW measures it.
+- `perf.txt`: the `perf` command run twice by a script (`wait perf` waits for it), and every setting it changes to measure put back.
 
 Each script stands in for the controller: it runs console commands, waits for loads, turns, pushes the stick, presses buttons, and checks what happened ("standing", "in cell X", "facing a door to Y", "the feet are in this box"). The commands are listed in `include/scene/autotest.h`. The game prints "autotest: ok …" or "autotest: FAILED …" for each check, and `tools/autotest.py` reports which scripts passed.
 
@@ -100,6 +101,20 @@ cd ~/TES3-Wii
 DOLPHIN_NOGUI=~/dolphin-src/build/Binaries/dolphin-emu-nogui make autotest
 DOLPHIN_NOGUI=~/dolphin-src/build/Binaries/dolphin-emu-nogui make autotest-shots
 ```
+
+### The real game, in Claude's cloud sessions
+
+The maintainer's own Morrowind files are in a private GitHub repository (`Hobbergib/guar-gamedata`), as one file of its release `data`: the Data Files folder without Video, and Morrowind.ini. They never go in this repository. A cloud session with that repository attached builds the same packs as the maintainer's PC, from the current code:
+
+```sh
+python3 tools/gamedata.py fetch    # downloads, checks and unpacks it into ~/.cache/guar/gamedata; prints the Data Files folder
+python3 tools/gamedata.py mods     # the recommended mods from git clones at their pinned commits, and the "recommended" profile
+python3 tools/converter/guarconv.py pack build --data "DATA FILES" --profile vanilla --out build/realgame/vanilla/guar.pak
+python3 tools/converter/guarconv.py pack build --data "DATA FILES" --profile recommended --yes --out build/realgame/recommended/guar.pak
+python3 tools/autotest.py --pack build/realgame/vanilla/guar.pak --user build/realgame/dolphin --timeout 1800 tests/realgame/perf.txt
+```
+
+`mods` is there because the setup program downloads through GitHub's API, which cloud sessions may not reach. Scripts for the real game are in `tests/realgame/`: `perf.txt` runs `perf` at four places (Balmora, Vivec's slowest spot, the Bitter Coast, Raven Rock), facing north, east, south and west at each; its results are in Dolphin's copy of the log, `build/realgame/dolphin/Load/WiiSDSync/guar/logs/guar.log`. Dolphin counts what's drawn as the Wii does (objects, triangles, lists), but its times aren't the Wii's and its GPU counters read 0.
 
 A script also runs on the Wii or in your own Dolphin: copy it to the SD card as `guar/autotest.txt` (and the made-up game's pack, `build/autotest/guar.pak`, as `guar/data/guar.pak`, for the scripts in `tests/game/`). The game ignores the controller until the script ends, then exits, so take the file off the card afterwards to play.
 
@@ -207,6 +222,21 @@ When somewhere on the Wii is slow (the frame-time bar runs past its ticks, `miss
 2. Type `perf` and press Enter. The console closes, the loading finishes, and the camera holds still while the view is drawn thirteen ways, 40 frames each (15–30 seconds). Don't touch the controls until the console opens again.
 3. The console shows the results: for each way, the average milliseconds a frame (and the change from drawing everything), split into CPU and GPU, then the GPU's own counters. `make sdlog` afterwards shows it all in the log, with where you stood, and fetches a screenshot of the view it measured.
 4. Do it from two or three spots (looking at the busiest part, and away from it).
+
+To measure the same 16 views Claude measures in Dolphin (four places, four directions each), let a script do it: with the card in the PC,
+
+```sh
+cd ~/TES3-Wii
+cp tests/realgame/perf.txt /run/media/$USER/WII/guar/autotest.txt
+```
+
+(if the card has another name, put it in place of `WII`). Start Guar on the Wii and leave the controller alone: it goes to each place, measures, and exits by itself after a few minutes. Back on the PC, save the results and take the script off the card so the game plays normally again:
+
+```sh
+cd ~/TES3-Wii
+make sdlog > ~/perf-results.txt
+rm /run/media/$USER/WII/guar/autotest.txt
+```
 
 On the PC, `python3 tools/converter/guarconv.py budget --cell X Y --top 25` (the `coe` numbers) lists the models that make up that place's triangles, heaviest first.
 

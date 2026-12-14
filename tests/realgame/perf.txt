@@ -1,0 +1,70 @@
+# The real game (docs/testing.md, "The real game, in Claude's cloud sessions"):
+# perf at four places, facing north, east, south and west, where the
+# maintainer measures on the Wii (docs/testing.md, "Measuring a slow place").
+# Run once with each pack; the results are in the log. On the Wii: copy this
+# file to the card as guar/autotest.txt, start Guar, and it exits when done
+# (a few minutes); then make sdlog, and delete guar/autotest.txt to play.
+
+log Balmora
+run coe -3 -2
+wait loaded
+view 0 0
+run perf
+wait perf
+view 90 0
+run perf
+wait perf
+view 180 0
+run perf
+wait perf
+view 270 0
+run perf
+wait perf
+
+log Vivec, its slowest spot
+run coe 3 -11
+wait loaded
+view 0 0
+run perf
+wait perf
+view 90 0
+run perf
+wait perf
+view 180 0
+run perf
+wait perf
+view 270 0
+run perf
+wait perf
+
+log the Bitter Coast, trees
+run coe -6 -4
+wait loaded
+view 0 0
+run perf
+wait perf
+view 90 0
+run perf
+wait perf
+view 180 0
+run perf
+wait perf
+view 270 0
+run perf
+wait perf
+
+log Raven Rock, the heaviest 3x3
+run coe -24 19
+wait loaded
+view 0 0
+run perf
+wait perf
+view 90 0
+run perf
+wait perf
+view 180 0
+run perf
+wait perf
+view 270 0
+run perf
+wait perf

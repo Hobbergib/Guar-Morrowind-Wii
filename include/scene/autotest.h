@@ -10,6 +10,8 @@
  *   run <console command>        e.g. run coe -2 -9
  *   wait <frames>                let frames pass
  *   wait loaded                  until the cell has loaded and the player stands
+ *   wait perf                    until the perf command has finished (its
+ *                                results are in the log)
  *   view <yaw> <pitch>           look this way (degrees; yaw 0 is north, clockwise)
  *   stick <forward> <side> <frames>  hold the stick (-1 to 1) for frames
  *   stick <forward> <side>       leave the stick there while the next lines

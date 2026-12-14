@@ -32,6 +32,8 @@
 #ifndef GUAR_SCENE_PERFPROBE_H
 #define GUAR_SCENE_PERFPROBE_H
 
+#include <stdbool.h>
+
 /* Registers the command. Call after video_init(). */
 void perfprobe_init(void);
 
@@ -42,5 +44,9 @@ void perfprobe_frame(void);
 /* Main loop, every frame on other pages: stops a measurement, putting the
  * settings back. */
 void perfprobe_stop(void);
+
+/* Whether a measurement is waiting for loading or running (autotest's
+ * "wait perf"). */
+bool perfprobe_busy(void);
 
 #endif

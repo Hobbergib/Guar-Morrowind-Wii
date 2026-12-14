@@ -35,6 +35,7 @@ make test          # converter tests + host-side engine tests (no devkitPro need
 make physref       # OpenMW's own movement code beside Guar's (needs Bullet + OpenSceneGraph; in make test)
 make autotest      # scripted runs in headless Dolphin (DOLPHIN_NOGUI=...; docs/testing.md)
 make format        # clang-format + ruff with pinned versions (CI runs make format-check)
+python3 tools/gamedata.py fetch   # the maintainer's own game files (private repo; cloud sessions; docs/testing.md)
 make dolphin       # build and run in Dolphin
 ```
 

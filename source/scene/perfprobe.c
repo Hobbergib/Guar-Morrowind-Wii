@@ -327,6 +327,11 @@ void perfprobe_frame(void)
     s_frame++;
 }
 
+bool perfprobe_busy(void)
+{
+    return s_state != IDLE;
+}
+
 void perfprobe_stop(void)
 {
     if (s_state != IDLE)
