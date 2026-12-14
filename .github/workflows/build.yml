@@ -38,12 +38,13 @@ jobs:
         run: make format-check
 
   converter:
-    # The converter runs on the player's PC, so check it on every OS.
+    # The converter runs on the player's PC, so check it on Windows too
+    # (macOS isn't supported: the maintainer's decision).
     name: Converter (${{ matrix.os }})
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, macos-latest]
+        os: [windows-latest]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4

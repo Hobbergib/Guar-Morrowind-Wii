@@ -47,9 +47,6 @@ jobs:
           # sep: PyInstaller's --add-binary separator (os.pathsep).
           - { os: ubuntu-22.04, name: linux, exe: guar-setup, scriptc: scriptc, sep: ":" }
           - { os: windows-latest, name: windows, exe: guar-setup.exe, scriptc: scriptc.exe, sep: ";" }
-          - { os: macos-latest, name: macos-apple-silicon, exe: guar-setup, scriptc: scriptc, sep: ":" }
-          # GitHub's last Intel Mac runner (until about August 2027).
-          - { os: macos-15-intel, name: macos-intel, exe: guar-setup, scriptc: scriptc, sep: ":" }
     runs-on: ${{ matrix.os }}
     defaults:
       run:
@@ -66,7 +63,7 @@ jobs:
       - name: The release's version
         run: echo "VERSION = \"$(git describe --always --tags)\"" > tools/converter/release_version.py
       # OpenMW's script compiler, carried inside the setup program (unpacked
-      # with it when it runs, so macOS doesn't ask about a second program).
+      # with it when it runs, so there's one program to run).
       - name: Script compiler
         run: python tools/scriptc/build.py --portable --out build/scriptc/${{ matrix.scriptc }}
       # The compiler's absolute path as this OS writes it (Git Bash's $PWD
