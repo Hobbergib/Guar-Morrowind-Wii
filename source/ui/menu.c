@@ -125,10 +125,11 @@ bool menu_pointer(float *x, float *y)
     return s_pointer_active;
 }
 
-/* The hint bar's height (menu_draw_hints). */
+/* The hint bar's height (menu_draw_hints): a line inside its border. */
+#define HINT_INSET UISKIN_BORDER
 static f32 hints_height(void)
 {
-    return uitext_line_height() + 8.0f;
+    return uitext_line_height() + 2.0f * HINT_INSET;
 }
 
 /* The main menu's buttons: a column in the middle of the space above the
@@ -212,18 +213,18 @@ static f32 hint(f32 x, f32 y, f32 icon_h, InputDevice device, const MenuHint *h,
     const f32 gap = 6.0f;
     f32 w;
     if (buttonicon_has(device, h->action)) {
-        w = draw ? buttonicon_draw(x, y + 2.0f, icon_h, device, h->action)
+        w = draw ? buttonicon_draw(x, y + HINT_INSET + 1.0f, icon_h, device, h->action)
                  : buttonicon_width(device, h->action, icon_h);
         if (!h->what[0])
             return w + 3.0f; /* an icon that shares the next one's words */
         if (draw)
-            uitext_draw(x + w + gap, y + 4.0f, -1.0f, k_ui_normal, h->what);
+            uitext_draw(x + w + gap, y + HINT_INSET, -1.0f, k_ui_normal, h->what);
         return w + gap + uitext_width(h->what);
     }
     char text[64];
     snprintf(text, sizeof text, "%s: %s", input_button_name(device, h->action), h->what);
     if (draw)
-        uitext_draw(x, y + 4.0f, -1.0f, k_ui_normal, text);
+        uitext_draw(x, y + HINT_INSET, -1.0f, k_ui_normal, text);
     return uitext_width(text);
 }
 
@@ -231,7 +232,9 @@ void menu_draw_hints(const MenuHint *hints)
 {
     const f32 spacing = 24.0f;
     InputDevice device = input_last_device();
-    f32 h = hints_height(), icon_h = h - 4.0f;
+    /* Icons sit inside the bar's border, a pixel clear of it, all one
+     * height: the text's line less two. */
+    f32 h = hints_height(), icon_h = floorf(uitext_line_height()) - 2.0f;
     f32 left = draw2d_left(), right = draw2d_right();
     f32 y = UI_HEIGHT - UI_SAFE_Y - h;
     uiskin_window(left - UISKIN_BORDER, y, right - left + 2.0f * UISKIN_BORDER, h);

@@ -148,10 +148,11 @@ static bool visible(const Font *font, unsigned char c)
     return g->w > 0 && g->h > 0 && g->width > 0.0f && g->height > 0.0f;
 }
 
-/* Lays text out from (x, y); with draw, emits its quads too. Returns how
- * many glyphs it shows; *height is the height of its lines. */
-static int lay_out(const Font *font, f32 x, f32 y, f32 max_width, GXColor color, const char *text,
-                   bool draw, f32 *height)
+/* Lays text out from (x, y), scale times its size; with draw, emits its
+ * quads too. Returns how many glyphs it shows; *height is the height of
+ * its lines. */
+static int lay_out(const Font *font, f32 x, f32 y, f32 scale, f32 max_width, GXColor color,
+                   const char *text, bool draw, f32 *height)
 {
     const FontData *d = &font->data;
     int count = 0;
@@ -166,15 +167,15 @@ static int lay_out(const Font *font, f32 x, f32 y, f32 max_width, GXColor color,
             const FontGlyph *g = &d->glyphs[c];
             if (visible(font, c)) {
                 if (draw)
-                    draw2d_textured_quad(pen + g->bearing_x, top + g->bearing_y, g->width,
-                                         g->height, g->x * font->inv_width, g->y * font->inv_height,
-                                         (g->x + g->w) * font->inv_width,
-                                         (g->y + g->h) * font->inv_height, color);
+                    draw2d_textured_quad(
+                        pen + g->bearing_x * scale, top + g->bearing_y * scale, g->width * scale,
+                        g->height * scale, g->x * font->inv_width, g->y * font->inv_height,
+                        (g->x + g->w) * font->inv_width, (g->y + g->h) * font->inv_height, color);
                 count++;
             }
-            pen += g->bearing_x + g->advance;
+            pen += (g->bearing_x + g->advance) * scale;
         }
-        top += d->size;
+        top += d->size * scale;
         if (text[at + next] == '\0')
             break;
         at += next;
@@ -200,21 +201,32 @@ void font_text_size(const Font *font, const char *text, f32 max_width, f32 *widt
     }
 }
 
-f32 font_draw(const Font *font, f32 x, f32 y, f32 max_width, GXColor color, const char *text)
+static f32 draw_at(const Font *font, f32 x, f32 y, f32 scale, f32 max_width, GXColor color,
+                   const char *text)
 {
     x = floorf(x + 0.5f);
     y = floorf(y + 0.5f);
     f32 height;
     /* One draw call needs the number of quads up front. */
-    int count = lay_out(font, x, y, max_width, color, text, false, &height);
+    int count = lay_out(font, x, y, scale, max_width, color, text, false, &height);
     if (count == 0)
         return height;
     draw2d_bind_texture((GXTexObj *)&font->texture);
     if (!draw2d_textured_begin(count))
         return height;
-    lay_out(font, x, y, max_width, color, text, true, &height);
+    lay_out(font, x, y, scale, max_width, color, text, true, &height);
     draw2d_textured_end();
     return height;
+}
+
+f32 font_draw(const Font *font, f32 x, f32 y, f32 max_width, GXColor color, const char *text)
+{
+    return draw_at(font, x, y, 1.0f, max_width, color, text);
+}
+
+f32 font_draw_scaled(const Font *font, f32 x, f32 y, f32 scale, GXColor color, const char *text)
+{
+    return draw_at(font, x, y, scale, -1.0f, color, text);
 }
 
 void font_draw_centered(const Font *font, f32 x, f32 y, GXColor color, const char *text)

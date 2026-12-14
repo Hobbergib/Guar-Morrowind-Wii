@@ -74,6 +74,11 @@ void font_text_size(const Font *font, const char *text, f32 max_width, f32 *widt
  */
 f32 font_draw(const Font *font, f32 x, f32 y, f32 max_width, GXColor color, const char *text);
 
+/* Draws text scale times its size (no wrapping), as font_draw. For small
+ * labels, such as a button icon's letter; the atlas is filtered, so
+ * scales from about 0.5 to 1 stay clean. */
+f32 font_draw_scaled(const Font *font, f32 x, f32 y, f32 scale, GXColor color, const char *text);
+
 /* Draws one line of text centered on x. */
 void font_draw_centered(const Font *font, f32 x, f32 y, GXColor color, const char *text);
 

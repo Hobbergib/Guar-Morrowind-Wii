@@ -1,4 +1,5 @@
 #include <malloc.h>
+#include <math.h>
 #include <string.h>
 
 #include "gfx/draw2d.h"
@@ -6,6 +7,9 @@
 #include "ui/uitext.h"
 
 #define CIRCLE 32 /* the circle texture's size, texels */
+#define LABEL_SCALE                                                             \
+    0.8f /* a label's size, of the menus' text: fits a circle as tall as a line \
+          */
 
 typedef enum Shape { SHAPE_NONE, SHAPE_CIRCLE, SHAPE_PILL, SHAPE_DPAD } Shape;
 
@@ -127,7 +131,7 @@ float buttonicon_width(InputDevice device, InputAction action, float h)
         return 0.0f;
     if (icon->shape != SHAPE_PILL)
         return h;
-    float w = uitext_width(icon->label) + h * 0.6f;
+    float w = floorf(uitext_width_scaled(icon->label, LABEL_SCALE) + h * 0.7f + 0.5f);
     return w > h ? w : h;
 }
 
@@ -135,7 +139,10 @@ float buttonicon_width(InputDevice device, InputAction action, float h)
 static void draw_dpad(float x, float y, float h, InputAction action)
 {
     const GXColor cross = { 105, 105, 115, 255 }, lit = { 250, 250, 250, 255 };
-    float t = h / 3.0f;
+    float t = floorf(h / 3.0f + 0.5f); /* whole pixels: crisp edges */
+    x += floorf((h - 3.0f * t) * 0.5f);
+    y += floorf((h - 3.0f * t) * 0.5f);
+    h = 3.0f * t;
     draw2d_rect(x + t, y, t, h, cross);
     draw2d_rect(x, y + t, h, t, cross);
     float ax = x + t, ay = y + t;
@@ -172,7 +179,6 @@ float buttonicon_draw(float x, float y, float h, InputDevice device, InputAction
         }
         draw2d_textured_end();
     }
-    float line = uitext_line_height();
-    uitext_draw_centered(x + w * 0.5f, y + (h - line) * 0.5f, icon->text, icon->label);
+    uitext_draw_in(x, y, w, h, LABEL_SCALE, icon->text, icon->label);
     return w;
 }
