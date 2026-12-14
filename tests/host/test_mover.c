@@ -1,5 +1,6 @@
-/* Host tests for physics/sweep.c and physics/mover.c: falling onto a floor,
- * walls, sliding, stairs up and down, slopes, ledges. */
+/* Host tests for physics/sweep.c, physics/actorsweep.c and physics/mover.c:
+ * falling onto a floor, walls, sliding, stairs up and down, slopes, ledges,
+ * other actors' boxes. */
 #include <math.h>
 #include <stdio.h>
 
@@ -612,8 +613,63 @@ static void test_jumps(void)
     CHECK(m.on_ground && m.feet.z > 49.0f && m.feet.x > 70.0f);
 }
 
+/* Steps among the floor triangles and one other actor's box. */
+static void run_among(Mover *m, const PhysBox *box, float vx, float vy, float seconds)
+{
+    PhysWorld world = { s_tris, s_count, box, 1 };
+    for (float t = 0.0f; t < seconds; t += 1.0f / 60.0f) {
+        mover_unstuck(m, p(vx, vy, 0), s_tris, s_count);
+        mover_move_among(m, p(vx, vy, 0), 1.0f / 60.0f, &world);
+    }
+}
+
+static void test_actors(void)
+{
+    Mover m;
+    s_count = 0;
+    floor_at(0, -2000, 2000);
+
+    /* A rat's box, 30 high: a wall that low is stepped onto, an actor isn't. */
+    PhysBox rat = { p(200, 0, 16), p(20, 20, 15) };
+    mover_init(&m, p(0, 0, 1), k_half);
+    run(&m, 0, 0, 0.5f);
+    run_among(&m, &rat, 150.0f, 0, 2.0f);
+    CHECK(m.on_ground && fabsf(m.feet.z - 1.0f) < 0.5f);
+    CHECK(m.feet.x < 200.0f - 49.0f && m.feet.x > 200.0f - 50.0f);
+
+    /* Pressing into it at an angle slides along its side. */
+    mover_init(&m, p(0, -30, 1), k_half);
+    run(&m, 0, 0, 0.5f);
+    run_among(&m, &rat, 150.0f, 20.0f, 2.0f);
+    CHECK(m.feet.x < 151.0f && m.feet.y > 0.0f);
+
+    /* Dropped onto a guar's back: it holds the body up without being
+     * ground; walking off, it falls to the floor. */
+    PhysBox guar = { p(0, 0, 60), p(60, 60, 60) };
+    mover_init(&m, p(0, 0, 200), k_half);
+    run_among(&m, &guar, 0, 0, 2.0f);
+    CHECK(!m.on_ground && fabsf(m.feet.z - 121.0f) < 1.0f);
+    run_among(&m, &guar, 150.0f, 0, 2.0f);
+    CHECK(m.on_ground && m.feet.z < 2.0f && m.feet.x > 89.0f);
+
+    /* Started overlapping one: free to walk away from its middle, stopped
+     * walking towards it, sideways too. */
+    PhysBox near = { p(40, 0, 66.5f), k_half };
+    mover_init(&m, p(0, 0, 1), k_half);
+    run(&m, 0, 0, 0.5f);
+    run_among(&m, &near, -150.0f, 0, 1.0f);
+    CHECK(m.feet.x < -140.0f);
+    mover_init(&m, p(0, 0, 1), k_half);
+    run(&m, 0, 0, 0.5f);
+    run_among(&m, &near, 150.0f, 0, 1.0f);
+    CHECK(m.feet.x <= 0.0f && m.feet.x > -20.0f); /* eased back off it a little */
+    run_among(&m, &near, 0, 150.0f, 1.0f);
+    CHECK(m.feet.y > 140.0f);
+}
+
 int main(void)
 {
+    test_actors();
     test_box_trace();
     test_ray();
     test_traced_down();

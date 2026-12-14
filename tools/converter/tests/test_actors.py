@@ -506,6 +506,10 @@ class PlacedCreatureTest(unittest.TestCase):
         self.assertEqual([round(v, 3) for v in live["half"]], [60, 60, 150])  # x 3
         self.assertEqual([round(v, 3) for v in live["offset"]], [0, 0, 150])
         self.assertTrue(all(a["flags"] & cells.ACTOR_SETTLES for a in back["actors"]))
+        # the dead one lies there with its collision off (Actors::update)
+        dead = [a for a in back["actors"] if a["flags"] & cells.ACTOR_DEAD]
+        self.assertEqual(len(dead), 1)
+        self.assertNotEqual(dead[0]["ref"], live["ref"])
         # their meshes don't collide: an actor collides by its box
         self.assertTrue(all(f & cells.REF_ID_NO_COLLISION for _n, _f, f in back["ids"]))
 

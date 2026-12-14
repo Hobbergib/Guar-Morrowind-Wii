@@ -1,0 +1,32 @@
+# Walking into creatures (scene/cellcollide.c, physics/actorsweep.c): in
+# Creature Room (tests/game/make_world.py), test_beast's box (its record's
+# model's, 1.5 times: 120 wide, 30 deep, 240 high) stands at -150 700 and
+# stops the player as OpenMW's actors stop each other. test_beast_dead
+# lies at -500 900: OpenMW turns the dead's collision off, so it's walked
+# through.
+
+run coc "Creature Room"
+wait loaded
+view 0 0
+wait 30
+run anim
+expect console creatures put on the ground: 4
+
+log running north into test_beast: stopped at its box (685, less the player's 29)
+run player->SetPos x -150
+run player->SetPos y 300
+wait 2
+stick 1 0 120
+wait 5
+expect standing
+expect in -152 650 0 -148 656 2
+
+log running north through test_beast_dead: nothing stops it
+run player->SetPos x -500
+run player->SetPos y 600
+wait 2
+stick 1 0 90
+wait 5
+expect standing
+expect in -502 950 0 -498 1000 2
+exit

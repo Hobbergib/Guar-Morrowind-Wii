@@ -10,8 +10,11 @@
  * (MovementSolver::unstuck).
  *
  * The body is OpenMW's actor box, axis aligned; its center is half its
- * height above the feet, as OpenMW's ("vanilla-accurate"). Not yet: water,
- * flying and standing on actors.
+ * height above the feet, as OpenMW's ("vanilla-accurate"). Other actors'
+ * boxes stop it as OpenMW's do: it doesn't step up onto them (nor down),
+ * pushing out of things leaves them out, and one stood on holds it up
+ * without counting as ground ("vanilla allows actors to float on top of
+ * other actors"), so it falls off when it moves. Not yet: water and flying.
  *
  * tools/physref runs OpenMW's own MovementSolver (on Bullet) beside this
  * one on the same shapes and compares them step by step.
@@ -23,6 +26,7 @@
 
 #include <stdbool.h>
 
+#include "physics/actorsweep.h"
 #include "physics/sweep.h"
 
 #define MOVER_STEP_UP   34.0f
@@ -50,11 +54,24 @@ void mover_init(Mover *m, V3 feet, V3 half);
  * movement adds to what the fall (or the jump) carries. */
 void mover_move(Mover *m, V3 movement, float dt, const PhysTri *tris, int count);
 
+/* What a body moves among: triangles, and other actors' boxes, relative
+ * to the same origin as its feet. */
+typedef struct PhysWorld {
+    const PhysTri *tris;
+    int count;
+    const PhysBox *actors;
+    int actor_count;
+} PhysWorld;
+
+/* mover_move among other actors too. */
+void mover_move_among(Mover *m, V3 movement, float dt, const PhysWorld *world);
+
 /* OpenMW's MovementSolver::unstuck, before each mover_move with the same
  * movement: if the box overlaps something, it's pushed out (by what the
  * overlaps add up to, else straight up by as much, else by 10), unless it
  * isn't trying to move or has been stuck in the same place for 10 steps.
- * While stuck, mover_move counts it as standing on level ground. */
+ * While stuck, mover_move counts it as standing on level ground. Other
+ * actors are left out, as OpenMW's contact test leaves them out. */
 void mover_unstuck(Mover *m, V3 movement, const PhysTri *tris, int count);
 
 /* mover_move walking at (vx, vy), without jumping. */

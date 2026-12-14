@@ -44,6 +44,7 @@ namespace
     {
         std::string name;
         std::vector<PhysTri> tris;
+        std::vector<PhysBox> actors; // other actors' boxes, standing still
         V3 feet;
         V3 half = { 29.0f, 29.0f, 66.5f }; // base_anim.nif's box (Guar's default)
         bool placed = true; // put down onto the ground first (traceDown)
@@ -113,6 +114,27 @@ namespace
             mWorld.addCollisionObject(&mActor, MWPhysics::CollisionType_Actor,
                 MWPhysics::CollisionType_World | MWPhysics::CollisionType_HeightMap | MWPhysics::CollisionType_Actor
                     | MWPhysics::CollisionType_Projectile | MWPhysics::CollisionType_Door);
+
+            // Other actors: boxes like the player's (Actor::Actor), in the
+            // actors' collision group.
+            for (const PhysBox& b : scene.actors)
+            {
+                auto shape = std::make_unique<btBoxShape>(btVector3(b.half.x, b.half.y, b.half.z));
+                shape->setMargin(0.001f);
+                auto object = std::make_unique<btCollisionObject>();
+                object->setCollisionFlags(btCollisionObject::CF_KINEMATIC_OBJECT);
+                object->setCollisionShape(shape.get());
+                btTransform t;
+                t.setIdentity();
+                t.setOrigin(bt(b.center));
+                object->setWorldTransform(t);
+                mWorld.addCollisionObject(object.get(), MWPhysics::CollisionType_Actor,
+                    MWPhysics::CollisionType_World | MWPhysics::CollisionType_HeightMap
+                        | MWPhysics::CollisionType_Actor | MWPhysics::CollisionType_Projectile
+                        | MWPhysics::CollisionType_Door);
+                mOtherShapes.push_back(std::move(shape));
+                mOthers.push_back(std::move(object));
+            }
 
             mPosition = osg::Vec3f(scene.feet.x, scene.feet.y, scene.feet.z);
             place();
@@ -193,6 +215,8 @@ namespace
         MWPhysics::Object mObject;
         btBoxShape mBox;
         btCollisionObject mActor;
+        std::vector<std::unique_ptr<btBoxShape>> mOtherShapes;
+        std::vector<std::unique_ptr<btCollisionObject>> mOthers;
         float mHalfZ;
         MWPhysics::WorldFrameData mWorldData;
         unsigned int mStuckFrames = 0;
@@ -253,8 +277,10 @@ namespace
                 for (int k = 0; k < s_frame_steps; k++)
                 {
                     omw.step(movement);
+                    PhysWorld world
+                        = { scene.tris.data(), int(scene.tris.size()), scene.actors.data(), int(scene.actors.size()) };
                     mover_unstuck(&guar, movement, scene.tris.data(), int(scene.tris.size()));
-                    mover_move(&guar, movement, kStep, scene.tris.data(), int(scene.tris.size()));
+                    mover_move_among(&guar, movement, kStep, &world);
                     step++;
                 }
                 compare("frame");
@@ -404,6 +430,50 @@ namespace
             wall_x(s, 100, -500, 500, 0, 60);
             s.feet = v3(0, 0, 0);
             s.inputs = { { v3(200, 0, 0), 10 }, { v3(204, 0, 204), 90 } };
+            out.push_back(s);
+        }
+        // Other actors (a rat's box, a guar's), standing still.
+        const V3 rat = { 20, 20, 15 }, guar = { 60, 60, 60 };
+        {
+            Scene s{ "actor too low to step" };
+            floor_at(s, -2000, 2000, -2000, 2000, 0);
+            s.actors = { { v3(200, 0, 16), rat } };
+            s.feet = v3(0, 0, 0);
+            s.inputs = { { v3(walk, 0, 0), 120 } };
+            out.push_back(s);
+        }
+        {
+            Scene s{ "actor slid along" };
+            floor_at(s, -2000, 2000, -2000, 2000, 0);
+            s.actors = { { v3(200, 0, 61), guar } };
+            s.feet = v3(0, -30, 0);
+            s.inputs = { { v3(walk, 40, 0), 180 } };
+            out.push_back(s);
+        }
+        {
+            Scene s{ "actor stood on" };
+            floor_at(s, -2000, 2000, -2000, 2000, 0);
+            s.actors = { { v3(0, 0, 60), guar } };
+            s.feet = v3(0, 0, 200);
+            s.placed = false;
+            s.inputs = { { v3(0, 0, 0), 120 }, { v3(walk, 0, 0), 120 } };
+            out.push_back(s);
+        }
+        {
+            Scene s{ "actor jumped onto" };
+            floor_at(s, -2000, 2000, -2000, 2000, 0);
+            s.actors = { { v3(150, 0, 16), rat } };
+            s.feet = v3(0, 0, 0);
+            s.inputs = { { v3(200, 0, 0), 20 }, { v3(204, 0, 204), 90 } };
+            out.push_back(s);
+        }
+        for (float dir : { -1.0f, 1.0f })
+        {
+            Scene s{ dir < 0 ? "actor overlapped, away" : "actor overlapped, towards" };
+            floor_at(s, -2000, 2000, -2000, 2000, 0);
+            s.actors = { { v3(40, 10, 67.5f), v3(29, 29, 66.5f) } };
+            s.feet = v3(0, 0, 0);
+            s.inputs = { { v3(dir * walk, 0, 0), 60 }, { v3(0, walk, 0), 60 } };
             out.push_back(s);
         }
         {

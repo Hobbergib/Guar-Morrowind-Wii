@@ -21,6 +21,7 @@
 #include <gccore.h>
 
 #include "core/arena.h"
+#include "physics/actorsweep.h"
 #include "physics/sweep.h"
 #include "scene/model.h"
 #include "world/worldstate.h"
@@ -221,6 +222,13 @@ void cell_ray(const Cell *cell, const f32 from[3], const f32 dir[3], f32 max, Ce
  * Returns how many. Memory: 256 triangles at a time, .bss (9 KB).
  * scene/cellcollide.c. */
 int cell_log_ray(const Cell *cell, const f32 from[3], const f32 dir[3], f32 max);
+
+/* The cell's creatures' collision boxes (physics/actorsweep.h) reaching
+ * into the box lo..hi, relative to origin: at most max into out; returns
+ * how many. Hidden ones, the dead and those without a box are left out.
+ * scene/cellcollide.c. */
+int cell_collect_actors(const Cell *cell, const f32 lo[3], const f32 hi[3], const f32 origin[3],
+                        PhysBox *out, int max);
 
 /* The cell's placed objects' collision triangles inside the box lo..hi
  * (world units), relative to origin, for walking (physics/sweep.h): at most

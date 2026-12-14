@@ -18,6 +18,7 @@
 #include "world/cellslots.h"
 
 #define MAX_TRIS     2048
+#define MAX_ACTORS   64 /* creatures' boxes near the player */
 #define CELL_SIZE    8192.0f
 #define GATHER_SLACK 32.0f /* units round the body's reach */
 #define ACTORS_LIST  "pack/actors.txt"
@@ -34,6 +35,8 @@
 
 static PhysTri s_tris[MAX_TRIS];
 static int s_count;
+static PhysBox s_actors[MAX_ACTORS]; /* 1.5 KB, with the triangles in the BSS */
+static int s_actor_count;
 static Mover s_mover;
 static guVector s_feet;      /* where physics has the feet */
 static guVector s_last_from; /* where the last physics step began */
@@ -139,13 +142,15 @@ static bool ground_loaded(void)
     return false;
 }
 
-/* The triangles in the box round the feet, relative to the feet. */
+/* The triangles and creatures' boxes in the box round the feet, relative
+ * to the feet. */
 static void gather(f32 reach, f32 below, f32 above)
 {
     f32 origin[3] = { s_feet.x, s_feet.y, s_feet.z };
     f32 lo[3] = { s_feet.x - reach, s_feet.y - reach, s_feet.z - below };
     f32 hi[3] = { s_feet.x + reach, s_feet.y + reach, s_feet.z + above };
     s_count = 0;
+    s_actor_count = 0;
     for (int i = 0; i < cellslots_count() && s_count < MAX_TRIS; i++) {
         const CellSlot *s = cellslots_slot(i);
         if (s->state != SLOT_SHOWN)
@@ -153,9 +158,12 @@ static void gather(f32 reach, f32 below, f32 above)
         if (s->terrain_ok)
             s_count += terrain_collect_collision(&s->terrain, lo, hi, origin, s_tris + s_count,
                                                  MAX_TRIS - s_count);
-        if (s->cell_ok)
+        if (s->cell_ok) {
             s_count += cell_collect_collision(&s->cell, lo, hi, origin, s_tris + s_count,
                                               MAX_TRIS - s_count);
+            s_actor_count += cell_collect_actors(&s->cell, lo, hi, origin, s_actors + s_actor_count,
+                                                 MAX_ACTORS - s_actor_count);
+        }
     }
     if (s_count >= MAX_TRIS && !s_full_warned) {
         s_full_warned = true;
@@ -233,11 +241,12 @@ bool player_walk(f32 forward, f32 side, f32 yaw, f32 dt, bool jump, guVector *fe
     }
     s_mover.feet.x = s_mover.feet.y = s_mover.feet.z = 0.0f;
     V3 from = s_mover.feet;
+    PhysWorld world = { s_tris, s_count, s_actors, s_actor_count };
     u64 start = gettime();
     for (unsigned i = 0; i < steps; i++) {
         from = s_mover.feet;
         mover_unstuck(&s_mover, move, s_tris, s_count); /* PreStep */
-        mover_move(&s_mover, move, step_dt, s_tris, s_count);
+        mover_move_among(&s_mover, move, step_dt, &world);
     }
     if (steps) {
         fixedstep_took(&s_steps, (f32)ticks_to_microsecs(gettime() - start) * 1e-6f, steps);

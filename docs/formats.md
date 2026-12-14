@@ -261,12 +261,12 @@ The objects whose records have a script (`SCRI`): their local scripts, which run
 
 ### Creatures
 
-The placed creatures, for putting them on the ground as OpenMW's `World::adjustPosition` does (`scene/actorsettle.c`): a u32 count and a reserved u32, then 32 bytes for each.
+The placed creatures, for putting them on the ground as OpenMW's `World::adjustPosition` does (`scene/actorsettle.c`) and for the player to walk into (`scene/cellcollide.c`): a u32 count and a reserved u32, then 32 bytes for each.
 
 | Offset | Size | Field |
 |---|---|---|
 | 0 | 4 | The creature: an index into the placed objects |
-| 4 | 2 | Flags: 1 traced down onto the ground (it has a box, and doesn't fly or swim where it's placed) |
+| 4 | 2 | Flags: 1 traced down onto the ground (it has a box, and doesn't fly or swim where it's placed); 2 it starts dead (no health in its record), so nothing collides with it (OpenMW turns a dead actor's collision off once its death has played) |
 | 6 | 2 | Reserved, zero |
 | 8 | 12 | Its collision box's half extents (f32), as placed: scaled by its reference's and its record's scale; a box OpenMW turns with the creature (not square, or off its center) is the world-aligned box round it turned |
 | 20 | 12 | The box's center from the creature's origin (f32), as placed: scaled and turned |

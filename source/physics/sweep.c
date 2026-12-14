@@ -163,6 +163,7 @@ void sweep_box(V3 half, V3 start, V3 end, const PhysTri *tris, int count, Trace 
 {
     V3 v = sub(end, start);
     out->hit = false;
+    out->actor = false;
     out->fraction = 1.0f;
     out->end = end;
     out->normal = v3(0, 0, 1);

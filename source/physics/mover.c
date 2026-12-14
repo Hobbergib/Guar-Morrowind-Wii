@@ -1,9 +1,10 @@
 /* A port of OpenMW's MovementSolver::move and Stepper::step
  * (apps/openmw/mwphysics/movementsolver.cpp, stepper.cpp), for the player
- * on land: what OpenMW does for water, flying, actors and storms is left
- * out. The comments are OpenMW's where they explain a step. */
+ * on land: what OpenMW does for water, flying and storms is left out. The
+ * comments are OpenMW's where they explain a step. */
 #include <math.h>
 #include <stdbool.h>
+#include <stddef.h>
 
 #include "physics/mover.h"
 
@@ -18,6 +19,9 @@ typedef struct World {
     V3 half;
     const PhysTri *tris;
     int count;
+    const PhysBox *actors;
+    int actor_count;
+    V3 me; /* the box's center where it stands (its collision object) */
 } World;
 
 static V3 v3(float x, float y, float z)
@@ -77,6 +81,7 @@ static V3 project(V3 v, V3 axis)
 static void trace(const World *w, V3 from, V3 to, Trace *t)
 {
     sweep_box(w->half, from, to, w->tris, w->count, t);
+    sweep_actors(w->half, w->me, from, to, w->actors, w->actor_count, t);
 }
 
 bool mover_walkable(V3 normal)
@@ -160,10 +165,10 @@ void mover_unstuck(Mover *m, V3 movement, const PhysTri *tris, int count)
     m->feet = position;
 }
 
-/* Can't step down onto air or non-walkable slopes (or actors). */
+/* Can't step down onto air, non-walkable slopes, or actors. */
 static bool can_step_down(const Trace *t)
 {
-    return t->hit && t->normal.z > COS_MAX_SLOPE;
+    return t->hit && t->normal.z > COS_MAX_SLOPE && !t->actor;
 }
 
 /* Stairstepping algorithms work by moving up to avoid the step, moving
@@ -273,9 +278,15 @@ void mover_step(Mover *m, float vx, float vy, float dt, const PhysTri *tris, int
 
 void mover_move(Mover *m, V3 movement, float dt, const PhysTri *tris, int count)
 {
-    World w = { m->half, tris, count };
+    PhysWorld world = { tris, count, NULL, 0 };
+    mover_move_among(m, movement, dt, &world);
+}
+
+void mover_move_among(Mover *m, V3 movement, float dt, const PhysWorld *world)
+{
     /* The box's center is half its height above the feet. */
     V3 position = add(m->feet, v3(0, 0, m->half.z));
+    World w = { m->half, world->tris, world->count, world->actors, world->actor_count, position };
     V3 velocity = movement;
     V3 inertia = m->inertia;
     /* Jumping off the ground (or a slope, if it beats sliding down it) sets
@@ -306,10 +317,10 @@ void mover_move(Mover *m, V3 movement, float dt, const PhysTri *tris, int count)
 
         bool seen_ground = (m->on_ground && !m->on_slope) || mover_walkable(tracer.normal);
 
-        /* We hit something. Check if we can step up. */
+        /* We hit something. Check if we can step up (not onto actors). */
         float hit_height = tracer.point.z - tracer.end.z + m->half.z;
         bool used_step = false;
-        if (hit_height < MOVER_STEP_UP)
+        if (!tracer.actor && hit_height < MOVER_STEP_UP)
             used_step = step(&w, &new_position, &velocity, &remaining, seen_ground, i == 0);
         if (used_step) {
             force_ground_test = true;
@@ -388,7 +399,12 @@ void mover_move(Mover *m, V3 movement, float dt, const PhysTri *tris, int count)
         float drop = 2.0f * GROUND_OFFSET + (m->on_ground ? MOVER_STEP_DOWN : 0.0f);
         Trace t;
         trace(&w, new_position, add(new_position, v3(0, 0, -drop)), &t);
-        if (t.hit) {
+        if (t.hit && t.actor) {
+            /* Vanilla allows actors to float on top of other actors. Do
+             * not push them off. */
+            if (mover_walkable(t.normal) && t.end.z + GROUND_OFFSET <= new_position.z)
+                new_position.z = t.end.z + GROUND_OFFSET;
+        } else if (t.hit) {
             on_ground = true;
             on_slope = !mover_walkable(t.normal);
             if (!on_slope) {
@@ -423,7 +439,7 @@ void mover_move(Mover *m, V3 movement, float dt, const PhysTri *tris, int count)
 bool mover_trace_down_box(V3 half, V3 offset, V3 position, float max_height, const PhysTri *tris,
                           int count, V3 *out, bool *on_slope)
 {
-    World w = { half, tris, count };
+    World w = { half, tris, count, NULL, 0, { 0, 0, 0 } };
     V3 from = add(position, offset);
     Trace t;
     trace(&w, from, add(from, v3(0, 0, -max_height)), &t);

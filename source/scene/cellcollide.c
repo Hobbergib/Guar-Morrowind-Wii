@@ -64,6 +64,37 @@ int cell_collect_collision(const Cell *c, const f32 lo[3], const f32 hi[3], cons
     return n;
 }
 
+int cell_collect_actors(const Cell *c, const f32 lo[3], const f32 hi[3], const f32 origin[3],
+                        PhysBox *out, int max)
+{
+    if (!c->header)
+        return 0;
+    int n = 0;
+    for (u32 i = 0; i < c->actor_count && n < max; i++) {
+        const GclActor *a = &c->actors[i];
+        if (c->ref_hidden[a->ref])
+            continue; /* disabled, deleted, or moved away */
+        if (a->flags & GCL_ACTOR_DEAD)
+            continue; /* OpenMW turns the dead's collision off */
+        if (a->half[0] <= 0.0f || a->half[1] <= 0.0f || a->half[2] <= 0.0f)
+            continue; /* no box: OpenMW gives it no collision */
+        /* Where it is now: the drawn matrix follows moves (and settling). */
+        const f32(*m)[4] = c->refs[a->ref].matrix;
+        f32 center[3];
+        bool near = true;
+        for (int k = 0; k < 3; k++) {
+            center[k] = m[k][3] + a->offset[k];
+            near = near && center[k] + a->half[k] >= lo[k] && center[k] - a->half[k] <= hi[k];
+        }
+        if (!near)
+            continue;
+        out[n].center = (V3){ center[0] - origin[0], center[1] - origin[1], center[2] - origin[2] };
+        out[n].half = (V3){ a->half[0], a->half[1], a->half[2] };
+        n++;
+    }
+    return n;
+}
+
 /* The height of triangle t over (x, y), if it lies over it (seen from
  * above); its normal's upward part in *up. */
 static bool height_over(const PhysTri *t, f32 x, f32 y, f32 *z, f32 *up)
