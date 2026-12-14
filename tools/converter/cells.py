@@ -37,7 +37,7 @@ from dataclasses import dataclass, field
 
 from budget import model_pack_name
 from esm import ENCODING, cell_key
-from mesh import GMD_HEADER, GMD_VERSION_SKINNED
+from mesh import GMD_FLAG_SKIN, GMD_HEADER, GMD_VERSION_ANIMATED, GMD_VERSION_SKINNED
 from pack import normalize
 
 GCL_MAGIC = b"GCEL"
@@ -479,8 +479,13 @@ def model_bounds(gmd: bytes) -> tuple[tuple[float, float, float], float]:
 
 
 def model_skinned(gmd: bytes) -> bool:
-    """Whether a .gmd file is a skinned model (one with a skin section)."""
-    return GMD_HEADER.unpack_from(gmd)[1] == GMD_VERSION_SKINNED
+    """Whether a .gmd file has shapes skinned in the NIF: a skin section
+    (version 3), or an animated one's flag (version 4: shapes moved by an
+    animation have a skin section too, but aren't skinned in the NIF)."""
+    fields = GMD_HEADER.unpack_from(gmd)
+    return fields[1] == GMD_VERSION_SKINNED or (
+        fields[1] == GMD_VERSION_ANIMATED and bool(fields[24] & GMD_FLAG_SKIN)
+    )
 
 
 def light_attenuation(fallback: dict, radius: float, exterior: bool) -> tuple[float, float, float]:

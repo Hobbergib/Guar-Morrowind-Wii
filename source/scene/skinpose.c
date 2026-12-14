@@ -81,19 +81,11 @@ static void load(SkinMtx out, const float m[12])
     memcpy(out, m, sizeof(SkinMtx));
 }
 
-void skinpose_rest(const SkinView *view, SkinMtx *world, SkinMtx *binding, SkinMtx *envelope)
+/* Each binding's post * world * to_bone, then each envelope's weighted sum. */
+static void envelopes(const SkinView *view, const SkinMtx *world, SkinMtx *binding,
+                      SkinMtx *envelope)
 {
     const SkinHeader *h = view->header;
-    for (int i = 0; i < h->bone_count; i++) {
-        const SkinBone *bone = &view->bones[i];
-        if (bone->parent < 0) {
-            load(world[i], bone->local);
-        } else {
-            SkinMtx local;
-            load(local, bone->local);
-            skinpose_mul(world[bone->parent], local, world[i]);
-        }
-    }
     for (int i = 0; i < h->binding_count; i++) {
         const SkinBinding *b = &view->bindings[i];
         SkinMtx post, to_bone, placed;
@@ -113,4 +105,39 @@ void skinpose_rest(const SkinView *view, SkinMtx *world, SkinMtx *binding, SkinM
                 out[j] += m[j] * w;
         }
     }
+}
+
+void skinpose_rest(const SkinView *view, SkinMtx *world, SkinMtx *binding, SkinMtx *envelope)
+{
+    const SkinHeader *h = view->header;
+    for (int i = 0; i < h->bone_count; i++) {
+        const SkinBone *bone = &view->bones[i];
+        if (bone->parent < 0) {
+            load(world[i], bone->local);
+        } else {
+            SkinMtx local;
+            load(local, bone->local);
+            skinpose_mul(world[bone->parent], local, world[i]);
+        }
+    }
+    envelopes(view, world, binding, envelope);
+}
+
+void skinpose_locals(const SkinView *view, SkinMtx *locals)
+{
+    for (int i = 0; i < view->header->bone_count; i++)
+        load(locals[i], view->bones[i].local);
+}
+
+void skinpose_posed(const SkinView *view, const SkinMtx *locals, SkinMtx *world, SkinMtx *binding,
+                    SkinMtx *envelope)
+{
+    for (int i = 0; i < view->header->bone_count; i++) {
+        int parent = view->bones[i].parent;
+        if (parent < 0)
+            memcpy(world[i], locals[i], sizeof(SkinMtx));
+        else
+            skinpose_mul(world[parent], locals[i], world[i]);
+    }
+    envelopes(view, world, binding, envelope);
 }

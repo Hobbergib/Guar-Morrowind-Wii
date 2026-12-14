@@ -3,10 +3,12 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "core/console.h"
 #include "core/log.h"
 #include "core/settings.h"
 #include "gfx/video.h"
 #include "scene/assets.h"
+#include "scene/animkeys.h"
 #include "scene/model.h"
 #include "scene/skinpose.h"
 
@@ -89,7 +91,9 @@ struct GmdHeader {
     u32 uvs_offset, uvs_count;
     u32 collision_offset, collision_size; /* version 2: 0 if none */
     u32 skin_offset, skin_size;           /* version 3 (skinned models): 0 if none */
-    u8 reserved2[16];
+    u32 anim_offset, anim_size;           /* version 4 (animated models): 0 if none */
+    u32 flags;                            /* version 4: GMD_FLAG_SKIN */
+    u8 reserved2[4];
 };
 
 /* The collision section (tools/converter/collision.py). */
@@ -128,10 +132,18 @@ _Static_assert(sizeof(struct GmdBatch) == 32, "a .gmd batch entry is 32 bytes");
 
 static u32 s_draw_calls;
 /* Whose envelopes the skinned-model scratch below holds (that model's
- * file), or NULL: the rest pose doesn't change, so copies of a model drawn
- * one after another (and its solid and blended passes) share one posing.
- * Forgotten each frame and whenever models move or new ones load. */
+ * file), or NULL, and at which clock: copies of a model drawn one after
+ * another (and its solid and blended passes) share one posing, since an
+ * animation's pose depends only on the clock (every copy plays it in step,
+ * as OpenMW's do, all on one time source). Forgotten each frame and
+ * whenever models move or new ones load. */
 static const u8 *s_posed;
+static double s_posed_clock;
+/* Seconds of play: what animations run by (model_set_clock). */
+static double s_clock;
+/* Animated models posed since model_begin(), and in the frame before (the
+ * anim command). */
+static u32 s_animated_posed, s_animated_posed_last;
 
 static bool fail(const char *name, const char *why)
 {
@@ -238,7 +250,7 @@ bool model_parse(Model *m, u8 *file, u32 size, const char *name,
     const GmdHeader *h = (const GmdHeader *)file;
     if (size < sizeof *h || memcmp(h->magic, "GMDL", 4) != 0)
         return fail(name, "not a .gmd file");
-    if (h->version != 2 && h->version != 3)
+    if (h->version < 2 || h->version > 4)
         return fail(name, "unsupported .gmd version (convert it again)");
     m->batches = (const GmdBatch *)(file + sizeof *h);
     if (!in_file(m, sizeof *h, h->batch_count * (u32)sizeof(GmdBatch)) ||
@@ -265,12 +277,18 @@ bool model_parse(Model *m, u8 *file, u32 size, const char *name,
     /* A skinned model's skin: its batches with matrix slots, and only
      * those, have palettes. */
     SkinView skin;
-    bool has_skin = h->version == 3 && h->skin_size && in_file(m, h->skin_offset, h->skin_size) &&
+    bool has_skin = h->version >= 3 && h->skin_size && in_file(m, h->skin_offset, h->skin_size) &&
                     !(h->skin_offset & 31) &&
                     skinpose_view(file + h->skin_offset, h->skin_size, h->batch_count, &skin);
-    if (h->version == 3 && !has_skin)
+    if (h->version >= 3 && !has_skin)
         return fail(name,
                     "damaged (its skin doesn't check out, or has more bones than Guar's limits)");
+    /* An animated model's tracks move its skeleton's bones. */
+    AnimView anim;
+    if (h->version == 4 &&
+        !(h->anim_size && in_file(m, h->anim_offset, h->anim_size) && !(h->anim_offset & 31) &&
+          animkeys_view(file + h->anim_offset, h->anim_size, skin.header->bone_count, &anim)))
+        return fail(name, "damaged (its animation doesn't check out)");
     for (int i = 0; i < h->batch_count; i++) {
         bool matrix = (m->batches[i].attributes & ATTR_MATRIX) != 0;
         if (matrix != (has_skin && skin.palettes[i].count > 0))
@@ -348,8 +366,18 @@ void model_bounds(const Model *m, guVector *center, f32 *radius)
     *radius = h->radius > 0.0f ? h->radius : 1.0f;
 }
 
+static void cmd_anim(int argc, char **argv)
+{
+    (void)argc;
+    (void)argv;
+    console_printf("play clock %.2f s; animated models posed last frame: %u", s_clock,
+                   (unsigned)s_animated_posed_last);
+}
+
 void model_init(void)
 {
+    console_add_command("anim", "anim              the play clock and the animated models posed",
+                        cmd_anim);
     settings_add_bool("render.textures", &s_textures, "draw textures (off: colors and light only)");
     settings_add_bool("render.lighting", &s_lighting, "light models (off: full brightness)");
     settings_add_bool("render.fog", &s_fog, "draw fog");
@@ -409,6 +437,8 @@ void model_begin(Mtx44 projection, Mtx view)
 {
     GX_LoadProjectionMtx(projection, GX_PERSPECTIVE);
     s_posed = NULL;
+    s_animated_posed_last = s_animated_posed;
+    s_animated_posed = 0;
     GX_SetClipMode(s_clipping ? GX_CLIP_ENABLE : GX_CLIP_DISABLE);
     s_clip_on = s_clipping;
     GX_SetCurrentMtx(GX_PNMTX0);
@@ -628,9 +658,10 @@ static void load_matrices(const Model *m, Mtx view, Mtx world)
     }
 }
 
-/* Scratch for a skinned model's matrices: the bones, their bindings and
- * the envelopes (.bss, about 40 KB; worked out for each skinned model
- * drawn). */
+/* Scratch for a skinned model's matrices: the bones (their locals, posed
+ * by an animation, and their world), their bindings and the envelopes
+ * (.bss, about 46 KB; worked out for each skinned model drawn). */
+static SkinMtx s_bone_local[SKINPOSE_MAX_BONES];
 static SkinMtx s_bone_world[SKINPOSE_MAX_BONES];
 static SkinMtx s_binding[SKINPOSE_MAX_BINDINGS];
 static SkinMtx s_envelope[SKINPOSE_MAX_ENVELOPES];
@@ -707,14 +738,27 @@ void model_draw_pass(const Model *m, Mtx view, Mtx world, ModelPass pass)
             continue;
         bool matrix = (b->attributes & ATTR_MATRIX) != 0;
         if (matrix) {
-            /* The bones at rest (animation comes later): the model's
-             * envelopes, unless they're posed already; then this batch's
-             * into the slots. model_parse checked the skin. */
+            /* The model's envelopes, with its bones at rest or posed by
+             * its animation at this clock, unless they're posed already;
+             * then this batch's into the slots. model_parse checked the
+             * skin and the animation. */
             if (!skin_posed) {
                 skinpose_point(m->file + h->skin_offset, &skin);
-                if (s_posed != m->file) {
-                    skinpose_rest(&skin, s_bone_world, s_binding, s_envelope);
+                bool animated = h->version == 4;
+                if (s_posed != m->file || (animated && s_posed_clock != s_clock)) {
+                    if (animated) {
+                        AnimView anim;
+                        animkeys_point(m->file + h->anim_offset, &anim);
+                        skinpose_locals(&skin, s_bone_local);
+                        animkeys_pose(&anim, s_clock, s_bone_local);
+                        skinpose_posed(&skin, (const SkinMtx *)s_bone_local, s_bone_world,
+                                       s_binding, s_envelope);
+                        s_animated_posed++;
+                    } else {
+                        skinpose_rest(&skin, s_bone_world, s_binding, s_envelope);
+                    }
                     s_posed = m->file;
+                    s_posed_clock = s_clock;
                 }
                 skin_posed = true;
             }
@@ -730,6 +774,11 @@ void model_draw_pass(const Model *m, Mtx view, Mtx world, ModelPass pass)
             load_matrices(m, view, world);
         }
     }
+}
+
+void model_set_clock(double seconds)
+{
+    s_clock = seconds;
 }
 
 bool model_wireframe_wanted(void)

@@ -1,0 +1,18 @@
+# Models that animate by themselves (AutoPlay; scene/animkeys.c), high in
+# Step Room either side of the skinned banner (tests/game/make_world.py):
+# a banner whose lower bone swings, and a box sliding on an animated node.
+# Looking up at them, both are posed every frame by the play clock; the
+# banner between them, skinned but not animated, keeps its rest pose.
+
+run coc "Step Room"
+wait loaded
+view 0 45
+wait 30
+run anim
+expect console animated models posed last frame: 2
+# looking away, neither is drawn, so neither is posed
+view 180 -45
+wait 5
+run anim
+expect console animated models posed last frame: 0
+exit

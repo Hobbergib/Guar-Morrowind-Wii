@@ -10,8 +10,8 @@
  * (GX_VA_PTNMTXIDX). The same result as OpenMW's, at a few hundred matrix
  * blends a model.
  *
- * Today the bones stand at rest (their local transforms from the file);
- * animation will hand in other locals.
+ * The bones stand at rest (their local transforms from the file), or an
+ * animation hands in other locals (scene/animkeys.h).
  *
  * Plain C, tested on a PC (tests/host/test_skinpose.c). Memory: none of its
  * own; callers give the matrices' room.
@@ -87,6 +87,14 @@ void skinpose_point(const uint8_t *section, SkinView *view);
  * binding[] (binding_count) are scratch, envelope[] (envelope_count) the
  * result. */
 void skinpose_rest(const SkinView *view, SkinMtx *world, SkinMtx *binding, SkinMtx *envelope);
+
+/* Every bone's local transform from the file, into locals[] (bone_count):
+ * what an animation then changes (animkeys_pose). */
+void skinpose_locals(const SkinView *view, SkinMtx *locals);
+
+/* As skinpose_rest, with these bone locals instead of the file's. */
+void skinpose_posed(const SkinView *view, const SkinMtx *locals, SkinMtx *world, SkinMtx *binding,
+                    SkinMtx *envelope);
 
 /* a times b, as affine 4x4s (out may not be a or b). */
 void skinpose_mul(const SkinMtx a, const SkinMtx b, SkinMtx out);

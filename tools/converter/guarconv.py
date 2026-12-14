@@ -1875,7 +1875,7 @@ def cmd_pack_collision(args: argparse.Namespace) -> int:
     model's collision triangles (or why there are none), and the objects
     near where the cell starts (an interior's door destination)."""
     from collision import SECTION_HEADER
-    from mesh import GMD_HEADER, GMD_VERSION, GMD_VERSION_SKINNED
+    from mesh import GMD_HEADER, GMD_VERSION, GMD_VERSION_ANIMATED, GMD_VERSION_SKINNED
 
     reader = PackReader(args.file)
     if not reader.find(cells.CELLS_LIST_NAME):
@@ -1911,7 +1911,7 @@ def cmd_pack_collision(args: argparse.Namespace) -> int:
         else:
             data = reader.read(model)
             fields = GMD_HEADER.unpack_from(data)
-            if fields[1] not in (GMD_VERSION, GMD_VERSION_SKINNED):
+            if fields[1] not in (GMD_VERSION, GMD_VERSION_SKINNED, GMD_VERSION_ANIMATED):
                 why = f"old .gmd version {fields[1]} (build the pack again)"
             elif not fields[19]:
                 why = "none"

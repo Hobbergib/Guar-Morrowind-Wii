@@ -24,9 +24,14 @@ What's left out, following OpenMW's loader (components/nifosg/nifloader.cpp):
 * All but one child of a switch node (its initial one) and of a level of
   detail node (NiLODNode: the level shown up close, lod_near_children).
 * Skinned shapes are kept, with their skeleton and weights (skin.py), for
-  the Wii's matrix palette; posed at rest until animation comes.
-* For now: particles and lines. Animated nodes are frozen in
-  their rest pose, and billboards don't turn to face the camera yet.
+  the Wii's matrix palette.
+* Keyframe animations a model plays by itself (AutoPlay, anim.py) are
+  kept: a shape under an animated node becomes a skinned shape with one
+  bone, its own node, so the Wii poses it with the skeleton each frame.
+  Other animations (an actor's, an activator's .kf) wait: those nodes
+  stand at rest.
+* For now: particles and lines; billboards don't turn to face the camera
+  yet.
 
 Vertex data uses compact GX formats (see docs/formats.md):
 
@@ -47,15 +52,19 @@ import struct
 from dataclasses import dataclass, field
 from typing import Callable
 
+import anim
 import skin
 from nif import NifFile, Record
 
 GMD_MAGIC = b"GMDL"
 GMD_VERSION = 2
 GMD_VERSION_SKINNED = 3  # a model with a skin section (skin.py)
+GMD_VERSION_ANIMATED = 4  # a skin section and an animation section (anim.py)
 # Version 2 added the collision section's offset and size (collision.py);
-# version 3 the skin section's, for skinned models only.
-GMD_HEADER = struct.Struct(">4sHHHBx5f8IIIII16x")  # 96 bytes
+# version 3 the skin section's, for skinned models only; version 4 the
+# animation section's, and the flags byte.
+GMD_HEADER = struct.Struct(">4sHHHBx5f8IIIIIIII4x")  # 96 bytes
+GMD_FLAG_SKIN = 0x01  # version 4: some shapes are skinned in the NIF (not only animated parts)
 GMD_HEADER_SIZE = GMD_HEADER.size
 GMD_BATCH = struct.Struct(">IIHHBBHBBB4B3B3B3x")  # 32 bytes
 
@@ -250,6 +259,8 @@ class FlattenResult:
     skipped: dict[str, int] = field(default_factory=dict)  # reason -> shapes
     notes: list[str] = field(default_factory=list)
     bones: skin.SkinBones | None = None  # the skeleton its skinned shapes use
+    tracks: dict[int, anim.Track] = field(default_factory=dict)  # bone -> its animation
+    skinned: bool = False  # a shape is skinned in the NIF (not only by an animation)
 
     def skip(self, reason: str) -> None:
         self.skipped[reason] = self.skipped.get(reason, 0) + 1
@@ -330,6 +341,7 @@ def lod_near_children(rec: Record) -> tuple[int, ...]:
 def flatten_model(nif: NifFile) -> FlattenResult:
     result = FlattenResult()
     visited: set[int] = set()
+    tracks = anim.autoplay_tracks(nif)
 
     def local_of(rec: Record) -> Transform:
         # As walk: the root's own transform is ignored, except a skeleton's.
@@ -340,8 +352,11 @@ def flatten_model(nif: NifFile) -> FlattenResult:
     def transform_of(rotation, translation, scale) -> Transform:
         return Transform(tuple(rotation), tuple(translation), scale)
 
-    def walk(link: int, parent: Transform, props: dict, hidden: str, markers: bool) -> None:
-        # hidden: why shapes under this node aren't drawn, or "".
+    def walk(
+        link: int, parent: Transform, props: dict, hidden: str, markers: bool, animated: bool
+    ) -> None:
+        # hidden: why shapes under this node aren't drawn, or "". animated:
+        # an ancestor plays an animation by itself.
         rec = nif.get(link)
         if rec is None or rec.index in visited:
             return
@@ -353,6 +368,7 @@ def flatten_model(nif: NifFile) -> FlattenResult:
             world = parent
         else:
             world = parent.then(node_transform(rec))
+        animated = animated or rec.index in tracks
         props = dict(props)
         for prop_link in rec.properties:
             prop = nif.get(prop_link)
@@ -392,6 +408,21 @@ def flatten_model(nif: NifFile) -> FlattenResult:
                         shape_skin = skin.shape_skin(
                             nif, rec, len(data.vertices) // 3, result.bones, local_of, transform_of
                         )
+                    result.skinned |= shape_skin is not None
+                    if shape_skin is None and animated and rec.skin < 0 and tris and data.vertices:
+                        # Moved by an animated node: bound to its own node
+                        # with all its weight, so the Wii poses it as a bone.
+                        if result.bones is None:
+                            result.bones = skin.SkinBones(skin.parent_records(nif))
+                        try:
+                            bone = result.bones.add(nif, rec.index, local_of)
+                        except ValueError:
+                            bone = None
+                        if bone is not None:
+                            count = len(data.vertices) // 3
+                            shape_skin = skin.ShapeSkin(
+                                [bone], [Transform()], Transform(), [[(0, 1.0)]] * count
+                            )
                     if rec.skin >= 0 and shape_skin is None:
                         result.skip("skinned, with a skin that doesn't read")
                     elif tris and data.vertices:
@@ -413,12 +444,19 @@ def flatten_model(nif: NifFile) -> FlattenResult:
         else:
             children = getattr(rec, "children", ())
         for child in children:
-            walk(child, world, props, hidden, markers)
+            walk(child, world, props, hidden, markers, animated)
 
     for root in nif.roots:
         rec = nif.get(root)
         markers = rec is not None and hasattr(rec, "extra") and _has_marker_string(nif, rec)
-        walk(root, Transform(), {}, "", markers)
+        walk(root, Transform(), {}, "", markers, False)
+    if result.bones is not None and any(s.skin for s in result.shapes):
+        # The animated nodes among the bones (any skeleton's, too).
+        result.tracks = {
+            bone: tracks[record]
+            for record, bone in sorted(result.bones.by_record.items(), key=lambda kv: kv[1])
+            if record in tracks
+        }
     return result
 
 
@@ -454,6 +492,8 @@ class GxModel:
     batches: list[GxBatch]
     collision: bytes = b""  # the collision section (collision.py), or none
     skin: object = None  # skin.SkinSection (or, read back, skin.unpack_skin's dict)
+    animation: list = field(default_factory=list)  # (bone, anim.Track) each
+    skinned: bool = False  # some shapes are skinned in the NIF (GMD_FLAG_SKIN)
 
     @property
     def triangle_count(self) -> int:
@@ -587,6 +627,17 @@ def build_model(
         shape_envelopes.append(per_vertex)
         drawn_positions.append(posed)
     radius = max(math.dist(p, center) for ps in drawn_positions for p in ps)
+    if flat.tracks and envelopes:
+        boxes: dict[int, list[list[float]]] = {}  # envelope -> its vertices' box, stored
+        for per_vertex, stored in zip(shape_envelopes, world_positions):
+            for e, p in zip(per_vertex or (), stored):
+                box = boxes.setdefault(e, [list(p), list(p)])
+                for k in range(3):
+                    box[0][k] = min(box[0][k], p[k])
+                    box[1][k] = max(box[1][k], p[k])
+        order = [key for key, _ in sorted(bindings.items(), key=lambda kv: kv[1])]
+        envs = [env for env, _ in sorted(envelopes.items(), key=lambda kv: kv[1])]
+        radius = max(radius, _animated_radius(flat, order, envs, boxes, center))
 
     max_uv = 0.0
     for inst in flat.shapes:
@@ -698,6 +749,9 @@ def build_model(
             envelopes=[env for env, _ in sorted(envelopes.items(), key=lambda kv: kv[1])],
             palettes=[],  # write_gmd takes them from the batches, in file order
         )
+    animation = sorted(flat.tracks.items()) if skin_section is not None else []
+    if len(animation) > anim.MAX_TRACKS:
+        raise MeshError(f"too many animated nodes: {len(animation)} (at most {anim.MAX_TRACKS})")
 
     return GxModel(
         center=center,
@@ -711,7 +765,50 @@ def build_model(
         textures=textures,
         batches=sorted(split, key=order),
         skin=skin_section,
+        animation=animation,
+        skinned=flat.skinned,
     )
+
+
+ANIMATION_SAMPLES = 64  # poses a cycle is sampled at, for the bounds
+ANIMATION_SAMPLED_SECONDS = 120.0  # the most of a cycle sampled
+
+
+def _animated_radius(flat, bindings, envelopes, boxes, center) -> float:
+    """How far from center the animated model reaches, over its cycle:
+    each envelope's box of vertices moved by its matrix at sampled clocks
+    (every pose's corners hold the vertices: an upper bound), so culling by
+    the bounds never hides a part that's swung out."""
+    tracks = flat.tracks
+    longest = min(max(t.period() for t in tracks.values()), ANIMATION_SAMPLED_SECONDS)
+    clocks = [longest * i / ANIMATION_SAMPLES for i in range(ANIMATION_SAMPLES + 1)]
+    for t in tracks.values():  # where a constant one stops moving
+        if t.frequency:
+            ends = ((t.start - t.phase) / t.frequency, (t.stop - t.phase) / t.frequency)
+            clocks += [c for c in ends if c > 0]
+    rest_local = [skin.matrix_3x4(t) for t in flat.bones.local]
+    reach = 0.0
+    for clock in clocks:
+        world: list[list[float]] = []
+        for i, parent in enumerate(flat.bones.parents):
+            local = anim.local_matrix(tracks[i], clock) if i in tracks else rest_local[i]
+            world.append(skin.mat_mul(world[parent], local) if parent >= 0 else local)
+        binding = [
+            skin.mat_mul(skin.matrix_3x4(post), skin.mat_mul(world[bone], skin.matrix_3x4(to_bone)))
+            for bone, to_bone, post in bindings
+        ]
+        for e, env in enumerate(envelopes):
+            box = boxes.get(e)
+            if box is None:
+                continue
+            m = [0.0] * 12
+            for b, steps in env:
+                for j in range(12):
+                    m[j] += binding[b][j] * steps / skin.WEIGHT_STEPS
+            (x0, y0, z0), (x1, y1, z1) = box
+            for corner in ((x, y, z) for x in (x0, x1) for y in (y0, y1) for z in (z0, z1)):
+                reach = max(reach, math.dist(skin.apply(m, corner), center))
+    return reach
 
 
 def node_position(nif: NifFile, name: str) -> tuple[float, float, float] | None:
@@ -904,9 +1001,18 @@ def write_gmd(model: GxModel) -> bytes:
     skin_at = len(out) if skin_section else 0
     out += skin_section
 
+    anim_section = anim.pack_anim(model.animation) if skin_section and model.animation else b""
+    _pad32(out)
+    anim_at = len(out) if anim_section else 0
+    out += anim_section
+
+    if anim_section:
+        version = GMD_VERSION_ANIMATED
+    else:
+        version = GMD_VERSION_SKINNED if skin_section else GMD_VERSION
     out[: GMD_HEADER.size] = GMD_HEADER.pack(
         GMD_MAGIC,
-        GMD_VERSION_SKINNED if skin_section else GMD_VERSION,
+        version,
         len(model.batches),
         len(model.textures),
         model.uv_frac,
@@ -918,6 +1024,9 @@ def write_gmd(model: GxModel) -> bytes:
         len(model.collision),
         skin_at,
         len(skin_section),
+        anim_at,
+        len(anim_section),
+        GMD_FLAG_SKIN if model.skinned and anim_section else 0,
     )
     return bytes(out)
 
@@ -1036,12 +1145,13 @@ def read_gmd(data: bytes, name: str = "<gmd>") -> GxModel:
         raise MeshError(f"{name}: not a .gmd file")
     fields = GMD_HEADER.unpack_from(data)
     _, version, num_batches, num_textures, uv_frac = fields[:5]
-    if version not in (GMD_VERSION, GMD_VERSION_SKINNED):
+    if version not in (GMD_VERSION, GMD_VERSION_SKINNED, GMD_VERSION_ANIMATED):
         raise MeshError(f"{name}: unsupported .gmd version {version}")
     scale, cx, cy, cz, radius = fields[5:10]
     arrays = fields[10:18]
     collision_at, collision_size = fields[18:20]
     skin_at, skin_size = fields[20:22]
+    anim_at, anim_size, flags = fields[22:25]
     skin_data = None
     if skin_size:
         try:
@@ -1052,6 +1162,16 @@ def read_gmd(data: bytes, name: str = "<gmd>") -> GxModel:
                 raise ValueError("its palettes don't match the batches")
         except (struct.error, ValueError) as e:
             raise MeshError(f"{name}: damaged skin section ({e})") from None
+    animation = []
+    if anim_size:
+        try:
+            if anim_at + anim_size > len(data) or skin_data is None:
+                raise ValueError("it runs past the end of the file, or there's no skeleton")
+            animation = anim.unpack_anim(data[anim_at : anim_at + anim_size])
+            if any(bone >= len(skin_data["bones"]) for bone, _track in animation):
+                raise ValueError("a track's bone isn't listed")
+        except (struct.error, ValueError) as e:
+            raise MeshError(f"{name}: damaged animation section ({e})") from None
 
     pos = GMD_HEADER_SIZE + GMD_BATCH.size * num_batches
     pos += -pos % 32
@@ -1079,6 +1199,8 @@ def read_gmd(data: bytes, name: str = "<gmd>") -> GxModel:
         batches=[],
         collision=data[collision_at : collision_at + collision_size] if collision_size else b"",
         skin=skin_data,
+        animation=animation,
+        skinned=version == GMD_VERSION_SKINNED or bool(flags & GMD_FLAG_SKIN),
     )
     for b in range(num_batches):
         f = GMD_BATCH.unpack_from(data, GMD_HEADER_SIZE + GMD_BATCH.size * b)
