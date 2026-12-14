@@ -1,8 +1,9 @@
-Alegreya Sans, Fira Sans and Montserrat (three of the menus' fonts, baked into tools/converter/menufonts/ by tools/make_menufonts.py) are under the SIL Open Font License 1.1, which follows.
+Alegreya Sans, Fira Sans and Montserrat (three of the menus' fonts, baked into tools/converter/menufonts/ by tools/make_menufonts.py) and OpenMW's MysticCards (the stand-in for a missing game font, baked into tools/converter/fallbackfonts/standin.gfn by tools/make_fallbackfont.py: a bitmap of part of it, so a Modified Version, which doesn't carry the Reserved Font Names) are under the SIL Open Font License 1.1, which follows.
 
 Alegreya Sans: Copyright 2013 The Alegreya Sans Project Authors (https://github.com/huertatipografica/Alegreya-Sans)
 Fira Sans: Copyright (c) 2012-2015, The Mozilla Foundation and Telefonica S.A.
 Montserrat: Copyright 2024 The Montserrat.Git Project Authors (https://github.com/JulietaUla/Montserrat.git)
+MysticCards: Copyright (c) 2022, OpenMW Team (https://gitlab.com/OpenMW), with Reserved Font Name "MysticCards.ttf". Copyright (c) 2015, Isak Larborn (isaskar.github.io/Pelagiad|Isaskar@users.noreply.github.com), with Reserved Font Name "Pelagiad.ttf".
 
 This Font Software is licensed under the SIL Open Font License, Version 1.1.
 This license is copied below, and is also available with a FAQ at:

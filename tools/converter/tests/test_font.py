@@ -190,6 +190,27 @@ class FontTest(unittest.TestCase):
         self.assertEqual(found[0][2]["name"], "magic_cards_regular")
         self.assertEqual(len(notes), 1)
         self.assertIn("daedric_font", notes[0])
+        self.assertIn("debug font", notes[0])
+
+    def test_missing_game_font_is_mystic_cards(self):
+        # OpenMW's FontLoader::loadFonts: no Fonts:Font 0, so MysticCards.
+        found, notes = font.game_fonts(Vfs(), {"Fonts_Font_0": "magic_cards_regular"})
+        self.assertEqual([f[0] for f in found], ["fonts/default.gfn"])
+        gfn, info = found[0][1], found[0][2]
+        self.assertTrue(info["stand_in"])
+        self.assertEqual(gfn, font.STAND_IN_FONT.read_bytes())
+        self.assertEqual(parse_gfn(gfn)["size"], 16.0)  # 16 pt at 70 dpi: 16 ppem, line 16
+        self.assertIn("MysticCards", notes[0])
+
+    def test_mystic_cards_glyphs(self):
+        gfn = parse_gfn(font.STAND_IN_FONT.read_bytes())
+        glyphs = gfn["glyphs"]
+        # every printable byte draws something or moves on; "€" isn't in its
+        # codes, so it shows the substitute, "_"
+        self.assertGreater(glyphs[ord("A")][6], 0)
+        self.assertGreater(glyphs[ord(" ")][6], 0)
+        self.assertEqual(glyphs[0x80], glyphs[ord("_")])
+        self.assertNotEqual(glyphs[0x93], glyphs[ord('"')])  # its own curly quote
 
     def test_tight_line_is_the_letters_ink(self):
         # A and B are drawn from 4 (16 - ascent 12) to 14: a line of 10 plus

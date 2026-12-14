@@ -328,6 +328,8 @@ Written by `guarconv pack build` (`tools/converter/font.py`); read by `gfx/fontl
 
 The menus' fonts (`fonts/menu/<name>.gfn`, the choices of the `ui.font` setting) are the same format, built "tight": the line is cut to the ink of the letters and digits (from the top of the tallest to the bottom of the lowest descender, texels at least a quarter opaque) plus a texel above and below, the size is that height, and every glyph's bearing y moves up to match. `magiccards`, `gothic` and `gothiclarge` are built from the player's `magic_cards_regular`, `century_gothic_font_regular` and `century_gothic_big`; `alegreya`, `fira` and `montserrat` are copied from `tools/converter/menufonts/`, which `tools/make_menufonts.py` bakes from the free fonts (anti-aliased with Pillow into a `.fnt` and `.tex` as the game's would be, then built the same way).
 
+When the game's font can't be built, `fonts/default.gfn` is OpenMW's MysticCards, copied from `tools/converter/fallbackfonts/standin.gfn` (baked by `tools/make_fallbackfont.py`; not tight, each byte its own glyph, with no stand-ins).
+
 | Offset | Size | Field |
 |---|---|---|
 | 0 | 4 | Magic `GFNT` |
