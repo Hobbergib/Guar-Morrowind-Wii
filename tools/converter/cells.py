@@ -35,6 +35,7 @@ import math
 import struct
 from dataclasses import dataclass, field
 
+import anim
 from budget import model_pack_name
 from esm import ENCODING, cell_key
 from mesh import GMD_FLAG_SKIN, GMD_HEADER, GMD_VERSION_ANIMATED, GMD_VERSION_SKINNED
@@ -488,6 +489,16 @@ def model_skinned(gmd: bytes) -> bool:
     )
 
 
+def model_plays_group(gmd: bytes) -> bool:
+    """Whether a .gmd file's animation is an actor's: its animation section
+    has a group (anim.py), so an actor drawn with it stands in its idle."""
+    fields = GMD_HEADER.unpack_from(gmd)
+    anim_at, anim_size = fields[22], fields[23]
+    if fields[1] != GMD_VERSION_ANIMATED or anim_size < anim.ANIM_HEADER.size:
+        return False
+    return bool(anim.ANIM_HEADER.unpack_from(gmd, anim_at)[1] & anim.ANIM_HAS_GROUP)
+
+
 def light_attenuation(fallback: dict, radius: float, exterior: bool) -> tuple[float, float, float]:
     """OpenMW's SceneUtil::configureLight: constant, linear, and quadratic
     attenuation from Morrowind.ini's [LightAttenuation] values."""
@@ -615,6 +626,8 @@ def build_cells(
     fallback: dict | None = None,
     models_for: dict[tuple[str, object], str] | None = None,
     skinned: set[str] | None = None,
+    actor_models: dict[str, tuple[str, float]] | None = None,
+    idling: set[str] | None = None,
 ) -> list[CellFile]:
     """bounds: model pack name -> its bounding sphere, for every model in
     the pack. attach_points: model pack name -> its AttachLight node, for
@@ -622,15 +635,23 @@ def build_cells(
     values (ini.load), for light attenuation. models_for: (cell label,
     reference) -> a model to draw that one placed object with instead of
     its own (canvas.py's). skinned: the pack's skinned models; actors
-    using one are left out until actors move (drawn, they'd stand frozen
-    in their bind pose)."""
+    using one are left out (drawn, they'd stand frozen in their bind
+    pose), unless it's in idling: models converted with an actor's idle
+    (actors.py). actor_models: actor ID -> (the model it's drawn with, where
+    that isn't its record's: a creature's corrected model; its record's
+    scale, which multiplies its reference's), actors.py's."""
     from ini_keys import DEFAULTS
 
     attach_points = attach_points or {}
     models_for = models_for or {}
     skinned = skinned or set()
+    idling = idling or set()
     fallback = fallback if fallback is not None else DEFAULTS
     objects = object_models(world)
+    actor_models = actor_models or {}
+    for obj, (model, _scale) in actor_models.items():
+        if obj in objects:
+            objects[obj] = (model, objects[obj][1])
     scripts_of = object_scripts(world)
     type_order = {t: i for i, t in enumerate(SCRIPTED_TYPES)}
     light_ids = light_objects(world)
@@ -682,6 +703,8 @@ def build_cells(
             pos_rot = struct.unpack_from("<6f", data)
             scale_sub = next((s.data for s in subs if s.tag == "XSCL" and len(s.data) >= 4), None)
             scale = struct.unpack_from("<f", scale_sub)[0] if scale_sub else 1.0
+            if obj in actor_models:
+                scale *= actor_models[obj][1]  # Creature::adjustScale
             if obj in light_ids:
                 light_radius, color, flags, light_model = light_ids[obj]
                 if not flags & (LIGHT_NEGATIVE | LIGHT_OFF_BY_DEFAULT):
@@ -702,7 +725,7 @@ def build_cells(
             model, kind = objects[obj]
             model = models_for.get((cf.label, ref_id), model)
             actor = kind in ACTOR_TYPES
-            if model not in bounds or (actor and model in skinned):
+            if model not in bounds or (actor and model in skinned and model not in idling):
                 cf.skipped += 1
                 continue
             center, radius = bounds[model]

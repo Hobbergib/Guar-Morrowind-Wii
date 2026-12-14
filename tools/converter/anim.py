@@ -25,6 +25,15 @@ the Wii, recorded in docs/status.md.
 
 The Wii poses these nodes as bones (skin.py, scene/skinpose.c): a shape under
 an animated node is bound to it with all its weight, as if skinned.
+
+Actors' animations come from .kf files instead (actor_animation): OpenMW's
+Animation::addAnimSource maps each of a .kf's controllers to the model's
+node of that name, and its CharacterController plays a group of the file's
+text keys ("idle: start" to "idle: stop") on the actor's own time, looping
+it from its "loop start" key. Those tracks are timed by the group (the
+section's group: the Wii works out the group's time from the clock, and
+each track's controller time from that), and the movement root's sideways
+translation is reset each pose (ResetAccumRootCallback).
 """
 
 from __future__ import annotations
@@ -48,8 +57,14 @@ CONSTANT = 5
 XYZ_SAMPLES_PER_SECOND = 30
 MAX_TRACKS = 128  # animated nodes a model may have (ANIMKEYS_MAX_TRACKS, the bones' limit)
 
-ANIM_HEADER = struct.Struct(">HxxIII")  # 16 bytes: tracks, their offset, keys' offset, floats
-ANIM_TRACK = struct.Struct(">HBx4f9f3ff" + "HBxI" * 3)  # 96 bytes
+ANIM_HEADER = struct.Struct(">HHIII")  # 16 bytes: tracks, flags, their offset, keys' offset, floats
+ANIM_GROUP = struct.Struct(
+    ">4fHxx"
+)  # 20 bytes, after the header: start, stop, loop start, loop stop, accum bone
+ANIM_TRACK = struct.Struct(">HBB4f9f3ff" + "HBxI" * 3)  # 96 bytes
+ANIM_HAS_GROUP = 0x0001  # the header's flags: a group follows the header
+TRACK_GROUP_TIMED = 0x01  # a track's flags: its clock is the group's time
+NO_BONE = 0xFFFF
 CHANNELS = ("rotation", "translation", "scale")
 WIDTH = {"rotation": 4, "translation": 3, "scale": 1}  # floats a value takes
 
@@ -76,6 +91,7 @@ class Track:
     rotation: Channel | None = None
     translation: Channel | None = None
     scale: Channel | None = None
+    group_timed: bool = False  # driven by the group's time (a .kf's), not the clock
 
     def period(self) -> float:
         """Clock seconds before the pose repeats (0: it never moves on)."""
@@ -83,6 +99,21 @@ class Track:
             return 0.0
         span = (self.stop - self.start) / abs(self.frequency)
         return 2.0 * span if self.mode == MODE_REVERSE else span
+
+
+@dataclass
+class Group:
+    """An animation group an actor plays, looping for ever (OpenMW's
+    AnimState after Animation::reset and the text keys it meets): it runs
+    from start to loop_stop, then from loop_start to loop_stop again and
+    again. accum: the movement root's bone (record index before flatten),
+    whose sideways translation each pose resets, or -1."""
+
+    start: float
+    stop: float
+    loop_start: float
+    loop_stop: float
+    accum: int = -1
 
 
 # --------------------------------------------------------------------------
@@ -136,7 +167,12 @@ def _node_track(nif: NifFile, rec) -> Track | None:
         seen += 1
     if found is None:
         return None
-    ctrl, data = found
+    return _track(*found, rec)
+
+
+def _track(ctrl, data, rec) -> Track | None:
+    """A controller's track on the node rec: its timing, the node's own
+    transform, and its keys."""
     track = Track(
         frequency=ctrl.frequency,
         phase=ctrl.phase,
@@ -370,10 +406,18 @@ def quaternion_matrix(q) -> tuple[float, ...]:
     )  # fmt: skip
 
 
-def local_matrix(track: Track, clock: float) -> list[float]:
+def track_time(track: Track, clock: float, group: Group | None = None) -> float:
+    """The time the track's keys are looked up at: its controller's, of the
+    clock, or of the group's time for a track a group drives."""
+    if track.group_timed and group is not None:
+        clock = group_time(group, clock)
+    return controller_time(track, clock)
+
+
+def local_matrix(track: Track, clock: float, group: Group | None = None) -> list[float]:
     """The node's transform relative to its parent at this clock, row-major
     3x4: its animated (or own) translation, rotation and scale."""
-    time = controller_time(track, clock)
+    time = track_time(track, clock, group)
     rotation = (
         quaternion_matrix(interpolate(track.rotation, time))
         if track.rotation
@@ -391,14 +435,27 @@ def local_matrix(track: Track, clock: float) -> list[float]:
     ]  # fmt: skip
 
 
-def bone_locals(section: dict, animation, clock: float) -> list[list[float]]:
+def bone_locals(
+    section: dict, animation, clock: float, group: Group | None = None
+) -> list[list[float]]:
     """Every bone's local transform at this clock (a read-back skin
     section, skin.unpack_skin's): its track's where it has one, else its
     own. For skin.envelope_matrices."""
     out = [bone["local"] for bone in section["bones"]]
     for bone, track in animation:
-        out[bone] = local_matrix(track, clock)
+        out[bone] = local_matrix(track, clock, group)
+    reset_accum(out, group)
     return out
+
+
+def reset_accum(locals_: list[list[float]], group: Group | None) -> None:
+    """ResetAccumRootCallback with OpenMW's accumulation for actors (X and Y):
+    the movement root's sideways translation is taken out of its pose (the
+    actor moves instead)."""
+    if group is not None and 0 <= group.accum < len(locals_):
+        m = list(locals_[group.accum])
+        m[3] = m[7] = 0.0
+        locals_[group.accum] = m
 
 
 # --------------------------------------------------------------------------
@@ -406,9 +463,10 @@ def bone_locals(section: dict, animation, clock: float) -> list[list[float]]:
 # --------------------------------------------------------------------------
 
 
-def pack_anim(tracks: list[tuple[int, Track]]) -> bytes:
+def pack_anim(tracks: list[tuple[int, Track]], group: Group | None = None) -> bytes:
     """The animation section, big-endian, offsets from its start: (bone,
-    track) each."""
+    track) each, and the group that times the group-timed tracks (its accum
+    a bone index, or -1)."""
     floats: list[float] = []
     entries = bytearray()
     for bone, track in tracks:
@@ -424,6 +482,7 @@ def pack_anim(tracks: list[tuple[int, Track]]) -> bytes:
         entries += ANIM_TRACK.pack(
             bone,
             track.mode,
+            TRACK_GROUP_TIMED if track.group_timed else 0,
             track.frequency,
             track.phase,
             track.start,
@@ -433,9 +492,15 @@ def pack_anim(tracks: list[tuple[int, Track]]) -> bytes:
             track.rest_scale,
             *channels,
         )
-    tracks_at = ANIM_HEADER.size
+    head = b""
+    if group is not None:
+        accum = group.accum if group.accum >= 0 else NO_BONE
+        head = ANIM_GROUP.pack(group.start, group.stop, group.loop_start, group.loop_stop, accum)
+    tracks_at = ANIM_HEADER.size + len(head)
     keys_at = tracks_at + len(entries)
-    out = bytearray(ANIM_HEADER.pack(len(tracks), tracks_at, keys_at, len(floats)))
+    flags = ANIM_HAS_GROUP if group is not None else 0
+    out = bytearray(ANIM_HEADER.pack(len(tracks), flags, tracks_at, keys_at, len(floats)))
+    out += head
     out += entries
     out += struct.pack(f">{len(floats)}f", *floats)
     out += bytes(-len(out) % 32)
@@ -445,7 +510,7 @@ def pack_anim(tracks: list[tuple[int, Track]]) -> bytes:
 def unpack_anim(data: bytes) -> list[tuple[int, Track]]:
     """The animation section back: (bone, track) each. ValueError (or
     struct.error) if it's damaged, as scene/animkeys.c checks it."""
-    count, tracks_at, keys_at, float_count = ANIM_HEADER.unpack_from(data)
+    count, _flags, tracks_at, keys_at, float_count = ANIM_HEADER.unpack_from(data)
     if keys_at % 4 or keys_at + 4 * float_count > len(data):
         raise ValueError("the keys are outside the animation section")
     if tracks_at % 4 or tracks_at + ANIM_TRACK.size * count > len(data):
@@ -454,12 +519,13 @@ def unpack_anim(data: bytes) -> list[tuple[int, Track]]:
     out = []
     for i in range(count):
         f = ANIM_TRACK.unpack_from(data, tracks_at + ANIM_TRACK.size * i)
-        bone, mode = f[0], f[1]
+        bone, mode, flags = f[0], f[1], f[2]
         if mode not in (MODE_CYCLE, MODE_REVERSE, MODE_CONSTANT):
             raise ValueError("a track's mode isn't known")
-        track = Track(*f[2:6], mode, tuple(f[6:15]), tuple(f[15:18]), f[18])
+        track = Track(*f[3:7], mode, tuple(f[7:16]), tuple(f[16:19]), f[19])
+        track.group_timed = bool(flags & TRACK_GROUP_TIMED)
         for k, name in enumerate(CHANNELS):
-            n, kind, first = f[19 + 3 * k : 22 + 3 * k]
+            n, kind, first = f[20 + 3 * k : 23 + 3 * k]
             if n == 0:
                 continue
             allowed = (LINEAR, CONSTANT) if name == "rotation" else (LINEAR, HERMITE, CONSTANT)
@@ -472,3 +538,215 @@ def unpack_anim(data: bytes) -> list[tuple[int, Track]]:
             setattr(track, name, Channel(kind, keys))
         out.append((bone, track))
     return out
+
+
+def unpack_group(data: bytes) -> Group | None:
+    """The animation section's group (its accum a bone index, or -1), or None."""
+    _count, flags, tracks_at, _keys_at, _floats = ANIM_HEADER.unpack_from(data)
+    if not flags & ANIM_HAS_GROUP:
+        return None
+    if tracks_at < ANIM_HEADER.size + ANIM_GROUP.size:
+        raise ValueError("the group overlaps the tracks")
+    start, stop, loop_start, loop_stop, accum = ANIM_GROUP.unpack_from(data, ANIM_HEADER.size)
+    return Group(start, stop, loop_start, loop_stop, -1 if accum == NO_BONE else accum)
+
+
+# --------------------------------------------------------------------------
+# Actors: .kf files
+# --------------------------------------------------------------------------
+
+
+@dataclass
+class KfFile:
+    """A .kf file as NifOsg's loadKf reads it: its text keys, by time (a
+    stable sort, as a multimap keeps them), and the controller for each
+    bone name (lowercase; the first where a name comes twice)."""
+
+    text_keys: list[tuple[float, str]]
+    controllers: dict[str, tuple]  # bone name -> (NiKeyframeController, NiKeyframeData)
+
+
+def read_kf(nif: NifFile) -> KfFile | None:
+    """loadKf: the NiSequenceStreamHelper root's text keys (its first extra
+    data), then string extra data naming each bone, paired in order with
+    its chain of NiKeyframeControllers (active or not: the game ignores the
+    flag). None if it has no text keys or no controllers (addSingleAnimSource
+    skips such a file)."""
+    seq = next(
+        (
+            nif.get(r)
+            for r in nif.roots
+            if getattr(nif.get(r), "type", "") == "NiSequenceStreamHelper"
+        ),
+        None,
+    )
+    if seq is None:
+        return None
+    extras, link, seen = [], seq.extra, set()
+    while link >= 0 and link not in seen and nif.get(link) is not None:
+        seen.add(link)
+        extras.append(nif.get(link))
+        link = getattr(extras[-1], "next", -1)
+    if not extras or extras[0].type != "NiTextKeyExtraData":
+        return None
+    keys = []
+    for time, text in extras[0].keys:  # extractTextKeys: each line, trimmed, lowercase
+        for line in text.replace("\r", "\n").split("\n"):
+            if line.strip():
+                keys.append((time, line.strip().lower()))
+    keys.sort(key=lambda k: k[0])
+    controllers: dict[str, tuple] = {}
+    ctrl = nif.get(seq.controller)
+    for extra in extras[1:]:
+        if ctrl is None:
+            break
+        if extra.type == "NiStringExtraData" and ctrl.type == "NiKeyframeController":
+            data = nif.get(ctrl.data)
+            if data is not None and data.type == "NiKeyframeData":
+                controllers.setdefault(extra.string.lower(), (ctrl, data))
+        ctrl = nif.get(ctrl.next)
+    if not keys or not controllers:
+        return None
+    return KfFile(keys, controllers)
+
+
+def group_times(keys: list[tuple[float, str]], group: str) -> Group | None:
+    """Animation::reset for this group, played from its start for ever,
+    then the loop keys handleTextKey meets on the way: the group's last
+    key ("<group>: ..."), the start and stop keys at or before it (looking
+    back), and loop start and stop keys between start and the first loop
+    stop. None if the group has no start or stop, or stops before it
+    starts."""
+    prefix = group + ": "
+    ordered = list(reversed(keys))
+    end = next((i for i, (_t, s) in enumerate(ordered) if s.startswith(prefix)), None)
+    if end is None:
+        return None
+    start = next((t for t, s in ordered[end:] if s == prefix + "start"), None)
+    stop_text = prefix + "stop"  # extra garbage after it is ignored ("Idle3: Stop.")
+    stop = next((t for t, s in ordered[end:] if s[: len(stop_text)] == stop_text), None)
+    if start is None or stop is None or start > stop:
+        return None
+    loop_start, loop_stop = start, stop
+    for t, s in keys:  # as playing meets them: by time, from the start
+        if t < start:
+            continue
+        if t > loop_stop:
+            break
+        if s == prefix + "loop start":
+            loop_start = t
+        elif s == prefix + "loop stop":
+            loop_stop = t
+    return Group(start, stop, loop_start, loop_stop)
+
+
+def group_time(group: Group, clock: float) -> float:
+    """The group's time this many seconds after it started (runAnimation):
+    on to the loop stop, then round from the loop start (held there if the
+    loop has no length)."""
+    time = group.start + clock
+    if time < group.loop_stop:
+        return time
+    span = group.loop_stop - group.loop_start
+    if span <= 0.0:
+        return group.loop_start
+    return group.loop_start + math.fmod(time - group.loop_stop, span)
+
+
+def node_map(nif: NifFile) -> dict[str, int]:
+    """Animation::getNodeMap: node name (lowercase) -> record index, the
+    first found in the file's tree (NodeMapVisitor)."""
+    names: dict[str, int] = {}
+    seen: set[int] = set()
+
+    def walk(link: int) -> None:
+        rec = nif.get(link) if 0 <= link < len(nif.records) else None
+        if rec is None or link in seen or not hasattr(rec, "translation"):
+            return
+        seen.add(link)
+        names.setdefault(rec.name.lower(), rec.index)
+        for child in getattr(rec, "children", ()) or ():
+            walk(child)
+
+    for root in nif.roots:
+        walk(root)
+    return names
+
+
+ACCUM_ROOTS = ("bip01", "root bone")  # addAnimSource's movement roots, bip01 first
+
+
+def actor_animation(
+    nif: NifFile, sources: list[KfFile], group: str = "idle"
+) -> tuple[dict[int, Track], Group] | None:
+    """An actor's group played as OpenMW plays it: sources in the order
+    addAnimSource added them (a bipedal creature's xbase_anim.kf, then its
+    own), the group taken from the last that has it (Animation::play), and
+    that file's controllers mapped to the model's nodes by name (a name
+    the model hasn't is skipped, as OpenMW warns and skips). The movement
+    root is the first source's bip01 (else root bone) the model has; it
+    is reset only when the group's file moves it. None if no source has
+    the group. The root (record 0) isn't animated: its transform isn't
+    drawn (flatten_model)."""
+    nodes = node_map(nif)
+    playing = None
+    for kf in reversed(sources):
+        times = group_times(kf.text_keys, group)
+        if times is not None:
+            playing = (kf, times)
+            break
+    if playing is None:
+        return None
+    kf, times = playing
+    tracks: dict[int, Track] = {}
+    for name, (ctrl, data) in kf.controllers.items():
+        index = nodes.get(name)
+        if index is None or index == 0:
+            continue
+        track = _track(ctrl, data, nif.records[index])
+        if track is not None:
+            track.group_timed = True
+            tracks[index] = _trimmed(track, times)
+    accum = next(
+        (
+            nodes[name]
+            for source in sources
+            for name in ACCUM_ROOTS
+            if name in nodes and name in source.controllers
+        ),
+        -1,
+    )
+    times.accum = accum if accum in tracks else -1
+    return tracks, times
+
+
+def _trimmed(track: Track, group: Group) -> Track:
+    """The track with only the keys its group reaches: those between the
+    controller times of the group's start and loop stop, and one key either
+    side (each lookup uses the keys around its time). A .kf holds every
+    group of the actor's; one is played. A controller that doesn't map the
+    group's times straight keeps every key."""
+    lo = controller_time(track, group.start)
+    hi = controller_time(track, group.loop_stop)
+    if lo != group.start or hi != group.loop_stop:
+        return track
+    for name in CHANNELS:
+        channel = getattr(track, name)
+        if channel is None:
+            continue
+        times = [k[0] for k in channel.keys]
+        first = max(0, _lower_bound(times, lo) - 1)
+        last = min(len(times) - 1, _lower_bound(times, hi))
+        setattr(track, name, Channel(channel.interpolation, channel.keys[first : last + 1]))
+    return track
+
+
+def _lower_bound(times: list[float], value: float) -> int:
+    lo, hi = 0, len(times)
+    while lo < hi:
+        mid = (lo + hi) // 2
+        if times[mid] < value:
+            lo = mid + 1
+        else:
+            hi = mid
+    return lo

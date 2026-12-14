@@ -260,6 +260,7 @@ class FlattenResult:
     notes: list[str] = field(default_factory=list)
     bones: skin.SkinBones | None = None  # the skeleton its skinned shapes use
     tracks: dict[int, anim.Track] = field(default_factory=dict)  # bone -> its animation
+    group: anim.Group | None = None  # what times an actor's tracks (accum: a bone index)
     skinned: bool = False  # a shape is skinned in the NIF (not only by an animation)
 
     def skip(self, reason: str) -> None:
@@ -338,10 +339,16 @@ def lod_near_children(rec: Record) -> tuple[int, ...]:
     return ([child for child, (lo, _hi) in levels if lo == nearest][-1],)
 
 
-def flatten_model(nif: NifFile) -> FlattenResult:
+def flatten_model(
+    nif: NifFile, actor: tuple[dict[int, anim.Track], anim.Group] | None = None
+) -> FlattenResult:
+    """actor: an actor's animation (anim.actor_animation): its tracks join
+    the model's own AutoPlay ones (and take their place on the same node)."""
     result = FlattenResult()
     visited: set[int] = set()
     tracks = anim.autoplay_tracks(nif)
+    if actor is not None:
+        tracks.update(actor[0])
 
     def local_of(rec: Record) -> Transform:
         # As walk: the root's own transform is ignored, except a skeleton's.
@@ -457,6 +464,12 @@ def flatten_model(nif: NifFile) -> FlattenResult:
             for record, bone in sorted(result.bones.by_record.items(), key=lambda kv: kv[1])
             if record in tracks
         }
+        if actor is not None and any(t.group_timed for t in result.tracks.values()):
+            group = actor[1]
+            accum = result.bones.by_record.get(group.accum, -1)
+            result.group = anim.Group(
+                group.start, group.stop, group.loop_start, group.loop_stop, accum
+            )
     return result
 
 
@@ -493,6 +506,7 @@ class GxModel:
     collision: bytes = b""  # the collision section (collision.py), or none
     skin: object = None  # skin.SkinSection (or, read back, skin.unpack_skin's dict)
     animation: list = field(default_factory=list)  # (bone, anim.Track) each
+    group: anim.Group | None = None  # times the group-timed tracks (an actor's)
     skinned: bool = False  # some shapes are skinned in the NIF (GMD_FLAG_SKIN)
 
     @property
@@ -773,6 +787,7 @@ def build_model(
         batches=sorted(split, key=order),
         skin=skin_section,
         animation=animation,
+        group=flat.group if animation else None,
         skinned=flat.skinned,
     )
 
@@ -782,12 +797,19 @@ ANIMATION_SAMPLED_SECONDS = 120.0  # the most of a cycle sampled
 TRACK_SAMPLES = 16  # poses each track's own cycle is sampled at, besides its keys
 
 
-def _track_clocks(t: anim.Track) -> list[float]:
+def _track_clocks(t: anim.Track, group: anim.Group | None = None) -> list[float]:
     """Clocks at which this track is at each of its keys, and at even steps
     through its own cycle, within its first cycle from clock 0: a fast
-    track's extremes, which the longest track's samples would step over."""
+    track's extremes, which the longest track's samples would step over.
+    A group-timed track: the clocks its group is at its keys' times (its
+    first pass, start to loop stop, holds every pose)."""
     if not t.frequency:
         return []
+    if t.group_timed and group is not None:
+        times = [key[0] for ch in (t.rotation, t.translation, t.scale) if ch for key in ch.keys]
+        # its controller's times back to the group's (as it maps them straight)
+        times = [(time - t.phase) / t.frequency for time in times]
+        return [time - group.start for time in times if group.start <= time <= group.loop_stop]
     period = t.period()
     times = [key[0] for ch in (t.rotation, t.translation, t.scale) if ch for key in ch.keys]
     times += [t.start + (t.stop - t.start) * i / TRACK_SAMPLES for i in range(TRACK_SAMPLES + 1)]
@@ -805,17 +827,26 @@ def _animated_radius(flat, bindings, envelopes, boxes, center) -> float:
     each envelope's box of vertices moved by its matrix at sampled clocks
     (every pose's corners hold the vertices: an upper bound), so culling by
     the bounds never hides a part that's swung out."""
-    tracks = flat.tracks
-    longest = min(max(t.period() for t in tracks.values()), ANIMATION_SAMPLED_SECONDS)
+    tracks, group = flat.tracks, flat.group
+    periods = [t.period() for t in tracks.values() if not (t.group_timed and group)]
+    if group is not None:
+        periods.append(group.loop_stop - group.start)  # its first pass
+    longest = min(max(periods), ANIMATION_SAMPLED_SECONDS)
     clocks = [longest * i / ANIMATION_SAMPLES for i in range(ANIMATION_SAMPLES + 1)]
     for t in tracks.values():  # each track's keys and cycle (a constant one's ends)
-        clocks += _track_clocks(t)
+        clocks += _track_clocks(t, group)
+    clocks = sorted(set(clocks))  # an actor's tracks share their key times
     rest_local = [skin.matrix_3x4(t) for t in flat.bones.local]
     reach = 0.0
     for clock in clocks:
+        locals_ = [
+            anim.local_matrix(tracks[i], clock, group) if i in tracks else rest_local[i]
+            for i in range(len(flat.bones.parents))
+        ]
+        anim.reset_accum(locals_, group)
         world: list[list[float]] = []
         for i, parent in enumerate(flat.bones.parents):
-            local = anim.local_matrix(tracks[i], clock) if i in tracks else rest_local[i]
+            local = locals_[i]
             world.append(skin.mat_mul(world[parent], local) if parent >= 0 else local)
         binding = [
             skin.mat_mul(skin.matrix_3x4(post), skin.mat_mul(world[bone], skin.matrix_3x4(to_bone)))
@@ -1025,7 +1056,9 @@ def write_gmd(model: GxModel) -> bytes:
     skin_at = len(out) if skin_section else 0
     out += skin_section
 
-    anim_section = anim.pack_anim(model.animation) if skin_section and model.animation else b""
+    anim_section = (
+        anim.pack_anim(model.animation, model.group) if skin_section and model.animation else b""
+    )
     if anim_section:
         _pad32(out)
     anim_at = len(out) if anim_section else 0
@@ -1187,7 +1220,7 @@ def read_gmd(data: bytes, name: str = "<gmd>") -> GxModel:
                 raise ValueError("its palettes don't match the batches")
         except (struct.error, ValueError) as e:
             raise MeshError(f"{name}: damaged skin section ({e})") from None
-    animation = []
+    animation, group = [], None
     if anim_size:
         try:
             if anim_at + anim_size > len(data) or skin_data is None:
@@ -1195,6 +1228,9 @@ def read_gmd(data: bytes, name: str = "<gmd>") -> GxModel:
             animation = anim.unpack_anim(data[anim_at : anim_at + anim_size])
             if any(bone >= len(skin_data["bones"]) for bone, _track in animation):
                 raise ValueError("a track's bone isn't listed")
+            group = anim.unpack_group(data[anim_at : anim_at + anim_size])
+            if group is not None and group.accum >= len(skin_data["bones"]):
+                raise ValueError("the group's movement root isn't listed")
         except (struct.error, ValueError) as e:
             raise MeshError(f"{name}: damaged animation section ({e})") from None
 
@@ -1225,6 +1261,7 @@ def read_gmd(data: bytes, name: str = "<gmd>") -> GxModel:
         collision=data[collision_at : collision_at + collision_size] if collision_size else b"",
         skin=skin_data,
         animation=animation,
+        group=group,
         skinned=version == GMD_VERSION_SKINNED or bool(flags & GMD_FLAG_SKIN),
     )
     for b in range(num_batches):

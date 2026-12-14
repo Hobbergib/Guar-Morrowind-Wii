@@ -1,0 +1,17 @@
+# Creatures standing in their idle (tests/game/make_world.py's Creature
+# Room): on the left test_beast (green, the x model: the red box would be
+# its record's own model), half as big again as the one on the right
+# (its record's scale), its lower half swinging; on the right test_biped
+# (white), its lower half swinging by xbase_anim.kf's idle. Half a second
+# apart, so the two pictures differ in their lower halves; neither creature
+# slides sideways (the movement root's sideways translation is reset).
+
+run coc "Creature Room"
+wait loaded
+run set debug.overlay 0
+view 0 20
+wait 2
+shot creatures-1: two creatures in their idle
+wait 30
+shot creatures-2: half a second later, their lower halves moved
+exit
