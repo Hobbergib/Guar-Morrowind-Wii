@@ -94,9 +94,11 @@ def autoplay_tracks(nif: NifFile) -> dict[int, Track]:
     """Record index -> its track, for every node (or shape) whose keyframe
     controller runs by itself in OpenMW: an active one with keys, at or
     under an AutoPlay NiBSAnimationNode or NiBSParticleNode (the nearest
-    such node's flags count). Where a node has several, the last wins, as
-    OpenMW's update callbacks run in turn. The root (record 0) isn't
-    animated: its transform isn't drawn."""
+    such node's flags count). Where a node has several, the last is kept
+    whole; OpenMW runs each in turn, so a channel the last has no keys for
+    (translation, scale) would keep an earlier one's value. No model of the
+    game's or the recommended mods' has two on a node (docs/status.md). The
+    root (record 0) isn't animated: its transform isn't drawn."""
     tracks: dict[int, Track] = {}
     seen: set[int] = set()
 

@@ -156,11 +156,11 @@ static void held_actions(char *out, size_t size)
         snprintf(out, size, "-");
 }
 
-/* The strongest motion of the last second, so quick swings stay readable. */
 /* Seconds of play, for the animations models play by themselves
  * (model_set_clock). */
 static double s_play_seconds;
 
+/* The strongest motion of the last second, so quick swings stay readable. */
 static f32 s_motion_peak[3];
 static int s_motion_peak_age;
 
@@ -450,9 +450,11 @@ int main(int argc, char **argv)
             perfprobe_stop();
         /* Engine::go: the rendering simulation time moves on by the frame
          * (at most 0.2 s) unless the game is paused (the menu; the console
-         * and a message box with buttons, as game time): animations models
-         * play by themselves run by it (scene/animkeys.h). */
-        if (!paused && !console_is_open() && !msgbox_is_open())
+         * and a message box with buttons, as game time) or a place is
+         * loading (OpenMW's loading screen holds its main loop): animations
+         * models play by themselves run by it (scene/animkeys.h). */
+        if (!paused && !console_is_open() && !msgbox_is_open() &&
+            (page != PAGE_CELL || cellview_in_world()))
             s_play_seconds += fminf(video_elapsed_seconds(), 0.2f);
         model_set_clock(s_play_seconds);
         if (page == PAGE_VIEWER && !paused)

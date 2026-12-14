@@ -258,6 +258,57 @@ class AnimatedModelTest(unittest.TestCase):
             for p in posed(model, clock).values():
                 self.assertLessEqual(math.dist(p, center), model.radius + 1e-3)
 
+    def test_a_fast_track_beside_a_slow_one_stays_inside_the_bounds(self):
+        """A slow sway (61 s) and, on another part, a quick jab out to 300
+        and back (0.3 s): the longest cycle's samples step over the jab's
+        peak, the jab's own keys don't."""
+        jab = (1, [(0.0, 0.0, 0.0, 0.0), (0.15, 300.0, 0.0, 0.0), (0.3, 0.0, 0.0, 0.0)])
+        sway = (1, [(0.0, 0.0, 0.0, 0.0), (30.5, 0.0, 10.0, 0.0), (61.0, 0.0, 0.0, 0.0)])
+        data = nif(
+            [
+                ("NiBSAnimationNode", node_with("Root", [1, 2], flags=AUTOPLAY_FLAGS)),
+                ("NiNode", node_with("Slow", [3], controller=5)),
+                ("NiNode", node_with("Fast", [4], controller=6)),
+                ("NiTriShape", shape("SlowPart", 7)),
+                ("NiTriShape", shape("FastPart", 7)),
+                ("NiKeyframeController", controller(8, stop=61.0)),
+                ("NiKeyframeController", controller(9, stop=0.3)),
+                ("NiTriShapeData", tri_shape_data(QUAD, [(0, 1, 2), (0, 2, 3)])),
+                ("NiKeyframeData", keyframes(translations=sway)),
+                ("NiKeyframeData", keyframes(translations=jab)),
+            ]
+        )
+        model = self.build(data)
+        for clock in (0.15, 30.65, 61.15):
+            for p in posed(model, clock).values():
+                self.assertLessEqual(math.dist(p, model.center), model.radius + 1e-3)
+
+    def test_the_bounds_sit_on_a_part_away_from_the_root(self):
+        """A part whose own node stands 1,000 along x: stored in its node's
+        space (near 0), drawn out there; the sphere is centered where it's
+        drawn, not at 0 with a radius of 1,000."""
+        # lantern()'s, its glass's own node moved out: a shape is a node's
+        # fields without the child links, then its data and skin
+        glass = node_with("Glass", translation=(1000, 0, 0))[: -len(links() + links())]
+        glass += i32(3) + i32(-1)
+        moved = nif(
+            [
+                ("NiBSAnimationNode", node_with("Lantern", [1], flags=AUTOPLAY_FLAGS)),
+                ("NiNode", node_with("Swing", [2], controller=4)),
+                ("NiTriShape", glass),
+                ("NiTriShapeData", tri_shape_data(QUAD, [(0, 1, 2), (0, 2, 3)])),
+                ("NiKeyframeController", controller(5)),
+                ("NiKeyframeData", keyframes(translations=SWING)),
+            ]
+        )
+        model = self.build(moved)
+        self.assertGreater(model.center[0], 900.0)
+        self.assertLess(model.radius, 200.0)
+        for clock in (0.0, 0.5, 1.0, 1.5):
+            for p in posed(model, clock).values():
+                self.assertGreater(p[0], 900.0)  # drawn out there
+                self.assertLessEqual(math.dist(p, model.center), model.radius + 1e-3)
+
     def test_an_unanimated_model_has_no_animation(self):
         model = self.build(lantern(root_flags=0x0C))
         self.assertIsNone(model.skin)

@@ -62,7 +62,7 @@ GMD_VERSION_SKINNED = 3  # a model with a skin section (skin.py)
 GMD_VERSION_ANIMATED = 4  # a skin section and an animation section (anim.py)
 # Version 2 added the collision section's offset and size (collision.py);
 # version 3 the skin section's, for skinned models only; version 4 the
-# animation section's, and the flags byte.
+# animation section's, and the flags (u32).
 GMD_HEADER = struct.Struct(">4sHHHBx5f8IIIIIIII4x")  # 96 bytes
 GMD_FLAG_SKIN = 0x01  # version 4: some shapes are skinned in the NIF (not only animated parts)
 GMD_HEADER_SIZE = GMD_HEADER.size
@@ -579,11 +579,6 @@ def build_model(
     for inst in flat.shapes:
         v = inst.data.vertices
         world_positions.append([inst.transform.apply(v[i : i + 3]) for i in range(0, len(v), 3)])
-    lo = [min(p[k] for ps in world_positions for p in ps) for k in range(3)]
-    hi = [max(p[k] for ps in world_positions for p in ps) for k in range(3)]
-    center = tuple((lo[k] + hi[k]) / 2 for k in range(3))
-    extent = max(max(hi[k] - center[k], center[k] - lo[k]) for k in range(3))
-    scale = extent / 32767 if extent > 0 else 1.0
 
     # Skinned shapes: each vertex's envelope (its bones' bindings and
     # weights, skin.py), and where the rest pose puts it, for the bounds.
@@ -626,6 +621,17 @@ def build_model(
             posed.append(skin.apply(envelope_matrix[envelopes[env]], p))
         shape_envelopes.append(per_vertex)
         drawn_positions.append(posed)
+    # The center: the stored positions' (it quantizes them), or for an
+    # animated model, where the rest pose draws them, so the bounding sphere
+    # sits on the model: a part bound to its own node is stored in that
+    # node's space, maybe far from where it's drawn. Positions are stored
+    # relative to the center either way.
+    placed = drawn_positions if flat.tracks else world_positions
+    lo = [min(p[k] for ps in placed for p in ps) for k in range(3)]
+    hi = [max(p[k] for ps in placed for p in ps) for k in range(3)]
+    center = tuple((lo[k] + hi[k]) / 2 for k in range(3))
+    extent = max(abs(p[k] - center[k]) for ps in world_positions for p in ps for k in range(3))
+    scale = extent / 32767 if extent > 0 else 1.0
     radius = max(math.dist(p, center) for ps in drawn_positions for p in ps)
     if flat.tracks and envelopes:
         boxes: dict[int, list[list[float]]] = {}  # envelope -> its vertices' box, stored
@@ -638,6 +644,7 @@ def build_model(
         order = [key for key, _ in sorted(bindings.items(), key=lambda kv: kv[1])]
         envs = [env for env, _ in sorted(envelopes.items(), key=lambda kv: kv[1])]
         radius = max(radius, _animated_radius(flat, order, envs, boxes, center))
+        radius += scale  # positions are stored to the step: the Wii's are that close
 
     max_uv = 0.0
     for inst in flat.shapes:
@@ -770,8 +777,27 @@ def build_model(
     )
 
 
-ANIMATION_SAMPLES = 64  # poses a cycle is sampled at, for the bounds
+ANIMATION_SAMPLES = 64  # poses the longest cycle is sampled at, for the bounds
 ANIMATION_SAMPLED_SECONDS = 120.0  # the most of a cycle sampled
+TRACK_SAMPLES = 16  # poses each track's own cycle is sampled at, besides its keys
+
+
+def _track_clocks(t: anim.Track) -> list[float]:
+    """Clocks at which this track is at each of its keys, and at even steps
+    through its own cycle, within its first cycle from clock 0: a fast
+    track's extremes, which the longest track's samples would step over."""
+    if not t.frequency:
+        return []
+    period = t.period()
+    times = [key[0] for ch in (t.rotation, t.translation, t.scale) if ch for key in ch.keys]
+    times += [t.start + (t.stop - t.start) * i / TRACK_SAMPLES for i in range(TRACK_SAMPLES + 1)]
+    out = []
+    for time in times:
+        clock = (time - t.phase) / t.frequency
+        if period > 0 and t.mode != anim.MODE_CONSTANT:
+            clock %= period  # the same pose in the first cycle
+        out.append(max(clock, 0.0))
+    return out
 
 
 def _animated_radius(flat, bindings, envelopes, boxes, center) -> float:
@@ -782,10 +808,8 @@ def _animated_radius(flat, bindings, envelopes, boxes, center) -> float:
     tracks = flat.tracks
     longest = min(max(t.period() for t in tracks.values()), ANIMATION_SAMPLED_SECONDS)
     clocks = [longest * i / ANIMATION_SAMPLES for i in range(ANIMATION_SAMPLES + 1)]
-    for t in tracks.values():  # where a constant one stops moving
-        if t.frequency:
-            ends = ((t.start - t.phase) / t.frequency, (t.stop - t.phase) / t.frequency)
-            clocks += [c for c in ends if c > 0]
+    for t in tracks.values():  # each track's keys and cycle (a constant one's ends)
+        clocks += _track_clocks(t)
     rest_local = [skin.matrix_3x4(t) for t in flat.bones.local]
     reach = 0.0
     for clock in clocks:
@@ -1002,7 +1026,8 @@ def write_gmd(model: GxModel) -> bytes:
     out += skin_section
 
     anim_section = anim.pack_anim(model.animation) if skin_section and model.animation else b""
-    _pad32(out)
+    if anim_section:
+        _pad32(out)
     anim_at = len(out) if anim_section else 0
     out += anim_section
 
