@@ -116,6 +116,17 @@ python3 tools/autotest.py --pack build/realgame/vanilla/guar.pak --user build/re
 
 `mods` is there because the setup program downloads through GitHub's API, which cloud sessions may not reach. Scripts for the real game are in `tests/realgame/`: `perf.txt` runs `perf` at four places (Balmora, Vivec's slowest spot, the Bitter Coast, Raven Rock), facing north, east, south and west at each; its results are in Dolphin's copy of the log, `build/realgame/dolphin/Load/WiiSDSync/guar/logs/guar.log`. Dolphin counts what's drawn as the Wii does (objects, triangles, lists), but its times aren't the Wii's and its GPU counters read 0.
 
+`sweep.py` goes to every interior (`coc`) or every exterior cell (`coe`) and checks the player lands standing, starting a fresh Dolphin after a failure (about 10 minutes for either):
+
+```sh
+python3 tests/realgame/sweep.py interiors --pack build/realgame/recommended/guar.pak --data "DATA FILES"
+python3 tests/realgame/sweep.py exteriors --pack build/realgame/recommended/guar.pak --data "DATA FILES"
+```
+
+Three interiors are expected to fail, as they would in OpenMW: `Solstheim, Thirsk` (see "Places to go"), and two test cells no door leads to, `ken's test hole` and `Solstheim`, where OpenMW's rule puts you at the first object's origin (inside a foundation, and inside a statue).
+
+`shots.txt` is a screenshot tour of the real game (`--shots DIR`, drawn with Vulkan). On a machine without a graphics card, Dolphin's Vulkan runs on Mesa's software driver (lavapipe), which can crash inside its own thread after several places have been drawn in one run (a segmentation fault in `libvulkan_lvp.so`, not in Guar or in Dolphin's emulation of the Wii; runs that draw nothing never crash): run each place on its own then. A fall with nothing to land on leaves the player flying (Guar's safety net), which carries over to the next `coc` as `tcl` does, so a script visiting many places should start a fresh run after one.
+
 A script also runs on the Wii or in your own Dolphin: copy it to the SD card as `guar/autotest.txt` (and the made-up game's pack, `build/autotest/guar.pak`, as `guar/data/guar.pak`, for the scripts in `tests/game/`). The game ignores the controller until the script ends, then exits, so take the file off the card afterwards to play.
 
 ## Setting up a card in one step
@@ -183,7 +194,7 @@ Open the console (` on the USB keyboard, or **Console** in the main menu to type
 | Mournhold, Great Bazaar | `coc "Mournhold, Great Bazaar"` | Tribunal |
 | Mournhold, Craftsmen's Hall | `coc "Mournhold, Craftsmen's Hall"` | Tribunal |
 | Old Mournhold: Temple Gardens | `coc "Old Mournhold: Temple Gardens"` | Tribunal, large ruin |
-| Solstheim, Thirsk | `coc "Solstheim, Thirsk"` | Bloodmoon |
+| Solstheim, Thirsk | `coe -19 23`, then in through the mead hall's door | Bloodmoon. `coc "Solstheim, Thirsk"` lands outside the hall, in nothing (OpenMW's own search picks the same spot: the first door leading in is the one used while the hall is rebuilt), and Guar puts you back flying after 10 s |
 | Fort Frostmoth, General Quarters | `coc "Fort Frostmoth, General Quarters"` | Bloodmoon |
 
 On the PC, `python3 tools/converter/guarconv.py budget` lists the heaviest places with their commands.

@@ -304,10 +304,10 @@ sdlog:
 
 format: $(TOOLS)/.installed
 	$(CLANG_FORMAT) -i $(C_SOURCES)
-	$(RUFF) format tools tests/game
-	$(RUFF) check --fix tools tests/game
+	$(RUFF) format tools tests/game tests/realgame
+	$(RUFF) check --fix tools tests/game tests/realgame
 
 format-check: $(TOOLS)/.installed
 	$(CLANG_FORMAT) --dry-run -Werror $(C_SOURCES)
-	$(RUFF) format --check tools tests/game
-	$(RUFF) check tools tests/game
+	$(RUFF) format --check tools tests/game tests/realgame
+	$(RUFF) check tools tests/game tests/realgame
