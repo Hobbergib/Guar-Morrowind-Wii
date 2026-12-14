@@ -314,6 +314,10 @@ Written by `guarconv music build` (`tools/converter/music.py`, with ffmpeg); rea
 
 Header (32 bytes, big-endian): magic `GMUS`, version u16 (1), channels u16 (2), sample rate u32 (48000; the engine refuses other rates), block size u32 (1024), frames per block u32 (1017), block count u32, frames u32 (the track's length), 4 reserved bytes. Then the blocks, as in Microsoft's IMA ADPCM WAV: per channel a 4-byte header (the first sample, s16 little-endian, then the step index), then 4-byte groups of 8 samples (low nibble first), the channels taking turns. The engine decodes with ffmpeg's exact step formula, `((2 × delta + 1) × step) >> 3`, and matches ffmpeg's decoding sample for sample (`tests/host/test_ima.c`).
 
+## Splash pictures: `splash/*.gtx` and `pack/splash.txt`
+
+Written by `pack build` (`tools/converter/splash.py`): each image under `Splash` (loose or in an archive) becomes a `.gtx` (above) of 640 x 480 RGB565, one level, at its name with `.gtx` for its extension (`Splash\Splash_Netch.tga` becomes `splash/splash_netch.gtx`). `pack/splash.txt` lists their pack names, one a line. The Wii's loading screen picks from that list (`ui/loadscreen.c`).
+
 ## `.gfn`: font
 
 Written by `guarconv pack build` (`tools/converter/font.py`); read by `gfx/fontlayout.c` and drawn by `gfx/font.c`. The game's own bitmap font, which OpenMW uses for its interface: the one Morrowind.ini names (`Fonts_Font_0`, the game's `magic_cards_regular`), from `Fonts/<name>.fnt` and its `.tex` in the player's data. In the pack as `fonts/default.gfn` (and `fonts/scroll.gfn` from `Fonts_Font_2`, the Daedric one, for later).

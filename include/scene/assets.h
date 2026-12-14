@@ -101,6 +101,10 @@ typedef struct AssetStats {
 
 AssetStats assets_stats(void);
 
+/* Files wanted and not read yet (or being read): for the loading screen's
+ * progress bar. */
+int assets_waiting(void);
+
 /* Main loop, once a frame before anything draws (the GPU is idle): a step
  * of sliding files together if the loader needs room, and the GPU's caches
  * dropped if new data arrived. */

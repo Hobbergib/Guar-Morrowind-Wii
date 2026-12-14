@@ -28,6 +28,7 @@
 #include "scene/terrain.h"
 #include "scene/actorsettle.h"
 #include "script/scriptvm.h"
+#include "ui/loadscreen.h"
 #include "ui/msgbox.h"
 #include "world/cellslots.h"
 
@@ -185,8 +186,40 @@ static guVector feet_under_eye(void)
     return (guVector){ s_eye.x - offset.x, s_eye.y - offset.y, s_eye.z - offset.z };
 }
 
+/* LoadingScreen::loadingOn, as a place starts loading. With no game yet
+ * (the start), a splash. In a game, the frame drawn before the load, without
+ * the interface: OpenMW copies the frame before its GUI draws; here the
+ * world is drawn once more and copied (ui/loadscreen.h), and the GPU is
+ * waited for, as the cells it draws are unloaded next and the loader may
+ * reuse their memory. */
+static int s_load_peak; /* the most cells and files waiting, this load */
+
+static void begin_loading(void)
+{
+    bool in_game = s_mode != MODE_NONE;
+    if (in_game && !s_place_camera && !loadscreen_active()) {
+        cellview_draw_3d();
+        loadscreen_capture();
+        GX_DrawDone();
+    }
+    if (!loadscreen_active())
+        s_load_peak = 0;
+    loadscreen_begin(!in_game);
+}
+
+/* Listener::setProgress: OpenMW counts the objects it has put in the
+ * scene; here the cells and the models and textures still to read. */
+static void report_progress(void)
+{
+    int waiting = cellslots_pending() + assets_waiting();
+    if (waiting > s_load_peak)
+        s_load_peak = waiting;
+    loadscreen_progress((f32)(s_load_peak - waiting) / (f32)(s_load_peak + 1));
+}
+
 static void go_interior(const char *pack_name, const char *label)
 {
+    begin_loading();
     s_have_dest = false;
     doors_clear();
     s_mode = MODE_INTERIOR;
@@ -200,6 +233,7 @@ static void go_interior(const char *pack_name, const char *label)
 
 static void go_exterior(int x, int y)
 {
+    begin_loading();
     s_have_dest = false;
     doors_clear();
     if (s_mode != MODE_EXTERIOR)
@@ -654,6 +688,7 @@ static void place_camera(void)
         }
         s_place_camera = false;
         s_have_dest = false;
+        loadscreen_end();
         place_player(true);
         return;
     }
@@ -677,6 +712,7 @@ static void place_camera(void)
     eye_over(&feet);
     s_place_camera = false;
     s_have_dest = false;
+    loadscreen_end();
     place_player(true);
 }
 
@@ -1014,8 +1050,10 @@ void cellview_update(void)
         s_interior_queued = cellslots_queue_interior(s_interior, s_label);
     if (s_mode == MODE_EXTERIOR)
         stream_exteriors();
-    if (s_place_camera)
+    if (s_place_camera) {
+        report_progress();
         place_camera();
+    }
     f32 dt = video_elapsed_seconds();
     s_message_time = fmaxf(0.0f, s_message_time - dt);
     /* A message box with buttons is a window (OpenMW's isGuiMode): the
@@ -1115,7 +1153,7 @@ static void view_matrix(Mtx view, const guVector *eye, const guVector *forward, 
 void cellview_draw_3d(void)
 {
     if (s_mode == MODE_NONE || s_place_camera)
-        return; /* loading: the loading screen (cellview_draw_2d) */
+        return; /* loading: the loading screen (ui/loadscreen.h) */
     guVector forward;
     forward_vector(&forward, s_yaw, s_pitch);
     Mtx view;
@@ -1488,23 +1526,6 @@ static void draw_message(f32 bottom, GXColor color, const char *text)
     }
 }
 
-/* While a cell loads (going through a door, coc, coe): a plain screen with
- * where to and how far along, instead of a half-loaded world. */
-static void draw_loading_screen(void)
-{
-    f32 left = draw2d_left(), right = draw2d_right();
-    draw2d_rect(left, 0.0f, right - left, UI_HEIGHT, (GXColor){ 0, 0, 0, 255 });
-    char line[160];
-    snprintf(line, sizeof line, "Loading %s", s_label);
-    draw_game_text(UI_HEIGHT * 0.5f - 24.0f, 2, k_text, line);
-    int pending = cellslots_pending();
-    if (pending)
-        snprintf(line, sizeof line, "%d %s to go", pending, pending == 1 ? "cell" : "cells");
-    else
-        snprintf(line, sizeof line, "Models and textures");
-    draw_centered(UI_HEIGHT * 0.5f + 4.0f, 1, k_text_dim, line);
-}
-
 /* A dot where the view points, what it faces, and the last message. */
 static void draw_facing(void)
 {
@@ -1531,10 +1552,8 @@ void cellview_draw_2d(f32 x, f32 y)
                        "Build the pack again with guarconv pack build and copy it to guar/data");
         return;
     }
-    if (s_place_camera && s_mode != MODE_NONE) {
-        draw_loading_screen();
-        return;
-    }
+    if (s_place_camera && s_mode != MODE_NONE)
+        return; /* the loading screen (ui/loadscreen.h) */
     draw_facing();
     if (!debugoverlay_visible())
         return; /* a clean view: only what belongs to playing */

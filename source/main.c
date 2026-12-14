@@ -67,6 +67,7 @@
 #include "script/scriptstore.h"
 #include "ui/buttonicon.h"
 #include "ui/consolepad.h"
+#include "ui/loadscreen.h"
 #include "ui/msgbox.h"
 #include "ui/menu.h"
 #include "ui/msgboxview.h"
@@ -366,8 +367,9 @@ int main(int argc, char **argv)
     diskbench_init();
     logfile_start();
     gamedata_init();
-    font_init();      /* the game's font, from the pack */
-    scriptrun_init(); /* the game's globals and compiled scripts */
+    font_init();       /* the game's font, from the pack */
+    loadscreen_init(); /* before cellview_init(): the start shows a splash */
+    scriptrun_init();  /* the game's globals and compiled scripts */
 
     input_init();
     keyboard_init();
@@ -506,6 +508,7 @@ int main(int argc, char **argv)
                 cellview_draw_2d(TEXT_X, UI_SAFE_Y + 16.0f);
             else
                 modelviewer_draw_2d(TEXT_X, UI_SAFE_Y + 16.0f);
+            loadscreen_draw(); /* over the page, under the console and menus */
             f32 top = debugoverlay_draw(TEXT_X, PERFBAR_Y + 14.0f);
             if (page != PAGE_CELL || debugoverlay_visible()) /* hidden: a clean view */
                 debugtext_draw(TEXT_X, top - 14.0f, 1, k_text_dim,

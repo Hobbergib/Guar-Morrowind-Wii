@@ -1,0 +1,20 @@
+# The loading screen (ui/loadscreen.h): the splash picture (make_world.py's
+# four colours, 4:3 in the middle) with the loading box, as the start shows
+# it; then what a load in a game shows, the world copied from the screen
+# behind the box (the splash command's previews: the made-up game loads too
+# fast to catch).
+
+wait loaded
+run set debug.overlay 0
+run splash
+wait 10
+shot loadscreen: the splash
+wait 200
+run coe -2 -9
+wait loaded
+view 0 0
+wait 2
+run splash frame
+wait 10
+shot loadscreen: in a game, the world behind the box
+exit

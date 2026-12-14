@@ -1,0 +1,39 @@
+# The loading screen, as OpenMW's (ui/loadscreen.h): with no game yet (the
+# start), a splash picture from the pack (tests/game/make_world.py's
+# Splash/Splash_Test.tga); in a game (coe, coc, doors), the world as it was
+# drawn just before the load, behind the loading box.
+
+log the start: a splash
+wait loaded
+expect loadscreen splash splash/splash_test.gtx
+
+log coe in a game: the world copied before the load
+run coe -2 -9
+wait loaded
+expect cell Exterior -2, -9
+expect loadscreen frame
+
+log a door: the same
+view 0 0
+wait 2
+expect facing Test Room
+press activate
+wait loaded
+expect cell Test Room
+expect loadscreen frame
+
+log the splash command shows one, and lists them for a name it hasn't
+run splash test
+expect console showing splash/splash_test.gtx for 3 seconds
+run splash nothing
+expect console no splash picture named like nothing
+expect console splash/splash_test.gtx
+run splash frame
+wait 5
+expect loadscreen frame
+wait 200
+run coc "Step Room"
+wait loaded
+expect cell Step Room
+expect loadscreen frame
+exit
