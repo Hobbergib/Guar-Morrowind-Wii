@@ -2,7 +2,8 @@
  * test_animkeys.c - keyframe animations a model plays by itself
  * (scene/animkeys.c): OpenMW's ControllerFunction and ValueInterpolator,
  * the same cases as tools/converter/tests/test_anim.py, a pose put into a
- * skeleton, and damaged sections refused.
+ * skeleton, an actor's group (its looping time and its movement root), and
+ * damaged sections refused.
  */
 #include <math.h>
 #include <stddef.h>
@@ -123,7 +124,7 @@ static void test_values(void)
         0, 0, 1, 1,  1, 1, 1, 1, /* Hermite, tangents 1: a line */
     };
     AnimHeader header = { 0, 0, 0, 0, 32 };
-    AnimView view = { &header, NULL, pool };
+    AnimView view = { &header, NULL, pool, NULL };
     float v;
 
     AnimChannel linear = { 2, ANIMKEYS_LINEAR, 0, 0 };
@@ -151,7 +152,7 @@ static void test_values(void)
 
     float half = sqrtf(0.5f);
     float turns[10] = { 0, 1, 0, 0, 0, 1, -half, 0, 0, -half }; /* the far key negated */
-    AnimView qview = { &header, NULL, turns };
+    AnimView qview = { &header, NULL, turns, NULL };
     AnimChannel q = { 2, ANIMKEYS_LINEAR, 0, 0 };
     float out[4];
     animkeys_value(&qview, &q, 4, 0.5f, out);
@@ -222,11 +223,97 @@ static void test_refused(void)
     CHECK(!animkeys_view((const uint8_t *)&s, 8, 3, &view), "shorter than its header");
 }
 
+/* An actor's section: a group from 1 to 4 that loops from 2 to 3, its
+ * movement root bone 1. Track 0 (group-timed) moves bone 1 from (0, 0, 0)
+ * at 2 to (10, 20, 30) at 3; track 1 (not group-timed) slides bone 2 along
+ * x by the clock, 0 to 100 over a second. */
+typedef struct GroupSection {
+    AnimHeader header;
+    AnimGroup group;
+    AnimTrack tracks[2];
+    float keys[16];
+} GroupSection;
+
+static void make_group(GroupSection *s)
+{
+    memset(s, 0, sizeof *s);
+    s->header.track_count = 2;
+    s->header.flags = ANIMKEYS_HAS_GROUP;
+    s->header.tracks_offset = (uint32_t)offsetof(GroupSection, tracks);
+    s->header.keys_offset = (uint32_t)offsetof(GroupSection, keys);
+    s->header.float_count = 16;
+    s->group = (AnimGroup){ 1.0f, 4.0f, 2.0f, 3.0f, 1, 0 };
+    for (int i = 0; i < 2; i++) {
+        AnimTrack *t = &s->tracks[i];
+        t->bone = (uint16_t)(i + 1);
+        t->mode = ANIMKEYS_CONSTANT;
+        t->frequency = 1.0f;
+        t->start = 0.0f;
+        t->stop = 10.0f;
+        t->rest_rotation[0] = t->rest_rotation[4] = t->rest_rotation[8] = 1.0f;
+        t->rest_scale = 1.0f;
+        t->channels[ANIMKEYS_TRANSLATION] =
+            (AnimChannel){ 2, ANIMKEYS_LINEAR, 0, (uint32_t)(8 * i) };
+    }
+    s->tracks[0].flags = ANIMKEYS_GROUP_TIMED;
+    const float keys[] = { 2, 0, 0, 0, 3, 10, 20, 30, 0, 0, 0, 0, 1, 100, 0, 0 };
+    memcpy(s->keys, keys, sizeof keys);
+}
+
+static void test_group(void)
+{
+    GroupSection s;
+    make_group(&s);
+    AnimView view;
+    CHECK(animkeys_view((const uint8_t *)&s, sizeof s, 3, &view), "a group's section is accepted");
+    CHECK(view.group == &s.group, "the view has the group");
+
+    /* runAnimation: on from the start, then round the loop for ever */
+    const AnimGroup *g = &s.group;
+    CHECK(NEAR(animkeys_group_time(g, 0.0), 1.0), "the start");
+    CHECK(NEAR(animkeys_group_time(g, 1.5), 2.5), "on to the loop");
+    CHECK(NEAR(animkeys_group_time(g, 2.0), 2.0), "at the loop stop it's back at the loop start");
+    CHECK(NEAR(animkeys_group_time(g, 2.25), 2.25), "round again");
+    CHECK(NEAR(animkeys_group_time(g, 100000.5), 2.5), "an hour on, still in the loop");
+    AnimGroup held = { 1.0f, 4.0f, 3.0f, 3.0f, ANIMKEYS_NO_BONE, 0 };
+    CHECK(NEAR(animkeys_group_time(&held, 5.0), 3.0), "a loop with no length holds");
+
+    SkinMtx locals[3];
+    memset(locals, 0, sizeof locals);
+    animkeys_pose(&view, 1.5, locals); /* group time 2.5; clock 1.5 */
+    CHECK(NEAR(locals[1][0][3], 0) && NEAR(locals[1][1][3], 0),
+          "the movement root's sideways translation is reset");
+    CHECK(NEAR(locals[1][2][3], 15), "its height is kept (%f)", locals[1][2][3]);
+    CHECK(NEAR(locals[2][0][3], 100), "a track not timed by the group runs on the clock (%f)",
+          locals[2][0][3]);
+
+    s.group.accum = ANIMKEYS_NO_BONE;
+    animkeys_pose(&view, 1.5, locals);
+    CHECK(NEAR(locals[1][0][3], 5) && NEAR(locals[1][1][3], 10), "no movement root: all kept");
+
+    make_group(&s);
+    s.group.accum = 3;
+    CHECK(!animkeys_view((const uint8_t *)&s, sizeof s, 3, &view),
+          "a movement root past the bones");
+    make_group(&s);
+    s.group.loop_start = 3.5f;
+    CHECK(!animkeys_view((const uint8_t *)&s, sizeof s, 3, &view),
+          "a loop that starts after it stops");
+    make_group(&s);
+    s.group.loop_stop = NAN;
+    CHECK(!animkeys_view((const uint8_t *)&s, sizeof s, 3, &view),
+          "a loop stop that isn't a number");
+    make_group(&s);
+    s.header.tracks_offset = (uint32_t)sizeof(AnimHeader);
+    CHECK(!animkeys_view((const uint8_t *)&s, sizeof s, 3, &view), "tracks over the group");
+}
+
 int main(void)
 {
     test_time();
     test_values();
     test_pose();
+    test_group();
     test_refused();
     if (s_failures) {
         printf("test_animkeys: %d failed\n", s_failures);

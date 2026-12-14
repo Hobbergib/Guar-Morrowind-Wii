@@ -38,7 +38,9 @@ from pathlib import Path, PureWindowsPath
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+import actors  # noqa: E402
 import alphareport  # noqa: E402
+import anim  # noqa: E402
 import budget  # noqa: E402
 import canvas  # noqa: E402
 import cells  # noqa: E402
@@ -1236,16 +1238,21 @@ def cmd_mesh_preview(args: argparse.Namespace) -> int:
 # ---- pack ------------------------------------------------------------------------
 
 
-def _pack_model_worker(name: str) -> dict:
+def _pack_model_worker(job: tuple[str, list[str]]) -> dict:
     """Converts one model for the pack: its .gmd bytes and the textures it
-    names (output path -> game file), or what went wrong."""
+    names (output path -> game file), or what went wrong. job: the model's
+    game path, and the .kf files of the actor drawn with it (actors.py),
+    in OpenMW's order, if any: their idle is converted with it."""
+    name, kf_names = job
     assert _worker_vfs is not None
     missing: list[str] = []
     sources: dict[str, str] = {}
     try:
         nif = read_nif(_worker_vfs.read(name), name)
         attach = node_position(nif, "AttachLight")  # where a light hangs, if it's a lamp
-        flat = flatten_model(nif)
+        kfs = [anim.read_kf(read_nif(_worker_vfs.read(k), k)) for k in kf_names]
+        actor = anim.actor_animation(nif, [kf for kf in kfs if kf is not None]) if kfs else None
+        flat = flatten_model(nif, actor)
         if not flat.shapes:
             return {"name": name, "empty": True, "attach": attach}
         model = build_model(
@@ -1260,6 +1267,7 @@ def _pack_model_worker(name: str) -> dict:
     return {
         "name": name,
         "gmd": write_gmd(model),
+        "idles": model.group is not None,
         "collision": collision,
         "textures": model.textures,
         "sources": sources,
@@ -1365,11 +1373,18 @@ def build_pack(resolved: Resolved, out: Path, models: list[str] | None, max_size
     gmds: dict[str, bytes] = {}  # model pack name -> .gmd, added once textures are known
     model_textures: dict[str, list[str]] = {}  # model pack name -> its textures (for canvas)
     cutouts: set[str] = set()  # textures that became 1-bit cut-outs
+    idling: set[str] = set()  # model pack names converted with an actor's idle
+
+    content_files = [ContentFile.load(p) for p in resolved.content]
+    world = merge(content_files)
+    # Creatures: the model OpenMW draws each with, and the .kf files of its idle.
+    actor_models, actor_kfs = actors.creature_animations(world, vfs)
+    jobs = [(n, actor_kfs.get(n, [])) for n in names]
 
     with concurrent.futures.ProcessPoolExecutor(
         initializer=_worker_init, initargs=(resolved,)
     ) as pool:
-        for i, r in enumerate(pool.map(_pack_model_worker, names, chunksize=16), 1):
+        for i, r in enumerate(pool.map(_pack_model_worker, jobs, chunksize=16), 1):
             if i % 1000 == 0 or i == len(names):
                 print(f"  {i}/{len(names)} models...", file=sys.stderr)
             if "error" in r:
@@ -1394,6 +1409,8 @@ def build_pack(resolved: Resolved, out: Path, models: list[str] | None, max_size
             bounds[normalize(rel)] = cells.model_bounds(r["gmd"])
             if cells.model_skinned(r["gmd"]):
                 skinned.add(normalize(rel))
+            if r["idles"]:
+                idling.add(normalize(rel))
             for tex in r["missing"]:
                 missing.setdefault(tex, r["name"])
             for out_name, source in r["sources"].items():
@@ -1405,8 +1422,6 @@ def build_pack(resolved: Resolved, out: Path, models: list[str] | None, max_size
 
         # Terrain: every exterior cell's land, and its ground textures.
         terrain_start = time.time()
-        content_files = [ContentFile.load(p) for p in resolved.content]
-        world = merge(content_files)
 
         def terrain_texture(name: str) -> str | None:
             found = find_texture(name, vfs)
@@ -1462,7 +1477,9 @@ def build_pack(resolved: Resolved, out: Path, models: list[str] | None, max_size
     models_for = _paint_canvas(writer, world, model_textures, bounds, attach_points, max_size)
     cell_files = [
         c
-        for c in cells.build_cells(world, bounds, attach_points, fallback, models_for, skinned)
+        for c in cells.build_cells(
+            world, bounds, attach_points, fallback, models_for, skinned, actor_models, idling
+        )
         if c.models or c.scripted
     ]
     for c in cell_files:
@@ -1535,7 +1552,7 @@ def build_pack(resolved: Resolved, out: Path, models: list[str] | None, max_size
         f"  cells: {interiors} interiors and {len(cell_files) - interiors} exteriors, "
         f"{placed} placed objects and {lights} lights, in {cells_seconds:.0f} s; "
         f"{sum(c.skipped for c in cell_files)} more objects wait for their models to convert "
-        "(creatures, NPCs, effects)"
+        "(NPCs, effects)"
     )
     snowy = sum(c.snowy for c in cell_files)
     print(
@@ -1971,7 +1988,7 @@ def cmd_budget(args: argparse.Namespace) -> int:
     print(
         f"{len(cells)} cells ({len(interiors)} interiors, {len(exteriors)} exteriors), "
         f"{refs} placed objects: {sum(c.drawn for c in cells)} drawn, "
-        f"{sum(c.not_converted for c in cells)} not converted yet (creatures, NPCs, effects), "
+        f"{sum(c.not_converted for c in cells)} not converted yet (NPCs, effects), "
         f"{sum(c.no_model for c in cells)} without a model (leveled lists, markers)"
     )
     print("Not counted yet: the objects that aren't converted.")

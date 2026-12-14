@@ -5,6 +5,7 @@
 #include "scene/animkeys.h"
 
 _Static_assert(sizeof(AnimHeader) == 16, "an animation section's header is 16 bytes");
+_Static_assert(sizeof(AnimGroup) == 20, "an animation group is 20 bytes");
 _Static_assert(sizeof(AnimChannel) == 8, "an animation channel is 8 bytes");
 _Static_assert(sizeof(AnimTrack) == 96, "an animation track is 96 bytes");
 
@@ -24,6 +25,17 @@ bool animkeys_view(const uint8_t *section, uint32_t size, uint16_t bone_count, A
     const AnimHeader *h = (const AnimHeader *)section;
     if (h->track_count > ANIMKEYS_MAX_TRACKS)
         return false;
+    if (h->flags & ANIMKEYS_HAS_GROUP) {
+        if (h->tracks_offset < sizeof(AnimHeader) + sizeof(AnimGroup) || size < h->tracks_offset)
+            return false;
+        const AnimGroup *g = (const AnimGroup *)(section + sizeof(AnimHeader));
+        if (g->accum != ANIMKEYS_NO_BONE && g->accum >= bone_count)
+            return false;
+        if (!(g->start <= g->loop_stop) || !(g->loop_start <= g->loop_stop))
+            return false; /* also NaN */
+    } else if (h->tracks_offset < sizeof(AnimHeader)) {
+        return false;
+    }
     if (h->tracks_offset % 4 || h->tracks_offset > size ||
         h->track_count > (size - h->tracks_offset) / sizeof(AnimTrack))
         return false;
@@ -59,6 +71,8 @@ void animkeys_point(const uint8_t *section, AnimView *view)
 {
     const AnimHeader *h = (const AnimHeader *)section;
     view->header = h;
+    view->group =
+        (h->flags & ANIMKEYS_HAS_GROUP) ? (const AnimGroup *)(section + sizeof(AnimHeader)) : NULL;
     view->tracks = (const AnimTrack *)(section + h->tracks_offset);
     view->keys = (const float *)(section + h->keys_offset);
 }
@@ -83,6 +97,17 @@ float animkeys_time(const AnimTrack *t, double clock)
     if (time > t->stop)
         return t->stop;
     return time;
+}
+
+double animkeys_group_time(const AnimGroup *g, double clock)
+{
+    double time = (double)g->start + clock;
+    if (time < g->loop_stop)
+        return time;
+    double span = (double)g->loop_stop - (double)g->loop_start;
+    if (span <= 0.0)
+        return g->loop_start;
+    return (double)g->loop_start + fmod(time - (double)g->loop_stop, span);
 }
 
 /* osg::Quat::slerp: the short way round, straight when nearly equal. */
@@ -177,6 +202,8 @@ static void quat_matrix(const float *q, float r[9])
 
 void animkeys_local(const AnimView *view, const AnimTrack *t, double clock, SkinMtx out)
 {
+    if ((t->flags & ANIMKEYS_GROUP_TIMED) && view->group)
+        clock = animkeys_group_time(view->group, clock);
     float time = animkeys_time(t, clock);
     float rotation[9], translation[3], scale;
     const AnimChannel *ch = t->channels;
@@ -207,5 +234,10 @@ void animkeys_pose(const AnimView *view, double clock, SkinMtx *locals)
     for (int i = 0; i < view->header->track_count; i++) {
         const AnimTrack *t = &view->tracks[i];
         animkeys_local(view, t, clock, locals[t->bone]);
+    }
+    const AnimGroup *g = view->group;
+    if (g && g->accum != ANIMKEYS_NO_BONE) {
+        locals[g->accum][0][3] = 0.0f; /* ResetAccumRootCallback: X and Y accumulate */
+        locals[g->accum][1][3] = 0.0f;
     }
 }

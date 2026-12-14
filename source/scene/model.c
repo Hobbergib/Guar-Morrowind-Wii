@@ -144,26 +144,30 @@ static u32 s_animated_posed, s_animated_posed_last;
 
 /* Animated models' envelopes this frame, by model and clock: an
  * animation's pose depends only on the clock (every copy plays in step, as
- * OpenMW's do, all on one time source), so each animated model is posed
- * once a frame however its copies and passes interleave with other
- * models'. Eight models of up to 48 envelopes (the game's need 4 at the
- * median, 44 at most; a bigger one is posed for each draw): .bss, about
- * 18 KB. */
-#define POSE_CACHE_MODELS    8
-#define POSE_CACHE_ENVELOPES 48
+ * OpenMW's do, all on one time source; a creature's idle too, see
+ * docs/status.md), so each animated model is posed once a frame however its
+ * copies and passes interleave with other models'. One pool for the frame,
+ * emptied by model_begin: up to 24 models and 1,024 envelopes between them
+ * (placed objects' animations need 4 at the median, 44 at most; creatures'
+ * 55 at the median, 426 at most); a model that doesn't fit is posed for each
+ * draw. .bss, about 49 KB. */
+#define POSE_CACHE_MODELS    24
+#define POSE_CACHE_ENVELOPES 1024
 typedef struct PoseCacheEntry {
-    const u8 *file; /* NULL: empty */
+    const u8 *file;
     double clock;
-    SkinMtx envelopes[POSE_CACHE_ENVELOPES];
+    u16 first; /* its envelopes in s_pose_envelopes */
 } PoseCacheEntry;
 static PoseCacheEntry s_pose_cache[POSE_CACHE_MODELS];
-static int s_pose_cache_next;
+static int s_pose_cache_count;
+static u32 s_pose_cache_used; /* envelopes taken */
+static SkinMtx s_pose_envelopes[POSE_CACHE_ENVELOPES];
 
 static void forget_poses(void)
 {
     s_posed = NULL;
-    for (int i = 0; i < POSE_CACHE_MODELS; i++)
-        s_pose_cache[i].file = NULL;
+    s_pose_cache_count = 0;
+    s_pose_cache_used = 0;
 }
 
 static bool fail(const char *name, const char *why)
@@ -742,9 +746,9 @@ static void load_palette(const Model *m, const SkinPalette *palette, const SkinM
 static const SkinMtx *posed_animation(const Model *m, const SkinView *skin)
 {
     const GmdHeader *h = m->header;
-    for (int i = 0; i < POSE_CACHE_MODELS; i++)
+    for (int i = 0; i < s_pose_cache_count; i++)
         if (s_pose_cache[i].file == m->file && s_pose_cache[i].clock == s_clock)
-            return (const SkinMtx *)s_pose_cache[i].envelopes;
+            return (const SkinMtx *)&s_pose_envelopes[s_pose_cache[i].first];
     AnimView anim;
     animkeys_point(m->file + h->anim_offset, &anim);
     skinpose_locals(skin, s_bone_local);
@@ -753,14 +757,15 @@ static const SkinMtx *posed_animation(const Model *m, const SkinView *skin)
     s_posed = NULL; /* the scratch holds this pose now, not a rest pose */
     s_animated_posed++;
     u16 count = skin->header->envelope_count;
-    if (count > POSE_CACHE_ENVELOPES)
+    if (s_pose_cache_count == POSE_CACHE_MODELS || count > POSE_CACHE_ENVELOPES - s_pose_cache_used)
         return (const SkinMtx *)s_envelope;
-    PoseCacheEntry *entry = &s_pose_cache[s_pose_cache_next];
-    s_pose_cache_next = (s_pose_cache_next + 1) % POSE_CACHE_MODELS;
+    PoseCacheEntry *entry = &s_pose_cache[s_pose_cache_count++];
     entry->file = m->file;
     entry->clock = s_clock;
-    memcpy(entry->envelopes, s_envelope, count * sizeof(SkinMtx));
-    return (const SkinMtx *)entry->envelopes;
+    entry->first = (u16)s_pose_cache_used;
+    s_pose_cache_used += count;
+    memcpy(&s_pose_envelopes[entry->first], s_envelope, count * sizeof(SkinMtx));
+    return (const SkinMtx *)&s_pose_envelopes[entry->first];
 }
 
 void model_draw_pass(const Model *m, Mtx view, Mtx world, ModelPass pass)

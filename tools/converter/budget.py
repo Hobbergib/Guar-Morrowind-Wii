@@ -55,7 +55,8 @@ class ModelCost:
     triangles: int
     textures: list[str]  # pack names of its textures
     vertices: int = 0  # sent to the GPU by its display lists (strips share them)
-    skinned: bool = False  # actors using it aren't placed yet (cells.build_cells)
+    skinned: bool = False  # actors using it aren't placed yet (cells.build_cells)...
+    idles: bool = False  # ...unless it plays an actor's idle (cells.model_plays_group)
 
 
 @dataclass
@@ -89,7 +90,7 @@ def model_pack_name(model: str) -> str:
 
 
 def model_costs(reader: PackReader) -> dict[str, ModelCost]:
-    from cells import model_skinned  # cells imports this module
+    from cells import model_plays_group, model_skinned  # cells imports this module
 
     costs = {}
     for entry in reader.entries:
@@ -98,7 +99,13 @@ def model_costs(reader: PackReader) -> dict[str, ModelCost]:
             batches, triangles, textures = gmd_summary(data, entry.name)
             vertices = gmd_vertices_sent(data, entry.name)
             costs[entry.name] = ModelCost(
-                entry.size, batches, triangles, textures, vertices, model_skinned(data)
+                entry.size,
+                batches,
+                triangles,
+                textures,
+                vertices,
+                model_skinned(data),
+                model_plays_group(data),
             )
     return costs
 
@@ -114,6 +121,15 @@ def object_models(world) -> dict[str, str]:
         if model:
             out[key[1]] = model_pack_name(model)
     return out
+
+
+def actor_model(model_name: str, models: dict[str, ModelCost]) -> str:
+    """The model an actor is drawn with: its corrected one (actors.py's
+    "x" model) where the pack converted that with the actor's idle."""
+    folder, _, name = model_name.rpartition("/")
+    corrected = f"{folder}/x{name}"
+    found = models.get(corrected)
+    return corrected if found is not None and found.idles else model_name
 
 
 def cell_costs(world, reader: PackReader, label_of, models=None) -> list[CellCost]:
@@ -142,8 +158,10 @@ def cell_costs(world, reader: PackReader, label_of, models=None) -> list[CellCos
             if model_name is None:
                 cost.no_model += 1
                 continue
+            if name in actors:
+                model_name = actor_model(model_name, models)
             model = models.get(model_name)
-            if model is None or (model.skinned and name in actors):
+            if model is None or (model.skinned and name in actors and not model.idles):
                 cost.not_converted += 1
                 continue
             cost.drawn += 1

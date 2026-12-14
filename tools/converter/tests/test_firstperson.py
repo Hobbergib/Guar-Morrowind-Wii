@@ -54,8 +54,9 @@ def keyframe_data(rotations=(), translations=(), scales=(), kind=1):
     return key_map(kind, rotations) + key_map(kind, translations) + key_map(kind, scales)
 
 
-def kf_nif(text_keys, tracks):
-    """A .kf: text keys [(time, text)] and tracks [(bone, NiKeyframeData)]."""
+def kf_nif(text_keys, tracks, stop=2.0):
+    """A .kf: text keys [(time, text)] and tracks [(bone, NiKeyframeData)],
+    each controller's range 0 to stop."""
     n = len(tracks)
     records = [
         ("NiSequenceStreamHelper", object_net("seq", extra=1, controller=n + 2 if n else -1))
@@ -67,7 +68,7 @@ def kf_nif(text_keys, tracks):
         records.append(("NiStringExtraData", i32(nxt) + u32(len(bone) + 4) + string(bone)))
     for i, (_bone, _data) in enumerate(tracks):
         nxt = n + 3 + i if i + 1 < n else -1
-        body = i32(nxt) + u16(8) + f32(1, 0, 0, 2) + i32(-1) + i32(2 * n + 2 + i)
+        body = i32(nxt) + u16(8) + f32(1, 0, 0, stop) + i32(-1) + i32(2 * n + 2 + i)
         records.append(("NiKeyframeController", body))
     for _bone, data in tracks:
         records.append(("NiKeyframeData", data))

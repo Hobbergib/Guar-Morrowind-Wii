@@ -1,0 +1,54 @@
+# Creatures standing in their idle in the real game (docs/testing.md, "The
+# real game, in Claude's cloud sessions"): tools/autotest.py --shots DIR.
+# The player is put just south of some creatures, facing north, and two
+# pictures are taken half a second apart: they differ where creatures move
+# (some idles hardly do: the steam centurion's keys stand still). A guar near
+# Seyda Neen; a rat and a lich (bipedal: its idle is xbase_anim.kf's) side by
+# side in Old Mournhold's Abandoned Crypt; rats in Vivec's St. Delyn
+# Underworks; Dwemer centurions and fabricants in Bamz-Amschend. Dolphin's
+# Vulkan on a PC without a graphics card (Mesa's lavapipe) can hang after
+# several places drawn in one run: then run each place on its own.
+
+run set debug.overlay 0
+
+log Near Seyda Neen: a guar
+run coe -1 -8
+wait loaded
+run player->Position -3514 -62250 600 0
+wait 20
+view 0 12
+wait 5
+shot guar
+wait 30
+shot guar, half a second later
+
+log Abandoned Crypt: a rat and a lich
+run player->PositionCell -3100 750 -40 0 "Old Mournhold: Abandoned Crypt"
+wait loaded
+wait 20
+view 0 0
+wait 5
+shot rat and lich
+wait 30
+shot rat and lich, half a second later
+
+log St. Delyn Underworks: rats
+run player->PositionCell 3950 5350 100 0 "Vivec, St. Delyn Underworks"
+wait loaded
+wait 20
+view 0 0
+wait 5
+shot rats
+wait 30
+shot rats, half a second later
+
+log Hearthfire Hall: centurions and fabricants
+run player->PositionCell 5150 3950 12400 0 "Bamz-Amschend, Hearthfire Hall"
+wait loaded
+wait 20
+view 0 0
+wait 5
+shot centurions
+wait 30
+shot centurions, half a second later
+exit

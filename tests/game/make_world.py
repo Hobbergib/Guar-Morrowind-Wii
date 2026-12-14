@@ -25,6 +25,19 @@ models that animate by themselves (AutoPlay): on the left a banner whose
 lower bone swings it from side to side, on the right a box sliding to and
 fro.
 
+Creature Room (coc only; tests/game/creatures.txt) has two creatures 300
+ahead, banners as creatures (two bones, Bip01 at the top), playing their
+idle (actors.py, anim.actor_animation): on the left test_beast, whose
+record names r/test_beast.nif (a red box) but which is drawn with
+r/xtest_beast.nif because r/xtest_beast.kf exists (OpenMW's
+correctActorModelPath), its record's scale 1.5. Its .kf has a Walk group
+(the lower bone straight, Bip01 300 to the side) and an Idle from 2 to 4.5
+that loops from 2.5 to 4: the lower bone swings 60 degrees one way and the
+other, and Bip01 slides 40 sideways (reset: the movement root's sideways
+translation isn't drawn) and rises 20 (kept). On the right test_biped,
+bipedal with no .kf of its own: its idle is meshes/xbase_anim.kf's, the
+lower bone swinging over 2 seconds.
+
 The player is a man of "Test Race", 1.1 tall, and the first-person
 skeleton (xbase_anim.1st.nif, posed by xbase_anim.1st.kf's idle) has its
 neck 110 up at the start of idle and the head 5 forward and 12 above that:
@@ -138,7 +151,7 @@ def y_turn(degrees):
     return (math.cos(half), 0.0, math.sin(half), 0.0)
 
 
-def skinned_banner(name, texture, animated=False):
+def skinned_banner(name, texture, animated=False, top_bone="Bone Top"):
     """A banner skinned to two bones, as the game's animated ones are: 80
     wide, hanging 160 down from its top bone; the lower bone, at the
     middle, stands turned 60 degrees about y in the file (its rest pose)
@@ -149,7 +162,7 @@ def skinned_banner(name, texture, animated=False):
     animated: the root is an NiBSAnimationNode with AutoPlay and the lower
     bone's keyframe controller swings it from 60 degrees one side to 60 the
     other and back, every two seconds (scene/animkeys.c): a flag in the
-    wind."""
+    wind. top_bone: the top bone's name (a creature's: Bip01)."""
     xs, zs = (-40.0, 0.0, 40.0), (0.0, -40.0, -80.0, -120.0, -160.0)
     vertices = [(x, 0.0, z) for z in zs for x in xs]
     triangles = []
@@ -187,7 +200,7 @@ def skinned_banner(name, texture, animated=False):
     return nif(
         [
             ("NiBSAnimationNode" if animated else "NiNode", root),
-            ("NiNode", bone_node("Bone Top", [2], (0, 0, 0))),
+            ("NiNode", bone_node(top_bone, [2], (0, 0, 0))),
             ("NiNode", low),
             ("NiTriShape", shape("Tri " + name, 4, properties=[7, 8], skin=5)),
             ("NiTriShapeData", tri_shape_data(vertices, triangles)),
@@ -642,6 +655,8 @@ def main(out: Path) -> None:
         "tx_banner": color_texture((200, 160, 40)),  # the skinned banner
         "tx_banner_anim": color_texture((200, 60, 160)),  # the animated one
         "tx_slider": color_texture((60, 180, 220)),  # the sliding box
+        "tx_beast": color_texture((90, 200, 120)),  # Creature Room's creatures
+        "tx_biped": color_texture((230, 230, 230)),
     }
     for stem, data in textures.items():
         (out / "textures" / f"{stem}.dds").write_bytes(data)
@@ -680,6 +695,41 @@ def main(out: Path) -> None:
     (out / "meshes" / "xbase_anim.1st.nif").write_bytes(skeleton_nif(head=(0.0, 5.0, 12.0)))
     idle = keyframe_data(translations=[(0, 5, 7, 60), (2, 5, 7, 64)])
     (out / "meshes" / "xbase_anim.1st.kf").write_bytes(kf_nif(IDLE_KEYS, [("Bip01", idle)]))
+    # Creature Room's creatures (the docstring)
+    creatures = out / "meshes" / "r"
+    creatures.mkdir(exist_ok=True)
+    (creatures / "test_beast.nif").write_bytes(
+        box("Wrong", (-40, -10, -160), (40, 10, 0), texture="tx_nc.tga")
+    )
+    (creatures / "xtest_beast.nif").write_bytes(
+        skinned_banner("Beast", "tx_beast.tga", top_bone="Bip01")
+    )
+    beast_keys = [
+        (0.0, "Walk: Start"),
+        (1.0, "Walk: Stop"),
+        (2.0, "Idle: Start"),
+        (2.5, "Idle: Loop Start"),
+        (4.0, "Idle: Loop Stop"),
+        (4.5, "Idle: Stop"),
+    ]
+    beast_root = keyframe_data(
+        translations=[(0, 0, 0, 0), (1, 300, 0, 0), (2, 0, 0, 0), (3.25, 40, 0, 20), (4.5, 0, 0, 0)]
+    )
+    beast_swing = keyframe_data(
+        rotations=[(t,) + y_turn(a) for t, a in ((0, 0), (1, 0), (2.5, 60), (3.25, -60), (4, 60))]
+    )
+    (creatures / "xtest_beast.kf").write_bytes(
+        kf_nif(beast_keys, [("Bip01", beast_root), ("Bone Low", beast_swing)], stop=4.5)
+    )
+    (creatures / "test_biped.nif").write_bytes(
+        skinned_banner("Biped", "tx_biped.tga", top_bone="Bip01")
+    )
+    biped_swing = keyframe_data(
+        rotations=[(t,) + y_turn(a) for t, a in ((0, 60), (1, -60), (2, 60))]
+    )
+    (out / "meshes" / "xbase_anim.kf").write_bytes(
+        kf_nif([(0.0, "Idle: Start"), (2.0, "Idle: Stop")], [("Bone Low", biped_swing)])
+    )
 
     def door_to(obj, number, pos, dest_cell, dest_pos, dest_yaw, lock=0, rot_z=0.0):
         group = placed(
@@ -810,6 +860,20 @@ def main(out: Path) -> None:
         named("STAT", "test_banner_anim", sub("MODL", zstring("t\\furn_banner_anim.nif"))),
         named("STAT", "test_slider", sub("MODL", zstring("t\\furn_slider_test.nif"))),
         named("STAT", "dense_floor", sub("MODL", zstring("t\\dense.nif"))),
+        # FLAG: 0x08 (every Bethesda actor's), 0x01 bipedal; XSCL: the record's scale
+        named(
+            "CREA",
+            "test_beast",
+            sub("MODL", zstring("r\\test_beast.nif")),
+            sub("FLAG", struct.pack("<I", 0x08)),
+            sub("XSCL", struct.pack("<f", 1.5)),
+        ),
+        named(
+            "CREA",
+            "test_biped",
+            sub("MODL", zstring("r\\test_biped.nif")),
+            sub("FLAG", struct.pack("<I", 0x09)),
+        ),
         door_record("door_in", "t\\door.nif", "Front Door"),
         door_record("door_out", "t\\door.nif", "Way Out"),
         door_record("door_locked", "t\\door.nif", "Locked Door"),
@@ -862,6 +926,14 @@ def main(out: Path) -> None:
             placed(407, "test_banner", (0.0, 250.0, 450.0)),  # high, out of the tests' way
             placed(408, "test_banner_anim", (-220.0, 250.0, 450.0)),  # left of it, swinging
             placed(409, "test_slider", (220.0, 250.0, 380.0)),  # right of it, sliding
+        ),
+        interior_with_light(
+            "Creature Room",
+            0x00404040,
+            0x00FFFFFF,
+            placed(450, "test_floor"),  # the first static: where coc puts you
+            placed(451, "test_beast", (-120.0, 300.0, 300.0)),
+            placed(452, "test_biped", (120.0, 300.0, 250.0)),
         ),
         interior_with_light(
             "Dense Room",

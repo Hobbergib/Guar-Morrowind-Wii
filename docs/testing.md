@@ -74,6 +74,7 @@ Most checking happens without the Wii: `make test` runs the PC tests (among them
 - `gametime.txt`: game time running, and the calendar's globals set by the console taken as OpenMW takes them (an hour past 24, a day past the month's end, a month past 11).
 - `moves.txt`: moving, turning and scaling: an object's script moving itself (SetPos, Move along its own axes), turning (SetAngle, Rotate), scaling, going back (SetAtStart) and then to another cell (PositionCell), and console-run scripts moving and turning the player and sending them outside (Position) and into Step Room (PositionCell).
 - `anim.txt`: models that animate by themselves (AutoPlay): Step Room's swinging banner and sliding box posed every frame while in view, and not when out of it.
+- `creatures.txt`: creatures in their idle: Creature Room's two (one with its own `.kf`, one bipedal with `xbase_anim.kf`'s) posed every frame while in view, and not when out of it.
 - `consolepad.txt`: the console with a controller: opening it from the main menu, typing a line with the on-screen keyboard and running it, the history, deleting, the word keys, and the game not taking the controller meanwhile.
 - `console.txt`: the console's MWScript: `set ... to`, an expression's value, explicit references, errors as OpenMW's console prints them, a missing function, the picked object's functions and script variables, ToggleCollision, and COC and COE from a script.
 - `font.txt`: the game's font, from a made-up one Morrowind.ini names: its size and how wide some text is, as OpenMW measures it.
@@ -81,7 +82,7 @@ Most checking happens without the Wii: `make test` runs the PC tests (among them
 
 Each script stands in for the controller: it runs console commands, waits for loads, turns, pushes the stick, presses buttons, and checks what happened ("standing", "in cell X", "facing a door to Y", "the feet are in this box"). The commands are listed in `include/scene/autotest.h`. The game prints "autotest: ok …" or "autotest: FAILED …" for each check, and `tools/autotest.py` reports which scripts passed.
 
-`make autotest-shots` runs the scripts in `tests/game/shots/` with Dolphin drawing the game (Vulkan, still with no window), and each `shot <label>` line in them saves a screenshot: they end up as PNGs in `build/autotest/shots/<script>/`, numbered and named after their labels. `tour.txt` walks through the made-up game's places; `font.txt` shows the game's font; `menu.txt` the menus; `buttons.txt` the hint bar's button icons for each controller; `message.txt` a long script message, wrapped; `consolepad.txt` the console's on-screen keyboard, with each controller's hints; `msgbox.txt` a script's question with four buttons; `skinned.txt` a skinned banner whose lower bone stands turned in its file, drawn bent; `anim.txt` the banner swinging and the box sliding beside it, two pictures half a second apart. Scripted pictures show the console when it's open (the console's own `shot` waits for it to close).
+`make autotest-shots` runs the scripts in `tests/game/shots/` with Dolphin drawing the game (Vulkan, still with no window), and each `shot <label>` line in them saves a screenshot: they end up as PNGs in `build/autotest/shots/<script>/`, numbered and named after their labels. `tour.txt` walks through the made-up game's places; `font.txt` shows the game's font; `menu.txt` the menus; `buttons.txt` the hint bar's button icons for each controller; `message.txt` a long script message, wrapped; `consolepad.txt` the console's on-screen keyboard, with each controller's hints; `msgbox.txt` a script's question with four buttons; `skinned.txt` a skinned banner whose lower bone stands turned in its file, drawn bent; `anim.txt` the banner swinging and the box sliding beside it, two pictures half a second apart; `creatures.txt` Creature Room's two creatures in their idle, half a second apart. Scripted pictures show the console when it's open (the console's own `shot` waits for it to close).
 
 It needs a Dolphin built for this (`dolphin-emu-nogui`, headless). Building one takes about 20 minutes:
 
@@ -125,6 +126,8 @@ python3 tests/realgame/sweep.py exteriors --pack build/realgame/recommended/guar
 ```
 
 Three interiors are expected to fail, as they would in OpenMW: `Solstheim, Thirsk` (see "Places to go"), and two test cells no door leads to, `ken's test hole` and `Solstheim`, where OpenMW's rule puts you at the first object's origin (inside a foundation, and inside a statue).
+
+`creatures.txt` (`--shots DIR`) looks around three places with many creatures (rats in Vivec's St. Delyn Underworks, rats and liches in Old Mournhold's Abandoned Crypt, fabricants and centurions in Bamz-Amschend), with `anim` in the log saying how many kinds were posed.
 
 `shots.txt` is a screenshot tour of the real game (`--shots DIR`, drawn with Vulkan). On a machine without a graphics card, Dolphin's Vulkan runs on Mesa's software driver (lavapipe), which can crash inside its own thread after several places have been drawn in one run (a segmentation fault in `libvulkan_lvp.so`, not in Guar or in Dolphin's emulation of the Wii; runs that draw nothing never crash): run each place on its own then. A fall with nothing to land on leaves the player flying (Guar's safety net), which carries over to the next `coc` as `tcl` does, so a script visiting many places should start a fresh run after one.
 
@@ -195,6 +198,9 @@ Open the console (` on the USB keyboard, or **Console** in the main menu to type
 | Mournhold, Great Bazaar | `coc "Mournhold, Great Bazaar"` | Tribunal |
 | Mournhold, Craftsmen's Hall | `coc "Mournhold, Craftsmen's Hall"` | Tribunal |
 | Old Mournhold: Temple Gardens | `coc "Old Mournhold: Temple Gardens"` | Tribunal, large ruin |
+| Vivec, St. Delyn Underworks | `coc "Vivec, St. Delyn Underworks"` | rats, in their idle |
+| Old Mournhold: Abandoned Crypt | `coc "Old Mournhold: Abandoned Crypt"` | Tribunal: rats and liches (bipedal creatures, `xbase_anim.kf`'s idle) |
+| Bamz-Amschend, Hearthfire Hall | `coc "Bamz-Amschend, Hearthfire Hall"` | Tribunal: fabricants and Dwemer centurions |
 | Solstheim, Thirsk | `coe -19 23`, then in through the mead hall's door | Bloodmoon. `coc "Solstheim, Thirsk"` lands outside the hall, in nothing (OpenMW's own search picks the same spot: the first door leading in is the one used while the hall is rebuilt), and Guar puts you back flying after 10 s |
 | Fort Frostmoth, General Quarters | `coc "Fort Frostmoth, General Quarters"` | Bloodmoon |
 
