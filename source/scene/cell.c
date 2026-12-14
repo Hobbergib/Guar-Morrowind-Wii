@@ -269,8 +269,15 @@ u32 cell_triangles(const Cell *c)
     u32 total = 0;
     for (int i = 0; c->header && i < c->model_count; i++) {
         const Model *model = assets_model(c->model_ids[i]);
-        if (model)
-            total += model_triangle_count(model) * c->model_table[i].ref_count;
+        if (!model)
+            continue;
+        /* Only what's drawn: objects scripts disabled (a quest's later
+         * stages, like Raven Rock's) don't count. */
+        const GclModel *m = &c->model_table[i];
+        u32 shown = 0;
+        for (u32 r = m->first_ref; r < m->first_ref + m->ref_count; r++)
+            shown += !c->ref_hidden[r];
+        total += model_triangle_count(model) * shown;
     }
     return total;
 }

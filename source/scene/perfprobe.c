@@ -302,7 +302,8 @@ void perfprobe_frame(void)
             return;
         cellview_where(s_where, sizeof s_where);
         cellview_hold_camera(true);
-        log_info("perf", "measuring %s", s_where);
+        log_info("perf", "measuring %s (%u triangles shown in the 3x3)", s_where,
+                 (unsigned)cellview_3x3_triangles());
         screenshot_request(s_where); /* the view as measured, for the log */
         GX_InitXfRasMetric();        /* reaches the GPU during the first frames, which settle */
         s_state = RUNNING;

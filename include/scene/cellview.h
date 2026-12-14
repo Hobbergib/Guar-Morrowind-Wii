@@ -53,6 +53,10 @@ const CellDrawStats *cellview_draw_stats(void);
 /* Where the camera is, as "Exterior -25, 19 at x y z, facing d degrees". */
 void cellview_where(char *out, size_t size);
 
+/* The shown placed objects' triangles in the 3x3 outside (what makes a
+ * heavy place: not those disabled), 0 inside. */
+u32 cellview_3x3_triangles(void);
+
 /* For scripted runs (scene/autotest.h): whether a cell is loading (or the
  * player waits to be placed); look along yaw (0 north, clockwise) and pitch,
  * in radians; the cell's name; the door faced, and where it leads, if any;

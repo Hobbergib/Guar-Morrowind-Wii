@@ -178,6 +178,13 @@ static void expect(char *what)
         snprintf(text, sizeof text, "the menus' font %s, size %.0f (%s, size %.0f)", want,
                  (double)size, font_menu_name(), (double)have);
         result(strcmp(font_menu_name(), want) == 0 && have == size, text);
+    } else if (strncmp(what, "triangles ", 10) == 0) {
+        /* "triangles <n>": the shown placed objects' triangles in the 3x3
+         * (what makes a heavy place) */
+        unsigned want = (unsigned)strtoul(what + 10, NULL, 10);
+        unsigned have = (unsigned)cellview_3x3_triangles();
+        snprintf(text, sizeof text, "%u triangles shown in the 3x3 (%u)", want, have);
+        result(have == want, text);
     } else if (strncmp(what, "uicolor ", 8) == 0) {
         /* "uicolor <name> <r> <g> <b>": a menu colour (pack/fontcolors.txt) */
         static const char *const names[] = { "normal", "over", "pressed", "header", "disabled" };
