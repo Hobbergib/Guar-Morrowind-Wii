@@ -253,5 +253,35 @@ class FontTest(unittest.TestCase):
             self.assertEqual(len(data), gfn["offset"] + gfn["length"])
 
 
+class FontColorTest(unittest.TestCase):
+    """[FontColor] values read as OpenMW's replaceTag reads them."""
+
+    def test_plain(self):
+        self.assertEqual(font.font_color("202,165,96"), (202, 165, 96))
+
+    def test_spaces_dropped(self):
+        self.assertEqual(font.font_color(" 250, 240 ,2 30"), (250, 240, 230))
+
+    def test_part_not_a_whole_number_is_zero(self):
+        # MyGUI reads each part whole: trailing letters or a decimal give 0.
+        self.assertEqual(font.font_color("96x,1.5,7"), (0, 0, 7))
+
+    def test_missing_parts_are_zero(self):
+        self.assertEqual(font.font_color("12"), (12, 0, 0))
+        self.assertEqual(font.font_color("1,2,3,4"), (1, 2, 3))
+
+    def test_kept_to_a_byte(self):
+        self.assertEqual(font.font_color("300,-5,+40"), (255, 0, 40))
+
+    def test_file(self):
+        from ini_keys import DEFAULTS
+
+        text = font.font_colors(dict(DEFAULTS, FontColor_color_normal="1, 2,3")).decode()
+        lines = dict(line.split("\t") for line in text.splitlines())
+        self.assertEqual(lines["normal"], "1 2 3")
+        self.assertEqual(lines["header"], "223 201 159")
+        self.assertNotIn("Fonts_Font_0", text)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -275,7 +275,7 @@ static void draw_scroll_bar(void)
     f32 inner = h - 4.0f;
     f32 bar_h = fmaxf(6.0f, inner * (f32)visible_rows() / (f32)s_row_count);
     f32 bar_y = y + 2.0f + (inner - bar_h) * (f32)s_scroll / (f32)(s_row_count - visible_rows());
-    draw2d_rect(x + 2.0f, floorf(bar_y), SCROLL_W - 4.0f, floorf(bar_h), k_ui_normal);
+    draw2d_rect(x + 2.0f, floorf(bar_y), SCROLL_W - 4.0f, floorf(bar_h), uitext_color(UI_NORMAL));
 }
 
 static void keep_focus_visible(void)
@@ -394,7 +394,7 @@ static void draw_info(void)
     uiskin_divider(PANEL_X + 8.0f, y - 8.0f, PANEL_W - 16.0f);
     const Setting *s = focused_setting();
     if (!s) {
-        uitext_draw(x, y, w, k_ui_disabled,
+        uitext_draw(x, y, w, uitext_color(UI_DISABLED),
                     s_tab == TAB_CONTENT
                         ? "What built this pack. Change it with the converter on your PC."
                         : "");
@@ -403,7 +403,7 @@ static void draw_info(void)
     char help[160];
     snprintf(help, sizeof help, "%s", s->help); /* the console's line, as a sentence */
     help[0] = (char)toupper((unsigned char)help[0]);
-    f32 used = uitext_draw(x, y, w, k_ui_normal, help);
+    f32 used = uitext_draw(x, y, w, uitext_color(UI_NORMAL), help);
     char def[32], line[192];
     format_number(s, s->default_value, def, sizeof def);
     if (s->type == SETTING_BOOL || s->names) {
@@ -415,7 +415,7 @@ static void draw_info(void)
         format_number(s, settings_step_size(s), step, sizeof step);
         snprintf(line, sizeof line, "Default %s, from %s to %s by %s", def, lo, hi, step);
     }
-    uitext_draw(x, y + used, w, k_ui_disabled, line);
+    uitext_draw(x, y + used, w, uitext_color(UI_DISABLED), line);
 }
 
 void optionsmenu_draw(void)
@@ -433,14 +433,15 @@ void optionsmenu_draw(void)
             continue;
         if (on)
             menu_draw_focus(r->x, r->y, r->w, r->h);
-        uitext_draw_centered(r->x + r->w * 0.5f, r->y + ROW_PAD, on ? k_ui_over : k_ui_normal,
-                             k_tab_names[i]);
+        uitext_draw_centered(r->x + r->w * 0.5f, r->y + ROW_PAD,
+                             on ? uitext_color(UI_OVER) : uitext_color(UI_NORMAL), k_tab_names[i]);
     }
 
     if (tabs[0].w <= 0.0f)
-        uitext_draw(PANEL_X + 12.0f, tabs_y() + ROW_PAD, -1.0f, k_ui_disabled, "<");
+        uitext_draw(PANEL_X + 12.0f, tabs_y() + ROW_PAD, -1.0f, uitext_color(UI_DISABLED), "<");
     if (tabs[TAB_COUNT - 1].w <= 0.0f)
-        uitext_draw_right(PANEL_X + PANEL_W - 12.0f, tabs_y() + ROW_PAD, k_ui_disabled, ">");
+        uitext_draw_right(PANEL_X + PANEL_W - 12.0f, tabs_y() + ROW_PAD, uitext_color(UI_DISABLED),
+                          ">");
 
     UiRect rects[MAX_ROWS];
     int n = row_rects(rects);
@@ -450,7 +451,7 @@ void optionsmenu_draw(void)
         bool focused = row == s_focus;
         if (focused)
             menu_draw_focus(r->x, r->y, r->w, r->h);
-        GXColor color = focused ? k_ui_over : k_ui_normal;
+        GXColor color = focused ? uitext_color(UI_OVER) : uitext_color(UI_NORMAL);
         if (s_tab == TAB_CONTENT) {
             uitext_draw(r->x + 8.0f, r->y + ROW_PAD, -1.0f, color, s_content_lines[s_rows[row]]);
             continue;
@@ -465,7 +466,7 @@ void optionsmenu_draw(void)
             snprintf(shown, sizeof shown, "%s", value);
         uitext_draw(r->x + 8.0f, r->y + ROW_PAD, -1.0f, color, label);
         uitext_draw_right(r->x + r->w - 8.0f, r->y + ROW_PAD,
-                          settings_is_default(s) ? color : k_ui_pressed, shown);
+                          settings_is_default(s) ? color : uitext_color(UI_PRESSED), shown);
     }
     draw_scroll_bar();
     draw_info();

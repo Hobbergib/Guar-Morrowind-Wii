@@ -5,6 +5,9 @@
 # own font (lines 20 tall). Ends on the default, so settings.cfg is clean.
 
 expect setting ui.font fira
+# Morrowind.ini's [FontColor] (make_world.py's), and OpenMW's default for one it doesn't set
+expect uicolor pressed 250 240 230
+expect uicolor normal 202 165 96
 expect menufont fira 20
 run set ui.font alegreya
 wait 1

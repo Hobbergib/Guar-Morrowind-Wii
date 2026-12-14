@@ -144,11 +144,11 @@ static void frame(Frame f, f32 x, f32 y, f32 w, f32 h)
 
 void uiskin_window(f32 x, f32 y, f32 w, f32 h)
 {
-    draw2d_rect(x, y, w, h, s_ready ? k_background : k_ui_panel);
+    draw2d_rect(x, y, w, h, s_ready ? k_background : uitext_color(UI_PANEL));
     if (s_ready)
         frame(FRAME_THICK, x, y, w, h);
     else
-        draw2d_rect_outline(x, y, w, h, 2.0f, k_ui_border);
+        draw2d_rect_outline(x, y, w, h, 2.0f, uitext_color(UI_BORDER));
 }
 
 void uiskin_box(f32 x, f32 y, f32 w, f32 h)
@@ -156,7 +156,7 @@ void uiskin_box(f32 x, f32 y, f32 w, f32 h)
     if (s_ready)
         frame(FRAME_THIN, x, y, w, h);
     else
-        draw2d_rect_outline(x, y, w, h, 1.0f, k_ui_border);
+        draw2d_rect_outline(x, y, w, h, 1.0f, uitext_color(UI_BORDER));
 }
 
 void uiskin_button(f32 x, f32 y, f32 w, f32 h)
@@ -164,7 +164,7 @@ void uiskin_button(f32 x, f32 y, f32 w, f32 h)
     if (s_ready)
         frame(FRAME_BUTTON, x, y, w, h);
     else
-        draw2d_rect_outline(x, y, w, h, 1.0f, k_ui_border);
+        draw2d_rect_outline(x, y, w, h, 1.0f, uitext_color(UI_BORDER));
 }
 
 void uiskin_divider(f32 x, f32 y, f32 w)
@@ -172,7 +172,7 @@ void uiskin_divider(f32 x, f32 y, f32 w)
     if (s_ready)
         tile(DIVIDER, x, y, w, s_pieces[DIVIDER].h);
     else
-        draw2d_rect(x, y, w, 1.0f, k_ui_border);
+        draw2d_rect(x, y, w, 1.0f, uitext_color(UI_BORDER));
 }
 
 /* HB_ALL: a head block (2-texel edges around the middle) over a rect. */
@@ -208,7 +208,7 @@ void uiskin_caption(f32 x, f32 y, f32 w, const char *title)
         head_block(text_right, y, x + w - text_right, UISKIN_CAPTION_H);
     }
     if (font)
-        font_draw_centered(font, middle, text_y, k_ui_header, title);
+        font_draw_centered(font, middle, text_y, uitext_color(UI_HEADER), title);
     else
-        uitext_draw_centered(middle, text_y, k_ui_header, title);
+        uitext_draw_centered(middle, text_y, uitext_color(UI_HEADER), title);
 }

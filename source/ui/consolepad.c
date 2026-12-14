@@ -110,7 +110,7 @@ void consolepad_draw(void)
             w += CHAR_W;
         debugtext_draw_console(r->x + (r->w - w) * 0.5f,
                                r->y + (r->h - (f32)DEBUGTEXT_CONSOLE_LINE) * 0.5f,
-                               i == s_focus ? k_ui_over : k_label, label);
+                               i == s_focus ? uitext_color(UI_OVER) : k_label, label);
     }
     static const MenuHint hints[] = {
         { ACTION_ACTIVATE, "Type" },    { ACTION_BACK, "Delete" }, { ACTION_TAB_PREV, "" },

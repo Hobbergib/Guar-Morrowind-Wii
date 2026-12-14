@@ -49,6 +49,7 @@ box is where its letters are, and centring a box centres the text.
 from __future__ import annotations
 
 import math
+import re
 import struct
 from dataclasses import dataclass
 from pathlib import Path
@@ -79,6 +80,9 @@ MENU_FONTS = {
 MENU_FONT_DIR = Path(__file__).resolve().parent / "menufonts"
 TIGHT_MARGIN = 1  # texels above and below the ink of a tight line
 TIGHT_ALPHA = 64  # how opaque a texel must be to count as ink
+FONT_COLORS_NAME = "pack/fontcolors.txt"
+FONT_COLOR_PREFIX = "FontColor_color_"
+_WHOLE_INT = re.compile(r"[+-]?\d+")
 INK_CHARS = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789"
 
 # loadBitmapFont's stand-ins: (glyph, the character it stands in for).
@@ -452,3 +456,37 @@ def menu_fonts(vfs) -> tuple[list[tuple[str, bytes, dict]], list[str]]:
         size = struct.unpack_from(">f", data, 8)[0]
         fonts.append((f"fonts/menu/{path.name}", data, {"name": path.stem, "size": size}))
     return fonts, notes
+
+
+def _mygui_int(text: str) -> int:
+    """MyGUI::utility::parseInt: the whole text as a whole number (blanks
+    around it allowed), else 0 ("96x" is 0, not 96)."""
+    text = text.strip(" \t\n\r\v\f")
+    return int(text) if _WHOLE_INT.fullmatch(text) else 0
+
+
+def font_color(value: str) -> tuple[int, int, int]:
+    """A [FontColor] value as OpenMW reads it (components/widgets/tags.cpp,
+    replaceTag): spaces dropped, split at commas, each part read whole by
+    MyGUI's parseInt, a missing part 0. Parts after the third are ignored
+    (OpenMW would write past its array). Kept to 0..255, as the screen
+    keeps a color's channels to 0..1."""
+    parts = ["", "", ""]
+    j = 0
+    for ch in str(value):
+        if ch == ",":
+            j += 1
+        elif ch != " " and j < 3:
+            parts[j] += ch
+    return tuple(min(255, max(0, _mygui_int(p))) for p in parts)
+
+
+def font_colors(fallback: dict) -> bytes:
+    """pack/fontcolors.txt: each Morrowind.ini [FontColor] color, a line
+    "name<tab>r g b" ("normal\t202 165 96"), names without "color_"."""
+    lines = []
+    for key in sorted(fallback):
+        if key.startswith(FONT_COLOR_PREFIX):
+            r, g, b = font_color(fallback[key])
+            lines.append(f"{key[len(FONT_COLOR_PREFIX) :]}\t{r} {g} {b}")
+    return ("\n".join(lines) + "\n").encode("ascii")

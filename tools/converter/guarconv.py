@@ -1515,6 +1515,8 @@ def build_pack(resolved: Resolved, out: Path, models: list[str] | None, max_size
     fonts, font_notes = font.game_fonts(vfs, fallback)
     for pack_name, gfn, _info in fonts:
         writer.add(pack_name, gfn)
+    # Morrowind.ini's text colors, for the menus.
+    writer.add(font.FONT_COLORS_NAME, font.font_colors(fallback))
     # The menu fonts the Options menu offers (a Wii-specific choice).
     menu_fonts, menu_font_notes = font.menu_fonts(vfs)
     for pack_name, gfn, _info in menu_fonts:

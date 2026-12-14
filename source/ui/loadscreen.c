@@ -300,7 +300,7 @@ static void draw_box(void)
     f32 middle = UI_WIDTH * 0.5f;
     f32 x = middle - width * 0.5f, y = UI_HEIGHT - box_h - BOX_BOTTOM;
     uitext_panel(x, y, width, box_h);
-    uitext_draw_centered(middle, y + TEXT_TOP, k_ui_normal, k_label);
+    uitext_draw_centered(middle, y + TEXT_TOP, uitext_color(UI_NORMAL), k_label);
     /* LoadingScreen::updateProgressBar: the track grows from the left, at
      * most one short of the whole line. */
     f32 bar_x = x + BAR_INSET, bar_w = width - 2.0f * BAR_INSET;
