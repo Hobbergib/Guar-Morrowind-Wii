@@ -27,7 +27,9 @@ import argparse
 import hashlib
 import io
 import json
+import os
 import shutil
+import stat
 import subprocess
 import sys
 import tarfile
@@ -68,11 +70,25 @@ def safe_members(archive: tarfile.TarFile) -> list[tarfile.TarInfo]:
     return members
 
 
+def remove_tree(path: Path) -> None:
+    """shutil.rmtree, making read-only files writable as it goes: git keeps
+    its objects read-only, and Windows won't delete a read-only file."""
+
+    def retry(func, name, _exc):
+        os.chmod(name, stat.S_IWRITE)
+        func(name)
+
+    if sys.version_info >= (3, 12):
+        shutil.rmtree(path, onexc=retry)
+    else:
+        shutil.rmtree(path, onerror=retry)
+
+
 def unpack(archive: Path, target: Path) -> None:
     """The archive's contents in target (replacing what was there)."""
     part = target.with_name(target.name + ".part")
     if part.exists():
-        shutil.rmtree(part)
+        remove_tree(part)
     part.mkdir(parents=True)
     with tarfile.open(archive, "r:*") as tar:
         members = safe_members(tar)
@@ -81,7 +97,7 @@ def unpack(archive: Path, target: Path) -> None:
         else:
             tar.extractall(part, members=members)
     if target.exists():
-        shutil.rmtree(target)
+        remove_tree(target)
     part.replace(target)
 
 
@@ -178,7 +194,7 @@ def lay_out_mods(
             git("fetch", "--quiet", "--depth", "1", "origin", source.commit, cwd=clone)
         tar_bytes = git("archive", "--format=tar", source.commit, "--", *source.folders, cwd=clone)
         if target.exists():
-            shutil.rmtree(target)
+            remove_tree(target)
         target.mkdir(parents=True)
         with tarfile.open(fileobj=io.BytesIO(tar_bytes)) as tar:
             members = safe_members(tar)
