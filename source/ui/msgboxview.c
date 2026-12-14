@@ -19,7 +19,6 @@
 #define LABEL_TOP_PAD   4.0f
 #define BUTTON_MAIN_PAD 10.0f /* between the buttons and the box's bottom */
 #define BORDER          4.0f
-#define BUTTON_GAP      6.0f /* between the box and the hint bar */
 
 typedef struct Layout {
     UiRect box, text;
@@ -48,7 +47,7 @@ static void lay_out(Layout *l)
     }
     bool row = row_w < text_w;
     /* The room between the safe area's top and the hint bar. */
-    f32 bottom = UI_HEIGHT - UI_SAFE_Y - menu_hints_height() - BORDER - BUTTON_GAP;
+    f32 bottom = menu_room_bottom() - BORDER;
     f32 fixed = TEXT_PAD + text_h + TEXT_BUTTON_PAD + BUTTON_MAIN_PAD;
     /* One under another, as OpenMW: in columns when they'd be taller than
      * the room (OpenMW's screens are taller than the Wii's 480 lines). */

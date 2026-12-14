@@ -132,6 +132,12 @@ f32 menu_hints_height(void)
     return uitext_line_height() + 2.0f * HINT_INSET;
 }
 
+#define ROOM_GAP 8.0f /* between a menu's window and the hint bar */
+f32 menu_room_bottom(void)
+{
+    return UI_HEIGHT - UI_SAFE_Y - menu_hints_height() - ROOM_GAP;
+}
+
 /* The main menu's buttons: a column in the middle of the space above the
  * hint bar, as wide as the widest label needs (at least BUTTON_WIDTH). With
  * a tall font and many items the padding shrinks so the panel fits. */
@@ -141,7 +147,7 @@ static void layout(UiRect *rects)
     f32 widest = BUTTON_WIDTH;
     for (int i = 0; i < s_count; i++)
         widest = fmaxf(widest, uitext_width(s_items[i].label) + 4.0f * BUTTON_PAD);
-    f32 top = UI_SAFE_Y, bottom = UI_HEIGHT - UI_SAFE_Y - menu_hints_height() - 8.0f;
+    f32 top = UI_SAFE_Y, bottom = menu_room_bottom();
     f32 room = bottom - top - 2.0f * PANEL_MARGIN - (f32)(s_count - 1) * BUTTON_GAP;
     f32 pad = fmaxf(3.0f, fminf(BUTTON_PAD, (room / (f32)s_count - uitext_line_height()) * 0.5f));
     f32 h = uitext_line_height() + 2.0f * pad;
