@@ -1,0 +1,116 @@
+# A screenshot tour of the real game (docs/testing.md, "The real game, in
+# Claude's cloud sessions"): tools/autotest.py --shots DIR, with the debug
+# overlay hidden. Every place should load with the player standing. Dolphin's
+# Vulkan on a PC without a graphics card (Mesa's lavapipe) can crash after
+# several places drawn in one run: then run each place on its own.
+
+run set debug.overlay 0
+
+run coe -2 -9
+wait loaded
+expect standing
+wait 20
+view 0 0
+wait 5
+shot Seyda Neen, north
+view 200 -5
+wait 5
+shot Seyda Neen, toward the docks
+
+run coc "Seyda Neen, Census and Excise Office"
+wait loaded
+expect standing
+wait 20
+shot Census and Excise Office
+
+run coe -3 -2
+wait loaded
+expect standing
+wait 20
+view 180 0
+wait 5
+shot Balmora, south
+view 90 -5
+wait 5
+shot Balmora, east
+
+run coc "Balmora, Guild of Mages"
+wait loaded
+expect standing
+wait 20
+shot Balmora, Guild of Mages
+
+run coe 3 -12
+wait loaded
+expect standing
+wait 20
+view 0 0
+wait 5
+shot Vivec, St. Delyn
+view 180 0
+wait 5
+shot Vivec, toward the sea
+
+run coe 3 -13
+wait loaded
+expect standing
+wait 20
+view 0 0
+wait 5
+shot Vivec, the Temple
+
+run coe 1 -13
+wait loaded
+expect standing
+wait 20
+view 0 0
+wait 5
+shot Ebonheart
+
+run coe -2 6
+wait loaded
+expect standing
+wait 20
+view 0 0
+wait 5
+shot Ald-ruhn
+
+run coe -6 -4
+wait loaded
+expect standing
+wait 20
+view 90 0
+wait 5
+shot Bitter Coast
+
+run coe 8 0
+wait loaded
+expect standing
+wait 20
+view 0 0
+wait 5
+shot Molag Mar region, lava
+
+run coe -24 19
+wait loaded
+expect standing
+wait 20
+view 0 0
+wait 5
+shot Raven Rock (Solstheim)
+
+run coe -19 23
+wait loaded
+expect standing
+wait 20
+view 0 0
+wait 5
+shot Thirsk
+
+run coc "Mournhold, Great Bazaar"
+wait loaded
+expect standing
+wait 20
+shot Mournhold, Great Bazaar
+
+run set debug.overlay 1
