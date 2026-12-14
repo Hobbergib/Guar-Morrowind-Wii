@@ -3,6 +3,9 @@
 # a banner whose lower bone swings, and a box sliding on an animated node.
 # Looking up at them, both are posed every frame by the play clock; the
 # banner between them, skinned but not animated, keeps its rest pose.
+# Outside, the same two east of where coe puts you and again in the next
+# cell east: drawing goes cell by cell, switching between the models, and
+# each is still posed once a frame (scene/model.c's pose cache).
 
 run coc "Step Room"
 wait loaded
@@ -15,4 +18,10 @@ view 180 -45
 wait 5
 run anim
 expect console animated models posed last frame: 0
+run coe -2 -9
+wait loaded
+view 90 15
+wait 30
+run anim
+expect console animated models posed last frame: 2
 exit

@@ -38,7 +38,7 @@ def make_tar(path: Path, entries: list[tuple[str, bytes | None, bytes]]) -> None
 class UnpackTest(unittest.TestCase):
     def setUp(self):
         self.tmp = Path(tempfile.mkdtemp())
-        self.addCleanup(shutil.rmtree, self.tmp)
+        self.addCleanup(gamedata.remove_tree, self.tmp)
 
     def test_the_game_folder(self):
         archive = self.tmp / "a.tar.gz"
@@ -95,7 +95,7 @@ def run_git(cwd: Path, *args: str) -> str:
 class ModsTest(unittest.TestCase):
     def setUp(self):
         self.tmp = Path(tempfile.mkdtemp())
-        self.addCleanup(shutil.rmtree, self.tmp)
+        self.addCleanup(gamedata.remove_tree, self.tmp)
         # A made-up mod's repository: the pinned commit has the folders,
         # a later one changes them (which mustn't be used).
         self.clone = self.tmp / "clones" / "someone" / "a-mod"
@@ -134,7 +134,7 @@ class ModsTest(unittest.TestCase):
 
     def test_a_second_run_downloads_nothing(self):
         self.lay_out()
-        shutil.rmtree(self.clone)  # no clone needed once laid out
+        gamedata.remove_tree(self.clone)  # no clone needed once laid out (read-only objects)
         self.lay_out()
 
     def test_an_incomplete_folder_is_redone(self):

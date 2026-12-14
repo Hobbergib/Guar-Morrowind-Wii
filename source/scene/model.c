@@ -131,19 +131,40 @@ _Static_assert(sizeof(CollisionNode) == 16, "a collision tree node is 16 bytes")
 _Static_assert(sizeof(struct GmdBatch) == 32, "a .gmd batch entry is 32 bytes");
 
 static u32 s_draw_calls;
-/* Whose envelopes the skinned-model scratch below holds (that model's
- * file), or NULL, and at which clock: copies of a model drawn one after
- * another (and its solid and blended passes) share one posing, since an
- * animation's pose depends only on the clock (every copy plays it in step,
- * as OpenMW's do, all on one time source). Forgotten each frame and
- * whenever models move or new ones load. */
+/* Whose rest-pose envelopes the skinned-model scratch below holds (that
+ * model's file), or NULL: copies of a model drawn one after another (and
+ * its solid and blended passes) share one posing. Forgotten each frame and
+ * whenever models move or new ones load (forget_poses). */
 static const u8 *s_posed;
-static double s_posed_clock;
 /* Seconds of play: what animations run by (model_set_clock). */
 static double s_clock;
 /* Animated models posed since model_begin(), and in the frame before (the
  * anim command). */
 static u32 s_animated_posed, s_animated_posed_last;
+
+/* Animated models' envelopes this frame, by model and clock: an
+ * animation's pose depends only on the clock (every copy plays in step, as
+ * OpenMW's do, all on one time source), so each animated model is posed
+ * once a frame however its copies and passes interleave with other
+ * models'. Eight models of up to 48 envelopes (the game's need 4 at the
+ * median, 44 at most; a bigger one is posed for each draw): .bss, about
+ * 18 KB. */
+#define POSE_CACHE_MODELS    8
+#define POSE_CACHE_ENVELOPES 48
+typedef struct PoseCacheEntry {
+    const u8 *file; /* NULL: empty */
+    double clock;
+    SkinMtx envelopes[POSE_CACHE_ENVELOPES];
+} PoseCacheEntry;
+static PoseCacheEntry s_pose_cache[POSE_CACHE_MODELS];
+static int s_pose_cache_next;
+
+static void forget_poses(void)
+{
+    s_posed = NULL;
+    for (int i = 0; i < POSE_CACHE_MODELS; i++)
+        s_pose_cache[i].file = NULL;
+}
 
 static bool fail(const char *name, const char *why)
 {
@@ -325,7 +346,7 @@ bool model_parse(Model *m, u8 *file, u32 size, const char *name,
 
 void model_rebase(Model *m, u8 *file)
 {
-    s_posed = NULL;
+    forget_poses();
     m->file = file;
     m->header = (const GmdHeader *)file;
     m->batches = (const GmdBatch *)(file + sizeof(GmdHeader));
@@ -334,7 +355,7 @@ void model_rebase(Model *m, u8 *file)
 
 void model_forget_gpu_caches(void)
 {
-    s_posed = NULL;
+    forget_poses();
     GX_InvVtxCache();
     GX_InvalidateTexAll();
 }
@@ -436,7 +457,7 @@ void model_set_point_lights(u8 mask)
 void model_begin(Mtx44 projection, Mtx view)
 {
     GX_LoadProjectionMtx(projection, GX_PERSPECTIVE);
-    s_posed = NULL;
+    forget_poses();
     s_animated_posed_last = s_animated_posed;
     s_animated_posed = 0;
     GX_SetClipMode(s_clipping ? GX_CLIP_ENABLE : GX_CLIP_DISABLE);
@@ -669,7 +690,8 @@ static SkinMtx s_envelope[SKINPOSE_MAX_ENVELOPES];
 /* Loads a skinned batch's envelopes into GX_PNMTX0 onward: each places
  * the batch's skin-space vertices (envelope x the file's center and scale),
  * then the world and the view, as load_matrices() does for the rest. */
-static void load_palette(const Model *m, const SkinPalette *palette, Mtx view, Mtx world)
+static void load_palette(const Model *m, const SkinPalette *palette, const SkinMtx *envelopes,
+                         Mtx view, Mtx world)
 {
     const GmdHeader *h = m->header;
     Mtx local, placed_view, normal_view;
@@ -696,7 +718,7 @@ static void load_palette(const Model *m, const SkinPalette *palette, Mtx view, M
     }
     for (int k = 0; k < palette->count; k++) {
         Mtx envelope, skinned, position;
-        memcpy(envelope, s_envelope[palette->envelopes[k]], sizeof(Mtx));
+        memcpy(envelope, envelopes[palette->envelopes[k]], sizeof(Mtx));
         guMtxConcat(envelope, local, skinned);
         guMtxConcat(placed_view, skinned, position);
         GX_LoadPosMtxImm(position, GX_PNMTX0 + 3 * k);
@@ -715,6 +737,32 @@ static void load_palette(const Model *m, const SkinPalette *palette, Mtx view, M
     }
 }
 
+/* An animated model's envelopes at this clock: from the pose cache, or
+ * posed now (into the scratch, then kept if it fits). */
+static const SkinMtx *posed_animation(const Model *m, const SkinView *skin)
+{
+    const GmdHeader *h = m->header;
+    for (int i = 0; i < POSE_CACHE_MODELS; i++)
+        if (s_pose_cache[i].file == m->file && s_pose_cache[i].clock == s_clock)
+            return (const SkinMtx *)s_pose_cache[i].envelopes;
+    AnimView anim;
+    animkeys_point(m->file + h->anim_offset, &anim);
+    skinpose_locals(skin, s_bone_local);
+    animkeys_pose(&anim, s_clock, s_bone_local);
+    skinpose_posed(skin, (const SkinMtx *)s_bone_local, s_bone_world, s_binding, s_envelope);
+    s_posed = NULL; /* the scratch holds this pose now, not a rest pose */
+    s_animated_posed++;
+    u16 count = skin->header->envelope_count;
+    if (count > POSE_CACHE_ENVELOPES)
+        return (const SkinMtx *)s_envelope;
+    PoseCacheEntry *entry = &s_pose_cache[s_pose_cache_next];
+    s_pose_cache_next = (s_pose_cache_next + 1) % POSE_CACHE_MODELS;
+    entry->file = m->file;
+    entry->clock = s_clock;
+    memcpy(entry->envelopes, s_envelope, count * sizeof(SkinMtx));
+    return (const SkinMtx *)entry->envelopes;
+}
+
 void model_draw_pass(const Model *m, Mtx view, Mtx world, ModelPass pass)
 {
     const GmdHeader *h = m->header;
@@ -723,6 +771,7 @@ void model_draw_pass(const Model *m, Mtx view, Mtx world, ModelPass pass)
     load_matrices(m, view, world);
     SkinView skin;
     bool skin_posed = false;
+    const SkinMtx *envelopes = NULL;
 
     GX_SetArray(GX_VA_POS, m->file + h->positions_offset, 6);
     if (h->normals_count)
@@ -744,25 +793,18 @@ void model_draw_pass(const Model *m, Mtx view, Mtx world, ModelPass pass)
              * skin and the animation. */
             if (!skin_posed) {
                 skinpose_point(m->file + h->skin_offset, &skin);
-                bool animated = h->version == 4;
-                if (s_posed != m->file || (animated && s_posed_clock != s_clock)) {
-                    if (animated) {
-                        AnimView anim;
-                        animkeys_point(m->file + h->anim_offset, &anim);
-                        skinpose_locals(&skin, s_bone_local);
-                        animkeys_pose(&anim, s_clock, s_bone_local);
-                        skinpose_posed(&skin, (const SkinMtx *)s_bone_local, s_bone_world,
-                                       s_binding, s_envelope);
-                        s_animated_posed++;
-                    } else {
+                if (h->version == 4) {
+                    envelopes = posed_animation(m, &skin);
+                } else {
+                    if (s_posed != m->file) {
                         skinpose_rest(&skin, s_bone_world, s_binding, s_envelope);
+                        s_posed = m->file;
                     }
-                    s_posed = m->file;
-                    s_posed_clock = s_clock;
+                    envelopes = (const SkinMtx *)s_envelope;
                 }
                 skin_posed = true;
             }
-            load_palette(m, &skin.palettes[i], view, world);
+            load_palette(m, &skin.palettes[i], envelopes, view, world);
         }
         setup_batch(m, b);
         if (s_geometry)

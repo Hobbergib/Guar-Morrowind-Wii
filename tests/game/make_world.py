@@ -5,9 +5,11 @@ meshes, textures) that guarconv pack build turns into a pack.
 Outside, Seyda Neen's cell (-2, -9), flat land, with two doors near where
 coe puts you (the middle of the cell, -12288 -69632): north, one into "Test
 Room"; and, once back out, east of where its way out leads, one into "Dense
-Room". In Test Room, you stand at 0 0 0 facing north with doors all round,
-about 150 away: north, the way out (to -12288 -69932, facing south); east, a
-locked one; west, one to "Test" (the pack only has "Test Room"); south, one
+Room". High up east of where coe puts you, an animated banner and a
+sliding box, and the same two in -1, -9 (tests/game/anim.txt). In Test
+Room, you stand at 0 0 0 facing north with doors all round, about 150
+away: north, the way out (to -12288 -69932, facing south); east, a locked
+one; west, one to "Test" (the pack only has "Test Room"); south, one
 to an exterior the pack doesn't have; north-east, a slab that swings open;
 north-west, one whose model has no collision. Dense Room's floor is 8,192
 collision triangles, with a basement floor 600 below it (placed first, so
@@ -894,14 +896,24 @@ def main(out: Path) -> None:
                 (100.0, 100.0, 50.0),
                 0.0,
             ),
+            # east of where coe puts you, high up: an animated banner and a
+            # sliding box, and the same two in the next cell east, so the
+            # cells' drawing switches between the two models
+            # (tests/game/anim.txt: each is still posed once a frame)
+            placed(302, "test_banner_anim", (X0 + 600.0, Y0 + 150.0, 450.0)),
+            placed(303, "test_slider", (X0 + 600.0, Y0 - 150.0, 300.0)),
         ),
     ]
     records.append(ltex("test", 0, "tx_test.dds"))
     for cy in range(-10, -7):
         for cx in range(-3, 0):
             records.append(land(cx, cy, vtex=[1] * 256))
-            if (cx, cy) == (-1, -9):  # land only, in the region (GetPCCell, console.txt)
-                records.append(exterior(cx, cy, [sub("RGNN", zstring("test_region"))]))
+            if (cx, cy) == (-1, -9):  # in the region (GetPCCell, console.txt)
+                far = [
+                    placed(310, "test_banner_anim", (-8192.0 + 400.0, Y0 + 400.0, 700.0)),
+                    placed(311, "test_slider", (-8192.0 + 400.0, Y0 - 400.0, 600.0)),
+                ]
+                records.append(exterior(cx, cy, [sub("RGNN", zstring("test_region"))], *far))
             elif (cx, cy) != (-2, -9):
                 records.append(exterior(cx, cy))
     write_content_file(out / "Morrowind.esm", Header(), records)
