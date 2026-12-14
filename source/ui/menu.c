@@ -127,7 +127,7 @@ bool menu_pointer(float *x, float *y)
 
 /* The hint bar's height (menu_draw_hints): a line inside its border. */
 #define HINT_INSET UISKIN_BORDER
-static f32 hints_height(void)
+f32 menu_hints_height(void)
 {
     return uitext_line_height() + 2.0f * HINT_INSET;
 }
@@ -141,7 +141,7 @@ static void layout(UiRect *rects)
     f32 widest = BUTTON_WIDTH;
     for (int i = 0; i < s_count; i++)
         widest = fmaxf(widest, uitext_width(s_items[i].label) + 4.0f * BUTTON_PAD);
-    f32 top = UI_SAFE_Y, bottom = UI_HEIGHT - UI_SAFE_Y - hints_height() - 8.0f;
+    f32 top = UI_SAFE_Y, bottom = UI_HEIGHT - UI_SAFE_Y - menu_hints_height() - 8.0f;
     f32 room = bottom - top - 2.0f * PANEL_MARGIN - (f32)(s_count - 1) * BUTTON_GAP;
     f32 pad = fmaxf(3.0f, fminf(BUTTON_PAD, (room / (f32)s_count - uitext_line_height()) * 0.5f));
     f32 h = uitext_line_height() + 2.0f * pad;
@@ -234,7 +234,7 @@ void menu_draw_hints(const MenuHint *hints)
     InputDevice device = input_last_device();
     /* Icons sit inside the bar's border, a pixel clear of it, all one
      * height: the text's line less two. */
-    f32 h = hints_height(), icon_h = floorf(uitext_line_height()) - 2.0f;
+    f32 h = menu_hints_height(), icon_h = floorf(uitext_line_height()) - 2.0f;
     f32 left = draw2d_left(), right = draw2d_right();
     f32 y = UI_HEIGHT - UI_SAFE_Y - h;
     uiskin_window(left - UISKIN_BORDER, y, right - left + 2.0f * UISKIN_BORDER, h);
