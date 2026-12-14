@@ -69,6 +69,7 @@ static const Placement k_places[] = {
 #define PANEL_W      (UI_WIDTH - 2.0f * PANEL_X)
 #define PANEL_TOP    32.0f
 #define ROW_PAD      3.0f
+#define SCROLL_W     8.0f /* the scroll bar, right of the rows when they don't all fit */
 #define INFO_LINES   4
 
 static Tab s_tab;
@@ -199,7 +200,7 @@ static f32 rows_y(void)
 
 static f32 panel_bottom(void)
 {
-    return UI_HEIGHT - UI_SAFE_Y - (uitext_line_height() + 8.0f) - 8.0f;
+    return UI_HEIGHT - UI_SAFE_Y - menu_hints_height() - 8.0f;
 }
 
 static f32 info_y(void)
@@ -248,13 +249,33 @@ static void tab_rects(UiRect *rects)
     }
 }
 
+static bool scrolls(void)
+{
+    return s_row_count > visible_rows();
+}
+
 static int row_rects(UiRect *rects)
 {
     int n = 0;
+    f32 w = PANEL_W - 16.0f - (scrolls() ? SCROLL_W + 6.0f : 0.0f);
     for (int i = s_scroll; i < s_row_count && n < visible_rows(); i++, n++)
-        rects[n] = (UiRect){ PANEL_X + 8.0f, rows_y() + (f32)n * row_height(), PANEL_W - 16.0f,
-                             row_height() };
+        rects[n] = (UiRect){ PANEL_X + 8.0f, rows_y() + (f32)n * row_height(), w, row_height() };
     return n;
+}
+
+/* A scroll bar right of the rows (OpenMW's lists have one): a thin box
+ * the rows' height, and a bar in it for the part shown. */
+static void draw_scroll_bar(void)
+{
+    if (!scrolls())
+        return;
+    f32 x = PANEL_X + PANEL_W - 8.0f - SCROLL_W, y = rows_y();
+    f32 h = (f32)visible_rows() * row_height();
+    uiskin_box(x, y, SCROLL_W, h);
+    f32 inner = h - 4.0f;
+    f32 bar_h = fmaxf(6.0f, inner * (f32)visible_rows() / (f32)s_row_count);
+    f32 bar_y = y + 2.0f + (inner - bar_h) * (f32)s_scroll / (f32)(s_row_count - visible_rows());
+    draw2d_rect(x + 2.0f, floorf(bar_y), SCROLL_W - 4.0f, floorf(bar_h), k_ui_normal);
 }
 
 static void keep_focus_visible(void)
@@ -446,12 +467,7 @@ void optionsmenu_draw(void)
         uitext_draw_right(r->x + r->w - 8.0f, r->y + ROW_PAD,
                           settings_is_default(s) ? color : k_ui_pressed, shown);
     }
-    if (s_scroll > 0)
-        uitext_draw_right(PANEL_X + PANEL_W - 12.0f, rows_y() - row_height() * 0.5f - 4.0f,
-                          k_ui_disabled, "...");
-    if (s_scroll + n < s_row_count)
-        uitext_draw_right(PANEL_X + PANEL_W - 12.0f, rows_y() + (f32)n * row_height(),
-                          k_ui_disabled, "...");
+    draw_scroll_bar();
     draw_info();
 
     const Setting *s = focused_setting();

@@ -47,9 +47,8 @@ static void lay_out(Layout *l)
             biggest = widths[i];
     }
     bool row = row_w < text_w;
-    /* The room between the safe area's top and the hint bar (menu.c's:
-     * a line and 8 high, at the bottom of the safe area). */
-    f32 bottom = UI_HEIGHT - UI_SAFE_Y - (uitext_line_height() + 8.0f) - BORDER - BUTTON_GAP;
+    /* The room between the safe area's top and the hint bar. */
+    f32 bottom = UI_HEIGHT - UI_SAFE_Y - menu_hints_height() - BORDER - BUTTON_GAP;
     f32 fixed = TEXT_PAD + text_h + TEXT_BUTTON_PAD + BUTTON_MAIN_PAD;
     /* One under another, as OpenMW: in columns when they'd be taller than
      * the room (OpenMW's screens are taller than the Wii's 480 lines). */

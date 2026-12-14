@@ -62,6 +62,10 @@ typedef struct MenuHint {
 } MenuHint;
 void menu_draw_hints(const MenuHint *hints);
 
+/* The hint bar's height: a line of text inside the window border. Menus
+ * keep their windows above UI_HEIGHT - UI_SAFE_Y - this. */
+float menu_hints_height(void);
+
 /* The pointer, while it's what the player is using: true, with where it
  * is, once it has moved over the screen, until a D-pad direction is
  * pressed. A pointer resting still (or aimed by accident) never takes focus
