@@ -977,17 +977,29 @@ static void cmd_face(int argc, char **argv)
 /* Eases toward the short view distance while the 3x3 is heavy or a snowy
  * cell is in it (a coast next to Solstheim's snow counts too), or switches
  * at once while the camera waits to be placed (after coe). */
-static void update_short_view(f32 dt)
+static u32 shown_triangles(bool *snowy)
 {
     u32 triangles = 0;
-    bool snowy = false;
     for (int i = 0; s_mode == MODE_EXTERIOR && i < cellslots_count(); i++) {
         CellSlot *s = cellslots_slot(i);
         if (s->state != SLOT_SHOWN || !s->cell_ok || !in_3x3(s))
             continue;
         triangles += cell_triangles(&s->cell);
-        snowy |= cell_snowy(&s->cell);
+        *snowy |= cell_snowy(&s->cell);
     }
+    return triangles;
+}
+
+u32 cellview_3x3_triangles(void)
+{
+    bool snowy = false;
+    return shown_triangles(&snowy);
+}
+
+static void update_short_view(f32 dt)
+{
+    bool snowy = false;
+    u32 triangles = shown_triangles(&snowy);
     bool heavy = triangles > (u32)s_heavy_triangles;
     f32 target = heavy || snowy ? 1.0f : 0.0f;
     static f32 s_last_target;

@@ -1,0 +1,19 @@
+# A heavy place counts what's shown (scene/cellview.c, view.heavy_triangles):
+# an object a script disables stops counting, as Raven Rock's later stages
+# (placed all at once, hidden by Bloodmoon's scripts) shouldn't make it
+# heavier than it looks. Test Region's door into Dense Room is a box.
+
+run coe -2 -9
+wait loaded
+wait 1
+log the 3x3 at the start: the door and the two animated models
+expect triangles 80
+run "door_dense"->Disable
+wait 1
+expect disabled door_dense
+log the door's box (12 triangles) no longer counts
+expect triangles 68
+run "door_dense"->Enable
+wait 1
+expect triangles 80
+exit
