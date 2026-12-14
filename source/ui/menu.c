@@ -202,7 +202,7 @@ MenuEvent menu_update(int *page)
 
 void menu_draw_focus(float x, float y, float w, float h)
 {
-    draw2d_rect(x, y, w, h, k_ui_focus);
+    draw2d_rect(x, y, w, h, uitext_color(UI_FOCUS));
     uiskin_button(x, y, w, h);
 }
 
@@ -218,13 +218,13 @@ static f32 hint(f32 x, f32 y, f32 icon_h, InputDevice device, const MenuHint *h,
         if (!h->what[0])
             return w + 3.0f; /* an icon that shares the next one's words */
         if (draw)
-            uitext_draw(x + w + gap, y + HINT_INSET, -1.0f, k_ui_normal, h->what);
+            uitext_draw(x + w + gap, y + HINT_INSET, -1.0f, uitext_color(UI_NORMAL), h->what);
         return w + gap + uitext_width(h->what);
     }
     char text[64];
     snprintf(text, sizeof text, "%s: %s", input_button_name(device, h->action), h->what);
     if (draw)
-        uitext_draw(x, y + HINT_INSET, -1.0f, k_ui_normal, text);
+        uitext_draw(x, y + HINT_INSET, -1.0f, uitext_color(UI_NORMAL), text);
     return uitext_width(text);
 }
 
@@ -270,7 +270,8 @@ static void draw_main(void)
         else
             uiskin_button(r->x, r->y, r->w, r->h);
         uitext_draw_centered(r->x + r->w * 0.5f, r->y + (r->h - uitext_line_height()) * 0.5f,
-                             i == s_focus ? k_ui_over : k_ui_normal, s_items[i].label);
+                             i == s_focus ? uitext_color(UI_OVER) : uitext_color(UI_NORMAL),
+                             s_items[i].label);
     }
     static const MenuHint hints[] = {
         { ACTION_ACTIVATE, "Select" },

@@ -380,6 +380,10 @@ Written by `tools/scriptc` (OpenMW's compiler; `pack build` puts each as `script
 
 Then, each 4 bytes: the instructions (OpenMW's 32-bit codes: segment, opcode and argument), the integer literals (s32), the float literals (f32), the offset of each string literal into the text; then the text (each literal ending in NUL); then the local variables' names, each ending in NUL: the shorts', then the longs', then the floats', in the order the script declares them.
 
+## `pack/fontcolors.txt`: text colours
+
+Written by `pack build` (`tools/converter/font.py`, `font_colors`) from Morrowind.ini's `[FontColor]` values (OpenMW's defaults for those it lacks); read by `ui/uitext.c`. A line a colour, its name without `color_` (`normal`, `normal_over`, `header`...), a tab, and its red, green and blue, 0 to 255, separated by spaces: `normal	202 165 96`. The converter reads each value as OpenMW's `replaceTag` does.
+
 ## `pack/globals.txt`: global variables
 
 Written by `tools/converter/scripts.py`; read by `world/globals.c`. A line a global (GLOB record), tab-separated: its name, its type (`s`, `l` or `f`) and its starting value. OpenMW reads FLTV as a float; for a short or long, the converter converts it as OpenMW's `floatCast` does (through a 32-bit integer, its lowest value if out of range; a short then keeps the low 16 bits: 40000 starts as -25536).

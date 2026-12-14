@@ -75,7 +75,9 @@ Player* scripts move the player (tests/game/moves.txt).
 
 The game's font is Fonts/test_font.fnt and .tex, named by a Morrowind.ini
 beside Data Files: debugfont.c's 8 x 8 glyphs at twice the size, each cut
-to the columns it uses, a texel of kerning each side, lines 20 tall.
+to the columns it uses, a texel of kerning each side, lines 20 tall. The
+same .ini sets [FontColor]'s color_normal_pressed to 250, 240, 230
+(tests/game/menufont.txt).
 
 The loading screen's one splash picture (tests/game/loadscreen.txt) is
 Splash/Splash_Test.tga, 64 x 64: red at the top left, green at the top
@@ -1042,7 +1044,11 @@ def main(out: Path) -> None:
     fnt, tex = test_font()
     (out / "Fonts" / "test_font.fnt").write_bytes(fnt)
     (out / "Fonts" / "test_font.tex").write_bytes(tex)
-    (out.parent / "Morrowind.ini").write_text("[Fonts]\r\nFont 0=test_font\r\n", encoding="cp1252")
+    # And a text colour of its own, written loosely (OpenMW drops the spaces).
+    (out.parent / "Morrowind.ini").write_text(
+        "[Fonts]\r\nFont 0=test_font\r\n[FontColor]\r\ncolor_normal_pressed=250, 240 ,2 30\r\n",
+        encoding="cp1252",
+    )
     # The loading screen's splash picture: a colour in each quarter.
     (out / "Splash").mkdir(exist_ok=True)
     (out / "Splash" / "Splash_Test.tga").write_bytes(splash_picture())

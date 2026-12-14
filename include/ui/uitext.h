@@ -2,23 +2,31 @@
  * uitext.h - the menus' text and colours.
  *
  * Text is the game's font (gfx/font.h), or the debug font at twice its size
- * when the pack has none. The colours are OpenMW's defaults for
- * Morrowind.ini's [FontColor] values (normal, over, pressed, header,
- * disabled); the pack doesn't carry the player's own yet.
+ * when the pack has none.
  */
 #ifndef GUAR_UI_UITEXT_H
 #define GUAR_UI_UITEXT_H
 
 #include <gccore.h>
 
-extern const GXColor k_ui_normal;   /* FontColor color_normal */
-extern const GXColor k_ui_over;     /* color_normal_over: focused */
-extern const GXColor k_ui_pressed;  /* color_normal_pressed */
-extern const GXColor k_ui_header;   /* color_header */
-extern const GXColor k_ui_disabled; /* color_disabled */
-extern const GXColor k_ui_panel;    /* a menu's background */
-extern const GXColor k_ui_border;   /* its frame */
-extern const GXColor k_ui_focus;    /* behind the focused item */
+/* The menus' colours: Morrowind.ini's [FontColor] values from the pack
+ * (pack/fontcolors.txt), OpenMW's defaults without one. */
+typedef enum {
+    UI_NORMAL,   /* FontColor color_normal */
+    UI_OVER,     /* color_normal_over: focused */
+    UI_PRESSED,  /* color_normal_pressed */
+    UI_HEADER,   /* color_header */
+    UI_DISABLED, /* color_disabled */
+    UI_PANEL,    /* a menu's background */
+    UI_BORDER,   /* its frame: color_normal */
+    UI_FOCUS,    /* behind the focused item: color_normal, faint */
+    UI_COLOR_COUNT
+} UiColor;
+
+GXColor uitext_color(UiColor which);
+
+/* Reads the pack's colours (font_init's time: start-up). */
+void uitext_load_colors(void);
 
 f32 uitext_line_height(void);
 f32 uitext_width(const char *text);

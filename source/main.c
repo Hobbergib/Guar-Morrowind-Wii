@@ -69,6 +69,7 @@
 #include "ui/consolepad.h"
 #include "ui/loadscreen.h"
 #include "ui/uiskin.h"
+#include "ui/uitext.h"
 #include "ui/msgbox.h"
 #include "ui/menu.h"
 #include "ui/msgboxview.h"
@@ -368,10 +369,11 @@ int main(int argc, char **argv)
     diskbench_init();
     logfile_start();
     gamedata_init();
-    font_init();       /* the game's font and the menus', from the pack */
-    loadscreen_init(); /* before cellview_init(): the start shows a splash */
-    uiskin_init();     /* the game's window textures, from the pack */
-    scriptrun_init();  /* the game's globals and compiled scripts */
+    font_init();          /* the game's font and the menus', from the pack */
+    uitext_load_colors(); /* the menus' colours, from the pack */
+    loadscreen_init();    /* before cellview_init(): the start shows a splash */
+    uiskin_init();        /* the game's window textures, from the pack */
+    scriptrun_init();     /* the game's globals and compiled scripts */
 
     input_init();
     keyboard_init();

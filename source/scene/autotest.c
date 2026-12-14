@@ -22,6 +22,7 @@
 #include "ui/menu.h"
 #include "ui/msgbox.h"
 #include "ui/msgboxview.h"
+#include "ui/uitext.h"
 #include "script/localscripts.h"
 #include "script/scriptnames.h"
 #include "world/globals.h"
@@ -177,6 +178,23 @@ static void expect(char *what)
         snprintf(text, sizeof text, "the menus' font %s, size %.0f (%s, size %.0f)", want,
                  (double)size, font_menu_name(), (double)have);
         result(strcmp(font_menu_name(), want) == 0 && have == size, text);
+    } else if (strncmp(what, "uicolor ", 8) == 0) {
+        /* "uicolor <name> <r> <g> <b>": a menu colour (pack/fontcolors.txt) */
+        static const char *const names[] = { "normal", "over", "pressed", "header", "disabled" };
+        char want[16];
+        unsigned r, g, b;
+        if (sscanf(what + 8, "%15s %u %u %u", want, &r, &g, &b) != 4) {
+            result(false, "expect uicolor <name> <r> <g> <b>");
+            return;
+        }
+        int which = -1;
+        for (int i = 0; i < 5; i++)
+            if (strcmp(want, names[i]) == 0)
+                which = i; /* UiColor's order */
+        GXColor have = which >= 0 ? uitext_color((UiColor)which) : (GXColor){ 0, 0, 0, 0 };
+        snprintf(text, sizeof text, "the menus' %s colour %u %u %u (%u %u %u)", want, r, g, b,
+                 have.r, have.g, have.b);
+        result(which >= 0 && have.r == r && have.g == g && have.b == b, text);
     } else if (strncmp(what, "textwidth ", 10) == 0) {
         char *rest;
         float want = strtof(what + 10, &rest);

@@ -125,7 +125,7 @@ void msgboxview_draw(void)
     lay_out(l);
     uitext_panel(l->box.x - BORDER, l->box.y - BORDER, l->box.w + 2.0f * BORDER,
                  l->box.h + 2.0f * BORDER);
-    uitext_draw(l->text.x, l->text.y, l->text.w + 1.0f, k_ui_normal, msgbox_text());
+    uitext_draw(l->text.x, l->text.y, l->text.w + 1.0f, uitext_color(UI_NORMAL), msgbox_text());
     for (int i = 0; i < l->count; i++) {
         const UiRect *r = &l->buttons[i];
         bool focused = i == msgbox_focus();
@@ -134,7 +134,7 @@ void msgboxview_draw(void)
         else
             uiskin_button(r->x, r->y, r->w, r->h);
         uitext_draw(r->x + LABEL_LEFT_PAD, r->y + LABEL_TOP_PAD, -1.0f,
-                    focused ? k_ui_over : k_ui_normal, msgbox_button(i));
+                    focused ? uitext_color(UI_OVER) : uitext_color(UI_NORMAL), msgbox_button(i));
     }
     static const MenuHint hints[] = {
         { ACTION_ACTIVATE, "Choose" },

@@ -1,19 +1,60 @@
+#include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
+#include "core/gamedata.h"
 #include "gfx/debugtext.h"
 #include "gfx/draw2d.h"
 #include "gfx/font.h"
 #include "ui/uiskin.h"
 #include "ui/uitext.h"
 
-const GXColor k_ui_normal = { 202, 165, 96, 255 };
-const GXColor k_ui_over = { 223, 201, 159, 255 };
-const GXColor k_ui_pressed = { 243, 237, 221, 255 };
-const GXColor k_ui_header = { 223, 201, 159, 255 };
-const GXColor k_ui_disabled = { 179, 168, 135, 255 };
-const GXColor k_ui_panel = { 0, 0, 0, 200 };
-const GXColor k_ui_border = { 202, 165, 96, 255 };
-const GXColor k_ui_focus = { 202, 165, 96, 48 };
+#define FONT_COLORS "pack/fontcolors.txt"
+
+/* OpenMW's defaults (files/openmw.cfg's fallback values) until the pack's
+ * are read. Static: 32 bytes. */
+static GXColor s_colors[UI_COLOR_COUNT] = {
+    [UI_NORMAL] = { 202, 165, 96, 255 },    [UI_OVER] = { 223, 201, 159, 255 },
+    [UI_PRESSED] = { 243, 237, 221, 255 },  [UI_HEADER] = { 223, 201, 159, 255 },
+    [UI_DISABLED] = { 179, 168, 135, 255 }, [UI_PANEL] = { 0, 0, 0, 200 },
+    [UI_BORDER] = { 202, 165, 96, 255 },    [UI_FOCUS] = { 202, 165, 96, 48 },
+};
+
+/* pack/fontcolors.txt's names (the converter's, color_ dropped). */
+static const struct {
+    const char *name;
+    UiColor color;
+} k_color_names[] = {
+    { "normal", UI_NORMAL }, { "normal_over", UI_OVER },  { "normal_pressed", UI_PRESSED },
+    { "header", UI_HEADER }, { "disabled", UI_DISABLED },
+};
+
+GXColor uitext_color(UiColor which)
+{
+    return s_colors[which];
+}
+
+void uitext_load_colors(void)
+{
+    char *text = gamedata_load_text(FONT_COLORS, NULL);
+    if (!text)
+        return; /* an older pack: the defaults */
+    for (char *line = strtok(text, "\n"); line; line = strtok(NULL, "\n")) {
+        char name[32];
+        unsigned r, g, b;
+        if (sscanf(line, "%31s %u %u %u", name, &r, &g, &b) != 4)
+            continue;
+        for (size_t i = 0; i < sizeof k_color_names / sizeof k_color_names[0]; i++)
+            if (strcmp(name, k_color_names[i].name) == 0)
+                s_colors[k_color_names[i].color] = (GXColor){ (u8)r, (u8)g, (u8)b, 255 };
+    }
+    free(text);
+    /* The frame and the focus follow the text, as OpenMW's frame
+     * textures sit beside text in color_normal. */
+    GXColor normal = s_colors[UI_NORMAL];
+    s_colors[UI_BORDER] = normal;
+    s_colors[UI_FOCUS] = (GXColor){ normal.r, normal.g, normal.b, 48 };
+}
 
 #define DEBUG_SCALE 2    /* the debug font's 8 x 8, twice the size */
 #define WRAP_MAX    2048 /* the longest text the debug font wraps (a script's message) */
