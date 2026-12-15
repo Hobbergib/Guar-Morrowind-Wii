@@ -89,7 +89,8 @@ meshes/xbase_anim.nif's skeleton, with its race's skin for the chest (an
 upright banner skinned to Bip01 and Bone Low, swung by xbase_anim.kf's
 idle) and its record's head (a box on the Head node, 160 up). Test Race is
 1.1 tall for a man. Its box is the skeleton's Bounding Box, 60 wide.
-test_npc_dead, to the right, has no health: not drawn yet.
+test_npc_dead, to the right, has no health: it lies in xbase_anim.kf's
+Death1's last pose, its upper half folded over.
 
 Usage: python3 tests/game/make_world.py OUT_DIR
 """
@@ -807,11 +808,15 @@ def main(out: Path) -> None:
     (creatures / "test_biped.nif").write_bytes(
         skinned_banner("Biped", "tx_biped.tga", top_bone="Bip01", upright=True)
     )
+    # bipeds' and NPCs' idle, and a death (dead NPCs: the upper half folded
+    # over 90 degrees, as the beast's)
     biped_swing = keyframe_data(
-        rotations=[(t,) + y_turn(a) for t, a in ((0, 60), (1, -60), (2, 60))]
+        rotations=[(t,) + y_turn(a) for t, a in ((0, 60), (1, -60), (2, 60), (3, 0), (4, 90))]
     )
+    biped_keys = [(0.0, "Idle: Start"), (2.0, "Idle: Stop")]
+    biped_keys += [(3.0, "Death1: Start"), (4.0, "Death1: Stop")]
     (out / "meshes" / "xbase_anim.kf").write_bytes(
-        kf_nif([(0.0, "Idle: Start"), (2.0, "Idle: Stop")], [("Bone Low", biped_swing)])
+        kf_nif(biped_keys, [("Bone Low", biped_swing)], stop=4.0)
     )
 
     # NPC Room's NPC (the docstring): base_anim's skeleton, wearing its

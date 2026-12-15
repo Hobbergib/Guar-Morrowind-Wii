@@ -42,6 +42,7 @@ import struct
 from dataclasses import dataclass
 
 import actors
+import anim
 
 # ESM::PartReferenceType
 PRT_HEAD, PRT_HAIR, PRT_NECK, PRT_CUIRASS, PRT_GROIN, PRT_SKIRT = range(6)
@@ -169,9 +170,11 @@ class Look:
     sources: tuple[str, ...]  # .kf files, in OpenMW's order
     parts: tuple[Part, ...]  # in part order
 
-    def pack_name(self) -> str:
+    def pack_name(self, group: str = actors.IDLE) -> str:
+        """Its model's pack name; a dead one's lies in its death's last pose,
+        a copy named after the group (as creatures' are)."""
         digest = hashlib.sha1(repr(self).encode()).hexdigest()[:16]
-        return f"meshes/npcs/{digest}.gmd"
+        return f"meshes/npcs/{digest}" + ("" if group == actors.IDLE else f".{group}") + ".gmd"
 
 
 @dataclass
@@ -458,6 +461,7 @@ class Npcs:
             if npc is not None:
                 self.by_id[key[1]] = npc
         self._boxes: dict[tuple[str, str], tuple | None] = {}
+        self._groups: dict[tuple[str, ...], set[str]] = {}
 
     def skin(self, race: str, female: bool) -> list:
         key = (race.lower(), female)
@@ -654,8 +658,43 @@ class Npcs:
             self._boxes[key] = actors.actor_shape(self.vfs, n.collision, n.plain)
         return self._boxes[key]
 
+    def swimming(self, npc_id: str, z: float, ref_scale: float, water: float | None) -> bool:
+        """World::isSwimming where it's placed: fSwimHeightScale of its box's
+        height above its feet is below the water."""
+        box = self.box(npc_id)
+        if water is None or box is None:
+            return False
+        return z + self.swim_scale * 2.0 * box[0][2] * ref_scale < water
+
+    def groups(self, npc_id: str) -> set[str]:
+        """The groups its animation sources have (Animation::hasAnimation)."""
+        key = self.by_id[npc_id].look.sources
+        if key not in self._groups:
+            found: set[str] = set()
+            for name in key:
+                kf = actors.read_kf(self.vfs, name)
+                if kf is None:
+                    continue
+                for group in {text.split(": ", 1)[0] for _t, text in kf.text_keys if ": " in text}:
+                    if anim.group_times(kf.text_keys, group) is not None:
+                        found.add(group)
+            self._groups[key] = found
+        return self._groups[key]
+
+    def group(self, npc_id: str, z: float, ref_scale: float, water: float | None) -> str:
+        """What it plays: its idle; a dead one, its death as a creature's
+        (swimdeath if it's swimming and has one, else death1, where OpenMW
+        picks one of death1 to death5 at random)."""
+        if not self.by_id[npc_id].dead:
+            return actors.IDLE
+        groups = self.groups(npc_id)
+        if "swimdeath" in groups and self.swimming(npc_id, z, ref_scale, water):
+            return "swimdeath"
+        return "death1" if "death1" in groups else actors.IDLE
+
     def placed(self, world):
-        """Each placed NPC's object ID (lowercase), deleted ones left out."""
+        """Each placed NPC as (cell header, object ID (lowercase), z,
+        reference scale), deleted ones left out."""
         from esm import cell_key
 
         for cell in world.cells.values():
@@ -666,15 +705,19 @@ class Npcs:
                 if any(s.tag == "DELE" for s in subs):
                     continue
                 obj = next((s.zstring() for s in subs if s.tag == "NAME"), "").lower()
-                if obj in self.by_id:
-                    yield obj
+                if obj not in self.by_id:
+                    continue
+                data = next((s.data for s in subs if s.tag == "DATA" and len(s.data) >= 24), None)
+                xscl = next((s.data for s in subs if s.tag == "XSCL" and len(s.data) >= 4), None)
+                z = struct.unpack_from("<f", data, 8)[0] if data else 0.0
+                yield cell.header, obj, z, (struct.unpack_from("<f", xscl)[0] if xscl else 1.0)
 
-    def looks(self, world) -> dict[str, Look]:
-        """Pack name -> look, for every look a placed NPC has that isn't
-        dead: what pack build converts."""
-        out: dict[str, Look] = {}
-        for obj in self.placed(world):
-            n = self.by_id[obj]
-            if not n.dead:
-                out.setdefault(n.look.pack_name(), n.look)
+    def looks(self, world) -> dict[str, tuple[Look, str]]:
+        """Pack name -> (look, group), for every look and group a placed NPC
+        has (the idle; a dead one's death): what pack build converts."""
+        out: dict[str, tuple[Look, str]] = {}
+        for header, obj, z, ref_scale in self.placed(world):
+            look = self.by_id[obj].look
+            group = self.group(obj, z, ref_scale, actors.cell_water(header))
+            out.setdefault(look.pack_name(group), (look, group))
         return out

@@ -300,14 +300,6 @@ def race_proportions(placed: Placed, proportions, center, radius: float) -> None
     placed.radius = radius * max(abs(weight), abs(height))
 
 
-def swimming(box, z: float, ref_scale: float, water: float | None, swim_scale: float) -> bool:
-    """World::isSwimming where an actor is placed: fSwimHeightScale of its
-    box's height above its feet is below the water."""
-    if water is None or box is None:
-        return False
-    return z + swim_scale * 2.0 * box[0][2] * ref_scale < water
-
-
 def place(pos, rot, scale: float, actor: bool, center, radius: float) -> Placed:
     r = rotation_matrix(rot, actor)
     matrix = [[r[i][0] * scale, r[i][1] * scale, r[i][2] * scale, pos[i]] for i in range(3)]
@@ -779,10 +771,8 @@ def build_cells(
                         )
                     )
             if npc is not None:
-                if npc.dead:
-                    cf.skipped += 1  # dead NPCs come later
-                    continue
-                model, kind = npc.look.pack_name(), "NPC_"
+                group = npcs.group(obj, pos_rot[2], ref_scale, water)
+                model, kind = npc.look.pack_name(group), "NPC_"
             elif obj not in objects:
                 continue  # a light without a model
             else:
@@ -810,9 +800,10 @@ def build_cells(
             if npc is not None:
                 box = npcs.box(obj)
                 placed.box = actor_box_placed(box, placed.matrix)
-                placed.settles = box is not None and not swimming(
-                    box, pos_rot[2], ref_scale, water, npcs.swim_scale
+                placed.settles = box is not None and not npcs.swimming(
+                    obj, pos_rot[2], ref_scale, water
                 )
+                placed.dead = npc.dead
                 race_proportions(placed, npc.scale, center, radius * scale)
             cf.models.setdefault(model, []).append(placed)
         # OpenMW's order: by type, then as the cell lists them (stable sort)
