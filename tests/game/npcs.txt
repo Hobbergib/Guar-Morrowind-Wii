@@ -1,17 +1,21 @@
 # NPCs in NPC Room (tests/game/make_world.py): test_npc dressed as OpenMW
 # dresses it (tools/converter/npcs.py, attach.py), standing in its idle,
 # put on the ground as creatures are (scene/actorsettle.c), and stopping
-# the player at its box. test_npc_dead isn't drawn (dead NPCs come later).
+# the player at its box. test_npc_dead lies in its death's last pose (not
+# posed each frame), put on the ground too.
 
 run coc "NPC Room"
 wait loaded
 view 0 0
 wait 30
 run anim
-expect console animated models posed last frame: 1
-expect console creatures put on the ground: 1
+expect console animated models posed last frame: 2
+expect console creatures put on the ground: 2
 run clear
 run "test_npc"->GetPos z
+expect console 1.00
+run clear
+run "test_npc_dead"->GetPos z
 expect console 1.00
 
 log running north into test_npc: stopped at its box (370, less the player's 29)

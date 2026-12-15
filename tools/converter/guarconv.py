@@ -1314,17 +1314,20 @@ def _part_file(name: str) -> attach.PartFile | None:
     return _worker_parts[name]
 
 
-def _pack_npc_worker(job: tuple[str, npcs.Look]) -> dict:
+def _pack_npc_worker(job: tuple[str, tuple[npcs.Look, str]]) -> dict:
     """Converts one NPC look for the pack: its skeleton wearing its parts
-    (attach.py), playing its idle, as _pack_model_worker's result."""
-    rel, look = job
+    (attach.py), playing its idle (a dead one: lying in its death's last
+    pose), as _pack_model_worker's result."""
+    rel, (look, group) = job
     assert _worker_vfs is not None
     missing: list[str] = []
     sources: dict[str, str] = {}
     try:
         skeleton = read_nif(_worker_vfs.read(look.skeleton), look.skeleton)
         kfs = [anim.read_kf(read_nif(_worker_vfs.read(k), k)) for k in look.sources]
-        actor = anim.actor_animation(skeleton, [kf for kf in kfs if kf is not None], actors.IDLE)
+        actor = anim.actor_animation(
+            skeleton, [kf for kf in kfs if kf is not None], group, last_pose=group != actors.IDLE
+        )
         parts = []
         for part in look.parts:
             found = _part_file(part.model)

@@ -545,11 +545,21 @@ class PlacingTest(unittest.TestCase):
         )
         people = N.Npcs(w, vfs)
         name = people.by_id["walker"].look.pack_name()
-        self.assertEqual(list(people.looks(w)), [name])  # the dead aren't converted
-        bounds = {name: ((0.0, 0.0, 50.0), 10.0)}
-        [room] = cells.build_cells(w, bounds, skinned={name}, idling={name}, npcs=people)
+        corpse_look = people.by_id["corpse"].look
+        people._groups[corpse_look.sources] = {"idle", "death1"}  # as xbase_anim.kf's
+        dead = corpse_look.pack_name("death1")
+        self.assertTrue(dead.endswith(".death1.gmd"))
+        self.assertEqual(
+            people.looks(w),
+            {name: (people.by_id["walker"].look, "idle"), dead: (corpse_look, "death1")},
+        )
+        bounds = {name: ((0.0, 0.0, 50.0), 10.0), dead: ((0.0, 0.0, 10.0), 50.0)}
+        both = {name, dead}
+        [room] = cells.build_cells(w, bounds, skinned=both, idling=both, npcs=people)
         [walker] = room.models[name]
-        self.assertEqual(room.skipped, 1)  # the corpse, for now
+        [corpse] = room.models[dead]  # lying in its death's last pose
+        self.assertEqual(room.skipped, 0)
+        self.assertTrue(corpse.dead and not walker.dead)
         # race proportions: sideways 0.8, upwards 1.2, then the reference's 2
         m = walker.matrix
         self.assertAlmostEqual(sum(m[i][0] ** 2 for i in range(3)) ** 0.5, 1.6, places=5)
@@ -559,10 +569,27 @@ class PlacingTest(unittest.TestCase):
         self.assertAlmostEqual(walker.radius, 10.0 * 2 * 1.2, places=5)
         # the box isn't the race's: base_anim's, at the reference's scale
         back = cells.read_gcl(room.data)
-        [box] = back["actors"]
+        box, corpse_box = back["actors"]
+        self.assertTrue(corpse_box["flags"] & cells.ACTOR_DEAD)  # walked through
+        self.assertFalse(box["flags"] & cells.ACTOR_DEAD)
         self.assertEqual([round(v, 3) for v in box["half"]], [60, 60, 120])
         self.assertEqual([round(v, 3) for v in box["offset"]], [0, 0, 120])
         self.assertTrue(box["flags"] & cells.ACTOR_SETTLES)
+
+
+class DeathTest(unittest.TestCase):
+    def test_a_dead_npc_plays_its_death(self):
+        vfs = Files({"meshes\\base_anim.nif": boxed((30, 30, 60), (0, 0, 60))})
+        w = world(race("Dark Elf"), *SKIN, npc("alive"), npc("corpse", npdt=stats(health=0)))
+        people = N.Npcs(w, vfs)
+        people._groups[people.by_id["corpse"].look.sources] = {"idle", "death1", "swimdeath"}
+        self.assertEqual(people.group("alive", 0.0, 1.0, None), "idle")
+        self.assertEqual(people.group("corpse", 0.0, 1.0, None), "death1")
+        # 0.9 of its box (120 tall) under water: swimming, so it swims dead
+        self.assertEqual(people.group("corpse", -110.0, 1.0, 0.0), "swimdeath")
+        self.assertEqual(people.group("corpse", -10.0, 1.0, 0.0), "death1")
+        people._groups[people.by_id["corpse"].look.sources] = {"idle"}
+        self.assertEqual(people.group("corpse", 0.0, 1.0, None), "idle")  # no death to play
 
 
 if __name__ == "__main__":
