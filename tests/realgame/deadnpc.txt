@@ -1,0 +1,30 @@
+# A dead NPC lying in its death's last pose in the real game (docs/testing.md,
+# "The real game, in Claude's cloud sessions"): tools/autotest.py --shots DIR.
+# Ralen Hlaalo in his manor, from the south and from straight above, the
+# player flying (tcl). He lies in death1 (arms flung out, legs apart); OpenMW
+# picks one of death1 to death5 at random, so compare with OpenMW made to
+# play death1 (docs/testing.md, "Comparing with OpenMW"). The views are
+# OpenMW's from the same places: the player at the same spot, the same pitch.
+# Moving within a cell loads nothing, so no "wait loaded" after SetPos.
+
+run set debug.overlay 0
+
+log Hlaalo Manor: Ralen Hlaalo, dead
+run coc "Balmora, Hlaalo Manor"
+wait loaded
+run tcl
+run player->SetPos x 450
+run player->SetPos y -110
+run player->SetPos z 30
+wait 20
+view 0 -40
+wait 5
+shot ralen from the south
+run player->SetPos y 28
+run player->SetPos z 75
+wait 20
+view 0 -89
+wait 5
+shot ralen from above
+
+exit
