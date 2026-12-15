@@ -27,6 +27,7 @@ import concurrent.futures
 import difflib
 import functools
 import io
+import itertools
 import multiprocessing
 import os
 import re
@@ -41,6 +42,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import actors  # noqa: E402
 import alphareport  # noqa: E402
 import anim  # noqa: E402
+import attach  # noqa: E402
 import budget  # noqa: E402
 import canvas  # noqa: E402
 import cells  # noqa: E402
@@ -49,6 +51,7 @@ import farrefs  # noqa: E402
 import font  # noqa: E402
 import ini  # noqa: E402
 import music  # noqa: E402
+import npcs  # noqa: E402
 import optin  # noqa: E402
 import scripts  # noqa: E402
 import splash  # noqa: E402
@@ -1294,6 +1297,65 @@ def _pack_model_worker(job: tuple[str, list[str], str, bool]) -> dict:
     }
 
 
+# A worker's part files, read and flattened once for every NPC wearing them.
+_worker_parts: dict[str, attach.PartFile | None] = {}
+WORKER_PARTS = 512  # the most kept (the game's NPCs wear about 1,100)
+
+
+def _part_file(name: str) -> attach.PartFile | None:
+    assert _worker_vfs is not None
+    if name not in _worker_parts:
+        if len(_worker_parts) >= WORKER_PARTS:
+            _worker_parts.pop(next(iter(_worker_parts)))
+        try:
+            _worker_parts[name] = attach.part_file(read_nif(_worker_vfs.read(name), name))
+        except (OSError, KeyError, NifError, MeshError):
+            _worker_parts[name] = None
+    return _worker_parts[name]
+
+
+def _pack_npc_worker(job: tuple[str, npcs.Look]) -> dict:
+    """Converts one NPC look for the pack: its skeleton wearing its parts
+    (attach.py), playing its idle, as _pack_model_worker's result."""
+    rel, look = job
+    assert _worker_vfs is not None
+    missing: list[str] = []
+    sources: dict[str, str] = {}
+    try:
+        skeleton = read_nif(_worker_vfs.read(look.skeleton), look.skeleton)
+        kfs = [anim.read_kf(read_nif(_worker_vfs.read(k), k)) for k in look.sources]
+        actor = anim.actor_animation(skeleton, [kf for kf in kfs if kf is not None], actors.IDLE)
+        parts = []
+        for part in look.parts:
+            found = _part_file(part.model)
+            if found is None:
+                missing.append(part.model)
+            else:
+                parts.append((found, part.bone, part.filter))
+        flat = attach.dress(skeleton, actor, parts)
+        if not flat.shapes:
+            return {"name": rel, "empty": True}
+        model = build_model(
+            flat,
+            functools.partial(
+                _output_texture_path, vfs=_worker_vfs, missing=missing, sources=sources
+            ),
+        )
+    except (OSError, KeyError, NifError, MeshError) as e:
+        return {"name": rel, "error": str(e)}
+    return {
+        "name": rel,
+        "rel": rel,
+        "gmd": write_gmd(model),
+        "idles": model.group is not None,
+        "collision": {"none": "an actor (its box collides)", "triangles": 0, "bytes": 0},
+        "textures": model.textures,
+        "sources": sources,
+        "missing": missing,
+        "attach": None,
+    }
+
+
 def _pack_texture_worker(job: tuple[str, str, int]) -> dict:
     """Converts one texture for the pack."""
     out_name, source, max_size = job
@@ -1406,12 +1468,21 @@ def build_pack(resolved: Resolved, out: Path, models: list[str] | None, max_size
         for group, kfs in (actor_jobs.get(n) or [(actors.IDLE, [])])
     ]
 
+    # NPCs: each look a placed NPC has, a model of its own (npcs.py).
+    people = npcs.Npcs(world, vfs)
+    looks = sorted(people.looks(world).items()) if not models else []
+
     with concurrent.futures.ProcessPoolExecutor(
         initializer=_worker_init, initargs=(resolved,)
     ) as pool:
-        for i, r in enumerate(pool.map(_pack_model_worker, jobs, chunksize=16), 1):
-            if i % 1000 == 0 or i == len(jobs):
-                print(f"  {i}/{len(jobs)} models...", file=sys.stderr)
+        converted = itertools.chain(
+            pool.map(_pack_model_worker, jobs, chunksize=16),
+            pool.map(_pack_npc_worker, looks, chunksize=8),
+        )
+        total = len(jobs) + len(looks)
+        for i, r in enumerate(converted, 1):
+            if i % 1000 == 0 or i == total:
+                print(f"  {i}/{total} models...", file=sys.stderr)
             if "error" in r:
                 errors.append(r)
                 continue
@@ -1503,7 +1574,7 @@ def build_pack(resolved: Resolved, out: Path, models: list[str] | None, max_size
     cell_files = [
         c
         for c in cells.build_cells(
-            world, bounds, attach_points, fallback, models_for, skinned, creatures, idling
+            world, bounds, attach_points, fallback, models_for, skinned, creatures, idling, people
         )
         if c.models or c.scripted
     ]

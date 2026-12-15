@@ -1,0 +1,17 @@
+# An NPC dressed as OpenMW dresses it (tests/game/make_world.py's NPC
+# Room): test_npc ahead, facing you, standing on the floor: its race's
+# chest (an orange banner on its skeleton's Bip01 and Bone Low, swinging
+# with xbase_anim.kf's idle) and its record's head (an orange box on the
+# Head node, on top). Test Race is 1.1 tall, so it stands a tenth taller
+# than its parts' files. test_npc_dead, to the right, isn't drawn yet.
+# Half a second apart, so the two pictures differ in the swinging half.
+
+run coc "NPC Room"
+wait loaded
+run set debug.overlay 0
+view 0 10
+wait 2
+shot npcs-1: test_npc in its idle, its head on top
+wait 30
+shot npcs-2: half a second later, its upper half moved
+exit
