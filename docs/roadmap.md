@@ -372,6 +372,7 @@ If needed, reach for these: main quest only, no spellmaking or enchanting, vanil
 
 New ideas go here with a one-line description. They move into a phase only when the current phase is done.
 
+- **Corpses in different deaths:** OpenMW picks a dead actor's death (death1 to death5) at random, so corpses lie in varied poses; Guar's all lie in death1. The converter could pick one per placed reference (seeded by the reference, as levelled items are), at the cost of a model for each death a look needs (Ralen Hlaalo looks right to players in OpenMW's death3).
 - **Levels of detail by distance:** models with NiLODNodes (the Optimization Patch's 497) could carry every level, and the Wii pick one per object by its distance, as OpenMW does; the converter now keeps only the near level. Worth it if a measurement shows levels that switch inside the Wii's view.
 - **Wii MotionPlus support (optional):** its gyroscope would tell slashes, chops, and thrusts apart much more reliably. It must stay optional, since most players don't have one. First check whether libogc can read MotionPlus and a Nunchuk at the same time (see status.md). The maintainer has a Wii Remote with MotionPlus built in for testing.
 - **Drawing a bow:** like Wii Sports Resort's archery. Aim with the pointer, hold the attack button, and pull the Nunchuk back to draw; let go to shoot. Morrowind's bows already work this way (hold to draw, release to fire), so the draw length can set the shot's strength.

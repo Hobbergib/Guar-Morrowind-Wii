@@ -100,6 +100,8 @@ cmake .. -G Ninja -DCMAKE_BUILD_TYPE=Release -DENABLE_QT=OFF -DENABLE_NOGUI=ON -
 ninja dolphin-emu-nogui
 ```
 
+In Claude's cloud containers: without libudev, add `-DENABLE_HWDB=OFF -DENABLE_EVDEV=OFF` to the cmake line; devkitPro comes from its Docker image (start `dockerd`, then `docker create --name dkp devkitpro/devkitppc:latest` and `docker cp dkp:/opt/devkitpro /opt/`, with `DEVKITPRO=/opt/devkitpro DEVKITPPC=/opt/devkitpro/devkitPPC`); and Dolphin's Vulkan finds Mesa's software driver with `VK_ICD_FILENAMES=/opt/lavapipe/lvp_icd.json`.
+
 Then:
 
 ```sh
@@ -132,6 +134,22 @@ python3 tests/realgame/sweep.py exteriors --pack build/realgame/recommended/guar
 Three interiors are expected to fail, as they would in OpenMW: `Solstheim, Thirsk` (see "Places to go"), and two test cells no door leads to, `ken's test hole` and `Solstheim`, where OpenMW's rule puts you at the first object's origin (inside a foundation, and inside a statue).
 
 `creatures.txt` (`--shots DIR`) looks around three places with many creatures (rats in Vivec's St. Delyn Underworks, rats and liches in Old Mournhold's Abandoned Crypt, fabricants and centurions in Bamz-Amschend), with `anim` in the log saying how many kinds were posed.
+
+`deadnpc.txt` (`--shots DIR`) photographs Ralen Hlaalo lying dead in his manor, from the south and from straight above, to compare with OpenMW's (below).
+
+#### Comparing with OpenMW
+
+When a picture looks wrong, OpenMW's own picture of the same place settles it. A cloud session can take one: Ubuntu's OpenMW (0.48) runs on Mesa's software OpenGL in a virtual screen, fed the same game files, and the console is typed into with xdotool:
+
+```sh
+sudo apt-get install -y openmw xvfb xdotool imagemagick
+/usr/games/openmw-iniimporter -i "$HOME/.cache/guar/gamedata/Morrowind/Morrowind.ini" -c ~/.config/openmw/openmw.cfg
+printf 'data="%s"\ncontent=Morrowind.esm\ncontent=Tribunal.esm\ncontent=Bloodmoon.esm\n' "$HOME/.cache/guar/gamedata/Morrowind/Data Files" >> ~/.config/openmw/openmw.cfg
+Xvfb :5 -screen 0 854x480x24 &
+DISPLAY=:5 LIBGL_ALWAYS_SOFTWARE=1 /usr/games/openmw --skip-menu --start "Balmora, Hlaalo Manor" --no-sound &
+```
+
+About a minute after the cell has loaded (it takes about 6.5 GB of memory: run nothing big beside it), open the console (`xdotool key grave`), type the commands (`xdotool type "player->setpos z 75"`, then `xdotool key Return`), close it, and take the picture (`xwd -root -silent | convert xwd:- picture.png`). `tcl`, `player->setpos x|y|z`, `player->setangle x 89` (straight down) and `player->setangle z 0` (north) put the camera where a Guar script's `SetPos` and `view 0 -89` put it. OpenMW picks a corpse's death at random, so make it play the one Guar shows: `"ralen hlaalo"->playgroup death1 1`. A corpse in the cell `--start` names always gets the same death, whatever `--random-seed` says: that cell loads before the world's generator is seeded.
 
 `shots.txt` is a screenshot tour of the real game (`--shots DIR`, drawn with Vulkan). On a machine without a graphics card, Dolphin's Vulkan runs on Mesa's software driver (lavapipe), which can crash inside its own thread after several places have been drawn in one run (a segmentation fault in `libvulkan_lvp.so`, not in Guar or in Dolphin's emulation of the Wii; runs that draw nothing never crash): run each place on its own then. A fall with nothing to land on leaves the player flying (Guar's safety net), which carries over to the next `coc` as `tcl` does, so a script visiting many places should start a fresh run after one.
 
