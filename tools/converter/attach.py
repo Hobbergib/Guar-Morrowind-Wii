@@ -27,6 +27,7 @@ from mesh import (
     finish_animation,
     flatten_model,
     local_transform,
+    node_transform,
 )
 from nif import NifFile
 
@@ -42,6 +43,7 @@ class PartFile:
     flat: FlattenResult
     skeleton: bool  # skinned: OpenMW loads it as a Skeleton
     offset: tuple[float, float, float]  # its BoneOffset node's translation
+    parents: dict[int, int]  # each node record's parent record
 
 
 def part_file(nif: NifFile) -> PartFile:
@@ -56,7 +58,7 @@ def part_file(nif: NifFile) -> PartFile:
         if hasattr(rec, "translation") and getattr(rec, "name", "").lower() == "boneoffset":
             offset = tuple(rec.translation)
             break
-    return PartFile(nif, flat, skeleton, offset)
+    return PartFile(nif, flat, skeleton, offset, skin.parent_records(nif))
 
 
 def node_names(nif: NifFile) -> dict[str, int]:
@@ -123,6 +125,7 @@ def dress(
                 if shape_skin is None:
                     result.skip("skinned part with no bone of the skeleton's")
                     continue
+                shape_skin.post = _copied_post(part, inst.shape, wanted)
                 result.shapes.append(
                     ShapeInstance(
                         inst.shape,
@@ -161,6 +164,27 @@ def dress(
     result.skinned = any(s.skin for s in result.shapes)
     finish_animation(result, tracks, actor)
     return result
+
+
+def _copied_post(part: PartFile, shape, wanted: str) -> Transform:
+    """A skinned shape's overall transform as OpenMW draws it once attached.
+    CopyRigVisitor copies the shape's node together with its ancestors whose
+    names also match the filter, under the skeleton, and draws the skin's
+    result through their transforms (A, then the shape's own); RigGeometry's
+    updateSkinToSkelMatrix undoes the ancestors' (not the shape's) before
+    the skin's own transform. So: A * shape * post * inverse(A). The game's
+    files leave these at rest; the Morrowind Optimization Patch's armor
+    moves the shape and takes it back in its NiSkinData. (The part file's
+    own model has its shape's skin placed as a lone file is, mesh.py: its
+    NiSkinData's transform is read again here.)"""
+    data = part.nif.records[part.nif.records[shape.skin].data]
+    post = Transform(tuple(data.rotation), tuple(data.translation), data.scale)
+    above = Transform()
+    at = part.parents.get(shape.index)
+    while at is not None and filter_matches(part.nif.records[at].name, wanted):
+        above = node_transform(part.nif.records[at]).then(above)
+        at = part.parents.get(at)
+    return above.then(node_transform(shape)).then(post).then(above.inverse())
 
 
 def _rebind(shape_skin, part_bones, names: dict[str, int], bone) -> skin.ShapeSkin | None:
