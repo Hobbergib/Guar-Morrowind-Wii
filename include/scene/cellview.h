@@ -31,6 +31,9 @@
 
 /* Call after gamedata_init() and logfile_init_threads(). */
 void cellview_init(void);
+/* Goes to where the game starts (the game.start setting): call once the
+ * settings file is read. */
+void cellview_start(void);
 
 /* True when the pack has cells. */
 bool cellview_has_cells(void);
