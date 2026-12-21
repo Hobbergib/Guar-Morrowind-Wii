@@ -6,6 +6,12 @@
 run coc "Test Room"
 wait loaded
 wait 5
+log the last commands registered at startup are there (the table once
+log held 32 and dropped them)
+run help
+expect console gxreset
+run ws
+expect console objects changed
 log set ... to, and an expression's value
 run set TestCount to 42
 expect global TestCount 42

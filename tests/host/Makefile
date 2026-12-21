@@ -37,9 +37,10 @@ $(OUT)/test_yuvrows: test_yuvrows.c $(ROOT)/source/core/yuvrows.c $(ROOT)/includ
 	$(CC) $(CFLAGS) -o $@ test_yuvrows.c $(ROOT)/source/core/yuvrows.c
 
 $(OUT)/test_console: test_console.c $(ROOT)/source/core/console.c $(ROOT)/source/core/settings.c \
-		$(ROOT)/include/core/console.h $(ROOT)/include/core/settings.h
+		$(ROOT)/source/core/log.c $(ROOT)/include/core/console.h $(ROOT)/include/core/settings.h
 	@mkdir -p $(OUT)
-	$(CC) $(CFLAGS) -o $@ test_console.c $(ROOT)/source/core/console.c $(ROOT)/source/core/settings.c -lm
+	$(CC) $(CFLAGS) -o $@ test_console.c $(ROOT)/source/core/console.c $(ROOT)/source/core/settings.c \
+		$(ROOT)/source/core/log.c -lm
 
 $(OUT)/test_log: test_log.c $(ROOT)/source/core/log.c $(ROOT)/source/core/console.c \
 		$(ROOT)/source/core/settings.c $(ROOT)/include/core/log.h
@@ -104,10 +105,11 @@ $(OUT)/test_fontlayout: test_fontlayout.c $(ROOT)/source/gfx/fontlayout.c $(ROOT
 	$(CC) $(CFLAGS) -o $@ test_fontlayout.c $(ROOT)/source/gfx/fontlayout.c -lm
 
 $(OUT)/test_padkeys: test_padkeys.c $(ROOT)/source/ui/padkeys.c $(ROOT)/source/core/console.c \
-		$(ROOT)/source/core/settings.c $(ROOT)/include/ui/padkeys.h $(ROOT)/include/core/console.h
+		$(ROOT)/source/core/settings.c $(ROOT)/source/core/log.c $(ROOT)/include/ui/padkeys.h \
+		$(ROOT)/include/core/console.h
 	@mkdir -p $(OUT)
 	$(CC) $(CFLAGS) -o $@ test_padkeys.c $(ROOT)/source/ui/padkeys.c $(ROOT)/source/core/console.c \
-		$(ROOT)/source/core/settings.c -lm
+		$(ROOT)/source/core/settings.c $(ROOT)/source/core/log.c -lm
 
 $(OUT)/test_farrefs: test_farrefs.c $(ROOT)/source/script/farrefs.c $(ROOT)/source/script/scriptlocals.c \
 		$(ROOT)/source/world/worldstate.c $(ROOT)/include/script/farrefs.h
