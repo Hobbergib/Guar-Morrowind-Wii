@@ -294,13 +294,13 @@ On the PC, `python3 tools/converter/guarconv.py budget --cell X Y --top 25` (the
 
 ## Screenshots
 
-Type `shot` in the console (it closes, and the next frame is saved), or press **F12** on the USB keyboard. `perf` takes one by itself. They're saved next to the log on the Wii's drive, and
+Type `shot` in the console (it closes, and the next frame is saved), or press **F12** on the USB keyboard. `perf` takes one by itself. Each is saved as a PNG on the Wii's drive, in `guar/screenshots/` (`shot-001.png`, `shot-002.png`, ...), shaped as the TV shows it, so you can open them straight off the card on any computer or phone. The log says when each is saved and how long it took (well under a second in Dolphin; the game keeps running meanwhile). To move them to the PC in one go,
 
 ```sh
 cd ~/Guar-Morrowind-Wii && make sdlog SD=/run/media/user/WIIUSB
 ```
 
-shows the log, then moves the pictures to `~/Guar-Morrowind-Wii/shots/` as PNGs (`shot-001.png`, ...), each listed with what it shows, and removes them from the drive. The first time, it also makes `guar/logs/shots.bin` on the drive (12 MB, room for 16 pictures): The Wii writes pictures in the background while you play (on a slow USB stick that can take several seconds each; loading may be a little slower meanwhile), and the log says when each is saved. If 16 aren't fetched yet, the log says it's full. Attach the PNGs to your message. They're pictures of the game, so they stay out of git (`shots/` is ignored).
+shows the log, then moves the pictures to `~/Guar-Morrowind-Wii/shots/`, each listed with what it shows, numbered on from those already there, and removes them from the drive (and the old `guar/logs/shots.bin`, which earlier builds saved raw pictures into). Attach the PNGs to your message. They're pictures of the game, so they stay out of git (`shots/` is ignored).
 
 **Clean pictures** (for the README, or to show someone): hide the debug overlay first (**Z + D-pad Down** on a GameCube controller, **1 + 2** on a Wii Remote, **ZL + ZR** on a Classic Controller). On the cell page that hides all the text too, apart from a door's name, messages, and the dot mid-view. In Dolphin, **F9** takes a picture at Dolphin's own resolution (sharper than the Wii's), saved in `~/.local/share/dolphin-emu/ScreenShots/`. To play the real game in Dolphin, tick **Config > Wii > SD Card Settings > Enable Folder Synchronization** once, then:
 

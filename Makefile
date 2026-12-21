@@ -300,7 +300,7 @@ sdlog:
 	exit 1; fi
 	@if [ -z "$(PREV)" ] && [ -f "$(SD)/guar/logs/guar.prev.log" ]; then \
 	echo "(The run before this one: make sdlog PREV=1)"; fi
-	@python3 tools/converter/shots.py "$(SD)/guar/logs" shots
+	@python3 tools/converter/shots.py "$(SD)/guar" shots
 
 format: $(TOOLS)/.installed
 	$(CLANG_FORMAT) -i $(C_SOURCES)

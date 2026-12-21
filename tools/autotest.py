@@ -86,24 +86,16 @@ def prepare(user: Path, pack: Path, script: Path, video: str) -> Path:
     return sd
 
 
-def save_shots(logs: Path, out: Path) -> list[Path]:
-    """The pictures in the card's logs folder as PNGs in out, named in
-    order after their labels."""
-    found = []
-    pool = logs / shots.POOL
-    if pool.is_file():
-        data = pool.read_bytes()
-        for start in range(0, len(data) - shots.SLOT_BYTES + 1, shots.SLOT_BYTES):
-            if data[start : start + 4] == shots.MAGIC:
-                found.append(data[start : start + shots.SLOT_BYTES])
-    found += [p.read_bytes() for p in sorted(logs.glob("shot-*.gsh"))]
+def save_shots(guar: Path, out: Path) -> list[Path]:
+    """The pictures the run saved (guar/screenshots) copied into out,
+    numbered in order and named after their descriptions."""
     saved = []
-    for number, data in enumerate(found, 1):
-        picture, label = shots.convert(data)
+    for number, shot in enumerate(shots.on_card(guar), 1):
+        label = shots.description(shot.read_bytes())
         name = re.sub(r"[^a-z0-9]+", "-", label.lower()).strip("-") or "shot"
         target = out / f"{number:02d}-{name}.png"
         out.mkdir(parents=True, exist_ok=True)
-        target.write_bytes(picture)
+        shutil.copyfile(shot, target)
         saved.append(target)
     return saved
 
@@ -179,13 +171,6 @@ def main(argv=None) -> int:
     for script in args.scripts:
         user = args.user or Path(tempfile.mkdtemp(prefix="guar-dolphin-"))
         sd = prepare(user, args.pack, script, video)
-        if args.shots:  # room for the pictures, as `make sdlog` makes on the card
-            wanted = sum(
-                line.strip().startswith("shot ") for line in script.read_text().splitlines()
-            )
-            slots = max(wanted, shots.POOL_SLOTS)
-            (sd / "logs").mkdir()
-            (sd / "logs" / shots.POOL).write_bytes(bytes(shots.SLOT_BYTES * slots))
         lines, done = run(args.dolphin, user, args.dol, args.timeout)
         bad = [line for line in lines if "FAILED" in line or "warn  screenshot:" in line]
         summary = next((line for line in lines if "done:" in line), "")
@@ -196,7 +181,7 @@ def main(argv=None) -> int:
         if not done:
             print(f"  (it didn't finish in {args.timeout:.0f} s)")
         if args.shots:
-            for target in save_shots(sd / "logs", args.shots / script.stem):
+            for target in save_shots(sd, args.shots / script.stem):
                 print(f"  picture: {target}")
         failed += not ok
     return 1 if failed else 0
