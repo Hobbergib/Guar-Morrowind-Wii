@@ -1,5 +1,7 @@
 """Tests for fetching the Wii's screenshots (PNG files) to the PC."""
 
+from __future__ import annotations
+
 import struct
 import sys
 import tempfile
