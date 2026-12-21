@@ -138,6 +138,14 @@ class Transform:
         s, t = self.scale, self.translation
         return (s * x + t[0], s * y + t[1], s * z + t[2])
 
+    def inverse(self) -> Transform:
+        """The transform undoing this one (its rotation a rotation)."""
+        r = self.rotation
+        rt = (r[0], r[3], r[6], r[1], r[4], r[7], r[2], r[5], r[8])
+        s = 1.0 / self.scale if self.scale else 1.0
+        back = Transform(rt, (0.0, 0.0, 0.0), s).apply(self.translation)
+        return Transform(rt, (-back[0], -back[1], -back[2]), s)
+
 
 def node_transform(rec: Record) -> Transform:
     return Transform(rec.rotation, rec.translation, rec.scale)
@@ -411,6 +419,8 @@ def flatten_model(
                         shape_skin = skin.shape_skin(
                             nif, rec, len(data.vertices) // 3, result.bones, local_of, transform_of
                         )
+                        if shape_skin is not None:
+                            shape_skin.post = _drawn_post(nif, rec, shape_skin.post, result.bones)
                     result.skinned |= shape_skin is not None
                     if shape_skin is None and animated and rec.skin < 0 and tris and data.vertices:
                         # Moved by an animated node: bound to its own node
@@ -455,6 +465,36 @@ def flatten_model(
         walk(root, Transform(), {}, "", markers, False)
     finish_animation(result, tracks, actor)
     return result
+
+
+def _drawn_post(nif: NifFile, shape: Record, post: Transform, bones: skin.SkinBones) -> Transform:
+    """A skinned shape's overall transform as OpenMW draws its file. The
+    skinned result is drawn under the shape's nodes (its own included), and
+    RigGeometry::updateSkinToSkelMatrix undoes the nodes below the skeleton
+    (the root) down to the skin's root bone when the shape is under it, else
+    down to the shape's parent, before the NiSkinData's own transform. So:
+    world(shape) * post * inverse(world(last node undone)), the bones' places
+    themselves counted from the model's root as here. The game's own files
+    leave these at rest; the Morrowind Optimization Patch's armor and
+    clothes move the shape and take it back in their NiSkinData."""
+    chain = []  # the root first, the shape last
+    at = shape.index
+    while at is not None and at not in chain:
+        chain.append(at)
+        at = bones.node_parents.get(at)
+    chain.reverse()
+    instance = nif.records[shape.skin]
+    root = nif.get(instance.root)
+    root_name = root.name.lower() if root is not None else None
+    undone = len(chain) - 1  # through the shape's parent
+    for i in range(1, len(chain) - 1):
+        if nif.records[chain[i]].name.lower() == root_name:
+            undone = i + 1
+            break
+    worlds = [Transform()]
+    for record in chain:
+        worlds.append(worlds[-1].then(local_transform(nif.records[record])))
+    return worlds[len(chain)].then(post).then(worlds[undone].inverse())
 
 
 def local_transform(rec: Record) -> Transform:

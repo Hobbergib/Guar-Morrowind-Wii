@@ -17,12 +17,23 @@ import attach  # noqa: E402
 import cells  # noqa: E402
 import npcs  # noqa: E402
 from esm import zstring  # noqa: E402
-from mesh import build_model, read_gmd, write_gmd  # noqa: E402
+from mesh import build_model, flatten_model, read_gmd, write_gmd  # noqa: E402
 from nif import read_nif  # noqa: E402
 from test_actors import Files, boxed, world  # noqa: E402
 from test_cells import interior_with_light, placed  # noqa: E402
 from test_loadorder import named, sub  # noqa: E402
-from test_nif import QUAD, f32, i32, links, nif, node, shape, tri_shape_data, u32  # noqa: E402
+from test_nif import (  # noqa: E402
+    QUAD,
+    av_object,
+    f32,
+    i32,
+    links,
+    nif,
+    node,
+    shape,
+    tri_shape_data,
+    u32,
+)
 from test_skin import bone_node, posed_positions, skin_bone  # noqa: E402
 
 N = npcs
@@ -469,6 +480,31 @@ def skinned_part():
     )
 
 
+def offset_skinned_part():
+    """As the Morrowind Optimization Patch's armor: the skinned shape has a
+    transform of its own (40 up), and its NiSkinData's overall transform
+    takes it back (40 down), so the two cancel only with the shape's."""
+    skin_data = f32(1, 0, 0, 0, 1, 0, 0, 0, 1) + f32(0, 0, -40) + f32(1.0) + u32(1) + i32(-1)
+    skin_data += skin_bone([(v, 1.0) for v in range(4)])
+    shape_record = av_object("Tri Head 2", translation=(0, 0, 40)) + i32(4) + i32(5)
+    return attach.part_file(
+        read_nif(
+            nif(
+                [
+                    ("NiNode", node("", children=[1, 3])),
+                    ("NiNode", bone_node("Bip01", children=[2])),
+                    ("NiNode", bone_node("Bip01 Head")),
+                    ("NiTriShape", shape_record),
+                    ("NiTriShapeData", tri_shape_data(QUAD, [(0, 1, 2)])),
+                    ("NiSkinInstance", i32(6) + i32(1) + links(2)),
+                    ("NiSkinData", skin_data),
+                ]
+            ),
+            "offset.nif",
+        )
+    )
+
+
 def drawn(flat):
     """Every triangle as drawn at rest: three points each, rounded."""
     model = read_gmd(write_gmd(build_model(flat)))
@@ -512,6 +548,20 @@ class AttachTest(unittest.TestCase):
         [tri] = drawn(flat)
         self.assertEqual(turn(tri), ((0, 0, 90), (1, 0, 90), (1, 1, 90)))
         self.assertIn("Bip01 Head", flat.bones.names)
+
+    def test_a_skinned_shapes_own_transform_is_kept(self):
+        # OpenMW's CopyRigVisitor copies the shape's node with its skin, so
+        # its transform moves the skinned result (the patch's armor floated
+        # without it)
+        [tri] = drawn(attach.dress(skeleton(), None, [(offset_skinned_part(), "Head", "Head")]))
+        self.assertEqual(turn(tri), ((0, 0, 90), (1, 0, 90), (1, 1, 90)))
+
+    def test_a_lone_files_skinned_shape_is_drawn_through_its_node(self):
+        # The model viewer's case: the skinned result is drawn under the
+        # shape's own node (RigGeometry undoes only the nodes above it), so
+        # the shape's 40 up and its skin's 40 down cancel
+        [tri] = drawn(flatten_model(offset_skinned_part().nif))
+        self.assertEqual(turn(tri), ((0, 0, 0), (1, 0, 0), (1, 1, 0)))
 
     def test_a_part_with_no_node_is_left_out(self):
         flat = attach.dress(skeleton(), None, [(rigid_part(), "Tail", "Tail")])
