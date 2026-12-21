@@ -1596,16 +1596,17 @@ void cellview_draw_2d(f32 x, f32 y)
     draw_facing();
     if (!debugoverlay_visible())
         return; /* a clean view: only what belongs to playing */
-    /* The place in large letters, then a line each, with no gaps for the
-     * lines a place doesn't have, on a see-through panel. */
-    char title[160];
-    if (s_mode == MODE_EXTERIOR)
-        snprintf(title, sizeof title, "%s, facing %s", s_label, compass());
-    else
-        snprintf(title, sizeof title, "%s", s_label);
-    char lines[6][128];
-    GXColor colors[6];
+    /* The place, then a line each, with no gaps for the lines a place
+     * doesn't have, pixel for pixel on a see-through panel; short lines, so
+     * they fit the overlay's wide text. */
+    char lines[7][160];
+    GXColor colors[7];
     int n = 0;
+    colors[n] = k_text;
+    if (s_mode == MODE_EXTERIOR)
+        snprintf(lines[n++], sizeof lines[0], "%s, facing %s", s_label, compass());
+    else
+        snprintf(lines[n++], sizeof lines[0], "%s", s_label);
     Totals t = totals();
     int pending = cellslots_pending();
     if (s_mode == MODE_INTERIOR) {
@@ -1620,27 +1621,28 @@ void cellview_draw_2d(f32 x, f32 y)
                      (unsigned)t.objects, t.models, (unsigned)t.kb, t.load_ms);
     } else {
         colors[n] = pending ? k_text_dim : k_text;
-        snprintf(lines[n++], sizeof lines[0],
-                 "%d cells loaded, %d loading; %u objects, %d models, %u KB", t.cells, pending,
-                 (unsigned)t.objects, t.models, (unsigned)t.kb);
+        snprintf(lines[n++], sizeof lines[0], "%d cells, %d loading; %u objects, %d models, %u KB",
+                 t.cells, pending, (unsigned)t.objects, t.models, (unsigned)t.kb);
     }
     colors[n] = k_text;
+    snprintf(lines[n++], sizeof lines[0], "Drawn %u, culled %u, %u triangles",
+             (unsigned)s_stats.drawn, (unsigned)s_stats.culled, (unsigned)s_stats.triangles);
+    colors[n] = k_text;
     snprintf(lines[n++], sizeof lines[0],
-             "Drawn %u, culled %u, %u triangles; %u lights (%.1f each), %u loads",
-             (unsigned)s_stats.drawn, (unsigned)s_stats.culled, (unsigned)s_stats.triangles,
-             (unsigned)t.lights, lights_per_triangle(&s_stats), (unsigned)s_stats.light_loads);
+             "Clipped %u%% (near %u, far %u); %u lights (%.1f each), %u loads",
+             (unsigned)percent(s_stats.clipped_triangles, s_stats.triangles),
+             (unsigned)percent(s_stats.near_triangles, s_stats.triangles),
+             (unsigned)percent(s_stats.far_triangles, s_stats.triangles), (unsigned)t.lights,
+             lights_per_triangle(&s_stats), (unsigned)s_stats.light_loads);
     if (t.models_failed || t.missing_textures) {
         colors[n] = k_warn;
         snprintf(lines[n++], sizeof lines[0], "%d models failed to load, %d textures missing",
                  t.models_failed, t.missing_textures);
     } else if (t.terrain_triangles) {
         colors[n] = k_text;
-        snprintf(lines[n++], sizeof lines[0],
-                 "Terrain: %u triangles, %u of %d batches; clipped %u%% (near %u, far %u)",
+        snprintf(lines[n++], sizeof lines[0], "Terrain: %u triangles, %u of %d batches",
                  (unsigned)t.terrain_triangles, (unsigned)s_stats.terrain_batches,
-                 t.terrain_batches, (unsigned)percent(s_stats.clipped_triangles, s_stats.triangles),
-                 (unsigned)percent(s_stats.near_triangles, s_stats.triangles),
-                 (unsigned)percent(s_stats.far_triangles, s_stats.triangles));
+                 t.terrain_batches);
     }
     colors[n] = k_text_dim;
     snprintf(lines[n++], sizeof lines[0], "At %.0f %.0f %.0f, facing %.0f degrees, seeing %.0f",
@@ -1652,16 +1654,16 @@ void cellview_draw_2d(f32 x, f32 y)
     else
         snprintf(lines[n++], sizeof lines[0], "Flying (tcl to walk)");
 
-    size_t widest = strlen(title) * 2;
+    size_t widest = 0;
     for (int i = 0; i < n; i++)
         if (strlen(lines[i]) > widest)
             widest = strlen(lines[i]);
-    debugoverlay_panel(x, y, (f32)widest * 8.0f, 20.0f + (f32)n * 12.0f);
-    debugtext_draw(x, y, 2, k_text, title);
+    const f32 line = debugtext_crisp_height();
+    debugoverlay_panel(x, y, (f32)widest * debugtext_crisp_advance(), (f32)n * line);
     for (int i = 0; i < n; i++)
-        debugtext_draw(x, y + 20.0f + (f32)i * 12.0f, 1, colors[i], lines[i]);
+        debugtext_draw_crisp(x, y + (f32)i * line, colors[i], lines[i]);
     if (s_slot_map && s_mode == MODE_EXTERIOR && s_center_known)
-        draw_slot_map(draw2d_right() - UI_SAFE_X - 5 * MAP_CELL, y + 84.0f);
+        draw_slot_map(draw2d_right() - UI_SAFE_X - 5 * MAP_CELL, y + (f32)n * line + 8.0f);
 }
 
 static void memcheck_slot(CellSlot *s)

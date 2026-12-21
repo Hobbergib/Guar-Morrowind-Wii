@@ -14,15 +14,13 @@
 #include "input/input.h"
 #include "scene/model.h"
 
-#define MAX_ARENAS  8
-#define LINE_HEIGHT 14.0f
-#define BAR_HEIGHT  14.0f /* room for the frame-time bar */
-#define LINE_CHARS  128
-#define HINT_CHARS  40 /* main.c's menu hint, on top of the panel */
-#define PANEL_PAD   4.0f
+#define MAX_ARENAS 8
+#define BAR_HEIGHT 16.0f /* room for the frame-time bar */
+#define LINE_CHARS 128
+#define PANEL_PAD  4.0f
 
 static const GXColor k_text = { 0xb0, 0xa0, 0x88, 0xff };
-static const GXColor k_panel = { 0x00, 0x00, 0x00, 0x90 }; /* behind the text */
+static const GXColor k_panel = { 0x00, 0x00, 0x00, 0xb0 }; /* behind the text */
 
 static bool s_visible = true;
 static u32 s_last_lists;
@@ -65,7 +63,7 @@ static f32 kib(size_t bytes)
     return (f32)bytes / 1024.0f;
 }
 
-/* "Assets 8.8 of 18.0 MB (peak 9.1)", or in KB under 1 MB, appended to buf
+/* "Assets 8.8/18.0 MB, peak 9.1", or in KB under 1 MB, appended to buf
  * (after three spaces if apart); returns the characters added. */
 static size_t arena_text(const Arena *a, char *buf, size_t size, bool apart)
 {
@@ -75,7 +73,7 @@ static size_t arena_text(const Arena *a, char *buf, size_t size, bool apart)
     snprintf(name, sizeof name, "%s", a->name);
     if (name[0] >= 'a' && name[0] <= 'z')
         name[0] = (char)(name[0] - 'a' + 'A');
-    int n = snprintf(buf, size, "%s%s %.1f of %.*f %s (peak %.1f)", apart ? "   " : "", name,
+    int n = snprintf(buf, size, "%s%s %.1f/%.*f %s, peak %.1f", apart ? "   " : "", name,
                      kib(a->used) * unit, mb ? 1 : 0, kib(a->size) * unit, mb ? "MB" : "KB",
                      kib(a->high_water) * unit);
     return n < 0 ? 0 : (size_t)n < size ? (size_t)n : size - 1;
@@ -105,8 +103,8 @@ f32 debugoverlay_draw(f32 x, f32 bottom)
         s_fps = s_fps > 0.0f ? s_fps + (fps - s_fps) * 0.05f : fps;
     }
 
-    /* The lines, top to bottom; then a panel behind them all (and the
-     * menu hint main.c puts on top), so they read over a bright sky. */
+    /* The lines, top to bottom; then a panel behind them all, so they read
+     * over a bright sky. */
     char lines[3 + (MAX_ARENAS + 1) / 2][LINE_CHARS];
     int count = 0;
     const char *device = storage_device();
@@ -131,20 +129,21 @@ f32 debugoverlay_draw(f32 x, f32 bottom)
     else
         snprintf(lines[count++], LINE_CHARS, "Draw calls %s", calls);
     snprintf(lines[count++], LINE_CHARS,
-             "%.0f fps%s  CPU %.2f ms  GPU %.2f ms  worst %.2f ms  missed %d", s_fps,
+             "%.0f fps%s  CPU %.1f ms  GPU %.1f ms  worst %.1f  missed %d", s_fps,
              video_fallen_back() ? " (fail-safe)" : "", t->cpu_ms, t->gpu_ms, t->worst_busy_ms,
              t->missed);
 
-    size_t widest = HINT_CHARS;
+    size_t widest = 0;
     for (int i = 0; i < count; i++)
         if (strlen(lines[i]) > widest)
             widest = strlen(lines[i]);
-    f32 top = bottom - BAR_HEIGHT - (f32)count * LINE_HEIGHT;
-    debugoverlay_panel(x, top - LINE_HEIGHT, (f32)widest * 8.0f, bottom - top + LINE_HEIGHT);
+    const f32 line = debugtext_crisp_height();
+    f32 top = bottom - BAR_HEIGHT - (f32)count * line;
+    debugoverlay_panel(x, top, (f32)widest * debugtext_crisp_advance(), bottom - top);
 
     perfbar_draw(x, bottom - BAR_HEIGHT);
     for (int i = 0; i < count; i++)
-        debugtext_draw(x, top + (f32)i * LINE_HEIGHT, 1, k_text, lines[i]);
+        debugtext_draw_crisp(x, top + (f32)i * line, k_text, lines[i]);
     return top;
 }
 

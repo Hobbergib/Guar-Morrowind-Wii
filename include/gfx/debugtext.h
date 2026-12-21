@@ -26,10 +26,24 @@ void debugtext_init(void);
  * Characters outside printable ASCII are drawn as '?'. The text gets a dark
  * shadow so it stays readable on any background (part of the font texture,
  * so text is one draw call of 40 bytes a character: compact vertices).
- * Positions round to whole pixels.
+ * Positions round to whole units.
  * Call between draw2d_begin() and video_end_frame().
  */
 void debugtext_draw(f32 x, f32 y, int scale, GXColor color, const char *text);
+
+/*
+ * The debug overlay's text: the same font drawn pixel for pixel, like a PC's
+ * text mode. Each font texel is one framebuffer pixel across and two lines
+ * down (8 x 16 cells), on the pixel grid, so no column is dropped or doubled
+ * (8-unit text in 16:9 squeezes 8 texels into 6 pixels). In canvas units a
+ * character is debugtext_crisp_advance() across (8 in 4:3, 10.67 in 16:9)
+ * and a line debugtext_crisp_height() down (16 at 480 lines).
+ */
+f32 debugtext_crisp_advance(void);
+f32 debugtext_crisp_height(void);
+void debugtext_draw_crisp(f32 x, f32 y, GXColor color, const char *text);
+void debugtext_printf_crisp(f32 x, f32 y, GXColor color, const char *format, ...)
+    __attribute__((format(printf, 4, 5)));
 
 /* The console's text: Go Mono Bold, anti-aliased, 8 pixels a character across
  * and 13 a line (DEBUGTEXT_CONSOLE_LINE). Same shadow, same cost. */
