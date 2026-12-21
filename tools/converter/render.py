@@ -72,12 +72,15 @@ def render(
     width: int,
     height: int,
     load_texture: Callable[[str], tuple[int, int, bytes] | None] = lambda name: None,
+    eye_dir: tuple[float, float, float] = (0.55, -1.0, 0.45),
 ) -> bytes:
     """Renders the model to RGBA8. load_texture returns (width, height,
-    rgba) for a texture name, or None to draw it untextured."""
+    rgba) for a texture name, or None to draw it untextured. eye_dir: where
+    the eye is from the model's center (actors face +y: (0.4, 1, 0.3) sees
+    their front)."""
     center = model.center
     radius = model.radius or 1.0
-    eye_dir = _normalize((0.55, -1.0, 0.45))
+    eye_dir = _normalize(eye_dir)
     eye = tuple(center[k] + eye_dir[k] * radius * 2.6 for k in range(3))
     forward = _normalize(_sub(center, eye))
     right = _normalize(_cross(forward, (0.0, 0.0, 1.0)))
