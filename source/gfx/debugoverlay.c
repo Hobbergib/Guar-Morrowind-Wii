@@ -1,7 +1,7 @@
+#include <stdarg.h>
 #include <stdio.h>
 #include <string.h>
 
-#include "core/buildinfo.h"
 #include "core/frametime.h"
 #include "core/log.h"
 #include "core/settings.h"
@@ -14,15 +14,21 @@
 #include "input/input.h"
 #include "scene/model.h"
 
-#define MAX_ARENAS 8
-#define BAR_HEIGHT 16.0f /* room for the frame-time bar */
-#define LINE_CHARS 128
-#define PANEL_PAD  4.0f
+#define MAX_ARENAS  8
+#define GRAPH_SPACE (PERFBAR_HEIGHT + 4.0f) /* the frame-time graph and a gap */
+#define LINE_CHARS  128
 
 static const GXColor k_text = { 0xb0, 0xa0, 0x88, 0xff };
-static const GXColor k_panel = { 0x00, 0x00, 0x00, 0xb0 }; /* behind the text */
+static const GXColor k_warn = { 0xff, 0x90, 0x70, 0xff };
 
 static bool s_visible = true;
+
+/* A page's lines for the performance corner, until the next draw. */
+#define EXTRA_LINES 8
+#define EXTRA_CHARS 48
+static char s_extra[EXTRA_LINES][EXTRA_CHARS];
+static GXColor s_extra_colors[EXTRA_LINES];
+static int s_extra_count;
 static u32 s_last_lists;
 static f32 s_fps;
 static const Arena *s_arenas[MAX_ARENAS];
@@ -89,12 +95,48 @@ void debugoverlay_log_arenas(void)
     }
 }
 
-f32 debugoverlay_draw(f32 x, f32 bottom)
+f32 debugoverlay_left(void)
+{
+    return draw2d_left() + DEBUGOVERLAY_MARGIN_X;
+}
+
+f32 debugoverlay_right(void)
+{
+    return draw2d_right() - DEBUGOVERLAY_MARGIN_X;
+}
+
+f32 debugoverlay_lines(f32 x, f32 y, bool right, int count, const char *const *lines,
+                       const GXColor *colors)
+{
+    const f32 line = debugtext_crisp_height();
+    for (int i = 0; i < count; i++) {
+        f32 left = right ? x - (f32)strlen(lines[i]) * debugtext_crisp_advance() : x;
+        debugtext_draw_crisp(left, y, colors ? colors[i] : k_text, lines[i]);
+        y += line;
+    }
+    return y;
+}
+
+void debugoverlay_printf(GXColor color, const char *format, ...)
+{
+    if (s_extra_count >= EXTRA_LINES)
+        return;
+    va_list args;
+    va_start(args, format);
+    vsnprintf(s_extra[s_extra_count], EXTRA_CHARS, format, args);
+    va_end(args);
+    s_extra_colors[s_extra_count++] = color;
+}
+
+void debugoverlay_draw(void)
 {
     u32 lists = model_take_draw_calls(); /* every frame, so counts don't pile up */
     s_last_lists = lists;
-    if (!s_visible)
-        return bottom;
+    perfbar_record();
+    if (!s_visible) {
+        s_extra_count = 0;
+        return;
+    }
 
     const FrameTimes *t = frametime_get();
     /* Frames a second, smoothed over about half a second. */
@@ -102,52 +144,59 @@ f32 debugoverlay_draw(f32 x, f32 bottom)
         f32 fps = 1000.0f / t->frame_ms;
         s_fps = s_fps > 0.0f ? s_fps + (fps - s_fps) * 0.05f : fps;
     }
+    const f32 line = debugtext_crisp_height();
+    const f32 bottom = UI_HEIGHT - DEBUGOVERLAY_MARGIN_Y;
 
-    /* The lines, top to bottom; then a panel behind them all, so they read
-     * over a bright sky. */
-    char lines[3 + (MAX_ARENAS + 1) / 2][LINE_CHARS];
+    /* Bottom left: memory, an arena a line, and a warning when nothing
+     * can be saved. */
+    char memory[1 + MAX_ARENAS][LINE_CHARS];
+    const char *left[1 + MAX_ARENAS];
+    GXColor left_colors[1 + MAX_ARENAS];
     int count = 0;
-    const char *device = storage_device();
-    snprintf(lines[count++], LINE_CHARS, "Build %s   Storage %s", buildinfo_version(),
-             device ? device : "none (settings and logs aren't saved)");
-    for (int i = 0; i < s_arena_count; i += 2) {
-        size_t len = arena_text(s_arenas[i], lines[count], LINE_CHARS, false);
-        if (i + 1 < s_arena_count)
-            arena_text(s_arenas[i + 1], lines[count] + len, LINE_CHARS - len, true);
+    for (int i = 0; i < s_arena_count; i++) {
+        arena_text(s_arenas[i], memory[count], LINE_CHARS, false);
+        left_colors[count] = k_text;
+        left[count] = memory[count];
         count++;
     }
+    if (!storage_device()) {
+        snprintf(memory[count], LINE_CHARS, "No SD or USB: nothing saved");
+        left_colors[count] = k_warn;
+        left[count] = memory[count];
+        count++;
+    }
+    debugoverlay_lines(debugoverlay_left(), bottom - (f32)count * line, false, count, left,
+                       left_colors);
+
+    /* Bottom right, over the frame-time graph: what the page drew
+     * (debugoverlay_printf), the draw calls, the frame times. */
+    const char *right[EXTRA_LINES + 4];
+    GXColor right_colors[EXTRA_LINES + 4];
+    int rows = 0;
+    for (int i = 0; i < s_extra_count; i++) {
+        right[rows] = s_extra[i];
+        right_colors[rows++] = s_extra_colors[i];
+    }
+    s_extra_count = 0;
+    char timing[4][LINE_CHARS];
+    int lines = 0;
     /* 2D draw calls (GX_Begin), plus model display lists when there are any. */
-    char calls[32];
     if (lists)
-        snprintf(calls, sizeof calls, "%u + %u lists", (unsigned)draw2d_draw_calls(),
-                 (unsigned)lists);
+        snprintf(timing[lines++], LINE_CHARS, "Draw calls %u + %u lists",
+                 (unsigned)draw2d_draw_calls(), (unsigned)lists);
     else
-        snprintf(calls, sizeof calls, "%u", (unsigned)draw2d_draw_calls());
-    if (input_wiimote_kind() != INPUT_DEVICE_NONE)
-        snprintf(lines[count++], LINE_CHARS, "Draw calls %s   Wii Remote %d reports/s", calls,
-                 input_wiimote_reports_per_second());
-    else
-        snprintf(lines[count++], LINE_CHARS, "Draw calls %s", calls);
-    snprintf(lines[count++], LINE_CHARS,
-             "%.0f fps%s  CPU %.1f ms  GPU %.1f ms  worst %.1f  missed %d", s_fps,
-             video_fallen_back() ? " (fail-safe)" : "", t->cpu_ms, t->gpu_ms, t->worst_busy_ms,
-             t->missed);
-
-    size_t widest = 0;
-    for (int i = 0; i < count; i++)
-        if (strlen(lines[i]) > widest)
-            widest = strlen(lines[i]);
-    const f32 line = debugtext_crisp_height();
-    f32 top = bottom - BAR_HEIGHT - (f32)count * line;
-    debugoverlay_panel(x, top, (f32)widest * debugtext_crisp_advance(), bottom - top);
-
-    perfbar_draw(x, bottom - BAR_HEIGHT);
-    for (int i = 0; i < count; i++)
-        debugtext_draw_crisp(x, top + (f32)i * line, k_text, lines[i]);
-    return top;
-}
-
-void debugoverlay_panel(f32 x, f32 y, f32 w, f32 h)
-{
-    draw2d_rect(x - PANEL_PAD, y - PANEL_PAD, w + 2.0f * PANEL_PAD, h + PANEL_PAD, k_panel);
+        snprintf(timing[lines++], LINE_CHARS, "Draw calls %u", (unsigned)draw2d_draw_calls());
+    snprintf(timing[lines++], LINE_CHARS, "%.0f fps%s, missed %d", s_fps,
+             video_fallen_back() ? " (fail-safe)" : "", t->missed);
+    snprintf(timing[lines++], LINE_CHARS, "CPU %.1f ms  GPU %.1f ms", t->cpu_ms, t->gpu_ms);
+    FrameGraphStats st = framegraph_stats(perfbar_history());
+    snprintf(timing[lines++], LINE_CHARS, "%.1f min  %.1f avg  %.1f max ms", st.min_ms, st.avg_ms,
+             st.max_ms);
+    for (int i = 0; i < lines; i++) {
+        right[rows] = timing[i];
+        right_colors[rows++] = t->missed && i == 1 ? k_warn : k_text;
+    }
+    perfbar_draw(debugoverlay_right() - perfbar_width(), bottom - PERFBAR_HEIGHT);
+    debugoverlay_lines(debugoverlay_right(), bottom - GRAPH_SPACE - (f32)rows * line, true, rows,
+                       right, right_colors);
 }

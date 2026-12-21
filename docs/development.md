@@ -198,16 +198,12 @@ After a run, `make sdlog` shows the log from the card (`guar/logs/guar.log`).
 - A blue square you can move.
 - The Wii Remote cursor.
 - A look indicator in the bottom-right corner.
-- The debug overlay in the bottom-left corner. Show or hide it with **Z + D-pad Down** (GameCube), **1 + 2** (Wii Remote), or **ZL + ZR** (Classic); the choice is remembered.
-  - the build version and which storage device is in use
-  - memory arenas: how much is used, of how much, and the most ever used
-  - draw calls per frame, and how many reports per second the Wii Remote is sending (about 100 on a Wii, 200 in Dolphin; a low number means its data is arriving late)
-  - frames a second, CPU and GPU time per frame, the worst frame, and missed frames
-- A frame-time bar at the bottom of the overlay:
-  - blue is CPU time, orange is time waiting for the GPU
-  - the white tick is the 60 fps budget, the gold tick the 30 fps budget
-  - a thin white line marks the worst frame of the last second
-  - a red box appears if a frame was missed
+- The debug overlay in the bottom corners, drawn pixel for pixel like a PC's text mode. Show or hide it with **Z + D-pad Down** (GameCube), **1 + 2** (Wii Remote), or **ZL + ZR** (Classic); the choice is remembered.
+  - bottom left: memory arenas (how much is used, of how much, and the most ever used), and a warning when there's no SD card or USB drive to save to
+  - bottom right: draw calls per frame; frames a second and missed frames (in red when there are any); CPU and GPU time; the min, average and max frame time of the last two seconds
+- A frame-time graph under them, bottom right: the last two seconds of frames, newest on the right:
+  - blue is CPU time, orange (on top) is time waiting for the GPU
+  - the white line is the 60 fps budget (16.7 ms), the gold line the 30 fps budget
 
 | Input | GameCube | Wii Remote (+ Nunchuk) | Classic |
 |---|---|---|---|

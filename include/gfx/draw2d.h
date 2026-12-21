@@ -39,6 +39,13 @@ f32 draw2d_snap_y(f32 y);
 void draw2d_rect(f32 x, f32 y, f32 w, f32 h, GXColor color);
 void draw2d_rect_outline(f32 x, f32 y, f32 w, f32 h, f32 thickness, GXColor color);
 
+/* Many rectangles in one draw call: draw2d_rects_begin(count), then exactly
+ * count draw2d_rects_quad() calls, then draw2d_rects_end(). begin returns
+ * false (draw nothing) when count is 0. */
+bool draw2d_rects_begin(int count);
+void draw2d_rects_quad(f32 x, f32 y, f32 w, f32 h, GXColor color);
+void draw2d_rects_end(void);
+
 /* Textured drawing: bind a texture, then draw rectangles showing part of it
  * (u0,v0)-(u1,v1), tinted by color (white = unchanged). The texture stays
  * bound until draw2d_rect() or another bind. */

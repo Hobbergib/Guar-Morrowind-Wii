@@ -137,6 +137,33 @@ void draw2d_rect(f32 x, f32 y, f32 w, f32 h, GXColor c)
     GX_End();
 }
 
+bool draw2d_rects_begin(int count)
+{
+    if (count <= 0)
+        return false;
+    use_color_mode();
+    s_draw_calls++;
+    GX_Begin(GX_QUADS, GX_VTXFMT0, (u16)(4 * count));
+    return true;
+}
+
+void draw2d_rects_quad(f32 x, f32 y, f32 w, f32 h, GXColor c)
+{
+    GX_Position2f32(x, y);
+    GX_Color4u8(c.r, c.g, c.b, c.a);
+    GX_Position2f32(x + w, y);
+    GX_Color4u8(c.r, c.g, c.b, c.a);
+    GX_Position2f32(x + w, y + h);
+    GX_Color4u8(c.r, c.g, c.b, c.a);
+    GX_Position2f32(x, y + h);
+    GX_Color4u8(c.r, c.g, c.b, c.a);
+}
+
+void draw2d_rects_end(void)
+{
+    GX_End();
+}
+
 void draw2d_rect_outline(f32 x, f32 y, f32 w, f32 h, f32 t, GXColor c)
 {
     draw2d_rect(x, y, w, t, c);                     /* top */

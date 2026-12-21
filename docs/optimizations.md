@@ -123,7 +123,7 @@ Everything else waits until profiling points at it.
 
 ## Measurements to take
 
-1. **Frame time on hardware for every new feature.** *The frame-time bar exists: CPU time, GPU wait, worst frame, and missed refreshes.*
+1. **Frame time on hardware for every new feature.** *The frame-time graph exists: CPU time and GPU wait for the last two seconds of frames, their min, average and max, and missed refreshes.*
 2. **Storage throughput on SD and USB:**
    - one large file versus many small files
    - different FAT cache settings

@@ -41,7 +41,7 @@ Use this every time there's a new build to try. The first-time setup (installing
    - [ ] The status text lists your controllers as connected. `GameCube ports: -` means no GameCube controller is seen; in Dolphin that usually means it thinks the controller is unplugged (see Troubleshooting in [development.md](development.md)).
    - [ ] Pressing buttons shows them after `Held:`, and the tile for that controller lights up.
    - [ ] Sticks change the `Move` and `Look` numbers; the pointer changes `Pointer`.
-   - [ ] The frame-time bar (bottom left) stays left of the white tick, and `missed` stays 0.
+   - [ ] The frame-time graph (bottom right) stays under the white line, and `missed` stays 0.
    - [ ] HOME exits back to Dolphin (**Enter** in Dolphin's default keys), or Start+Z on the GameCube controller.
    - [ ] The bottom of the screen says `Storage: SD` (or `USB`), not `none`.
    - [ ] On a Wii with a USB keyboard: the status text says `Keyboard: ` opens the console`, and ` (or F1) opens and closes the console.
@@ -268,7 +268,7 @@ Until scripts and the player can, debug commands change placed objects through t
 
 ## Measuring a slow place
 
-When somewhere on the Wii is slow (the frame-time bar runs past its ticks, `missed` climbs):
+When somewhere on the Wii is slow (the frame-time graph climbs past its lines, `missed` climbs):
 
 1. Stand still where it's slow and open the console (` on the USB keyboard).
 2. Type `perf` and press Enter. The console closes, the loading finishes, and the camera holds still while the view is drawn thirteen ways, 40 frames each (15–30 seconds). Don't touch the controls until the console opens again.

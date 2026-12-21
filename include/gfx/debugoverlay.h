@@ -1,7 +1,9 @@
 /*
- * debugoverlay.h - the debug overlay in the bottom-left corner: build and
- * storage, memory arenas, draw calls, Wii Remote reports, frame times, and
- * the frame-time bar (gfx/perfbar.h).
+ * debugoverlay.h - the debug overlay in the screen's bottom corners: build
+ * and storage, memory arenas, draw calls, Wii Remote reports, frame times,
+ * and the frame-time bar (gfx/perfbar.h). Its text is drawn pixel for pixel
+ * (debugtext_draw_crisp), with no panel behind it: the font's shadow keeps
+ * it readable.
  *
  * Shown or hidden with a button combo (ACTION_DEBUG_OVERLAY: Z + D-pad Down
  * on a GameCube controller, 1 + 2 on a Wii Remote, ZL + ZR on a Classic
@@ -38,12 +40,30 @@ u32 debugoverlay_last_lists(void);
 /* Call once per frame, after input_update(): handles the toggle combo. */
 void debugoverlay_update(void);
 
-/* Draws the overlay with its bottom-left corner at (x, bottom). Returns the
- * y of its top edge (bottom if hidden), so other text can sit above it. */
-f32 debugoverlay_draw(f32 x, f32 bottom);
+/* How far the overlay's text keeps from the screen's edges, in canvas
+ * units: near the edges (the maintainer debugs on a modern display, with no
+ * overscan to hide them) but not on them. */
+#define DEBUGOVERLAY_MARGIN_X 20.0f
+#define DEBUGOVERLAY_MARGIN_Y 16.0f
+f32 debugoverlay_left(void);  /* the left edge of the overlay's text */
+f32 debugoverlay_right(void); /* ...and its right */
 
-/* The see-through dark panel the overlay's text sits on: the text's area
- * (top-left x, y; w, h), with a margin round it. */
-void debugoverlay_panel(f32 x, f32 y, f32 w, f32 h);
+/* Draws the overlay's own corners: bottom left the build, storage and
+ * memory; bottom right the draw calls, frame times and frame-time bar.
+ * (The cell page draws its own in the top corners, with
+ * debugoverlay_lines().) */
+void debugoverlay_draw(void);
+
+/* A line for the performance corner (bottom right, over the frame times),
+ * from the page being drawn: printf-style, up to 8 a frame, shown at the
+ * next debugoverlay_draw(). */
+void debugoverlay_printf(GXColor color, const char *format, ...)
+    __attribute__((format(printf, 2, 3)));
+
+/* Lines of overlay text (debugtext_draw_crisp), from y down, starting at x,
+ * or ending at x if right; colors NULL for the overlay's own. Returns the y
+ * under the last line. */
+f32 debugoverlay_lines(f32 x, f32 y, bool right, int count, const char *const *lines,
+                       const GXColor *colors);
 
 #endif
