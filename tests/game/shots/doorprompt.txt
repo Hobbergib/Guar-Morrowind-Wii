@@ -1,0 +1,18 @@
+# The prompt over a door (its name, and where it leads) in the menus' font
+# (ui.font), as the menus: Fira Sans, then Alegreya Sans.
+
+run coe -2 -9
+wait loaded
+run set debug.overlay 0
+view 0 0
+wait 2
+expect facing Test Room
+run set ui.font fira
+wait 2
+shot doorprompt: Fira Sans
+run set ui.font alegreya
+wait 2
+shot doorprompt: Alegreya Sans
+run set ui.font fira
+run set debug.overlay 1
+exit

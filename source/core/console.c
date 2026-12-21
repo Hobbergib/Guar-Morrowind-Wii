@@ -4,13 +4,14 @@
 #include <strings.h>
 
 #include "core/console.h"
+#include "core/log.h"
 #include "core/settings.h"
 
 #define OUTPUT_LINES  128                   /* lines of output kept for scrolling back */
 #define HISTORY_LINES 16                    /* commands kept for the Up key */
 #define INPUT_MAX     255                   /* a typed line; it scrolls sideways when longer */
 #define INPUT_COLUMNS (CONSOLE_COLUMNS - 3) /* shown: room for the "] " prompt and cursor */
-#define COMMANDS_MAX  32
+#define COMMANDS_MAX  64
 #define ARGS_MAX      8
 #define SCROLL_STEP   8 /* lines per Page Up / Page Down */
 
@@ -157,8 +158,11 @@ const char *console_input_shown(int *length, int *cursor)
 
 bool console_add_command(const char *name, const char *usage, ConsoleCommand run)
 {
-    if (s_command_count >= COMMANDS_MAX)
+    if (s_command_count >= COMMANDS_MAX) {
+        log_warn("console", "no room for the command %s (%d commands): raise COMMANDS_MAX", name,
+                 COMMANDS_MAX);
         return false;
+    }
     for (int i = 0; i < s_command_count; i++) {
         if (strcasecmp(s_commands[i].name, name) == 0)
             return false;

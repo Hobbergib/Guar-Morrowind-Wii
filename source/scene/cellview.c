@@ -1499,17 +1499,21 @@ static void draw_centered(f32 y, int scale, GXColor color, const char *text)
     debugtext_draw(middle - (f32)strlen(text) * 4.0f * (f32)scale, y, scale, color, text);
 }
 
-/* The game's text (names, messages): centered at y in the game's font, or
- * the debug font at scale without one. */
-static void draw_game_text(f32 y, int scale, GXColor color, const char *text)
+/* Text centered at y in font, or the debug font at scale without one. */
+static void draw_text_in(const Font *font, f32 y, int scale, GXColor color, const char *text)
 {
-    const Font *font = font_game();
     if (!font) {
         draw_centered(y, scale, color, text);
         return;
     }
     f32 middle = (draw2d_left() + draw2d_right()) * 0.5f;
     font_draw_centered(font, middle, y, color, text);
+}
+
+/* The game's text (messages): in the game's font. */
+static void draw_game_text(f32 y, int scale, GXColor color, const char *text)
+{
+    draw_text_in(font_game(), y, scale, color, text);
 }
 
 /* A message's next line, wrapped to the screen at spaces (or at '\n'):
@@ -1562,11 +1566,15 @@ static void draw_facing(void)
         draw2d_rect(middle - 1.0f, UI_HEIGHT * 0.5f - 1.0f, 2.0f, 2.0f, k_text);
     }
     if (s_facing_door) {
+        /* In the menus' font (ui.font), like the rest of the interface: a
+         * Wii-specific choice, as OpenMW's tooltip uses the game's font. */
+        const Font *font = font_menu();
+        f32 y = UI_HEIGHT * 0.5f + 16.0f;
         char line[160];
-        draw_game_text(UI_HEIGHT * 0.5f + 16.0f, 2, k_text, s_door_name[0] ? s_door_name : "Door");
+        draw_text_in(font, y, 2, k_text, s_door_name[0] ? s_door_name : "Door");
         snprintf(line, sizeof line, "%s%s%s", s_door_label[0] ? "to " : "", s_door_label,
                  s_door_locked ? (s_door_label[0] ? " (locked)" : "(locked)") : "");
-        draw_game_text(UI_HEIGHT * 0.5f + 36.0f, 1, k_text, line);
+        draw_text_in(font, y + (font ? font_line_height(font) : 20.0f), 1, k_text, line);
     }
     if (s_message_time > 0.0f)
         draw_message(UI_HEIGHT * 0.5f - 48.0f, k_warn, s_message);
