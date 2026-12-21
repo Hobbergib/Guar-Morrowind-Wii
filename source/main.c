@@ -391,6 +391,7 @@ int main(int argc, char **argv)
     console_add_command("gxreset", "gxreset           set the GPU's start-up state again",
                         cmd_gxreset);
     settingsfile_load(); /* after every module has registered its settings */
+    cellview_start();    /* where the game starts is a setting */
     autotest_init();
     log_flush();
     frametime_init(video_refresh_hz());

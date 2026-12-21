@@ -1,0 +1,10 @@
+# Where a new game starts (game.start, scene/cellview.c): outside in
+# Seyda Neen by default, standing in the middle of exterior -2, -9 as coe
+# puts you, not in the Census office whose way out is locked.
+
+log the start: outside, on the ground
+wait loaded
+expect setting game.start seyda_neen
+expect cell Exterior -2, -9
+expect standing
+expect near -12288 -69632 0 3

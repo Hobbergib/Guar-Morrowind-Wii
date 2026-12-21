@@ -35,6 +35,8 @@
 #define CELLS_LIST   "pack/cells.txt"
 #define EXT_NAMES    "pack/extnames.txt" /* exteriors without a cell file: their names */
 #define DEFAULT_CELL "Seyda Neen, Census and Excise Office"
+#define START_X      (-2) /* Seyda Neen, outside: coe -2 -9 */
+#define START_Y      (-9)
 #define CELL_SIZE    8192.0f /* an exterior cell, in game units */
 
 /* Camera, in Morrowind units (about 1.4 cm) and radians per second. */
@@ -162,6 +164,7 @@ static bool find_interior(const char *text, bool exact_only, char *pack_name, si
                           char *label, size_t label_size);
 static void cmd_coc(int argc, char **argv);
 static void cmd_coe(int argc, char **argv);
+static bool exterior_exists(int x, int y);
 static void cmd_cells(int argc, char **argv);
 static void cmd_tcl(int argc, char **argv);
 static void cmd_below(int argc, char **argv);
@@ -217,6 +220,16 @@ static void report_progress(void)
     loadscreen_progress((f32)(s_load_peak - waiting) / (f32)(s_load_peak + 1));
 }
 
+/* Where a new game starts (game.start): OpenMW's new game puts the player
+ * in the Census and Excise Office, whose way out stays locked until
+ * character generation (which Guar doesn't have yet), so by default Guar
+ * starts outside in Seyda Neen instead (the maintainer's call, for testing). */
+enum { START_OUTSIDE, START_CENSUS_OFFICE, START_COUNT };
+static const char *const k_start_names[START_COUNT] = { "seyda_neen", "census_office" };
+static const char *const k_start_labels[START_COUNT] = { "Seyda Neen, outside",
+                                                         "Census and Excise Office" };
+static int s_start = START_OUTSIDE;
+
 static void go_interior(const char *pack_name, const char *label)
 {
     begin_loading();
@@ -269,6 +282,9 @@ void cellview_init(void)
                        "head bobbing: how far the view moves up and down at full speed");
     settings_add_float("camera.head_bobbing_roll", &s_bob_roll, 0.0f, 90.0f,
                        "head bobbing: how far the view rolls at full speed, in degrees");
+    settings_add_choice("game.start", &s_start, k_start_names, k_start_labels, START_COUNT,
+                        "where Guar starts, from the next start: outside in Seyda Neen, or in "
+                        "the Census and Excise Office as OpenMW's new game (its door is locked)");
     settings_add_bool("render.terrain", &s_draw_land, "draw the land");
     settings_add_bool("render.objects", &s_draw_objects, "draw placed objects");
     settings_add_bool("cell.slot_map", &s_slot_map,
@@ -296,7 +312,17 @@ void cellview_init(void)
         log_info("cell", "no cells in the pack: build it again with guarconv pack build");
         return;
     }
-    /* Where the game starts, or else the first interior in the list. */
+}
+
+void cellview_start(void)
+{
+    if (!s_has_cells)
+        return;
+    if (s_start == START_OUTSIDE && exterior_exists(START_X, START_Y)) {
+        go_exterior(START_X, START_Y);
+        return;
+    }
+    /* OpenMW's start, or else the first interior in the list. */
     char pack_name[256], label[128];
     if (find_interior(DEFAULT_CELL, false, pack_name, sizeof pack_name, label, sizeof label) ||
         find_interior("", false, pack_name, sizeof pack_name, label, sizeof label))

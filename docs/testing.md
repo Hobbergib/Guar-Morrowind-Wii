@@ -202,7 +202,7 @@ Open the console (` on the USB keyboard, or **Console** in the main menu to type
 
 | Place | Command | Why it's on the list |
 |---|---|---|
-| Seyda Neen | `coe -2 -9` | the usual starting test |
+| Seyda Neen | `coe -2 -9` | where Guar starts (Options, `game.start`, can start in the Census office instead) |
 | Balmora | `coe -3 -2` | many draw calls (1,340 in one cell) |
 | Vivec, St. Delyn | `coe 3 -12` | big city cantons |
 | Vivec, Temple | `coe 3 -13` | |
