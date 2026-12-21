@@ -1269,17 +1269,6 @@ void cellview_hold_camera(bool hold)
     s_hold_camera = hold;
 }
 
-static u32 percent(u32 part, u32 whole)
-{
-    return whole ? (u32)((u64)part * 100u / whole) : 0;
-}
-
-/* Point lights on the average drawn triangle (land counts, with none). */
-static f32 lights_per_triangle(const CellDrawStats *s)
-{
-    return s->triangles ? (f32)s->lit_triangles / (f32)s->triangles : 0.0f;
-}
-
 static f32 heading_degrees(void)
 {
     f32 heading = fmodf(s_yaw * 180.0f / (f32)M_PI, 360.0f);
@@ -1596,60 +1585,60 @@ void cellview_draw_2d(f32 x, f32 y)
     draw_facing();
     if (!debugoverlay_visible())
         return; /* a clean view: only what belongs to playing */
+    /* Short lines in the corners, each corner one subject, only what helps
+     * debugging: top left the place (and loading or what failed), top right
+     * the camera, then the slots; what's drawn goes with the frame times,
+     * bottom right (debugoverlay_printf). */
+    char place[4][160];
+    GXColor place_colors[4];
+    int n = 0;
+    place_colors[n] = k_text;
     if (s_mode == MODE_EXTERIOR)
-        debugtext_printf(x, y, 2, k_text, "%s, facing %s", s_label, compass());
+        snprintf(place[n++], sizeof place[0], "%s, facing %s", s_label, compass());
     else
-        debugtext_draw(x, y, 2, k_text, s_label);
+        snprintf(place[n++], sizeof place[0], "%s", s_label);
     Totals t = totals();
     int pending = cellslots_pending();
-    if (s_mode == MODE_INTERIOR) {
-        CellSlot *in = shown_interior();
-        if (!in)
-            debugtext_draw(x, y + 20.0f, 1, k_text_dim, "Loading...");
-        else if (!in->cell_ok)
-            debugtext_draw(x, y + 20.0f, 1, k_warn, "Couldn't load it; the log says why");
-        else
-            debugtext_printf(x, y + 20.0f, 1, k_text,
-                             "%u objects, %d models, %u KB, loaded in %.0f ms", (unsigned)t.objects,
-                             t.models, (unsigned)t.kb, t.load_ms);
-    } else {
-        debugtext_printf(x, y + 20.0f, 1, pending ? k_text_dim : k_text,
-                         "%d cells loaded, %d loading; %u objects, %d models, %u KB", t.cells,
-                         pending, (unsigned)t.objects, t.models, (unsigned)t.kb);
+    CellSlot *in = s_mode == MODE_INTERIOR ? shown_interior() : NULL;
+    if (s_mode == MODE_INTERIOR && !in) {
+        place_colors[n] = k_text_dim;
+        snprintf(place[n++], sizeof place[0], "Loading...");
+    } else if (in && !in->cell_ok) {
+        place_colors[n] = k_warn;
+        snprintf(place[n++], sizeof place[0], "Couldn't load it; the log says why");
+    } else if (pending) {
+        place_colors[n] = k_text_dim;
+        snprintf(place[n++], sizeof place[0], "Loading %d cell%s", pending,
+                 pending == 1 ? "" : "s");
     }
-    debugtext_printf(x, y + 32.0f, 1, k_text,
-                     "Drawn %u, culled %u, %u triangles; %u lights (%.1f each), %u loads",
-                     (unsigned)s_stats.drawn, (unsigned)s_stats.culled, (unsigned)s_stats.triangles,
-                     (unsigned)t.lights, lights_per_triangle(&s_stats),
-                     (unsigned)s_stats.light_loads);
-    if (t.models_failed || t.missing_textures)
-        debugtext_printf(x, y + 44.0f, 1, k_warn, "%d models failed to load, %d textures missing",
-                         t.models_failed, t.missing_textures);
-    else if (t.terrain_triangles)
-        debugtext_printf(x, y + 44.0f, 1, k_text,
-                         "Terrain: %u triangles, %u of %d batches drawn   Clipped %u%% (near %u, "
-                         "far %u)",
-                         (unsigned)t.terrain_triangles, (unsigned)s_stats.terrain_batches,
-                         t.terrain_batches,
-                         (unsigned)percent(s_stats.clipped_triangles, s_stats.triangles),
-                         (unsigned)percent(s_stats.near_triangles, s_stats.triangles),
-                         (unsigned)percent(s_stats.far_triangles, s_stats.triangles));
-    debugtext_printf(x, y + 56.0f, 1, k_text_dim,
-                     "At %.0f %.0f %.0f, facing %.0f degrees, seeing %.0f", s_eye.x, s_eye.y,
-                     s_eye.z, heading_degrees(), view_distance());
-    debugtext_draw(x, y + 70.0f, 1, k_text_dim,
-                   "Move: stick or D-pad   Look: C-stick or point at the edges   Use: A");
+    if (t.models_failed || t.missing_textures) {
+        place_colors[n] = k_warn;
+        snprintf(place[n++], sizeof place[0], "%d models failed, %d textures missing",
+                 t.models_failed, t.missing_textures);
+    }
+    const char *place_text[4];
+    for (int i = 0; i < n; i++)
+        place_text[i] = place[i];
+    debugoverlay_lines(debugoverlay_left(), DEBUGOVERLAY_MARGIN_Y, false, n, place_text,
+                       place_colors);
+
+    char camera[2][64];
+    snprintf(camera[0], sizeof camera[0], "At %.0f %.0f %.0f", s_eye.x, s_eye.y, s_eye.z);
     if (s_walking)
-        debugtext_printf(x, y + 82.0f, 1, k_text_dim,
-                         "Walking%s (%d triangles near)   Jump: Y, C or X   Console: coc, coe, "
-                         "cells, tcl (fly)",
-                         player_on_ground() ? "" : ", falling", player_triangles());
+        snprintf(camera[1], sizeof camera[1], "%s", player_on_ground() ? "Walking" : "Falling");
     else
-        debugtext_draw(x, y + 82.0f, 1, k_text_dim,
-                       "Flying: R/L or 2/1 up/down, hold A faster   Console: coc, coe, cells, "
-                       "tcl (walk)");
+        snprintf(camera[1], sizeof camera[1], "Flying (tcl to walk)");
+    const char *camera_text[2] = { camera[0], camera[1] };
+    const GXColor camera_colors[2] = { k_text, k_text };
+    f32 below = debugoverlay_lines(debugoverlay_right(), DEBUGOVERLAY_MARGIN_Y, true, 2,
+                                   camera_text, camera_colors);
+    /* 40 to the left: the map's "loads" line is wider than the map. */
     if (s_slot_map && s_mode == MODE_EXTERIOR && s_center_known)
-        draw_slot_map(draw2d_right() - UI_SAFE_X - 5 * MAP_CELL, y + 96.0f);
+        draw_slot_map(debugoverlay_right() - 5 * MAP_CELL - 40.0f, below + 8.0f);
+
+    debugoverlay_printf(k_text, "Drawn %u, culled %u", (unsigned)s_stats.drawn,
+                        (unsigned)s_stats.culled);
+    debugoverlay_printf(k_text, "%u triangles", (unsigned)s_stats.triangles);
 }
 
 static void memcheck_slot(CellSlot *s)

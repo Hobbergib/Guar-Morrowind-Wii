@@ -1,9 +1,11 @@
 #include <gccore.h>
+#include <math.h>
 
 #include "gfx/draw2d.h"
 #include "gfx/video.h"
 
 static f32 s_extra_x;
+static f32 s_pixel_w, s_pixel_h; /* a framebuffer pixel, in canvas units */
 
 /* Which GX setup is loaded, so switching only happens when needed. */
 typedef enum Draw2dMode {
@@ -13,10 +15,14 @@ typedef enum Draw2dMode {
     MODE_COMPACT, /* the same, in 16-bit positions and 8-bit coordinates (VTXFMT4) */
 } Draw2dMode;
 
-/* Vertex format 4: whole-pixel positions and 8-bit texture coordinates in
- * 128ths, for text: 10 bytes a vertex instead of 20. (Models use format 2,
- * the land 3.) */
-#define COMPACT_VTXFMT GX_VTXFMT4
+/* Vertex format 4: positions in eighths of a canvas unit (16 bits, 3 of
+ * them fractional, so text can sit on the framebuffer's pixel grid, which
+ * isn't whole units in widescreen) and 8-bit texture coordinates in 128ths,
+ * for text: 10 bytes a vertex instead of 20. (Models use format 2, the land
+ * 3.) */
+#define COMPACT_VTXFMT  GX_VTXFMT4
+#define COMPACT_EIGHTHS 3 /* fractional bits */
+_Static_assert(1 << COMPACT_EIGHTHS == DRAW2D_EIGHTHS, "draw2d.h's unit");
 
 static Draw2dMode s_mode;
 
@@ -48,6 +54,9 @@ void draw2d_begin(void)
 
     /* In 16:9 the same 480 lines span a wider area, so widen the canvas. */
     s_extra_x = video_is_widescreen() ? (UI_HEIGHT * 16.0f / 9.0f - UI_WIDTH) * 0.5f : 0.0f;
+    const GXRModeObj *mode = video_mode();
+    s_pixel_w = (UI_WIDTH + 2.0f * s_extra_x) / (f32)mode->fbWidth;
+    s_pixel_h = UI_HEIGHT / (f32)mode->efbHeight;
 
     Mtx44 proj;
     guOrtho(proj, 0.0f, UI_HEIGHT, -s_extra_x, UI_WIDTH + s_extra_x, 0.0f, 1.0f);
@@ -65,7 +74,7 @@ void draw2d_begin(void)
     GX_SetVtxAttrFmt(GX_VTXFMT1, GX_VA_POS, GX_POS_XY, GX_F32, 0);
     GX_SetVtxAttrFmt(GX_VTXFMT1, GX_VA_CLR0, GX_CLR_RGBA, GX_RGBA8, 0);
     GX_SetVtxAttrFmt(GX_VTXFMT1, GX_VA_TEX0, GX_TEX_ST, GX_F32, 0);
-    GX_SetVtxAttrFmt(COMPACT_VTXFMT, GX_VA_POS, GX_POS_XY, GX_S16, 0);
+    GX_SetVtxAttrFmt(COMPACT_VTXFMT, GX_VA_POS, GX_POS_XY, GX_S16, COMPACT_EIGHTHS);
     GX_SetVtxAttrFmt(COMPACT_VTXFMT, GX_VA_CLR0, GX_CLR_RGBA, GX_RGBA8, 0);
     GX_SetVtxAttrFmt(COMPACT_VTXFMT, GX_VA_TEX0, GX_TEX_ST, GX_U8, 7);
 
@@ -92,6 +101,26 @@ f32 draw2d_right(void)
     return UI_WIDTH + s_extra_x;
 }
 
+f32 draw2d_pixel_width(void)
+{
+    return s_pixel_w;
+}
+
+f32 draw2d_pixel_height(void)
+{
+    return s_pixel_h;
+}
+
+f32 draw2d_snap_x(f32 x)
+{
+    return floorf((x + s_extra_x) / s_pixel_w + 0.5f) * s_pixel_w - s_extra_x;
+}
+
+f32 draw2d_snap_y(f32 y)
+{
+    return floorf(y / s_pixel_h + 0.5f) * s_pixel_h;
+}
+
 void draw2d_rect(f32 x, f32 y, f32 w, f32 h, GXColor c)
 {
     use_color_mode();
@@ -105,6 +134,33 @@ void draw2d_rect(f32 x, f32 y, f32 w, f32 h, GXColor c)
     GX_Color4u8(c.r, c.g, c.b, c.a);
     GX_Position2f32(x, y + h);
     GX_Color4u8(c.r, c.g, c.b, c.a);
+    GX_End();
+}
+
+bool draw2d_rects_begin(int count)
+{
+    if (count <= 0)
+        return false;
+    use_color_mode();
+    s_draw_calls++;
+    GX_Begin(GX_QUADS, GX_VTXFMT0, (u16)(4 * count));
+    return true;
+}
+
+void draw2d_rects_quad(f32 x, f32 y, f32 w, f32 h, GXColor c)
+{
+    GX_Position2f32(x, y);
+    GX_Color4u8(c.r, c.g, c.b, c.a);
+    GX_Position2f32(x + w, y);
+    GX_Color4u8(c.r, c.g, c.b, c.a);
+    GX_Position2f32(x + w, y + h);
+    GX_Color4u8(c.r, c.g, c.b, c.a);
+    GX_Position2f32(x, y + h);
+    GX_Color4u8(c.r, c.g, c.b, c.a);
+}
+
+void draw2d_rects_end(void)
+{
     GX_End();
 }
 

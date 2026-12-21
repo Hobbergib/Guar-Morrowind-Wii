@@ -217,7 +217,7 @@ Adding a tunable: give the variable a home in its module, then register it with 
 
 **Log** (`core/log.c`, `core/logfile.c`): `log_info("category", ...)` and friends. Lines collect in a 16 KB static buffer and go to `guar/logs/guar.log` on warnings, errors, a nearly full buffer, start-up, and exit, so writing to the SD card never interrupts a quiet frame. Every line also goes to the debug console and to stdout (Dolphin's OSReport log).
 
-**Debug overlay** (`gfx/debugoverlay.c`): the build, storage device, tracked arenas (`debugoverlay_track_arena`), draw calls per frame, Wii Remote reports per second, frame times, and the frame-time bar. Toggled with a button combo (`ACTION_DEBUG_OVERLAY`) or the `debug.overlay` setting.
+**Debug overlay** (`gfx/debugoverlay.c`): tracked arenas (`debugoverlay_track_arena`) bottom left; bottom right what the page adds (`debugoverlay_printf`: the cell page's drawn objects and triangles), draw calls per frame, frame times, and the frame-time graph (`gfx/perfbar.c`, two seconds of history in `core/framegraph.c`). Text is drawn pixel for pixel (`debugtext_draw_crisp`), with no panels. Toggled with a button combo (`ACTION_DEBUG_OVERLAY`) or the `debug.overlay` setting.
 
 **Draw calls:** each `draw2d_rect()` is one draw call (`GX_Begin`). Debug text sends a whole string as one call (`draw2d_textured_begin/quad/end`); drawing glyphs one at a time made the test scene cost 764 draw calls a frame, against 64 now.
 

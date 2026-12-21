@@ -41,7 +41,7 @@ Use this every time there's a new build to try. The first-time setup (installing
    - [ ] The status text lists your controllers as connected. `GameCube ports: -` means no GameCube controller is seen; in Dolphin that usually means it thinks the controller is unplugged (see Troubleshooting in [development.md](development.md)).
    - [ ] Pressing buttons shows them after `Held:`, and the tile for that controller lights up.
    - [ ] Sticks change the `Move` and `Look` numbers; the pointer changes `Pointer`.
-   - [ ] The frame-time bar (bottom left) stays left of the white tick, and `missed` stays 0.
+   - [ ] The frame-time graph (bottom right) stays under the white line, and `missed` stays 0.
    - [ ] HOME exits back to Dolphin (**Enter** in Dolphin's default keys), or Start+Z on the GameCube controller.
    - [ ] The bottom of the screen says `Storage: SD` (or `USB`), not `none`.
    - [ ] On a Wii with a USB keyboard: the status text says `Keyboard: ` opens the console`, and ` (or F1) opens and closes the console.
@@ -86,7 +86,7 @@ Most checking happens without the Wii: `make test` runs the PC tests (among them
 
 Each script stands in for the controller: it runs console commands, waits for loads, turns, pushes the stick, presses buttons, and checks what happened ("standing", "in cell X", "facing a door to Y", "the feet are in this box"). The commands are listed in `include/scene/autotest.h`. The game prints "autotest: ok …" or "autotest: FAILED …" for each check, and `tools/autotest.py` reports which scripts passed.
 
-`make autotest-shots` runs the scripts in `tests/game/shots/` with Dolphin drawing the game (Vulkan, still with no window), and each `shot <label>` line in them saves a screenshot: they end up as PNGs in `build/autotest/shots/<script>/`, numbered and named after their labels. `tour.txt` walks through the made-up game's places; `font.txt` shows the game's font; `menufont.txt` the main menu and Options in each free menu font; `menu.txt` the menus; `buttons.txt` the hint bar's button icons for each controller; `message.txt` a long script message, wrapped; `consolepad.txt` the console's on-screen keyboard, with each controller's hints; `msgbox.txt` a script's question with four buttons; `skinned.txt` a skinned banner whose lower bone stands turned in its file, drawn bent; `anim.txt` the banner swinging and the box sliding beside it, two pictures half a second apart; `creatures.txt` Creature Room's two creatures in their idle, half a second apart; `npcs.txt` NPC Room's NPC, dressed and in its idle, half a second apart; `loadscreen.txt` the loading screen with the splash picture, and over the world (`splash frame`). Scripted pictures show the console when it's open (the console's own `shot` waits for it to close).
+`make autotest-shots` runs the scripts in `tests/game/shots/` with Dolphin drawing the game (Vulkan, still with no window), and each `shot <label>` line in them saves a screenshot: they end up as PNGs in `build/autotest/shots/<script>/`, numbered and named after their labels. `tour.txt` walks through the made-up game's places; `font.txt` shows the game's font; `menufont.txt` the main menu and Options in each free menu font; `menu.txt` the menus; `buttons.txt` the hint bar's button icons for each controller; `message.txt` a long script message, wrapped; `consolepad.txt` the console's on-screen keyboard, with each controller's hints; `msgbox.txt` a script's question with four buttons; `skinned.txt` a skinned banner whose lower bone stands turned in its file, drawn bent; `anim.txt` the banner swinging and the box sliding beside it, two pictures half a second apart; `creatures.txt` Creature Room's two creatures in their idle, half a second apart; `npcs.txt` NPC Room's NPC, dressed and in its idle, half a second apart; `loadscreen.txt` the loading screen with the splash picture, and over the world (`splash frame`); `overlay.txt` the debug overlay outside and in. Scripted pictures show the console when it's open (the console's own `shot` waits for it to close).
 
 It needs a Dolphin built for this (`dolphin-emu-nogui`, headless). Building one takes about 20 minutes:
 
@@ -268,7 +268,7 @@ Until scripts and the player can, debug commands change placed objects through t
 
 ## Measuring a slow place
 
-When somewhere on the Wii is slow (the frame-time bar runs past its ticks, `missed` climbs):
+When somewhere on the Wii is slow (the frame-time graph climbs past its lines, `missed` climbs):
 
 1. Stand still where it's slow and open the console (` on the USB keyboard).
 2. Type `perf` and press Enter. The console closes, the loading finishes, and the camera holds still while the view is drawn thirteen ways, 40 frames each (15–30 seconds). Don't touch the controls until the console opens again.

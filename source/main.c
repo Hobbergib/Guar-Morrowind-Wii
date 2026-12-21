@@ -93,7 +93,6 @@ static const GXColor k_text_dim = { 0xb0, 0xa0, 0x88, 0xff };
 #define TEXT_X      (UI_SAFE_X + 16.0f)
 #define TEXT_Y      116.0f
 #define LINE_HEIGHT 20.0f
-#define PERFBAR_Y   (UI_HEIGHT - UI_SAFE_Y - 30.0f)
 
 #define ATTACK_FLASH_FRAMES 30
 
@@ -520,10 +519,8 @@ int main(int argc, char **argv)
             if (page == PAGE_CELL || !loadscreen_active())
                 loadscreen_draw();
             /* The menus hide the debug text too: nothing shows through them. */
-            f32 top = menu_is_open() ? PERFBAR_Y : debugoverlay_draw(TEXT_X, PERFBAR_Y + 14.0f);
-            if (!menu_is_open() && (page != PAGE_CELL || debugoverlay_visible()))
-                debugtext_draw(TEXT_X, top - 14.0f, 1, k_text_dim,
-                               "Start or +: menu   Exit: HOME or Start+Z");
+            if (!menu_is_open())
+                debugoverlay_draw();
             consoleview_draw();
             consolepad_draw();
             msgboxview_draw(); /* over the console: it has the controller */
@@ -542,9 +539,7 @@ int main(int argc, char **argv)
         draw_device_tiles();
         draw_status(&last_attack);
         draw_look_indicator();
-        f32 overlay_top = debugoverlay_draw(TEXT_X, PERFBAR_Y + 14.0f);
-        debugtext_draw(TEXT_X, overlay_top - 14.0f, 1, k_text_dim,
-                       "Start or +: menu   Exit: HOME or Start+Z");
+        debugoverlay_draw();
         draw_attack_flash(&last_attack, attack_flash);
 
         draw2d_rect(px, py, player_size, player_size,

@@ -1,0 +1,12 @@
+# The debug overlay, outside and in: its text is drawn pixel for pixel (each
+# font texel one framebuffer pixel across, two lines down), on dark panels.
+# Look for even letters (no column dropped or doubled) and lines that fit.
+
+run coe -2 -9
+wait loaded
+wait 3
+shot overlay outside
+run coc "Step Room"
+wait loaded
+wait 2
+shot overlay inside
