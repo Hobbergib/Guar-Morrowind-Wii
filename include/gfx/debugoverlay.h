@@ -42,4 +42,8 @@ void debugoverlay_update(void);
  * y of its top edge (bottom if hidden), so other text can sit above it. */
 f32 debugoverlay_draw(f32 x, f32 bottom);
 
+/* The see-through dark panel the overlay's text sits on: the text's area
+ * (top-left x, y; w, h), with a margin round it. */
+void debugoverlay_panel(f32 x, f32 y, f32 w, f32 h);
+
 #endif
