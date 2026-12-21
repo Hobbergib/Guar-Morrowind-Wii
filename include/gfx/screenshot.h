@@ -3,20 +3,19 @@
  * "shot" in the console (or F12 on a USB keyboard), and `perf` takes one of
  * the view it measures.
  *
- * Each is the frame's external framebuffer as it is (YUV 4:2:2, as the TV
- * gets it), with a 16-byte header ("GSHT", width, height, flags: 1 =
- * widescreen, the label's length, the byte count) and a label saying why
- * it was taken (formats.md). At the end of the frame it's copied into a
- * buffer, and a low-priority thread writes it into the first free 768 KB
- * slot of logs/shots.bin, which `make sdlog` makes on the PC (or, without
- * it, logs/shot-NNN.gsh), 32 KB at a time so the loaders get turns: the
- * maintainer's USB stick took up to 12 s for one, which froze the game
- * when it was written in the frame. `make sdlog` turns them into PNGs
- * (tools/converter/shots.py) and empties the slots. One at a time: a new
- * one waits until the last is written.
+ * Each is the frame's external framebuffer (YUV 4:2:2, as the TV gets
+ * it), copied into a buffer at the end of the frame. A low-priority thread
+ * turns it into a PNG (core/yuvrows.h, core/pngwrite.h): RGB, stretched to
+ * 16:9 when the game is widescreen (853 x 480), with why it was taken as
+ * its description. It writes it to guar/screenshots/shot-NNN.png on the
+ * drive, the first number that's free, 16 KB at a time so the loaders get
+ * turns. Anyone can open them straight off the card; `make sdlog` also
+ * moves them to the PC. One at a time: a new one waits until the last is
+ * written (the log says how long each took).
  *
- * Memory: a 768 KB buffer from MEM2 (mem2_take, at start-up) and the
- * writer's 16 KB stack in .bss.
+ * Memory: from MEM2 at start-up (mem2_take), a 768 KB buffer for the
+ * picture and the encoder's state (about 170 KB, core/pngwrite.h); two
+ * rows (6 KB) and the writer's 16 KB stack in .bss.
  */
 #ifndef GUAR_GFX_SCREENSHOT_H
 #define GUAR_GFX_SCREENSHOT_H

@@ -1,4 +1,4 @@
-"""Tests for turning the Wii's screenshots into PNGs."""
+"""Tests for fetching the Wii's screenshots (PNG files) to the PC."""
 
 import struct
 import sys
@@ -11,105 +11,47 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import shots  # noqa: E402
 
-BLACK = (16, 128, 16, 128)
 
+def png(text: bytes | None = None) -> bytes:
+    """A 1x1 PNG, with a Description if text is given, as the Wii writes."""
 
-def shot(width, height, pairs, flags=0, label=b""):
-    """A screenshot: every pixel pair (Y0, Cb, Y1, Cr) from pairs, repeated."""
-    body = bytes(pairs) * (width * height // 2)
-    header = shots.HEADER.pack(shots.MAGIC, width, height, flags, len(label), len(body))
-    return header + body + label
+    def chunk(kind: bytes, body: bytes) -> bytes:
+        return (
+            struct.pack(">I", len(body)) + kind + body + struct.pack(">I", zlib.crc32(kind + body))
+        )
 
-
-def read_png(data):
-    """(width, height, rows of RGB bytes) from a PNG."""
-    assert data[:8] == b"\x89PNG\r\n\x1a\n"
-    pos, idat, width, height = 8, b"", 0, 0
-    while pos < len(data):
-        (length,) = struct.unpack_from(">I", data, pos)
-        kind = data[pos + 4 : pos + 8]
-        body = data[pos + 8 : pos + 8 + length]
-        if kind == b"IHDR":
-            width, height = struct.unpack_from(">II", body)
-        elif kind == b"IDAT":
-            idat += body
-        pos += 12 + length
-    raw = zlib.decompress(idat)
-    stride = width * 3 + 1
-    return width, height, [raw[y * stride + 1 : (y + 1) * stride] for y in range(height)]
-
-
-def pool(*pictures, slots=3):
-    """A shots.bin with these pictures in its first slots."""
-    data = bytearray(shots.SLOT_BYTES * slots)
-    for i, p in enumerate(pictures):
-        data[i * shots.SLOT_BYTES : i * shots.SLOT_BYTES + len(p)] = p
-    return bytes(data)
+    out = b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", 1, 1, 8, 2, 0, 0, 0))
+    if text is not None:
+        out += chunk(b"tEXt", b"Description\0" + text)
+    return out + chunk(b"IDAT", zlib.compress(b"\0\0\0\0")) + chunk(b"IEND", b"")
 
 
 class ShotTest(unittest.TestCase):
-    def test_colors(self):
-        # Video-range black and white, and pure red (BT.601: Y 81, Cb 90, Cr 240).
-        for pair, rgb in (
-            (BLACK, (0, 0, 0)),
-            ((235, 128, 235, 128), (255, 255, 255)),
-            ((81, 90, 81, 240), (255, 0, 0)),
-        ):
-            picture, label = shots.convert(shot(4, 2, pair))
-            width, height, rows = read_png(picture)
-            self.assertEqual((width, height, label), (4, 2, ""))
-            for channel, want in zip(rows[1][9:12], rgb):
-                self.assertAlmostEqual(channel, want, delta=2)
+    def test_description(self):
+        self.assertEqual(shots.description(png(b"perf at 3, -11")), "perf at 3, -11")
+        self.assertEqual(shots.description(png()), "")
+        self.assertEqual(shots.description(b"\x89PNG"), "")
 
-    def test_widescreen_is_stretched(self):
-        width, height, _ = read_png(shots.convert(shot(6, 2, BLACK, flags=1))[0])
-        self.assertEqual((width, height), (8, 2))
-
-    def test_label(self):
-        self.assertEqual(
-            shots.convert(shot(4, 2, BLACK, label=b"perf at 3, -11"))[1], "perf at 3, -11"
-        )
-
-    def test_damaged(self):
-        with self.assertRaises(ValueError):
-            shots.convert(b"GSHT")
-        with self.assertRaises(ValueError):
-            shots.convert(shot(4, 2, BLACK)[:-1])
-
-    def test_files_are_fetched_and_the_pool_made(self):
+    def test_moved_and_numbered_on(self):
         with tempfile.TemporaryDirectory() as tmp:
-            logs, out = Path(tmp) / "logs", Path(tmp) / "shots"
-            logs.mkdir()
-            (logs / "shot-001.gsh").write_bytes(shot(4, 2, BLACK))
-            (logs / "shot-002.gsh").write_bytes(b"GSHT broken")
-            (logs / "guar.log").write_text("log")
+            guar, out = Path(tmp) / "guar", Path(tmp) / "shots"
+            (guar / "screenshots").mkdir(parents=True)
+            (guar / "logs").mkdir()
+            (guar / "logs" / "shots.bin").write_bytes(bytes(16))
+            (guar / "screenshots" / "shot-001.png").write_bytes(png(b"shot"))
+            (guar / "screenshots" / "shot-002.png").write_bytes(png(b"F12"))
             out.mkdir()
-            (out / "shot-004.png").write_bytes(b"an older one")
-            self.assertEqual(shots.fetch(logs, out), 1)
-            self.assertFalse((logs / "shot-001.gsh").exists())
-            self.assertTrue((logs / "shot-002.gsh").exists())  # left for a look
-            self.assertTrue((out / "shot-005.png").exists())
-            self.assertEqual((out / "shot-004.png").read_bytes(), b"an older one")
-            made = (logs / shots.POOL).read_bytes()
-            self.assertEqual(len(made), shots.SLOT_BYTES * shots.POOL_SLOTS)
-            self.assertEqual(made.count(0), len(made))
+            (out / "shot-007.png").write_bytes(b"older")
+            self.assertEqual(shots.fetch(guar, out), 2)
+            self.assertEqual(shots.on_card(guar), [])
+            self.assertFalse((guar / "logs" / "shots.bin").exists())
+            self.assertEqual(shots.description((out / "shot-008.png").read_bytes()), "shot")
+            self.assertEqual(shots.description((out / "shot-009.png").read_bytes()), "F12")
 
-    def test_pool_slots_are_fetched_in_order_and_emptied(self):
+    def test_nothing_on_the_card(self):
         with tempfile.TemporaryDirectory() as tmp:
-            logs, out = Path(tmp) / "logs", Path(tmp) / "shots"
-            logs.mkdir()
-            (logs / shots.POOL).write_bytes(
-                pool(shot(4, 2, BLACK, label=b"first"), shot(6, 2, BLACK, label=b"second"))
-            )
-            self.assertEqual(shots.fetch(logs, out), 2)
-            self.assertEqual(read_png((out / "shot-001.png").read_bytes())[0], 4)
-            self.assertEqual(read_png((out / "shot-002.png").read_bytes())[0], 6)
-            data = (logs / shots.POOL).read_bytes()
-            self.assertEqual(len(data), shots.SLOT_BYTES * 3)  # kept, emptied
-            for slot in range(3):
-                start = slot * shots.SLOT_BYTES
-                self.assertNotEqual(data[start : start + 4], shots.MAGIC)
-            self.assertEqual(shots.fetch(logs, out), 0)
+            self.assertEqual(shots.fetch(Path(tmp), Path(tmp) / "shots"), 0)
+            self.assertFalse((Path(tmp) / "shots").exists())
 
 
 if __name__ == "__main__":
