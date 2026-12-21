@@ -28,6 +28,7 @@ import difflib
 import functools
 import io
 import itertools
+import math
 import multiprocessing
 import os
 import re
@@ -51,6 +52,7 @@ import farrefs  # noqa: E402
 import font  # noqa: E402
 import ini  # noqa: E402
 import music  # noqa: E402
+import npccheck  # noqa: E402
 import npcs  # noqa: E402
 import optin  # noqa: E402
 import scripts  # noqa: E402
@@ -2297,6 +2299,63 @@ def _print_snow(world, cell) -> None:
         print(f"  snowy cells in the 3x3: {near} of 9 (any: the Wii sees view.short_distance)")
 
 
+def cmd_npcs_check(args: argparse.Namespace) -> int:
+    """Every dressed NPC in a pack, posed as the Wii poses it: flags pieces
+    far from the bone they're tied to (floating armor), and with --sheets
+    draws each look to a page of pictures to look through."""
+    reader = PackReader(args.pack)
+    if args.measure:
+        for bone, reach in sorted(npccheck.measure(reader).items()):
+            print(f'    "{bone}": {math.ceil(reach)},')
+        return 0
+    models = npccheck.npc_models(reader)
+    if not models:
+        print(f"{args.pack} has no NPC models (meshes/npcs/)")
+        return 1
+    print(f"checking {len(models)} NPC looks in {args.pack} ...")
+    report = npccheck.check_pack(reader, models)
+    wearers: dict = {}
+    try:
+        resolved = resolve_game(args)
+        world = merge([ContentFile.load(p) for p in resolved.content])
+        wearers = npccheck.who_wears(world, npcs.Npcs(world, vfs_for(resolved)), _cell_label)
+    except Exception as e:  # names are a help, not the check
+        print(f"(no NPC names: couldn't read the game files: {e})")
+    by_model: dict[str, list] = defaultdict(list)
+    for p in report.problems:
+        by_model[p.model].append(p)
+    for model, problems in sorted(by_model.items()):
+        people = wearers.get(model, [])
+        who = f"{people[0].name} ({people[0].npc_id})" if people else "(no placed NPC)"
+        where = f"  {people[0].cell}: {people[0].go}" if people else ""
+        more = f", and {len(people) - 1} more" if len(people) > 1 else ""
+        print(f"{model}: {who}{more}{where}")
+        for p in problems:
+            print(f"    {p.texture} is {p.distance:.0f} from {p.bone} (at most {p.limit:.0f})")
+    for model, error in report.errors:
+        print(f"{model}: can't read: {error}")
+    if args.sheets:
+        os.makedirs(args.sheets, exist_ok=True)
+        jobs = [(args.pack, m, os.path.join(args.sheets, npccheck.picture_name(m))) for m in models]
+        print(f"drawing {len(jobs)} pictures to {args.sheets} ...")
+        with concurrent.futures.ProcessPoolExecutor() as pool:
+            for done, (model, error) in enumerate(
+                pool.map(npccheck.render_one, jobs, chunksize=8), 1
+            ):
+                if error:
+                    print(f"{model}: can't draw: {error}")
+                if done % 250 == 0:
+                    print(f"  {done}/{len(jobs)}")
+        pages = npccheck.write_sheets(args.sheets, models, wearers, dict(by_model))
+        print(f"open {os.path.join(args.sheets, pages[0])} in a browser")
+    bad = len(by_model) + len(report.errors)
+    print(
+        f"{report.models} NPC looks: {len(by_model)} with a piece out of place, "
+        f"{len(report.errors)} unreadable"
+    )
+    return 1 if bad else 0
+
+
 def _add_game_args(p: argparse.ArgumentParser, writes: bool = False) -> None:
     p.add_argument(
         "--data",
@@ -2479,6 +2538,25 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("file")
     p.add_argument("match", nargs="?", help="only names containing this")
     p.set_defaults(func=cmd_pack_list)
+
+    npc = sub.add_parser("npcs", help="check the NPCs in a pack")
+    npc_sub = npc.add_subparsers(dest="npcs_command", required=True)
+    p = npc_sub.add_parser(
+        "check",
+        help="pose every dressed NPC look and flag pieces far from their bones; "
+        "--sheets DIR draws them all to web pages",
+    )
+    p.add_argument("--pack", default="converted/data/guar.pak", help="the pack (pack build)")
+    p.add_argument(
+        "--sheets", metavar="DIR", help="also draw every look to DIR/index.html (a few minutes)"
+    )
+    p.add_argument(
+        "--measure",
+        action="store_true",
+        help="instead: print each bone's farthest vertex (from a pack of the game alone)",
+    )
+    _add_game_args(p)
+    p.set_defaults(func=cmd_npcs_check)
 
     p = sub.add_parser("budget", help="what each cell costs the Wii: memory, draw calls, triangles")
     p.add_argument(

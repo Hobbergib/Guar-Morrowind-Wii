@@ -250,6 +250,18 @@ The cell page walks: the stick (or D-pad) moves, and the C-stick or the pointer 
 
 `python3 tools/converter/guarconv.py data start "Census and Excise"` says where an interior starts (a new game, `coc`) as OpenMW finds it, which door that comes from, and every door leading in and out. It reads the game's files, like `data uses`.
 
+## Checking every NPC at once
+
+Instead of visiting NPCs one by one, the PC can check every dressed NPC in a pack and draw them all to web pages:
+
+```sh
+cd ~/Guar-Morrowind-Wii
+python3 tools/converter/guarconv.py npcs check --pack converted/data/guar.pak --profile recommended --sheets ~/guar-npcs
+xdg-open ~/guar-npcs/index.html
+```
+
+(use the pack you installed: the one on the card is `/run/media/$USER/WII/guar/data/guar.pak`, and `--profile` is the one it was built with; leave `--profile` out for the game alone). It lists any NPC with a piece far from its body (floating armor), with the `coc`/`coe` command to go and look, and ends with how many it found. Without `--sheets` it takes about a minute; the pictures take a few more. The pages show the flagged ones first, outlined in red, then everyone by name; each picture says who wears that look and where to find them.
+
 ## Changing objects (world state)
 
 Until scripts and the player can, debug commands change placed objects through the world state. Aim the middle of the screen at an object, then: `pick` says which object it is; `disable` hides it; `enable` shows the last picked object again; `nudge x y z` moves it by that many units (`nudge 0 0 200`: up 200); `unmove` puts it back. `ws` says how many objects are changed; `ws save` writes them to `guar/saves/world.gws` on the data drive, `ws load` reads them back, `ws clear` forgets them all.
