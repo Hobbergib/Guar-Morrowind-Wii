@@ -110,7 +110,8 @@ $(OUT)/test_mover: test_mover.c $(ROOT)/source/physics/sweep.c $(ROOT)/source/ph
 		$(ROOT)/include/physics/mover.h $(ROOT)/include/physics/actorsweep.h $(BULLETCAST)
 	@mkdir -p $(OUT)
 	$(CC) $(CFLAGS) -o $@ test_mover.c $(ROOT)/source/physics/sweep.c $(ROOT)/source/physics/mover.c \
-		$(ROOT)/source/physics/actorsweep.c $(BULLETCAST) -lm -lstdc++
+		$(ROOT)/source/physics/actorsweep.c $(BULLETCAST) -lm -lstdc++ \
+		-Wl,--wrap=bullet_cast
 
 # The same code beside the PC's own Bullet, bit for bit.
 $(OUT)/test_bulletcast: test_bulletcast.cpp $(BULLETCAST)

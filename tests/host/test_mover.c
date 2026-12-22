@@ -5,6 +5,7 @@
 #include <stddef.h>
 #include <stdio.h>
 
+#include "physics/bulletcast.h"
 #include "physics/mover.h"
 
 static int s_failures;
@@ -451,6 +452,37 @@ static void test_box_trace_tie(void)
     CHECK(t.hit && t.point.x < -5.0f);
 }
 
+/* Counts what's asked of Bullet (the linker's --wrap, tests/host/Makefile). */
+static int s_casts;
+bool __real_bullet_cast(V3 half, const double from[3], const double to[3], const double center[3],
+                        const double tri[3][3], BulletHit *out);
+bool __wrap_bullet_cast(V3 half, const double from[3], const double to[3], const double center[3],
+                        const double tri[3][3], BulletHit *out);
+bool __wrap_bullet_cast(V3 half, const double from[3], const double to[3], const double center[3],
+                        const double tri[3][3], BulletHit *out)
+{
+    s_casts++;
+    return __real_bullet_cast(half, from, to, center, tri, out);
+}
+
+/* Inside a plant: a hundred leaves through the box. The last one in the way
+ * is the answer (as in Bullet, all of them being met at the start), and the
+ * others aren't asked about: each costs Bullet's slow search for a depth. */
+static void test_inside_many(void)
+{
+    s_count = 0;
+    for (int i = 0; i < 100; i++) {
+        float x = -20.0f + 0.4f * (float)i;
+        s_tris[s_count++] = (PhysTri){ { p(x, -60, 20), p(x, 60, 20), p(x, 0, 120) } };
+    }
+    Trace t;
+    s_casts = 0;
+    sweep_box(k_half, p(0, 0, 66.5f), p(4, 0, 66.5f), false, &around()->tris, &t);
+    CHECK(t.hit && t.fraction == 0.0f && t.normal.x < -0.99f);
+    CHECK(fabsf(t.point.x - 19.6f) < 0.1f); /* the last leaf */
+    CHECK(s_casts < 5);
+}
+
 /* The first 2.1 units on their own find the same as the whole way, near or
  * far (ActorTracer::doTrace's short trace). */
 static void test_short_first(void)
@@ -755,6 +787,7 @@ int main(void)
     test_actors();
     test_box_trace();
     test_box_trace_tie();
+    test_inside_many();
     test_short_first();
     test_ray();
     test_traced_down();

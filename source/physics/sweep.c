@@ -87,11 +87,13 @@ static bool could_touch(V3 h, V3 a, V3 b, V3 c, V3 v, float latest)
 
 /* Triangle i as Bullet has it: its shape's middle, and its corners from
  * there. Exact: sums of floats, in doubles. *shape is the caller's place in
- * the shapes, as i goes up. */
+ * the shapes, as i goes up or down. */
 static void as_shape(const PhysTris *tris, int i, int *shape, double center[3], double out[3][3])
 {
     while (*shape < tris->shape_count && i >= tris->shapes[*shape].end)
         (*shape)++;
+    while (*shape > 0 && i < tris->shapes[*shape - 1].end)
+        (*shape)--;
     V3 c = *shape < tris->shape_count ? tris->shapes[*shape].center : v3(0, 0, 0);
     center[0] = c.x;
     center[1] = c.y;
@@ -116,7 +118,10 @@ static bool apart(const PhysTri *t, V3 lo, V3 hi)
 }
 
 /* btCollisionWorld::convexSweepTest with ActorConvexCallback, among
- * triangles: the closest hit, the last of those as close. */
+ * triangles: the closest hit, the last of those as close. Gone through from
+ * the last, so that nothing is left to ask once one is met at the very
+ * start: inside a plant of a hundred leaves, each would cost Bullet's search
+ * for how deep it is (EPA), 80 ms a step in all. */
 static bool cast(V3 half, const double from[3], const double to[3], const PhysTris *tris,
                  BulletHit *best)
 {
@@ -132,8 +137,8 @@ static bool cast(V3 half, const double from[3], const double to[3], const PhysTr
                start.z + fmaxf(v.z, 0.0f) + h.z);
     bool any = false;
     best->fraction = 1.0;
-    int shape = 0;
-    for (int i = 0; i < tris->count; i++) {
+    int shape = tris->shape_count;
+    for (int i = tris->count - 1; i >= 0 && best->fraction > 0.0; i--) {
         const V3 *p = tris->list[i].v;
         if (apart(&tris->list[i], lo, hi) ||
             !could_touch(h, sub(p[0], start), sub(p[1], start), sub(p[2], start), v,
@@ -142,7 +147,7 @@ static bool cast(V3 half, const double from[3], const double to[3], const PhysTr
         double center[3], corners[3][3];
         as_shape(tris, i, &shape, center, corners);
         BulletHit hit;
-        if (!bullet_cast(half, from, to, center, corners, &hit) || hit.fraction > best->fraction)
+        if (!bullet_cast(half, from, to, center, corners, &hit) || hit.fraction >= best->fraction)
             continue;
         if (motion[0] * hit.normal[0] + motion[1] * hit.normal[1] + motion[2] * hit.normal[2] <=
             0.0)
