@@ -37,28 +37,36 @@ void keyboard_init(void)
                         cmd_keyboard);
 }
 
-/* libogc key symbol -> console key, or -1 for keys the console ignores. */
-static int console_key_for(u16 symbol)
+/* libogc key symbol -> console key, or -1 for keys the console ignores.
+ * Shift with Up and Down scrolls the output a line, Ctrl with Home and End
+ * to its oldest and newest (the modifiers: wiikeyboard/keyboard.h). */
+static int console_key_for(u16 symbol, u16 modifiers)
 {
+    bool shift = MOD_ONESET(modifiers, MOD_ANYSHIFT);
+    bool ctrl = MOD_ONESET(modifiers, MOD_ANYCONTROL);
     switch (symbol) {
+    case KS_Up:
+    case KS_KP_Up: return shift ? CONSOLE_KEY_SCROLL_UP : CONSOLE_KEY_UP;
+    case KS_Down:
+    case KS_KP_Down: return shift ? CONSOLE_KEY_SCROLL_DOWN : CONSOLE_KEY_DOWN;
+    case KS_Home:
+    case KS_KP_Home: return ctrl ? CONSOLE_KEY_SCROLL_TOP : CONSOLE_KEY_HOME;
+    case KS_End:
+    case KS_KP_End: return ctrl ? CONSOLE_KEY_SCROLL_BOTTOM : CONSOLE_KEY_END;
     case KS_Return:
     case KS_KP_Enter: return CONSOLE_KEY_ENTER;
     case KS_BackSpace: return CONSOLE_KEY_BACKSPACE;
     case KS_Delete:
     case KS_KP_Delete: return CONSOLE_KEY_DELETE;
     case KS_Escape: return CONSOLE_KEY_ESCAPE;
-    case KS_Up: return CONSOLE_KEY_UP;
-    case KS_Down: return CONSOLE_KEY_DOWN;
     case KS_Left:
     case KS_KP_Left: return CONSOLE_KEY_LEFT;
     case KS_Right:
     case KS_KP_Right: return CONSOLE_KEY_RIGHT;
-    case KS_Home:
-    case KS_KP_Home: return CONSOLE_KEY_HOME;
-    case KS_End:
-    case KS_KP_End: return CONSOLE_KEY_END;
-    case KS_Prior: return CONSOLE_KEY_PAGE_UP;
-    case KS_Next: return CONSOLE_KEY_PAGE_DOWN;
+    case KS_Prior:
+    case KS_KP_Prior: return CONSOLE_KEY_PAGE_UP;
+    case KS_Next:
+    case KS_KP_Next: return CONSOLE_KEY_PAGE_DOWN;
     default: break;
     }
     if (symbol >= 0x20 && symbol < 0x7f)
@@ -90,7 +98,7 @@ static void press(const keyboard_event *event)
     }
     if (!console_is_open())
         return;
-    int key = console_key_for(event->symbol);
+    int key = console_key_for(event->symbol, event->modifiers);
     if (key < 0)
         return;
     console_key(key);

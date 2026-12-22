@@ -1,6 +1,6 @@
 # The console with a controller: its on-screen keyboard under the console,
 # with a line typed and run, and the hint bar for a GameCube controller
-# and for a Wii Remote.
+# and for a Wii Remote; then the output scrolled back with the stick.
 
 run coc "Test Room"
 wait loaded
@@ -22,4 +22,10 @@ shot consolepad: GameCube controller, on w
 device wiimote
 wait 2
 shot consolepad: Wii Remote
+device none
+run help
+wait 2
+stick 1 0 12
+expect scrolled 5
+shot consolepad: scrolled back with the stick
 exit

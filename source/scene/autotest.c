@@ -257,6 +257,14 @@ static void expect(char *what)
                  : count ? console_output_line(count - 1)
                          : "");
         result(found != NULL, text);
+    } else if (strncmp(what, "scrolled ", 9) == 0) {
+        /* "scrolled <n>": the console scrolled back at least n lines (0:
+         * not at all) */
+        int want = atoi(what + 9);
+        int have = console_output_count() - console_output_end();
+        snprintf(text, sizeof text, "the console scrolled back %s%d lines (%d)",
+                 want > 0 ? "at least " : "", want, have);
+        result(want > 0 ? have >= want : have == 0, text);
     } else if (strncmp(what, "said ", 5) == 0) {
         /* "said <count> <text>": how many of the console's kept lines have it */
         int want = 0, at = 0, have = 0;

@@ -51,6 +51,7 @@
  *   expect gone <id>             no object with that ID in the active cells
  *   expect console <text>        one of the console's last 8 lines has text
  *   expect said <n> <text>       n of the console's kept lines have text
+ *   expect scrolled <n>          the console scrolled back at least n lines (0: not)
  *   expect input <text>          the console's command line is text
  *   expect pad <label>           the console's on-screen keyboard is on that key
  *   expect pad closed            ...isn't open

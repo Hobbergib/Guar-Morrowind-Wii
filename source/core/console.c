@@ -7,13 +7,12 @@
 #include "core/log.h"
 #include "core/settings.h"
 
-#define OUTPUT_LINES  128                   /* lines of output kept for scrolling back */
+#define OUTPUT_LINES  512                   /* lines of output kept for scrolling back */
 #define HISTORY_LINES 16                    /* commands kept for the Up key */
 #define INPUT_MAX     255                   /* a typed line; it scrolls sideways when longer */
 #define INPUT_COLUMNS (CONSOLE_COLUMNS - 3) /* shown: room for the "] " prompt and cursor */
 #define COMMANDS_MAX  64
 #define ARGS_MAX      8
-#define SCROLL_STEP   8 /* lines per Page Up / Page Down */
 
 typedef struct Command {
     const char *name;
@@ -27,7 +26,9 @@ static bool s_open;
 static char s_output[OUTPUT_LINES][CONSOLE_COLUMNS + 1];
 static int s_output_first;
 static int s_output_count;
-static int s_scroll; /* lines scrolled back from the newest */
+static int s_scroll;         /* lines scrolled back from the newest */
+static unsigned s_lines_out; /* lines ever pushed, to keep a scrolled view on its lines */
+static int s_view_lines = 20;
 
 static char s_input[INPUT_MAX + 1];
 static int s_input_len;
@@ -57,6 +58,7 @@ static void push_line(const char *text, int len)
     }
     memcpy(s_output[slot], text, (size_t)len);
     s_output[slot][len] = '\0';
+    s_lines_out++;
 }
 
 #define WRAP_INDENT 2 /* continuation lines start this far in */
@@ -91,6 +93,7 @@ static void push_wrapped(const char *text, int len)
 
 void console_print(const char *text)
 {
+    unsigned before = s_lines_out;
     for (;;) {
         const char *newline = strchr(text, '\n');
         int len = newline ? (int)(newline - text) : (int)strlen(text);
@@ -99,7 +102,10 @@ void console_print(const char *text)
             break;
         text = newline + 1;
     }
-    s_scroll = 0;
+    /* Scrolled back, the view stays on the same lines as more come in:
+     * the log goes on printing while someone reads back. */
+    if (s_scroll > 0)
+        console_scroll((int)(s_lines_out - before));
 }
 
 void console_printf(const char *format, ...)
@@ -200,6 +206,8 @@ static void cmd_help(int argc, char **argv)
     (void)argv;
     for (int i = 0; i < s_command_count; i++)
         console_printf("%s", s_commands[i].usage);
+    console_print("Up/Down: commands typed before. Scroll back: Page Up/Down,\n"
+                  "Shift+Up/Down, Ctrl+Home/End (the stick, on the on-screen keys).");
 }
 
 static void cmd_get(int argc, char **argv)
@@ -419,14 +427,26 @@ static void browse_history(int step)
         set_input(s_history[(s_history_first + pos) % HISTORY_LINES]);
 }
 
-static void scroll(int lines)
+void console_scroll(int lines)
 {
-    int max = s_output_count > 0 ? s_output_count - 1 : 0;
+    int max = s_output_count - s_view_lines;
     s_scroll += lines;
-    if (s_scroll < 0)
-        s_scroll = 0;
     if (s_scroll > max)
         s_scroll = max;
+    if (s_scroll < 0)
+        s_scroll = 0;
+}
+
+void console_set_view_lines(int lines)
+{
+    s_view_lines = lines > 1 ? lines : 1;
+    console_scroll(0);
+}
+
+/* A page: the view less two lines, so a little of what was shown stays. */
+static int page_lines(void)
+{
+    return s_view_lines > 3 ? s_view_lines - 2 : 1;
 }
 
 void console_key(int key)
@@ -436,6 +456,7 @@ void console_key(int key)
         char line[INPUT_MAX + 1];
         snprintf(line, sizeof line, "%s", s_input);
         set_input("");
+        s_scroll = 0; /* to see what it prints */
         console_printf("] %s", line);
         if (line[0] != '\0')
             add_history(line);
@@ -464,8 +485,12 @@ void console_key(int key)
     case CONSOLE_KEY_ESCAPE: s_open = false; return;
     case CONSOLE_KEY_UP: browse_history(-1); return;
     case CONSOLE_KEY_DOWN: browse_history(1); return;
-    case CONSOLE_KEY_PAGE_UP: scroll(SCROLL_STEP); return;
-    case CONSOLE_KEY_PAGE_DOWN: scroll(-SCROLL_STEP); return;
+    case CONSOLE_KEY_PAGE_UP: console_scroll(page_lines()); return;
+    case CONSOLE_KEY_PAGE_DOWN: console_scroll(-page_lines()); return;
+    case CONSOLE_KEY_SCROLL_UP: console_scroll(1); return;
+    case CONSOLE_KEY_SCROLL_DOWN: console_scroll(-1); return;
+    case CONSOLE_KEY_SCROLL_TOP: console_scroll(OUTPUT_LINES); return;
+    case CONSOLE_KEY_SCROLL_BOTTOM: s_scroll = 0; return;
     default: break;
     }
     if (key >= 0x20 && key < 0x7f)

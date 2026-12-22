@@ -380,6 +380,68 @@ static void test_input_limit_and_wrapping(void)
     CHECK(console_output_end() == console_output_count(), "page down returns");
 }
 
+/* The output kept for scrolling back: by lines, pages, to either end; a
+ * scrolled view stays on its lines as more come in (the log goes on
+ * printing), and running a command goes back to the newest. */
+static void test_scrollback(void)
+{
+    setup();
+    console_set_view_lines(20);
+    for (int i = 0; i < 600; i++)
+        console_printf("line %d", i);
+    CHECK(console_output_count() == 512, "512 lines kept (%d)", console_output_count());
+    CHECK(strcmp(console_output_line(0), "line 88") == 0, "the oldest kept: %s",
+          console_output_line(0));
+
+    console_key(CONSOLE_KEY_SCROLL_UP);
+    console_key(CONSOLE_KEY_SCROLL_UP);
+    CHECK(console_output_end() == 510, "two lines back (%d)", console_output_end());
+    console_key(CONSOLE_KEY_SCROLL_DOWN);
+    CHECK(console_output_end() == 511, "one forward (%d)", console_output_end());
+    console_key(CONSOLE_KEY_PAGE_UP);
+    CHECK(console_output_end() == 511 - 18, "a page is the view less two (%d)",
+          console_output_end());
+
+    const char *shown = console_output_line(console_output_end() - 1);
+    char before[32];
+    snprintf(before, sizeof before, "%s", shown);
+    console_print("more\nlog");
+    CHECK(strcmp(console_output_line(console_output_end() - 1), before) == 0,
+          "the view stays on \"%s\" (\"%s\")", before,
+          console_output_line(console_output_end() - 1));
+
+    console_key(CONSOLE_KEY_SCROLL_TOP);
+    CHECK(console_output_end() == 20, "the top: the oldest line at the view's top (%d)",
+          console_output_end());
+    console_print("while at the top");
+    CHECK(console_output_end() == 20, "the top stays the top (%d)", console_output_end());
+    console_key(CONSOLE_KEY_PAGE_UP);
+    CHECK(console_output_end() == 20, "no further back (%d)", console_output_end());
+
+    console_key(CONSOLE_KEY_SCROLL_BOTTOM);
+    CHECK(console_output_end() == console_output_count(), "the bottom");
+    console_print("at the bottom");
+    CHECK(console_output_end() == console_output_count(), "the bottom follows new lines");
+
+    console_scroll(100);
+    type("help");
+    console_key(CONSOLE_KEY_ENTER);
+    CHECK(console_output_end() == console_output_count(), "a command shows what it prints");
+    CHECK(strstr(last_output(), "Ctrl+Home") != NULL, "help ends with the keys: %s", last_output());
+
+    console_set_view_lines(10); /* the on-screen keyboard's */
+    console_key(CONSOLE_KEY_PAGE_UP);
+    CHECK(console_output_end() == console_output_count() - 8, "its page is 8 (%d of %d)",
+          console_output_end(), console_output_count());
+    console_set_view_lines(20);
+
+    console_run("clear");
+    console_print("one");
+    console_key(CONSOLE_KEY_PAGE_UP);
+    CHECK(console_output_end() == 1, "fewer lines than the view: nothing to scroll (%d)",
+          console_output_end());
+}
+
 static char s_args[4][64];
 static int s_argc;
 
@@ -455,6 +517,7 @@ int main(void)
     test_settings_file();
     test_change_hook();
     test_input_limit_and_wrapping();
+    test_scrollback();
 
     if (s_failures) {
         printf("%d check(s) failed\n", s_failures);

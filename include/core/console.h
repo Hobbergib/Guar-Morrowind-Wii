@@ -14,10 +14,18 @@
  * (Phase 7) MWScript console commands such as coc and tgm come through here
  * too.
  *
+ * Up and Down go through the commands typed before. The output (what
+ * commands print, and the log) is kept for scrolling back: Page Up and Page
+ * Down, Shift with Up and Down a line at a time, Ctrl with Home and End to
+ * the oldest and newest (input/keyboard.c), or the stick with the on-screen
+ * keyboard (ui/consolepad.c). Scrolled back, the view stays on its lines
+ * while more output comes in (the log goes on printing), until a command is
+ * run.
+ *
  * This file knows nothing about keyboards or drawing: input/keyboard.c feeds
  * it keys and gfx/consoleview.c draws it. Plain C with no libogc dependency,
  * so it can be unit-tested on a PC (see tests/host/). All its memory is
- * static (.bss): about 10 KB of output and history lines.
+ * static (.bss, in MEM1): about 41 KB of output and history lines.
  */
 #ifndef GUAR_CORE_CONSOLE_H
 #define GUAR_CORE_CONSOLE_H
@@ -33,13 +41,17 @@ enum {
     CONSOLE_KEY_ESCAPE = 27,
     CONSOLE_KEY_UP = 0x100, /* previous command from the history */
     CONSOLE_KEY_DOWN,       /* next command from the history */
-    CONSOLE_KEY_PAGE_UP,    /* scroll the output back */
-    CONSOLE_KEY_PAGE_DOWN,  /* scroll the output forward */
+    CONSOLE_KEY_PAGE_UP,    /* scroll the output back a page */
+    CONSOLE_KEY_PAGE_DOWN,  /* scroll the output forward a page */
     CONSOLE_KEY_LEFT,       /* move the cursor in the command line */
     CONSOLE_KEY_RIGHT,
     CONSOLE_KEY_HOME,
     CONSOLE_KEY_END,
-    CONSOLE_KEY_DELETE, /* delete the character under the cursor */
+    CONSOLE_KEY_DELETE,        /* delete the character under the cursor */
+    CONSOLE_KEY_SCROLL_UP,     /* scroll the output back a line */
+    CONSOLE_KEY_SCROLL_DOWN,   /* scroll the output forward a line */
+    CONSOLE_KEY_SCROLL_TOP,    /* scroll back to the oldest line kept */
+    CONSOLE_KEY_SCROLL_BOTTOM, /* scroll forward to the newest line */
 };
 
 typedef void (*ConsoleCommand)(int argc, char **argv);
@@ -61,6 +73,13 @@ void console_set_open(bool open);
 
 /* One key from the keyboard; see the enum above. */
 void console_key(int key);
+
+/* Scrolls the output back (lines > 0) or forward, within what's kept. */
+void console_scroll(int lines);
+
+/* How many output lines the view shows (20 at the start): scrolling back
+ * stops with the oldest line at its top, and a page is two less. */
+void console_set_view_lines(int lines);
 
 /* Runs a command line as if it had been typed. */
 void console_run(const char *line);
