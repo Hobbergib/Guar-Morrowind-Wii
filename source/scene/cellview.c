@@ -1510,10 +1510,12 @@ static void draw_text_in(const Font *font, f32 y, int scale, GXColor color, cons
     font_draw_centered(font, middle, y, color, text);
 }
 
-/* The game's text (messages): in the game's font. */
-static void draw_game_text(f32 y, int scale, GXColor color, const char *text)
+/* Text over the world (messages, the prompt over a door): in the menus'
+ * font (ui.font), like the rest of the interface. A Wii-specific choice:
+ * OpenMW's tooltips and messages use the game's font. */
+static const Font *world_font(void)
 {
-    draw_text_in(font_game(), y, scale, color, text);
+    return font_menu();
 }
 
 /* A message's next line, wrapped to the screen at spaces (or at '\n'):
@@ -1521,7 +1523,7 @@ static void draw_game_text(f32 y, int scale, GXColor color, const char *text)
 #define MESSAGE_WIDTH (UI_WIDTH - 2.0f * UI_SAFE_X - 32.0f)
 static size_t message_line(const char *text, size_t *next)
 {
-    const Font *font = font_game();
+    const Font *font = world_font();
     if (font)
         return fontlayout_line(font_data(font), text, MESSAGE_WIDTH, next);
     size_t chars = (size_t)(MESSAGE_WIDTH / 16.0f); /* the debug font at scale 2 */
@@ -1542,7 +1544,8 @@ static size_t message_line(const char *text, size_t *next)
  * so a longer one grows upwards. */
 static void draw_message(f32 bottom, GXColor color, const char *text)
 {
-    f32 line_height = font_game() ? font_line_height(font_game()) : 16.0f;
+    const Font *font = world_font();
+    f32 line_height = font ? font_line_height(font) : 16.0f;
     int lines = 0;
     for (size_t at = 0, next; text[at]; at += next ? next : 1) {
         message_line(text + at, &next);
@@ -1553,7 +1556,7 @@ static void draw_message(f32 bottom, GXColor color, const char *text)
     for (size_t at = 0, next; text[at]; at += next ? next : 1) {
         size_t len = message_line(text + at, &next);
         snprintf(line, sizeof line, "%.*s", (int)len, text + at);
-        draw_game_text(y, 2, color, line);
+        draw_text_in(font, y, 2, color, line);
         y += line_height;
     }
 }
@@ -1566,9 +1569,7 @@ static void draw_facing(void)
         draw2d_rect(middle - 1.0f, UI_HEIGHT * 0.5f - 1.0f, 2.0f, 2.0f, k_text);
     }
     if (s_facing_door) {
-        /* In the menus' font (ui.font), like the rest of the interface: a
-         * Wii-specific choice, as OpenMW's tooltip uses the game's font. */
-        const Font *font = font_menu();
+        const Font *font = world_font();
         f32 y = UI_HEIGHT * 0.5f + 16.0f;
         char line[160];
         draw_text_in(font, y, 2, k_text, s_door_name[0] ? s_door_name : "Door");
