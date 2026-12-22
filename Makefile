@@ -64,8 +64,9 @@ INCLUDES  := include
 # Compiler and linker flags
 #---------------------------------------------------------------------------------
 CFLAGS    = -g -O2 -Wall -Wextra -std=gnu11 $(MACHDEP) $(INCLUDE)
-# The only C++: OpenMW's script compiler, for the console (source/script/
-# consolecompile.cpp), small rather than fast, its unused parts dropped.
+# C++ is only for others' code: OpenMW's script compiler, for the console
+# (source/script/consolecompile.cpp), small rather than fast, its unused
+# parts dropped; and Bullet's contact code (bulletcast.o, below).
 CXXFLAGS  = -g -Os -w -std=c++20 -ffunction-sections -fdata-sections $(MACHDEP) $(INCLUDE) \
             -I$(CURDIR)/../third_party/openmw
 LDFLAGS   = -g $(MACHDEP) -Wl,--gc-sections -Wl,-Map,$(notdir $@).map
@@ -173,6 +174,14 @@ else
 
 DEPENDS := $(OFILES:.o=.d)
 
+# How a body moves rounds as OpenMW's does on a PC: no fused multiply-adds,
+# which round once where a PC rounds twice. Bullet's contact code
+# (third_party/bullet, compiled inside bulletcast.cpp) runs several times a
+# frame: fast rather than small.
+sweep.o mover.o actorsweep.o landgrid.o: CFLAGS += -ffp-contract=off
+bulletcast.o: CXXFLAGS := -g -O2 -Wall -Wextra -std=c++20 -ffp-contract=off -fno-exceptions -fno-rtti \
+            -ffunction-sections -fdata-sections $(MACHDEP) $(INCLUDE) -isystem $(CURDIR)/../third_party/bullet
+
 # elf2dol can leave the last section's size short of a 32-byte multiple.
 # Loaders read sections in 32-byte units, and current Dolphin refuses to boot
 # a DOL whose rounded-up section runs past the end of the file, so pad it.
@@ -203,7 +212,8 @@ endif # SKIP_WII_BUILD
 # Targets that don't need devkitPro
 #---------------------------------------------------------------------------------
 # Tracked files plus new ones not yet committed (but not gitignored ones).
-C_SOURCES = $(shell git ls-files --cached --others --exclude-standard '*.c' '*.h')
+# Others' code (third_party/) keeps its own look.
+C_SOURCES = $(shell git ls-files --cached --others --exclude-standard '*.c' '*.h' ':!third_party')
 
 # Formatters are pinned so every contributor gets identical output. They're
 # installed into a private virtualenv (.tools/) on first use.

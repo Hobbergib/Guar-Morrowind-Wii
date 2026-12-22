@@ -393,6 +393,13 @@ int terrain_collect_collision(const Terrain *t, const f32 lo[3], const f32 hi[3]
                             (f32)t->header->y * CELL_SIZE, lo, hi, origin, out, max);
 }
 
+V3 terrain_shape_center(const Terrain *t)
+{
+    const GtrHeader *h = t->header;
+    return (V3){ ((f32)h->x + 0.5f) * CELL_SIZE, ((f32)h->y + 0.5f) * CELL_SIZE,
+                 (h->max_height + h->min_height) * 0.5f };
+}
+
 int terrain_collect_ray(const Terrain *t, const f32 lo[3], const f32 hi[3], const f32 origin[3],
                         PhysTri *out, int max)
 {

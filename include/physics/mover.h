@@ -1,7 +1,8 @@
 /*
  * mover.h - the player walking, as OpenMW moves actors: a port of its
  * MovementSolver::move and Stepper::step (apps/openmw/mwphysics) on the box
- * trace in physics/sweep.h, with its numbers (constants.hpp,
+ * trace in physics/sweep.h (Bullet's own code, as OpenMW's), rounding where
+ * they round: positions are floats in the world, with its numbers (constants.hpp,
  * components/misc/constants.hpp): steps up to 34 units, slopes up to 46
  * degrees, a ground offset of 1, a collision margin of 0.2, stairs down
  * within 62, gravity 9.8 yards a second squared (Constants::GravityUnits),
@@ -36,35 +37,31 @@
 #define MOVER_MAX_FALL  (-4005.5f)     /* units a second (Constants::MaxFallSpeed) */
 
 typedef struct Mover {
-    V3 feet;    /* relative to the triangles' origin */
+    V3 feet;    /* in the world */
     V3 half;    /* the box's half sizes */
     V3 inertia; /* OpenMW's: what falling (and sliding down slopes) carries */
     bool on_ground;
     bool on_slope;         /* on ground too steep to stand on: sliding */
     unsigned stuck_frames; /* steps in a row it was pushed out of something */
-    V3 last_stuck;         /* where that began (relative to the same origin as feet) */
+    V3 last_stuck;         /* where that began */
 } Mover;
 
 /* A box of half sizes half with its feet at feet, falling until it lands. */
 void mover_init(Mover *m, V3 feet, V3 half);
 
-/* One step of dt seconds, moving at movement units a second (OpenMW's
- * actor movement: z above 0 jumps, from the ground), against the triangles
- * near the body (relative to the same origin as feet). In the air the
- * movement adds to what the fall (or the jump) carries. */
-void mover_move(Mover *m, V3 movement, float dt, const PhysTri *tris, int count);
-
-/* What a body moves among: triangles, and other actors' boxes, relative
- * to the same origin as its feet. */
+/* What a body moves among: triangles, and other actors' boxes relative to
+ * the triangles' origin (near the body, so that they keep their precision;
+ * the body's own position is the world's). */
 typedef struct PhysWorld {
-    const PhysTri *tris;
-    int count;
+    PhysTris tris;
     const PhysBox *actors;
     int actor_count;
 } PhysWorld;
 
-/* mover_move among other actors too. */
-void mover_move_among(Mover *m, V3 movement, float dt, const PhysWorld *world);
+/* One step of dt seconds, moving at movement units a second (OpenMW's
+ * actor movement: z above 0 jumps, from the ground). In the air the
+ * movement adds to what the fall (or the jump) carries. */
+void mover_move(Mover *m, V3 movement, float dt, const PhysWorld *world);
 
 /* OpenMW's MovementSolver::unstuck, before each mover_move with the same
  * movement: if the box overlaps something, it's pushed out (by what the
@@ -72,10 +69,7 @@ void mover_move_among(Mover *m, V3 movement, float dt, const PhysWorld *world);
  * isn't trying to move or has been stuck in the same place for 10 steps.
  * While stuck, mover_move counts it as standing on level ground. Other
  * actors are left out, as OpenMW's contact test leaves them out. */
-void mover_unstuck(Mover *m, V3 movement, const PhysTri *tris, int count);
-
-/* mover_move walking at (vx, vy), without jumping. */
-void mover_step(Mover *m, float vx, float vy, float dt, const PhysTri *tris, int count);
+void mover_unstuck(Mover *m, V3 movement, const PhysWorld *world);
 
 /* Puts the body straight down onto what's below, within max_height, as
  * OpenMW places actors (MovementSolver::traceDown): 1 above it, standing.
@@ -83,22 +77,21 @@ void mover_step(Mover *m, float vx, float vy, float dt, const PhysTri *tris, int
  * thin line straight down from the feet meets something, the feet go where
  * the line does (some of Morrowind.esm's door destinations need it). False,
  * and left where it is, if there's nothing.
- * The box meets tris; the line meets ray_tris: the same things, but with
- * the land split as Bullet's rays split it, the other way from its box
- * sweeps (terrain_collect_ray, physics/landgrid.h). Only what's straight
- * below the feet matters to the line. With no land, pass tris twice. */
-bool mover_trace_down(Mover *m, float max_height, const PhysTri *tris, int count,
-                      const PhysTri *ray_tris, int ray_count);
+ * The box meets world's triangles; the line meets ray_tris (relative to the
+ * same origin): the same things, but with the land split as Bullet's rays
+ * split it, the other way from its box sweeps (terrain_collect_ray,
+ * physics/landgrid.h). Only what's straight below the feet matters to the
+ * line. With no land, pass the world's triangles again. */
+bool mover_trace_down(Mover *m, float max_height, const PhysWorld *world, const PhysTri *ray_tris,
+                      int ray_count);
 
 /* MovementSolver::traceDown for any actor's box: a box of half sizes half,
  * its center offset from the actor's position, traced straight down from
  * position within max_height, then the thin line from the position itself
  * (as above). True with *out where the actor's position lands (1 above
- * what it stands on) and *on_slope; false if there's nothing below. The
- * triangles are relative to the same origin as position. */
-bool mover_trace_down_box(V3 half, V3 offset, V3 position, float max_height, const PhysTri *tris,
-                          int count, const PhysTri *ray_tris, int ray_count, V3 *out,
-                          bool *on_slope);
+ * what it stands on) and *on_slope; false if there's nothing below. */
+bool mover_trace_down_box(V3 half, V3 offset, V3 position, float max_height, const PhysWorld *world,
+                          const PhysTri *ray_tris, int ray_count, V3 *out, bool *on_slope);
 
 /* Whether a surface with this (unit, world) normal can be stood on. */
 bool mover_walkable(V3 normal);

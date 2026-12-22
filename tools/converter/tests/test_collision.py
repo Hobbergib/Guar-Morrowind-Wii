@@ -9,6 +9,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+import bvhorder  # noqa: E402
 from collision import (  # noqa: E402
     LEAF_TRIANGLES,
     actor_box,
@@ -215,6 +216,35 @@ class SectionTest(unittest.TestCase):
         seen = visit(0)
         self.assertEqual(sorted(seen), list(range(len(tris))))
         self.assertGreater(len(nodes), 1)
+
+    def test_triangles_in_bullets_order(self):
+        verts, tris = grid_mesh(12)
+        got = read_collision_section(collision_section(self.mesh(12)), 0)
+        corners = [tuple(verts[i] for i in t) for t in tris]
+        want = [corners[i] for i in bvhorder.leaves(bvhorder.bullet_tree(corners))]
+        have = [tuple(got["vertices"][i] for i in t) for t in got["triangles"]]
+        self.assertEqual(len(have), len(want))
+        for a, b in zip(have, want):
+            for p, q in zip(a, b):
+                self.assertLess(math.dist(p, q), 0.1)
+
+    def test_shapes_side_by_side(self):
+        """Two shapes: each one's triangles together, in its own order."""
+        far = [(x + 1000.0, y, z) for x, y, z in QUAD]
+        data = nif(
+            [
+                ("NiNode", node("Root", children=[1, 3])),
+                ("NiTriShape", shape("Near", 2)),
+                ("NiTriShapeData", tri_shape_data(QUAD, [(0, 1, 2), (0, 2, 3)])),
+                ("NiTriShape", shape("Far", 4)),
+                ("NiTriShapeData", tri_shape_data(far, [(0, 1, 2), (0, 2, 3)])),
+            ]
+        )
+        mesh = collision_mesh(read_nif(data))
+        self.assertEqual([sorted(bvhorder.leaves(s)) for s in mesh.shapes], [[0, 1], [2, 3]])
+        got = read_collision_section(collision_section(mesh), 0)
+        side = [got["vertices"][t[0]][0] > 500 for t in got["triangles"]]
+        self.assertEqual(side, [False, False, True, True])
 
     def test_both_faces_of_a_triangle_count_once(self):
         data = nif(

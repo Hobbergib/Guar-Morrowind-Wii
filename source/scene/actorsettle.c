@@ -9,6 +9,7 @@
 #include "scene/cell.h"
 #include "scene/gcl.h"
 #include "scene/groundray.h"
+#include "scene/nearby.h"
 #include "scene/nearest.h"
 #include "scene/terrain.h"
 #include "world/cellslots.h"
@@ -28,6 +29,7 @@
 #define MAX_WAITING      64
 
 static PhysTri s_tris[MAX_TRIS];
+static PhysShape s_shapes[NEARBY_SHAPES];
 static PhysTri s_ray[MAX_RAY_TRIS];
 static u32 s_settled;
 static bool s_full_warned;
@@ -46,30 +48,18 @@ static const CellSlot *ground_slot(f32 x, f32 y)
     return s;
 }
 
-/* Every shown cell's collision triangles (land and objects) in lo..hi,
- * relative to origin. */
-static int gather(const f32 lo[3], const f32 hi[3], const f32 origin[3])
+/* The collision triangles (land and objects) in lo..hi, relative to
+ * origin. */
+static void gather(const f32 lo[3], const f32 hi[3], V3 origin, PhysTris *out)
 {
-    int count = 0;
-    for (int i = 0; i < cellslots_count() && count < MAX_TRIS; i++) {
-        const CellSlot *s = cellslots_slot(i);
-        if (s->state != SLOT_SHOWN)
-            continue;
-        if (s->terrain_ok)
-            count += terrain_collect_collision(&s->terrain, lo, hi, origin, s_tris + count,
-                                               MAX_TRIS - count);
-        if (s->cell_ok)
-            count +=
-                cell_collect_collision(&s->cell, lo, hi, origin, s_tris + count, MAX_TRIS - count);
-    }
-    if (count >= MAX_TRIS && !s_full_warned) {
+    nearby_triangles(lo, hi, origin, s_tris, MAX_TRIS, s_shapes, out);
+    if (out->count >= MAX_TRIS && !s_full_warned) {
         s_full_warned = true;
         log_warn("actors",
                  "more than %d collision triangles under a creature at %.0f %.0f: "
                  "left where it is",
-                 MAX_TRIS, origin[0], origin[1]);
+                 MAX_TRIS, origin.x, origin.y);
     }
-    return count;
 }
 
 /* Whether every exterior cell whose objects could reach lo..hi (the cells
@@ -127,21 +117,22 @@ static bool settle(const CellSlot *own, const CellSlot *ground, const GclActor *
     lo[2] -= SETTLE_DEPTH;
     if (!ground->interior && !neighbours_ready(lo, hi))
         return false;
-    int count = gather(lo, hi, origin);
-    if (count >= MAX_TRIS)
+    V3 here = { origin[0], origin[1], origin[2] };
+    PhysWorld below = { .actor_count = 0 };
+    gather(lo, hi, here, &below.tris);
+    if (below.tris.count >= MAX_TRIS)
         return true; /* some left out: the floor might be one, so it stays put */
     int rays = groundray_collect(origin[0], origin[1], origin[2], origin[2] - SETTLE_DEPTH, origin,
                                  s_ray, MAX_RAY_TRIS);
     const PhysTri *line = rays < 0 ? s_tris : s_ray; /* too many: the box's */
     if (rays < 0)
-        rays = count;
+        rays = below.tris.count;
     V3 landed;
     bool on_slope;
-    V3 here = { 0.0f, 0.0f, 0.0f };
-    if (!mover_trace_down_box(half, offset, here, SETTLE_DEPTH, s_tris, count, line, rays, &landed,
+    if (!mover_trace_down_box(half, offset, here, SETTLE_DEPTH, &below, line, rays, &landed,
                               &on_slope))
         return true; /* nothing below: left where it is (not lifted again each visit) */
-    z = fminf(z, z + landed.z);
+    z = fminf(z, landed.z);
     if (z == p->pos[2])
         return true;
     p->pos[2] = z;

@@ -17,10 +17,7 @@
 
 typedef struct World {
     V3 half;
-    const PhysTri *tris;
-    int count;
-    const PhysBox *actors;
-    int actor_count;
+    const PhysWorld *around;
     V3 me; /* the box's center where it stands (its collision object) */
 } World;
 
@@ -78,10 +75,18 @@ static V3 project(V3 v, V3 axis)
     return scale(axis, dot(v, axis));
 }
 
-static void trace(const World *w, V3 from, V3 to, Trace *t)
+/* ActorTracer::doTrace. short_first: sweep_box's, passed where OpenMW
+ * passes that the actor is on the ground. */
+static void trace(const World *w, V3 from, V3 to, bool short_first, Trace *t)
 {
-    sweep_box(w->half, from, to, w->tris, w->count, t);
-    sweep_actors(w->half, w->me, from, to, w->actors, w->actor_count, t);
+    const PhysWorld *a = w->around;
+    sweep_box(w->half, from, to, short_first, &a->tris, t);
+    if (!a->actor_count)
+        return;
+    const V3 o = a->tris.origin;
+    sweep_actors(w->half, sub(w->me, o), sub(from, o), sub(to, o), a->actors, a->actor_count, t);
+    if (t->actor)
+        t->end = t->point = add(scale(sub(to, from), t->fraction), from);
 }
 
 bool mover_walkable(V3 normal)
@@ -100,20 +105,28 @@ void mover_init(Mover *m, V3 feet, V3 half)
     m->last_stuck = v3(0, 0, 0);
 }
 
-/* addMarginToDelta: a push out goes the collision margin further. */
-static V3 add_margin(V3 delta)
+/* What unstuck learns with the box pushed by delta from reference: *at is
+ * where that puts it (addMarginToDelta: a push goes the collision margin
+ * further). */
+static void pushed(const Mover *m, V3 reference, const double delta[3], V3 velocity,
+                   const PhysWorld *w, V3 *at, BoxContacts *out)
 {
-    if (length2(delta) == 0.0f)
-        return delta;
-    return add(delta, scale(normalized(delta), COLLISION_MARGIN));
+    double push[3] = { delta[0], delta[1], delta[2] };
+    double far2 = delta[0] * delta[0] + delta[1] * delta[1] + delta[2] * delta[2];
+    if (far2 != 0.0) {
+        double by = 1.0 / sqrt(far2);
+        for (int k = 0; k < 3; k++)
+            push[k] += delta[k] * by * COLLISION_MARGIN;
+    }
+    *at = add(reference, v3((float)push[0], (float)push[1], (float)push[2]));
+    box_contacts(m->half, *at, velocity, &w->tris, out);
 }
 
-void mover_unstuck(Mover *m, V3 movement, const PhysTri *tris, int count)
+void mover_unstuck(Mover *m, V3 movement, const PhysWorld *world)
 {
     /* No AI nor player attempted to move: the position is assumed correct. */
     if (length2(movement) == 0.0f)
         return;
-    V3 position = m->feet;
     if (m->stuck_frames >= 10) {
         if (length2(sub(m->last_stuck, m->feet)) < 100.0f)
             return;
@@ -124,45 +137,39 @@ void mover_unstuck(Mover *m, V3 movement, const PhysTri *tris, int count)
     V3 velocity = movement;
     if (!m->on_ground || m->on_slope)
         velocity = add(velocity, m->inertia);
-    V3 reference = add(position, v3(0, 0, m->half.z));
-    V3 good = reference;
-
+    const V3 up = v3(0, 0, m->half.z), reference = add(m->feet, up);
+    const double none[3] = { 0, 0, 0 };
+    V3 good;
     BoxContacts first, next;
-    box_contacts(m->half, reference, velocity, tris, count, &first);
-    if (first.distance < 0.0f) {
-        m->stuck_frames++;
-        m->last_stuck = m->feet;
-        /* Try moving out by what the overlaps add up to, each axis no
-         * further than the largest single push along it. */
-        V3 delta = first.sum;
-        if (fabsf(delta.x) > first.max.x)
-            delta = scale(delta, first.max.x / fabsf(delta.x));
-        if (fabsf(delta.y) > first.max.y)
-            delta = scale(delta, first.max.y / fabsf(delta.y));
-        if (fabsf(delta.z) > first.max.z)
-            delta = scale(delta, first.max.z / fabsf(delta.z));
-        good = add(reference, add_margin(delta));
-        box_contacts(m->half, good, velocity, tris, count, &next);
-        if (next.distance > first.distance) {
-            position = sub(good, v3(0, 0, m->half.z)); /* less inside of things */
-        } else {
-            /* Again, only upwards (fixes some bad coc floors). */
-            good = add(reference, add_margin(v3(0, 0, fabsf(delta.z))));
-            box_contacts(m->half, good, velocity, tris, count, &next);
-            if (next.distance > first.distance) {
-                position = sub(good, v3(0, 0, m->half.z));
-            } else {
-                good = add(reference, add_margin(v3(0, 0, 10.0f)));
-                box_contacts(m->half, good, velocity, tris, count, &next);
-                if (next.distance > first.distance)
-                    position = sub(good, v3(0, 0, m->half.z));
-            }
-        }
-    } else {
+    pushed(m, reference, none, velocity, world, &good, &first);
+    if (!(first.distance < 0.0)) {
         m->stuck_frames = 0;
         m->last_stuck = v3(0, 0, 0);
+        return;
     }
-    m->feet = position;
+    m->stuck_frames++;
+    m->last_stuck = m->feet;
+    /* Try moving out by what the overlaps add up to, each axis no further
+     * than the largest single push along it. */
+    double delta[3] = { first.sum[0], first.sum[1], first.sum[2] };
+    for (int k = 0; k < 3; k++)
+        if (fabs(delta[k]) > first.max[k]) {
+            double by = first.max[k] / fabs(delta[k]);
+            for (int j = 0; j < 3; j++)
+                delta[j] *= by;
+        }
+    /* Then only upwards by as much (fixes some bad coc floors), then by 10:
+     * the first that leaves it less inside of things. */
+    const double tries[3][3] = { { delta[0], delta[1], delta[2] },
+                                 { 0, 0, fabs(delta[2]) },
+                                 { 0, 0, 10.0 } };
+    for (int i = 0; i < 3; i++) {
+        pushed(m, reference, tries[i], velocity, world, &good, &next);
+        if (next.distance > first.distance) {
+            m->feet = sub(good, up);
+            return;
+        }
+    }
 }
 
 /* Can't step down onto air, non-walkable slopes, or actors. */
@@ -180,7 +187,7 @@ static bool step(const World *w, V3 *position, V3 *velocity, float *remaining, b
         return false;
 
     Trace up;
-    trace(w, *position, add(*position, v3(0, 0, MOVER_STEP_UP)), &up);
+    trace(w, *position, add(*position, v3(0, 0, MOVER_STEP_UP)), on_ground, &up);
     float up_distance;
     if (!up.hit)
         up_distance = MOVER_STEP_UP;
@@ -215,7 +222,7 @@ static bool step(const World *w, V3 *position, V3 *velocity, float *remaining, b
             dest = add(tracer_pos, scale(normal_move, MIN_STEP2));
         }
 
-        trace(w, tracer_pos, dest, &tracer);
+        trace(w, tracer_pos, dest, false, &tracer);
         if (tracer.hit) {
             /* Map against what we hit, minus the safety margin. */
             move_distance *= tracer.fraction;
@@ -226,15 +233,15 @@ static bool step(const World *w, V3 *position, V3 *velocity, float *remaining, b
             /* Safely eject from what we hit by the safety margin. */
             V3 away = add(dest, scale(tracer.normal, COLLISION_MARGIN * 2.0f));
             Trace temp;
-            trace(w, dest, away, &temp);
+            trace(w, dest, away, false, &temp);
             if (temp.fraction > 0.5f)
-                dest = add(dest,
-                           scale(tracer.normal, COLLISION_MARGIN * (temp.fraction * 2.0f - 1.0f)));
+                dest = add(dest, scale(scale(tracer.normal, COLLISION_MARGIN),
+                                       temp.fraction * 2.0f - 1.0f));
         }
 
         /* Don't step down below the original height on attempt 3. */
         down_step = attempt > 2 ? up_distance : move_distance + up_distance + MOVER_STEP_DOWN;
-        trace(w, dest, add(dest, v3(0, 0, -down_step)), &down);
+        trace(w, dest, add(dest, v3(0, 0, -down_step)), on_ground, &down);
         if (can_step_down(&down))
             break;
         /* Don't try attempt 3 after attempt 2 if the distance across was
@@ -271,22 +278,11 @@ static bool step(const World *w, V3 *position, V3 *velocity, float *remaining, b
     return true;
 }
 
-void mover_step(Mover *m, float vx, float vy, float dt, const PhysTri *tris, int count)
-{
-    mover_move(m, v3(vx, vy, 0.0f), dt, tris, count);
-}
-
-void mover_move(Mover *m, V3 movement, float dt, const PhysTri *tris, int count)
-{
-    PhysWorld world = { tris, count, NULL, 0 };
-    mover_move_among(m, movement, dt, &world);
-}
-
-void mover_move_among(Mover *m, V3 movement, float dt, const PhysWorld *world)
+void mover_move(Mover *m, V3 movement, float dt, const PhysWorld *world)
 {
     /* The box's center is half its height above the feet. */
     V3 position = add(m->feet, v3(0, 0, m->half.z));
-    World w = { m->half, world->tris, world->count, world->actors, world->actor_count, position };
+    World w = { m->half, world, position };
     V3 velocity = movement;
     V3 inertia = m->inertia;
     /* Jumping off the ground (or a slope, if it beats sliding down it) sets
@@ -306,11 +302,11 @@ void mover_move_among(Mover *m, V3 movement, float dt, const PhysWorld *world)
 
     for (int i = 0; i < MAX_ITERATIONS && remaining > 0.0001f; i++) {
         V3 next = add(new_position, scale(velocity, remaining));
-        if (length2(sub(new_position, next)) <= 0.0001f)
+        if (!((double)length2(sub(new_position, next)) > 0.0001))
             break; /* nearly the same: don't creep into anything */
         Trace tracer;
-        trace(&w, new_position, next, &tracer);
-        if (!tracer.hit) {
+        trace(&w, new_position, next, m->on_ground, &tracer);
+        if (tracer.fraction >= 1.0f) {
             new_position = tracer.end;
             break;
         }
@@ -365,7 +361,7 @@ void mover_move_among(Mover *m, V3 movement, float dt, const PhysWorld *world)
                     V3 average = normalized(add(best, orig_plane));
                     Trace t;
                     trace(&w, new_position,
-                          add(new_position, scale(average, COLLISION_MARGIN * 2.0f)), &t);
+                          add(new_position, scale(average, COLLISION_MARGIN * 2.0f)), false, &t);
                     new_position = scale(add(new_position, t.end), 0.5f);
                     used_seam = true;
                 }
@@ -375,7 +371,8 @@ void mover_move_among(Mover *m, V3 movement, float dt, const PhysWorld *world)
          * stuck in concave geometry (the gaps above Ald'ruhn's railings). */
         if (!used_seam) {
             Trace t;
-            trace(&w, new_position, add(new_position, scale(plane, COLLISION_MARGIN * 2.0f)), &t);
+            trace(&w, new_position, add(new_position, scale(plane, COLLISION_MARGIN * 2.0f)), false,
+                  &t);
             new_position = scale(add(new_position, t.end), 0.5f);
         }
         /* Stop if this sent us mostly back along the ground. */
@@ -398,13 +395,13 @@ void mover_move_among(Mover *m, V3 movement, float dt, const PhysWorld *world)
     if (force_ground_test || inertia.z <= 0.0f) {
         float drop = 2.0f * GROUND_OFFSET + (m->on_ground ? MOVER_STEP_DOWN : 0.0f);
         Trace t;
-        trace(&w, new_position, add(new_position, v3(0, 0, -drop)), &t);
-        if (t.hit && t.actor) {
+        trace(&w, new_position, add(new_position, v3(0, 0, -drop)), m->on_ground, &t);
+        if (t.fraction < 1.0f && t.actor) {
             /* Vanilla allows actors to float on top of other actors. Do
              * not push them off. */
             if (mover_walkable(t.normal) && t.end.z + GROUND_OFFSET <= new_position.z)
                 new_position.z = t.end.z + GROUND_OFFSET;
-        } else if (t.hit) {
+        } else if (t.fraction < 1.0f) {
             on_ground = true;
             on_slope = !mover_walkable(t.normal);
             if (!on_slope) {
@@ -413,7 +410,8 @@ void mover_move_among(Mover *m, V3 movement, float dt, const PhysWorld *world)
                 } else {
                     new_position.z = t.end.z;
                     Trace up;
-                    trace(&w, new_position, add(new_position, v3(0, 0, 2.0f * GROUND_OFFSET)), &up);
+                    trace(&w, new_position, add(new_position, v3(0, 0, 2.0f * GROUND_OFFSET)),
+                          false, &up);
                     new_position = scale(add(new_position, up.end), 0.5f);
                 }
             }
@@ -436,26 +434,27 @@ void mover_move_among(Mover *m, V3 movement, float dt, const PhysWorld *world)
     m->feet = sub(new_position, v3(0, 0, m->half.z));
 }
 
-bool mover_trace_down_box(V3 half, V3 offset, V3 position, float max_height, const PhysTri *tris,
-                          int count, const PhysTri *ray_tris, int ray_count, V3 *out,
-                          bool *on_slope)
+bool mover_trace_down_box(V3 half, V3 offset, V3 position, float max_height, const PhysWorld *world,
+                          const PhysTri *ray_tris, int ray_count, V3 *out, bool *on_slope)
 {
-    World w = { half, tris, count, NULL, 0, { 0, 0, 0 } };
+    PhysWorld still = { world->tris, NULL, 0 };
+    World w = { half, &still, { 0, 0, 0 } };
     V3 from = add(position, offset);
     Trace t;
-    trace(&w, from, add(from, v3(0, 0, -max_height)), &t);
-    if (!t.hit)
+    trace(&w, from, add(from, v3(0, 0, -max_height)), false, &t);
+    if (t.fraction >= 1.0f)
         return false;
     /* Check we actually found a valid spawn point, with an infinitely thin
      * ray this time (some broken door destinations in Morrowind.esm need
      * it, where the box would overlap other geometry). */
     V3 landed = sub(t.end, offset);
+    V3 near = sub(position, world->tris.origin);
     float ray = 0.0f;
     V3 ray_normal = v3(0, 0, 1);
     bool ray_hit = false;
     for (int i = 0; i < ray_count; i++) {
-        PhysTri rel = { { sub(ray_tris[i].v[0], position), sub(ray_tris[i].v[1], position),
-                          sub(ray_tris[i].v[2], position) } };
+        PhysTri rel = { { sub(ray_tris[i].v[0], near), sub(ray_tris[i].v[1], near),
+                          sub(ray_tris[i].v[2], near) } };
         float d;
         if (ray_hits_triangle(v3(0, 0, -1), &rel, &d) && d <= max_height && (!ray_hit || d < ray)) {
             ray = d;
@@ -476,13 +475,13 @@ bool mover_trace_down_box(V3 half, V3 offset, V3 position, float max_height, con
     return true;
 }
 
-bool mover_trace_down(Mover *m, float max_height, const PhysTri *tris, int count,
-                      const PhysTri *ray_tris, int ray_count)
+bool mover_trace_down(Mover *m, float max_height, const PhysWorld *world, const PhysTri *ray_tris,
+                      int ray_count)
 {
     V3 feet;
     bool on_slope;
-    if (!mover_trace_down_box(m->half, v3(0, 0, m->half.z), m->feet, max_height, tris, count,
-                              ray_tris, ray_count, &feet, &on_slope)) {
+    if (!mover_trace_down_box(m->half, v3(0, 0, m->half.z), m->feet, max_height, world, ray_tris,
+                              ray_count, &feet, &on_slope)) {
         m->on_ground = false;
         return false;
     }

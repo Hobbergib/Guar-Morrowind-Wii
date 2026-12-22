@@ -41,8 +41,8 @@ static inline bool landgrid_flipped(int qx, int qy)
     return ((qx + qy) & 1) != 0;
 }
 
-/* Square (qx, qy)'s two triangles as grid vertices, (x, y) each,
- * counterclockwise from above. */
+/* Square (qx, qy)'s two triangles as grid vertices, (x, y) each, in the
+ * order Bullet lists them (clockwise from above). */
 void landgrid_square(int qx, int qy, int out[2][3][2]);
 
 /* landgrid_square as Bullet's rays split it: along the other diagonal. */

@@ -8,6 +8,12 @@ OUT     := build
 
 TESTS   := test_swing test_pointer test_framepace test_framegraph test_pngwrite test_yuvrows test_console test_log test_pack test_ima test_checksum test_blockalloc test_worldstate test_mover test_landgrid test_movement test_headbob test_coltree test_eyepoint test_fontlayout test_focus test_mwscript test_scriptvm test_scriptlocals test_globalscripts test_scriptnames test_gametime test_consolecompile test_padkeys test_farrefs test_msgbox test_skinpose test_animkeys test_fixedstep test_hitch test_scriptstage test_nearest test_normalmtx
 
+# The PC's own Bullet with double precision, when it's installed (Debian and
+# Ubuntu: libbullet-dev): Guar's use of Bullet's code is compared with it.
+ifneq ($(wildcard /usr/lib/*/libBulletCollision-float64.so),)
+TESTS += test_bulletcast
+endif
+
 .PHONY: all clean
 all: $(addprefix $(OUT)/,$(TESTS))
 	@for t in $^; do echo "== $$t"; ./$$t || exit 1; done
@@ -91,12 +97,27 @@ $(OUT)/test_worldstate: test_worldstate.c $(ROOT)/source/world/worldstate.c $(RO
 	@mkdir -p $(OUT)
 	$(CC) $(CFLAGS) -o $@ test_worldstate.c $(ROOT)/source/world/worldstate.c
 
+# Bullet's contact code (third_party/bullet), as the Wii builds it.
+BULLET     := $(ROOT)/third_party/bullet
+BULLETCAST := $(OUT)/bulletcast.o
+$(BULLETCAST): $(ROOT)/source/physics/bulletcast.cpp $(ROOT)/include/physics/bulletcast.h \
+		$(ROOT)/include/physics/sweep.h $(shell find $(BULLET) -name '*.h' -o -name '*.cpp')
+	@mkdir -p $(OUT)
+	$(CXX) -std=c++20 -O2 -Wall -Wextra -Werror -iquote ../../include -isystem $(BULLET) -c -o $@ $<
+
 $(OUT)/test_mover: test_mover.c $(ROOT)/source/physics/sweep.c $(ROOT)/source/physics/mover.c \
 		$(ROOT)/source/physics/actorsweep.c $(ROOT)/include/physics/sweep.h \
-		$(ROOT)/include/physics/mover.h $(ROOT)/include/physics/actorsweep.h
+		$(ROOT)/include/physics/mover.h $(ROOT)/include/physics/actorsweep.h $(BULLETCAST)
 	@mkdir -p $(OUT)
 	$(CC) $(CFLAGS) -o $@ test_mover.c $(ROOT)/source/physics/sweep.c $(ROOT)/source/physics/mover.c \
-		$(ROOT)/source/physics/actorsweep.c -lm
+		$(ROOT)/source/physics/actorsweep.c $(BULLETCAST) -lm -lstdc++
+
+# The same code beside the PC's own Bullet, bit for bit.
+$(OUT)/test_bulletcast: test_bulletcast.cpp $(BULLETCAST)
+	@mkdir -p $(OUT)
+	$(CXX) -std=c++20 -O2 -w -DBT_USE_DOUBLE_PRECISION -isystem /usr/include/bullet \
+		-iquote ../../include -o $@ test_bulletcast.cpp $(BULLETCAST) \
+		-lBulletCollision-float64 -lLinearMath-float64
 
 $(OUT)/test_landgrid: test_landgrid.c $(ROOT)/source/physics/landgrid.c $(ROOT)/include/physics/landgrid.h \
 		$(ROOT)/include/physics/sweep.h

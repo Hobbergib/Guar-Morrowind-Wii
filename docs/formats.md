@@ -143,7 +143,7 @@ Written by `tools/converter/anim.py` (version 4 only); read by `scene/animkeys.c
 
 ### Collision section
 
-Written by `tools/converter/collision.py`; read by `scene/model.c` and `scene/cellcollide.c`. The triangles the player bumps into, in the model's own space, chosen as OpenMW chooses them (`components/nifbullet/bulletnifloader.cpp`): a RootCollisionNode's shapes if the model has one (an empty one: none, "the camera only"), else every shape, hidden ones included; none with an `NC` string on the root; `MRK` leaves out "Tri EditorMarker" shapes; AvoidNode shapes and switched-off NiCollisionSwitch children are left out; switch nodes count their first child only. Both faces of a triangle count once (collision is two-sided). Header (64 bytes):
+Written by `tools/converter/collision.py`; read by `scene/model.c` and `scene/cellcollide.c`. The triangles the player bumps into, in the model's own space, chosen as OpenMW chooses them (`components/nifbullet/bulletnifloader.cpp`): a RootCollisionNode's shapes if the model has one (an empty one: none, "the camera only"), else every shape, hidden ones included; none with an `NC` string on the root; `MRK` leaves out "Tri EditorMarker" shapes; AvoidNode shapes and switched-off NiCollisionSwitch children are left out; switch nodes count their first child only. Both faces of a triangle count once (collision is two-sided). The triangles come in the order OpenMW's Bullet meets them, each shape's by Bullet's own tree (`tools/converter/bvhorder.py`): when a body touches two at once, the last counts. Header (64 bytes):
 
 | Offset | Size | Field |
 |---|---|---|
