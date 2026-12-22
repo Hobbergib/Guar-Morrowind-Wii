@@ -15,6 +15,7 @@
 #include "input/input.h"
 #include "scene/autotest.h"
 #include "scene/cellview.h"
+#include "scene/gcl.h"
 #include "scene/perfprobe.h"
 #include "scene/player.h"
 #include "ui/consolepad.h"
@@ -25,6 +26,7 @@
 #include "ui/uitext.h"
 #include "script/localscripts.h"
 #include "script/scriptnames.h"
+#include "world/cellslots.h"
 #include "world/globals.h"
 #include "world/worldstate.h"
 
@@ -46,6 +48,7 @@ static int s_stick_frames; /* frames left holding the stick */
 static f32 s_forward, s_side;
 static bool s_hold; /* the stick stays where "stick" left it, with no frame count */
 static u32 s_press; /* actions to press this frame, then let go */
+static u32 s_held;  /* actions kept down ("hold") */
 static bool s_release;
 static int s_passed, s_failed;
 
@@ -257,6 +260,14 @@ static void expect(char *what)
                  : count ? console_output_line(count - 1)
                          : "");
         result(found != NULL, text);
+    } else if (strncmp(what, "scrolled ", 9) == 0) {
+        /* "scrolled <n>": the console scrolled back at least n lines (0:
+         * not at all) */
+        int want = atoi(what + 9);
+        int have = console_output_count() - console_output_end();
+        snprintf(text, sizeof text, "the console scrolled back %s%d lines (%d)",
+                 want > 0 ? "at least " : "", want, have);
+        result(want > 0 ? have >= want : have == 0, text);
     } else if (strncmp(what, "said ", 5) == 0) {
         /* "said <count> <text>": how many of the console's kept lines have it */
         int want = 0, at = 0, have = 0;
@@ -270,6 +281,40 @@ static void expect(char *what)
         snprintf(text, sizeof text, "the console said \"%.60s\" %d times (%d)", what + 5 + at, want,
                  have);
         result(have == want, text);
+    } else if (strncmp(what, "drawn ", 6) == 0) {
+        /* "drawn <x> <y> <z> <within> <id>": how much its matrix scales the
+         * model along each of the model's axes (an NPC: its scale times its
+         * race's weight, weight, height) */
+        float want[3], within;
+        int at = 0;
+        if (sscanf(what + 6, "%f %f %f %f %n", &want[0], &want[1], &want[2], &within, &at) != 4 ||
+            at == 0) {
+            result(false, "expect drawn <x> <y> <z> <within> <id>");
+            return;
+        }
+        const char *id = what + 6 + at;
+        ScriptTarget t;
+        const GclRef *ref = NULL;
+        if (localscripts_find(id, &t)) {
+            CellSlot *cells[CELLSLOTS_SLOTS];
+            int n = cellview_active_cells(cells, CELLSLOTS_SLOTS);
+            for (int i = 0; i < n && !ref; i++) {
+                const Cell *c = &cells[i]->cell;
+                for (u32 r = 0; r < c->ref_count && !ref; r++)
+                    if (c->ref_ids[r].number == t.ref.number && c->ref_ids[r].file == t.ref.file)
+                        ref = &c->refs[r];
+            }
+        }
+        f32 have[3] = { 0.0f, 0.0f, 0.0f };
+        bool ok = ref != NULL;
+        for (int k = 0; ref && k < 3; k++) {
+            const f32(*m)[4] = ref->matrix;
+            have[k] = sqrtf(m[0][k] * m[0][k] + m[1][k] * m[1][k] + m[2][k] * m[2][k]);
+            ok = ok && fabsf(have[k] - want[k]) <= within;
+        }
+        snprintf(text, sizeof text, "%.40s drawn at %.3f %.3f %.3f (%s%.3f %.3f %.3f)", id, want[0],
+                 want[1], want[2], ref ? "" : "not found: ", have[0], have[1], have[2]);
+        result(ok, text);
     } else if (strncmp(what, "gone ", 5) == 0) {
         /* not in the active cells (moved to another cell, deleted) */
         ScriptTarget t;
@@ -394,6 +439,18 @@ static bool run_line(char *line)
             }
         }
         log_warn("autotest", "line %d: no action \"%s\" (input_action_name)", s_line, line + 6);
+    } else if (strncmp(line, "hold ", 5) == 0) {
+        if (strcasecmp(line + 5, "none") == 0) {
+            s_held = 0;
+            return true;
+        }
+        for (int a = 0; a < ACTION_COUNT; a++) {
+            if (strcasecmp(line + 5, input_action_name((InputAction)a)) == 0) {
+                s_held |= 1u << a;
+                return true;
+            }
+        }
+        log_warn("autotest", "line %d: no action \"%s\" (input_action_name)", s_line, line + 5);
     } else if (strncmp(line, "expect ", 7) == 0) {
         expect(line + 7);
     } else if (strncmp(line, "shot ", 5) == 0) {
@@ -450,7 +507,7 @@ void autotest_frame(void)
         if (s_stick_frames > 0)
             s_stick_frames--;
     }
-    input_override(side, forward, 0.0f, 0.0f, actions);
+    input_override(side, forward, 0.0f, 0.0f, actions | s_held);
 
     if (s_wait_loaded) {
         if (!cellview_busy() && player_on_ground()) {

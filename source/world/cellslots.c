@@ -9,6 +9,9 @@
 #include "core/log.h"
 #include "core/mem2.h"
 #include "core/pack.h"
+#include "scene/gcl.h"
+#include "script/scriptlocals.h"
+#include "script/scriptstore.h"
 #include "world/cellslots.h"
 
 #define INTERIOR   CELLSLOTS_SLOTS /* the last slot: the whole region */
@@ -76,6 +79,41 @@ static AssetStats assets_since(AssetStats before)
     };
 }
 
+/* On the loader's thread: the scripts the cell's objects run, from the
+ * pack in its order, into the slot's arena (script/scriptstage.h). Last,
+ * so the reads don't take turns with the asset cache's. What doesn't fit
+ * is left for the main loop to read. */
+static void stage_scripts(CellSlot *s)
+{
+    const Cell *c = &s->cell;
+    if (!s->cell_ok || c->scripted_count == 0)
+        return;
+    StagedScript *list = arena_alloc(&s->arena, sizeof *list * c->scripted_count, 4);
+    if (!list)
+        return;
+    char path[64];
+    for (u32 i = 0; i < c->scripted_count; i++) {
+        StagedScript *e = &list[i];
+        const char *name = cell_string(c, c->scripted[i].script);
+        memset(e, 0, sizeof *e);
+        e->name = name ? name : "";
+        e->hash = scriptlocals_hash(e->name);
+        if (scriptstore_path(e->name, path, sizeof path)) {
+            e->size = gamedata_size(path);
+            e->position = gamedata_position(path);
+        }
+    }
+    u32 count = scriptstage_plan(list, c->scripted_count);
+    for (u32 i = 0; i < count && list[i].size && !give_up(s); i++) {
+        if (arena_remaining(&s->arena) < list[i].size + 32)
+            break;
+        scriptstore_path(list[i].name, path, sizeof path);
+        list[i].file = gamedata_load(path, &s->arena, NULL);
+    }
+    s->scripts = list;
+    s->script_count = count;
+}
+
 /* On the loader's thread: the slot's files into its arena, and its models
  * and textures from the asset cache. */
 static void load_slot(CellSlot *s)
@@ -85,6 +123,8 @@ static void load_slot(CellSlot *s)
     memset(&s->cell, 0, sizeof s->cell);
     memset(&s->terrain, 0, sizeof s->terrain);
     s->cell_ok = s->terrain_ok = false;
+    s->scripts = NULL;
+    s->script_count = 0;
     gamedata_take_stats(); /* count this load's reads */
     AssetStats before = assets_stats();
     /* The cell first, so the asset cache reads its models while the land's
@@ -107,6 +147,7 @@ static void load_slot(CellSlot *s)
     } else {
         cell_count_failures(&s->cell);
         terrain_count_failures(&s->terrain);
+        stage_scripts(s);
     }
     s->io = gamedata_take_stats();
     s->assets = assets_since(before);
@@ -173,6 +214,19 @@ void cellslots_init(void)
     }
     log_info("cell", "%d slots of %u KB, loading in the background", CELLSLOTS_SLOTS,
              (unsigned)(CELLSLOTS_SLOT_SIZE / 1024));
+}
+
+const void *cellslots_find_script(const char *name, uint32_t hash, uint32_t *size)
+{
+    for (int i = 0; i < SLOT_TOTAL; i++) {
+        const CellSlot *s = &s_slots[i];
+        if (s->state != SLOT_SHOWN)
+            continue; /* the loader's until then */
+        const void *file = scriptstage_find(s->scripts, s->script_count, name, hash, size);
+        if (file)
+            return file;
+    }
+    return NULL;
 }
 
 CellSlot *cellslots_find_exterior(int x, int y)

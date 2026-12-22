@@ -165,7 +165,7 @@ Written by `guarconv pack build` (`tools/converter/cells.py`); read by `scene/ce
 | Offset | Size | Field |
 |---|---|---|
 | 0 | 4 | Magic `GCEL` |
-| 4 | 2 | Version: 6 (5 had no creatures' table, 4 no scales for scripted objects, 3 no scripted objects or names, 2 no identities, 1 no lights; the engine needs a rebuilt pack) |
+| 4 | 2 | Version: 7 (6 had no own scale in the creatures' table, 5 no creatures' table, 4 no scales for scripted objects, 3 no scripted objects or names, 2 no identities, 1 no lights; the engine needs a rebuilt pack) |
 | 6 | 2 | Flags: 1 interior, 2 the start is where OpenMW puts the player in an interior (World::findInteriorPosition: a door's destination, or the first static), 4 has its own lighting, 8 an exterior in a snowy region (its region's weather has snow or blizzards: Solstheim's), where the engine sees less far |
 | 8 | 4 | Number of models |
 | 12 | 4 | Number of placed objects |
@@ -202,7 +202,7 @@ The offset of the model's pack name (NUL-terminated, after the table, like `mesh
 | 60 | 4 | Bounding sphere radius (f32) |
 | 64 | 16 | Its point lights: 8 u16, the cell light (an index into the lights) for each GX light slot, or `0xFFFF`; slot 7 is always empty (it's the sun's) |
 
-The rotation is OpenMW's (`Misc::Convert::makeOsgQuat`): about Z, then Y, then X, each by the negated angle from the reference's `DATA`; creatures and NPCs only turn about Z. The scale is the reference's `XSCL`. The engine puts this matrix between the view and the model's own center-and-scale matrix, and divides the scale out for the normal matrix.
+The rotation is OpenMW's (`Misc::Convert::makeOsgQuat`): about Z, then Y, then X, each by the negated angle from the reference's `DATA`; creatures and NPCs only turn about Z. The scale is the reference's `XSCL`, times what OpenMW's drawing adds (`Class::adjustScale`): a creature's record's scale; an NPC's race's weight along the model's X and Y and its height along Z (applied before the turn). The engine puts this matrix between the view and the model's own center-and-scale matrix, and divides the scale out for the normal matrix.
 
 ### Lights (48 bytes each)
 
@@ -261,15 +261,16 @@ The objects whose records have a script (`SCRI`): their local scripts, which run
 
 ### Creatures
 
-The placed creatures, for putting them on the ground as OpenMW's `World::adjustPosition` does (`scene/actorsettle.c`) and for the player to walk into (`scene/cellcollide.c`): a u32 count and a reserved u32, then 32 bytes for each.
+The placed creatures, for putting them on the ground as OpenMW's `World::adjustPosition` does (`scene/actorsettle.c`) and for the player to walk into (`scene/cellcollide.c`): every placed creature and NPC, a u32 count and a reserved u32, then 36 bytes for each.
 
 | Offset | Size | Field |
 |---|---|---|
 | 0 | 4 | The creature: an index into the placed objects |
 | 4 | 2 | Flags: 1 traced down onto the ground (it has a box, and doesn't fly or swim where it's placed); 2 it starts dead (no health in its record), so nothing collides with it (OpenMW turns a dead actor's collision off once its death has played) |
 | 6 | 2 | Reserved, zero |
-| 8 | 12 | Its collision box's half extents (f32), as placed: scaled by its reference's and its record's scale; a box OpenMW turns with the creature (not square, or off its center) is the world-aligned box round it turned |
+| 8 | 12 | Its collision box's half extents (f32), as placed: scaled by its reference's and a creature's record's scale (an NPC's isn't scaled by its race: OpenMW's `Npc::adjustScale` leaves collision alone); a box OpenMW turns with the creature (not square, or off its center) is the world-aligned box round it turned |
 | 20 | 12 | The box's center from the creature's origin (f32), as placed: scaled and turned |
+| 32 | 4 | The reference's own scale (f32, `XSCL`; 1 without one), what `GetScale` says. Moving it (`scene/cellstate.c`) keeps what its matrix has beyond this: the record's scale, the race's proportions |
 
 The box is OpenMW's (`PhysicsSystem::addActor`, `MWPhysics::Actor`): the drawn model's "Bounding Box" node, else the record's own model's, else the box round that model's collision triangles, standing on the origin. A creature with no box has zeros and isn't traced (it only goes 20 up).
 

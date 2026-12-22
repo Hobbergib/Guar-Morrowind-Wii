@@ -13,6 +13,7 @@
 #include "physics/movement.h"
 #include "scene/cell.h"
 #include "scene/eyepoint.h"
+#include "scene/groundray.h"
 #include "scene/player.h"
 #include "scene/terrain.h"
 #include "world/cellslots.h"
@@ -33,8 +34,11 @@
 #define SETTLE_LIFT  20.0f
 #define SETTLE_DEPTH 8192.0f
 
+#define MAX_RAY_TRIS 128 /* what the line down through the feet meets, when placing */
+
 static PhysTri s_tris[MAX_TRIS];
 static int s_count;
+static PhysTri s_ray[MAX_RAY_TRIS];  /* 4.5 KB, in the BSS too */
 static PhysBox s_actors[MAX_ACTORS]; /* 1.5 KB, with the triangles in the BSS */
 static int s_actor_count;
 static Mover s_mover;
@@ -223,8 +227,11 @@ bool player_walk(f32 forward, f32 side, f32 yaw, f32 dt, bool jump, guVector *fe
         s_settle = false;
         gather(fmaxf(s_half.x, s_half.y) + GATHER_SLACK, SETTLE_DEPTH + GATHER_SLACK,
                2.0f * s_half.z + GATHER_SLACK);
+        f32 origin[3] = { s_feet.x, s_feet.y, s_feet.z };
+        int rays = groundray_collect(s_feet.x, s_feet.y, s_feet.z, s_feet.z - SETTLE_DEPTH, origin,
+                                     s_ray, MAX_RAY_TRIS);
         s_mover.feet.x = s_mover.feet.y = s_mover.feet.z = 0.0f;
-        if (mover_trace_down(&s_mover, SETTLE_DEPTH, s_tris, s_count)) {
+        if (mover_trace_down(&s_mover, SETTLE_DEPTH, s_tris, s_count, s_ray, rays)) {
             s_feet.x += s_mover.feet.x;
             s_feet.y += s_mover.feet.y;
             s_feet.z += s_mover.feet.z;

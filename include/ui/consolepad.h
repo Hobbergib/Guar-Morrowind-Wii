@@ -6,9 +6,10 @@
  *
  * The D-pad moves between keys (or the Wii Remote's pointer is over one),
  * A types it, B deletes, 1 and 2 (L and R, ZL and ZR) go back and forward
- * through the commands typed before, Jump runs the line, and Start or +
- * closes the console. HOME doesn't exit Guar meanwhile (Dolphin's default
- * keys put it on Enter). While it's open the keyboard takes the controller
+ * through the commands typed before, Jump runs the line, the stick (the
+ * GameCube controller's, the Nunchuk's, the Classic Controller's left)
+ * scrolls the output, and Start or + closes the console. HOME doesn't exit Guar meanwhile
+ * (Dolphin's default keys put it on Enter). While it's open the keyboard takes the controller
  * (input_consume), so the game doesn't walk or open doors, but it goes on
  * (a coc loads, scripts run), as with the USB keyboard.
  *

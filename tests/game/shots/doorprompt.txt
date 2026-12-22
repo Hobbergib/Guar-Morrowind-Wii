@@ -1,5 +1,6 @@
-# The prompt over a door (its name, and where it leads) in the menus' font
-# (ui.font), as the menus: Fira Sans, then Alegreya Sans.
+# The prompt over a door (its name, and where it leads) and the "Locked"
+# message in the menus' font (ui.font), as the menus: Fira Sans, then
+# Alegreya Sans.
 
 run coe -2 -9
 wait loaded
@@ -13,6 +14,17 @@ shot doorprompt: Fira Sans
 run set ui.font alegreya
 wait 2
 shot doorprompt: Alegreya Sans
+press activate
+wait loaded
+view 90 0
+wait 2
+expect facing Locked Door
+press activate
+wait 1
+expect message Locked
+shot doorprompt: Locked, Alegreya Sans
 run set ui.font fira
+wait 2
+shot doorprompt: Locked, Fira Sans
 run set debug.overlay 1
 exit

@@ -18,8 +18,12 @@
  * swimmers and creatures without a box stay where they are (OpenMW lifts
  * them 20 each time, then its physics and AI move them), as does one with
  * nothing below it or too many triangles to be sure of its floor. Outside,
- * a creature waits until the cells round it have their models in. Memory:
- * 36 KB of .bss for the collision triangles under one creature.
+ * a creature waits until the cells round it have their models in.
+ *
+ * Wii: OpenMW settles every creature that came within range in that frame;
+ * Guar settles the nearest first, about 2 ms of them a frame (at least one),
+ * so arriving in a town isn't one long frame (docs/status.md). Memory: 36 KB
+ * of .bss for the collision triangles under one creature.
  */
 #ifndef GUAR_SCENE_ACTORSETTLE_H
 #define GUAR_SCENE_ACTORSETTLE_H

@@ -499,12 +499,13 @@ class PlacedCreatureTest(unittest.TestCase):
         [guar] = room.models["meshes/r/xguar.gmd"]
         self.assertAlmostEqual(guar.radius, 10.0 * 3.0)  # 2 (the reference) x 1.5 (the record)
         back = cells.read_gcl(room.data)
-        self.assertEqual(back["version"], 6)
+        self.assertEqual(back["version"], 7)
         boxes = {a["ref"]: a for a in back["actors"]}
         self.assertEqual(len(boxes), 2)
         live = [a for a in back["actors"] if a["half"][0] > 50][0]
         self.assertEqual([round(v, 3) for v in live["half"]], [60, 60, 150])  # x 3
         self.assertEqual([round(v, 3) for v in live["offset"]], [0, 0, 150])
+        self.assertAlmostEqual(live["scale"], 2.0)  # the reference's own, not the record's
         self.assertTrue(all(a["flags"] & cells.ACTOR_SETTLES for a in back["actors"]))
         # the dead one lies there with its collision off (Actors::update)
         dead = [a for a in back["actors"] if a["flags"] & cells.ACTOR_DEAD]

@@ -1,3 +1,5 @@
+#include <stdio.h>
+
 #include "core/console.h"
 #include "gfx/consoleview.h"
 #include "gfx/debugtext.h"
@@ -14,6 +16,7 @@ static const GXColor k_background = { 0x10, 0x0c, 0x08, 0xf4 };
 static const GXColor k_edge = { 0xc8, 0xa8, 0x6a, 0xff };
 static const GXColor k_output = { 0xf0, 0xe6, 0xd2, 0xff };
 static const GXColor k_prompt = { 0xff, 0xd8, 0x80, 0xff };
+static const GXColor k_note_back = { 0x10, 0x0c, 0x08, 0xff }; /* over the line it covers */
 
 void consoleview_draw(void)
 {
@@ -29,6 +32,7 @@ void consoleview_draw(void)
     draw2d_rect(draw2d_left(), 0.0f, draw2d_right() - draw2d_left(), top + height, k_background);
     draw2d_rect(draw2d_left(), top + height, draw2d_right() - draw2d_left(), 2.0f, k_edge);
 
+    console_set_view_lines(lines);
     int end = console_output_end();
     int first = end - lines;
     if (first < 0)
@@ -37,9 +41,16 @@ void consoleview_draw(void)
     for (int i = first; i < end; i++, y += LINE_HEIGHT)
         debugtext_draw_console(x, y, k_output, console_output_line(i));
 
-    if (end < console_output_count())
-        debugtext_draw_console(x + CHAR_WIDTH * (CONSOLE_COLUMNS - 12), top + PAD, k_prompt,
-                               "(scrolled)");
+    /* Scrolled back: how much is newer, on the last line's right. */
+    int below = console_output_count() - end;
+    if (below > 0) {
+        char note[32];
+        int len = snprintf(note, sizeof note, " [%d more below]", below);
+        f32 note_x = x + CHAR_WIDTH * (f32)(CONSOLE_COLUMNS - len);
+        f32 note_y = top + PAD + LINE_HEIGHT * (f32)(lines - 1);
+        draw2d_rect(note_x, note_y, CHAR_WIDTH * (f32)len, LINE_HEIGHT, k_note_back);
+        debugtext_draw_console(note_x, note_y, k_prompt, note);
+    }
 
     /* The command line, with an underline cursor under the edit position
      * ("] " is two characters). */

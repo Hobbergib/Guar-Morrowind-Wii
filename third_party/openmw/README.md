@@ -40,6 +40,12 @@ use: `mwphysics/` `physicssystem.hpp` (the frame data, its fields not const),
 storms, never looked up), and `components/misc/convert.hpp` (OpenSceneGraph
 to Bullet vectors).
 
+Also unchanged from that commit: `components/bullethelpers/heightfield.hpp`
+(where a cell's land sits). Physref builds the land the way
+`apps/openmw/mwphysics/heightfield.cpp` does (Bullet's heightfield, split in
+a checkerboard), with that file's few lines in physref.cpp, since the file
+itself needs OpenMW's physics thread and land store.
+
 Used by `tools/physref`, which moves OpenMW's actor and Guar's
 (`source/physics/mover.c`) the same way through the same shapes and compares
 them step by step (`make test`, on a PC with a double-precision Bullet and

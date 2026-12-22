@@ -437,7 +437,8 @@ void mover_move_among(Mover *m, V3 movement, float dt, const PhysWorld *world)
 }
 
 bool mover_trace_down_box(V3 half, V3 offset, V3 position, float max_height, const PhysTri *tris,
-                          int count, V3 *out, bool *on_slope)
+                          int count, const PhysTri *ray_tris, int ray_count, V3 *out,
+                          bool *on_slope)
 {
     World w = { half, tris, count, NULL, 0, { 0, 0, 0 } };
     V3 from = add(position, offset);
@@ -452,9 +453,9 @@ bool mover_trace_down_box(V3 half, V3 offset, V3 position, float max_height, con
     float ray = 0.0f;
     V3 ray_normal = v3(0, 0, 1);
     bool ray_hit = false;
-    for (int i = 0; i < count; i++) {
-        PhysTri rel = { { sub(tris[i].v[0], position), sub(tris[i].v[1], position),
-                          sub(tris[i].v[2], position) } };
+    for (int i = 0; i < ray_count; i++) {
+        PhysTri rel = { { sub(ray_tris[i].v[0], position), sub(ray_tris[i].v[1], position),
+                          sub(ray_tris[i].v[2], position) } };
         float d;
         if (ray_hits_triangle(v3(0, 0, -1), &rel, &d) && d <= max_height && (!ray_hit || d < ray)) {
             ray = d;
@@ -475,12 +476,13 @@ bool mover_trace_down_box(V3 half, V3 offset, V3 position, float max_height, con
     return true;
 }
 
-bool mover_trace_down(Mover *m, float max_height, const PhysTri *tris, int count)
+bool mover_trace_down(Mover *m, float max_height, const PhysTri *tris, int count,
+                      const PhysTri *ray_tris, int ray_count)
 {
     V3 feet;
     bool on_slope;
-    if (!mover_trace_down_box(m->half, v3(0, 0, m->half.z), m->feet, max_height, tris, count, &feet,
-                              &on_slope)) {
+    if (!mover_trace_down_box(m->half, v3(0, 0, m->half.z), m->feet, max_height, tris, count,
+                              ray_tris, ray_count, &feet, &on_slope)) {
         m->on_ground = false;
         return false;
     }

@@ -18,6 +18,8 @@ static uint32_t s_hash[SCRIPTSTORE_MAX];
 static uint16_t s_index[INDEX_SIZE]; /* loaded script + 1, by hash; 0: empty */
 static int s_count;
 static unsigned s_resets;
+static ScriptSource s_source;
+static unsigned s_copied, s_read;
 
 static uint32_t be32(const uint8_t *p)
 {
@@ -106,7 +108,7 @@ static uint32_t index_of(const char *name, uint32_t hash, const LoadedScript **f
     return at;
 }
 
-static bool path_of(const char *name, char *path, size_t size)
+bool scriptstore_path(const char *name, char *path, size_t size)
 {
     int n = snprintf(path, size, "scripts/%s.gsc", name);
     if (n < 0 || (size_t)n >= size || strlen(name) >= sizeof s_loaded[0].name)
@@ -114,6 +116,17 @@ static bool path_of(const char *name, char *path, size_t size)
     for (char *c = path; *c; c++)
         *c = (char)tolower((unsigned char)*c);
     return true;
+}
+
+void scriptstore_set_source(ScriptSource source)
+{
+    s_source = source;
+}
+
+void scriptstore_counts(unsigned *copied, unsigned *read)
+{
+    *copied = s_copied;
+    *read = s_read;
 }
 
 void scriptstore_lock(bool lock)
@@ -152,7 +165,7 @@ bool scriptstore_exists(const char *name)
     const LoadedScript *found;
     char path[64];
     index_of(name, scriptlocals_hash(name), &found);
-    return found || (path_of(name, path, sizeof path) && gamedata_size(path) > 0);
+    return found || (scriptstore_path(name, path, sizeof path) && gamedata_size(path) > 0);
 }
 
 const LoadedScript *scriptstore_get(const char *name)
@@ -163,9 +176,11 @@ const LoadedScript *scriptstore_get(const char *name)
     if (found)
         return found;
     char path[64];
-    if (!path_of(name, path, sizeof path))
+    if (!scriptstore_path(name, path, sizeof path))
         return NULL;
-    u32 size = gamedata_size(path);
+    uint32_t staged_size = 0;
+    const void *staged = s_source ? s_source(name, hash, &staged_size) : NULL;
+    u32 size = staged ? staged_size : gamedata_size(path);
     if (size == 0)
         return NULL;
     if ((size_t)size + 1024 > SCRIPTSTORE_ARENA) {
@@ -185,7 +200,17 @@ const LoadedScript *scriptstore_get(const char *name)
         at = hash & (INDEX_SIZE - 1); /* where it goes in the emptied index */
     }
     size_t mark = arena_mark(&s_arena);
-    const uint8_t *file = gamedata_load(path, &s_arena, NULL);
+    uint8_t *file;
+    if (staged) { /* the memory, not the card */
+        file = arena_alloc(&s_arena, size, 32);
+        if (file)
+            memcpy(file, staged, size);
+        s_copied++;
+    } else {
+        file = gamedata_load(path, &s_arena, NULL);
+        s_read++;
+        log_debug("script", "%s read from the pack", path);
+    }
     LoadedScript *loaded = &s_loaded[s_count];
     if (!file || !parse(file, size, loaded)) {
         arena_rewind(&s_arena, mark);

@@ -4,7 +4,7 @@
  * The game's font: the converter takes the font Morrowind.ini names
  * (Fonts_Font_0, the game's magic_cards_regular) from the player's data, as
  * OpenMW does, and puts it in the pack as fonts/default.gfn
- * (tools/converter/font.py). Window titles and messages use it. Without that file (an install with
+ * (tools/converter/font.py). Window titles use it. Without that file (an install with
  * no fonts) font_game() is NULL and callers use the debug font (gfx/debugtext.h), where OpenMW
  * would use its own free font, MysticCards.
  *
@@ -13,8 +13,8 @@
  * three free ones, each with its line cut to its letters so that one
  * layout suits them all. Some of the game's fonts have strokes too thin to
  * read on a TV, so the player picks; without the chosen file the menus use
- * the game's font. The prompt over a door (its name, where it leads) uses
- * it too, like the rest of the interface.
+ * the game's font. The text over the world (the prompt over a door,
+ * messages such as "Locked") uses it too, like the rest of the interface.
  *
  * Text is laid out as MyGUI lays it out for OpenMW (gfx/fontlayout.h).
  *

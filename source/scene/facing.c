@@ -19,7 +19,7 @@ static f32 land_distance(const CellSlot *s, const f32 eye[3], const f32 dir[3], 
         lo[k] = fminf(eye[k], end) - 1.0f;
         hi[k] = fmaxf(eye[k], end) + 1.0f;
     }
-    int n = terrain_collect_collision(&s->terrain, lo, hi, eye, s_land, LAND_TRIS);
+    int n = terrain_collect_ray(&s->terrain, lo, hi, eye, s_land, LAND_TRIS);
     V3 ray = { dir[0], dir[1], dir[2] };
     f32 best = max;
     for (int i = 0; i < n; i++) {

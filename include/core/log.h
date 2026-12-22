@@ -12,9 +12,10 @@
  *
  * Lines collect in a 16 KB buffer in static memory (.bss), because writing a
  * line at a time is slow on an SD card. The buffer is written out on
- * warnings and errors, when it's three-quarters full, and on log_flush()
- * (called after start-up and on exit). Until a writer is set, lines wait in
- * the buffer.
+ * errors, when it's three-quarters full, on log_flush() (called after
+ * start-up and on exit), and for warnings at the next log_drain(), at most
+ * once a second, so a burst of warnings in play isn't a burst of SD writes
+ * in one frame. Until a writer is set, lines wait in the buffer.
  *
  * Other threads (the music reader, the cell loader) may log too: their
  * lines wait in a small queue until the main loop calls log_drain(), so the
@@ -70,8 +71,9 @@ typedef struct LogThreads {
 void log_set_threads(const LogThreads *threads);
 
 /* Writes out the lines other threads logged, with the times they logged
- * them. The main loop calls it once a frame. The queue holds 16 lines; if
- * more come between drains, the rest are counted and reported. */
+ * them, and any waiting warnings to the file (at most once a second). The
+ * main loop calls it once a frame. The queue holds 16 lines; if more come
+ * between drains, the rest are counted and reported. */
 void log_drain(void);
 
 /* Bytes that didn't fit in the buffer and were lost (for tests). */

@@ -18,9 +18,14 @@ wait 1
 expect menu closed
 expect pad 1
 
-log the game doesn't walk while it's open
+log the game doesn't walk while it's open; the stick scrolls the output back
+expect scrolled 0
 stick 1 0 30
 expect near 0 0 0 3
+expect scrolled 10
+stick -1 0 60
+expect scrolled 0
+stick 1 0 30
 
 log 9+9, typed with the D-pad and A; Jump runs it
 press right
@@ -63,6 +68,7 @@ expect input 9+9
 press jump
 wait 1
 expect console 18
+expect scrolled 0
 
 log the history, and B deletes
 press tabprev

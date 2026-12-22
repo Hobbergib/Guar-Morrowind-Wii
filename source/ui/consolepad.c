@@ -21,6 +21,7 @@ static const GXColor k_label = { 0xf0, 0xe6, 0xd2, 0xff };
 
 static bool s_open;
 static int s_focus;
+static f32 s_scroll_carry; /* the stick's scrolling, less the whole lines done */
 static char s_focus_text[64];
 
 void consolepad_open(void)
@@ -83,6 +84,15 @@ void consolepad_update(void)
         console_key(CONSOLE_KEY_DOWN);
     if (input_pressed(ACTION_JUMP))
         console_key(CONSOLE_KEY_ENTER);
+    /* The stick (the D-pad moves between keys) scrolls the output: pushed
+     * forward, back to older lines, up to 30 lines a second at 60 frames. */
+    f32 push = input_move_y();
+    s_scroll_carry = push != 0.0f ? s_scroll_carry + push * 0.5f : 0.0f;
+    int lines = (int)s_scroll_carry;
+    if (lines != 0) {
+        console_scroll(lines);
+        s_scroll_carry -= (f32)lines;
+    }
     if (input_pressed(ACTION_MENU)) {
         console_set_open(false);
         s_open = false;

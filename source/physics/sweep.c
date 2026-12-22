@@ -4,8 +4,11 @@
 #include "physics/sweep.h"
 
 /* Touches this close together count as at once (an edge two triangles
- * share): the one facing most upward is kept, so standing on a step's edge
- * counts as standing on the step. */
+ * share): the later one in the list is kept, as Bullet keeps the last
+ * triangle it meets at the same fraction (BridgeTriangleConvexcastCallback
+ * accepts hitFraction <= the closest so far). Within one shape the list is
+ * in Bullet's order (physics/landgrid.h for the land); across objects and
+ * inside a mesh's tree Bullet's order isn't known here. */
 #define SAME_TIME 1e-5f
 /* The touch point is looked for this far round the box. */
 #define TOUCH_SLACK 0.5f
@@ -191,7 +194,7 @@ void sweep_box(V3 half, V3 start, V3 end, const PhysTri *tris, int count, Trace 
             continue;
         bool sooner = t < best_t - SAME_TIME;
         bool same = fabsf(t - best_t) <= SAME_TIME;
-        if (sooner || (same && n.z > best_normal.z)) {
+        if (sooner || same) {
             best_t = sooner ? t : fminf(t, best_t);
             best_normal = n;
             best = i;

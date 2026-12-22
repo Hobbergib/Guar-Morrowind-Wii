@@ -1,0 +1,33 @@
+# Flying with collision off (tcl): 400 units a second, four times that with
+# activate held (scene/cellview.c, MOVE_SPEED and FAST_FACTOR), over the
+# land of exterior -2, -9 (tests/game/make_world.py), and "hold" keeping a
+# button down (scene/autotest.h). Flying moves the view, not the body: tcl
+# again puts the feet under it, where expect near looks. Of a stick's 60
+# frames 59 move (the first is read a frame late): 393 and 1,573 units.
+
+run coe -2 -9
+wait loaded
+view 90 0
+log a second east at the flying speed: 400 units
+run tcl
+stick 1 0 60
+run tcl
+wait 30
+expect standing
+expect near -11895 -69632 0 15
+log a second east with activate held: four times as far
+run tcl
+hold activate
+stick 1 0 60
+hold none
+run tcl
+wait 30
+expect standing
+expect near -10322 -69632 0 15
+log let go: the flying speed again
+run tcl
+stick 1 0 60
+run tcl
+wait 30
+expect near -9929 -69632 0 15
+exit

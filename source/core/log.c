@@ -9,6 +9,11 @@
 #define BUFFER_SIZE (16 * 1024)
 #define FLUSH_AT    (BUFFER_SIZE * 3 / 4)
 #define MESSAGE_MAX 256
+/* Warnings are written at the next log_drain(), at most this often: each
+ * write opens, appends to and closes the file on the SD card, a few
+ * milliseconds of the main loop, and a cell arriving can bring dozens of
+ * script warnings in one frame. Errors are written at once. */
+#define WARN_FLUSH_SECONDS 1.0
 
 static char s_buffer[BUFFER_SIZE];
 static size_t s_used;
@@ -17,6 +22,8 @@ static LogWriter s_writer;
 static double (*s_seconds)(void);
 static bool s_echo_stdout;
 static int s_level = LOG_LEVEL_INFO; /* the most detailed level kept */
+static bool s_warned;                /* a warning waits in the buffer */
+static double s_flushed_at;          /* when the buffer was last written */
 
 static const char *const k_level_names[] = { "error", "warn", "info", "debug" };
 
@@ -40,6 +47,8 @@ void log_init(double (*seconds)(void), bool echo_stdout)
 {
     s_used = s_dropped = 0;
     s_writer = NULL;
+    s_warned = false;
+    s_flushed_at = 0.0;
     memset(&s_threads, 0, sizeof s_threads);
     s_queued = 0;
     s_queue_lost = 0;
@@ -61,6 +70,8 @@ void log_flush(void)
         return;
     s_writer(s_buffer, s_used); /* on failure the text is dropped, not retried */
     s_used = 0;
+    s_warned = false;
+    s_flushed_at = s_seconds ? s_seconds() : 0.0;
 }
 
 static void append(const char *text, size_t len)
@@ -96,8 +107,21 @@ static void emit(LogLevel level, const char *category, const char *message, doub
     else
         console_printf("%s: %s", category, message);
 
-    if (level <= LOG_LEVEL_WARN || s_used >= FLUSH_AT)
+    if (level == LOG_LEVEL_ERROR || s_used >= FLUSH_AT)
         log_flush();
+    else if (level == LOG_LEVEL_WARN)
+        s_warned = true;
+}
+
+/* A waiting warning: written now, unless the last write was under
+ * WARN_FLUSH_SECONDS ago (no clock: now). */
+static void flush_warnings(void)
+{
+    if (!s_warned)
+        return;
+    if (s_seconds && s_seconds() - s_flushed_at < WARN_FLUSH_SECONDS)
+        return;
+    log_flush();
 }
 
 static void queue(LogLevel level, const char *category, const char *message, double t)
@@ -159,8 +183,10 @@ void log_set_threads(const LogThreads *threads)
 
 void log_drain(void)
 {
-    if (!s_threads.on_main_thread)
+    if (!s_threads.on_main_thread) {
+        flush_warnings();
         return;
+    }
     /* One line at a time, so the lock isn't held while writing. */
     for (;;) {
         QueuedLine line;
@@ -180,6 +206,7 @@ void log_drain(void)
             if (lost)
                 log_warn("log", "%u lines from other threads were lost (more than %d at once)",
                          lost, QUEUE_LINES);
+            flush_warnings();
             return;
         }
         emit(line.level, line.category, line.message, line.seconds, true);

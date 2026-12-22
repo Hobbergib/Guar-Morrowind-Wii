@@ -55,20 +55,42 @@ static f32 matrix_scale(const GclRef *ref)
     return sqrtf(m[0][0] * m[0][0] + m[1][0] * m[1][0] + m[2][0] * m[2][0]);
 }
 
+/* A placed object's own scale (XSCL), what GetScale says: a creature's or
+ * an NPC's from its entry, as its matrix is that times what drawing adds
+ * (scene/gcl.h's GclActor); anything else's is its matrix's. */
+static f32 own_scale(const Cell *c, u32 r)
+{
+    if (c->ref_ids[r].flags & GCL_REF_ACTOR)
+        for (u32 i = 0; i < c->actor_count; i++)
+            if (c->actors[i].ref == r)
+                return c->actors[i].scale;
+    f32 s = matrix_scale(&c->file_refs[r]);
+    return s > 0.0f ? s : 1.0f;
+}
+
 /* The object placed as `placement` says: its matrix, and its sphere moved
- * with it (the model's own sphere worked back out of the original). */
-static void place(const GclRef *original, bool actor, bool inverse, const WorldPlacement *placement,
-                  GclRef *out)
+ * with it (the model's own sphere worked back out of the original). s0 is
+ * the original's own scale; what its matrix has beyond that along each of
+ * the model's axes (an NPC's race: its weight sideways, its height upwards;
+ * OpenMW's Npc::adjustScale) stays, under the new scale and rotation. */
+static void place(const GclRef *original, f32 s0, bool actor, bool inverse,
+                  const WorldPlacement *placement, GclRef *out)
 {
     const f32(*m0)[4] = original->matrix;
-    f32 s0 = matrix_scale(original);
-    if (s0 <= 0.0f)
-        s0 = 1.0f;
     f32 d[3] = { original->center[0] - m0[0][3], original->center[1] - m0[1][3],
                  original->center[2] - m0[2][3] };
     f32 local[3]; /* the sphere's center in the model's space */
-    for (int k = 0; k < 3; k++)
-        local[k] = (m0[0][k] * d[0] + m0[1][k] * d[1] + m0[2][k] * d[2]) / (s0 * s0);
+    f32 shape[3]; /* each of the model's axes' scale, over s0 */
+    for (int k = 0; k < 3; k++) {
+        f32 g2 = m0[0][k] * m0[0][k] + m0[1][k] * m0[1][k] + m0[2][k] * m0[2][k];
+        if (g2 <= 0.0f) {
+            local[k] = 0.0f;
+            shape[k] = 1.0f;
+            continue;
+        }
+        local[k] = (m0[0][k] * d[0] + m0[1][k] * d[1] + m0[2][k] * d[2]) / g2;
+        shape[k] = sqrtf(g2) / s0;
+    }
 
     f32 r[3][3];
     cell_rotation(placement->rot, actor, inverse, r);
@@ -76,7 +98,7 @@ static void place(const GclRef *original, bool actor, bool inverse, const WorldP
     *out = *original;
     for (int i = 0; i < 3; i++) {
         for (int k = 0; k < 3; k++)
-            out->matrix[i][k] = r[i][k] * s;
+            out->matrix[i][k] = r[i][k] * s * shape[k];
         out->matrix[i][3] = placement->pos[i];
         out->center[i] = out->matrix[i][0] * local[0] + out->matrix[i][1] * local[1] +
                          out->matrix[i][2] * local[2] + placement->pos[i];
@@ -107,8 +129,8 @@ void cell_apply_world_state(Cell *c, Arena *arena)
         if (!c->moved_refs)
             continue;
         if (moved)
-            place(&c->file_refs[r], c->ref_ids[r].flags & GCL_REF_ACTOR, w->flags & WS_INVERSE,
-                  &w->placement, &c->moved_refs[r]);
+            place(&c->file_refs[r], own_scale(c, r), c->ref_ids[r].flags & GCL_REF_ACTOR,
+                  w->flags & WS_INVERSE, &w->placement, &c->moved_refs[r]);
         else
             c->moved_refs[r] = c->file_refs[r];
         if (c->moved_refs[r].radius > c->max_radius)
@@ -145,19 +167,18 @@ void cell_ref_file_placement(const Cell *c, u32 r, WorldPlacement *out)
 {
     /* Undo rotation_matrix(): the matrix is Rx(-x) Ry(-y) Rz(-z) times the
      * scale, so m02 = s sin(-y), m12 = -s sin(-x) cos(-y), m22 = s cos(-x)
-     * cos(-y), m01 = -s cos(-y) sin(-z), m00 = s cos(-y) cos(-z). */
+     * cos(-y), m01 = -s cos(-y) sin(-z), m00 = s cos(-y) cos(-z), with s
+     * each column's own (an NPC's are its race's, under its own scale). */
     const GclRef *ref = &c->file_refs[r];
     const f32(*m)[4] = ref->matrix;
-    f32 s = matrix_scale(ref);
-    if (s <= 0.0f)
-        s = 1.0f;
-    f32 sy = fmaxf(-1.0f, fminf(1.0f, m[0][2] / s));
+    f32 sz = sqrtf(m[0][2] * m[0][2] + m[1][2] * m[1][2] + m[2][2] * m[2][2]);
+    f32 sy = sz > 0.0f ? fmaxf(-1.0f, fminf(1.0f, m[0][2] / sz)) : 0.0f;
     out->rot[1] = -asinf(sy);
     out->rot[0] = -atan2f(-m[1][2], m[2][2]);
     out->rot[2] = -atan2f(-m[0][1], m[0][0]);
     for (int k = 0; k < 3; k++)
         out->pos[k] = m[k][3];
-    out->scale = s;
+    out->scale = own_scale(c, r);
 }
 
 bool cell_pick(const Cell *c, const guVector *eye, const guVector *dir, f32 *distance, u32 *out)

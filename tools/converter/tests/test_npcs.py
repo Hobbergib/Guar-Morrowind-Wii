@@ -625,6 +625,9 @@ class PlacingTest(unittest.TestCase):
         self.assertEqual([round(v, 3) for v in box["half"]], [60, 60, 120])
         self.assertEqual([round(v, 3) for v in box["offset"]], [0, 0, 120])
         self.assertTrue(box["flags"] & cells.ACTOR_SETTLES)
+        # the reference's own scale, so moving it keeps the race's proportions
+        self.assertAlmostEqual(box["scale"], 2.0, places=5)
+        self.assertAlmostEqual(corpse_box["scale"], 1.0, places=5)
 
 
 class DeathTest(unittest.TestCase):
