@@ -73,6 +73,8 @@ view 33 0
 wait 2
 expect facing Way Out
 press activate
+wait arrived
+expect cells 9
 wait loaded
 expect cell -2, -9
 expect standing

@@ -1,8 +1,8 @@
 /*
  * uitext.h - the menus' text and colours.
  *
- * Text is the game's font (gfx/font.h), or the debug font at twice its size
- * when the pack has none.
+ * Text is in the menus' font (ui.font, gfx/font.h), or the debug font at
+ * twice its size when the pack has none.
  */
 #ifndef GUAR_UI_UITEXT_H
 #define GUAR_UI_UITEXT_H
@@ -34,9 +34,13 @@ f32 uitext_width(const char *text);
 /* How big text is when drawn at max_width (as uitext_draw). */
 void uitext_size(const char *text, f32 max_width, f32 *width, f32 *height);
 
-/* Draws text from its top-left corner; with max_width >= 0 the game's font
+/* Draws text from its top-left corner; with max_width >= 0 the font
  * wraps it at spaces. Returns the height drawn. */
 f32 uitext_draw(f32 x, f32 y, f32 max_width, GXColor color, const char *text);
+/* The same for a formatted line (at most 255 characters). */
+f32 uitext_printf(f32 x, f32 y, f32 max_width, GXColor color, const char *format, ...)
+    __attribute__((format(printf, 5, 6)));
+
 void uitext_draw_centered(f32 x, f32 y, GXColor color, const char *text);
 void uitext_draw_right(f32 right, f32 y, GXColor color, const char *text);
 

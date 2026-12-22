@@ -46,8 +46,8 @@ static bool same(Key a, Key b)
  * each, share the diagonal from (x, y) to (x + 1, y + 1). */
 static bool main_diagonal(const int t[2][3][2])
 {
-    assert(area2(t[0][0], t[0][1], t[0][2]) == 1);
-    assert(area2(t[1][0], t[1][1], t[1][2]) == 1);
+    assert(area2(t[0][0], t[0][1], t[0][2]) == -1);
+    assert(area2(t[1][0], t[1][1], t[1][2]) == -1);
     int shared = 0, ends[2][2];
     for (int i = 0; i < 3; i++)
         for (int j = 0; j < 3; j++)

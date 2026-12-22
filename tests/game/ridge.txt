@@ -1,0 +1,12 @@
+# What the player faces, across uneven land (tests/game/make_world.py's
+# exterior 4, -9): found against the land as it's drawn (scene/facing.c), as
+# OpenMW casts against its drawn scene. Bullet's rays split land the other
+# way (physics/landgrid.h): then a ridge that isn't there hides the door.
+
+run coe 4 -9
+wait loaded
+expect standing
+view 45 -50
+wait 2
+expect facing Test Room
+exit

@@ -37,7 +37,7 @@ bool uiskin_ready(void);
 void uiskin_window(f32 x, f32 y, f32 w, f32 h);
 
 /* A caption across a window's top, inside the border at y: the title
- * centred in the window's font, the head blocks filling the rest. */
+ * centred in the menus' font, the head blocks filling the rest. */
 void uiskin_caption(f32 x, f32 y, f32 w, const char *title);
 
 void uiskin_box(f32 x, f32 y, f32 w, f32 h);

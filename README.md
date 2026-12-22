@@ -58,7 +58,7 @@ python3 tools/converter/guarconv.py install   # Guar and your converted game ont
 
 ## License
 
-GPL-3.0-only, like OpenMW, apart from the Homebrew Channel icon (`hbc/icon.png`) and the screenshots of the game in `docs/images/` (`seyda-neen.png`, `balmora.png`, `ald-ruhn.png`, `bitter-coast.png`, `molag-mar.png`, `guar.png`, `bamz-amschend.png`), which show the game. Guar contains none of the game's files and isn't affiliated with Bethesda Softworks; you need your own copy of Morrowind.
+GPL-3.0-only, like OpenMW, apart from Bullet's contact code (`third_party/bullet/`, zlib license), the Homebrew Channel icon (`hbc/icon.png`) and the screenshots of the game in `docs/images/` (`seyda-neen.png`, `balmora.png`, `ald-ruhn.png`, `bitter-coast.png`, `molag-mar.png`, `guar.png`, `bamz-amschend.png`), which show the game. Guar contains none of the game's files and isn't affiliated with Bethesda Softworks; you need your own copy of Morrowind.
 
 ## AI disclosure
 

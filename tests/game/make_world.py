@@ -50,6 +50,18 @@ skeleton (xbase_anim.1st.nif, posed by xbase_anim.1st.kf's idle) has its
 neck 110 up at the start of idle and the head 5 forward and 12 above that:
 OpenMW's eye is then 5.5 forward and 134.2 up, the neck 121 up.
 
+Pile Room (coc only; you start at 0 0 0 on its floor; tests/game/pile.txt)
+has 100 sheets under the floor, 20 apart from 300 below it: 200 triangles
+straight under you, gathered before the floor's. Ahead, test_beast
+and test_beast_dead are placed at scales a mod could give them: 0 and -1.
+
+Exterior 4, -9 stands on its own (tests/game/ridge.txt): coe puts you on
+the corner of a square of land whose corners are 0, 48, 0 and 48 high,
+facing the low corner opposite. As drawn, and as OpenMW's bodies walk it, a
+valley runs straight there; split the other way, as Bullet's rays read
+land, a ridge 48 high crosses it. A door stands in the valley, past the
+ridge that isn't drawn.
+
 Scripts (tests/game/scripts.txt runs them with the console's "script"):
 TestScript counts TestCount up, halves TestFloat, doubles TestLong and
 shows a message; EnableScript sets TestCount to 100, then stops at Enable
@@ -334,6 +346,16 @@ def grid_floor(name, quads, size):
             a = y * (quads + 1) + x
             tris += [(a, a + 1, a + quads + 2), (a, a + quads + 2, a + quads + 1)]
     return textured(name, v, tris, texture="tx_dense.tga")
+
+
+def sheets(name, count, top, apart, half):
+    """Flat sheets above one another, the highest at z top."""
+    v, tris = [], []
+    for i in range(count):
+        z, a = top - i * apart, 4 * i
+        v += [(-half, -half, z), (half, -half, z), (half, half, z), (-half, half, z)]
+        tris += [(a, a + 1, a + 2), (a, a + 2, a + 3)]
+    return textured(name, v, tris, texture="tx_slab.tga")
 
 
 def color_texture(rgb, other=None):
@@ -753,6 +775,7 @@ def main(out: Path) -> None:
             "NoCollision", (-48, -8, 0), (48, 8, 160), extra_text="NC", texture="tx_nc.tga"
         ),
         "dense": grid_floor("Dense", 64, 32.0),
+        "pile": sheets("Pile", 100, -300.0, 20.0, 200.0),
         # a painting, placed twice: pack build gives one of them its canvas
         # skinned, bent by its bones (Step Room, high up: tests/game/shots)
         "furn_banner_test": skinned_banner("Banner", "tx_banner.tga"),
@@ -1071,6 +1094,16 @@ def main(out: Path) -> None:
             placed(453, "test_flier", (450.0, 900.0, 200.0)),
             placed(454, "test_beast_dead", (-500.0, 900.0, 100.0)),
         ),
+        named("STAT", "test_pile", sub("MODL", zstring("t\\pile.nif"))),
+        interior_with_light(
+            "Pile Room",
+            0x00404040,
+            0x00FFFFFF,
+            placed(490, "test_pile"),  # the first static: where coc puts you
+            placed(491, "test_floor"),
+            placed(492, "test_beast", (-150.0, 700.0, 300.0), scale=0.0),
+            placed(493, "test_beast_dead", (150.0, 700.0, 300.0), scale=-1.0),
+        ),
         interior_with_light(
             "NPC Room",
             0x00404040,
@@ -1132,6 +1165,30 @@ def main(out: Path) -> None:
                 records.append(exterior(cx, cy, [sub("RGNN", zstring("test_region"))], *far))
             elif (cx, cy) != (-2, -9):
                 records.append(exterior(cx, cy))
+    # The door is 32 or more behind the ridge along the view: nearer, a door
+    # set back in its frame still counts as faced (scene/facing.c).
+    # The square north-east of the middle of 4, -9: two corners raised, 6
+    # steps of 8 (VHGT: each vertex's change from the one before it).
+    heights = [0] * (65 * 65)
+    for x, y in ((33, 32), (32, 33)):
+        heights[y * 65 + x], heights[y * 65 + x + 1] = 6, -6
+    records.append(land(4, -9, deltas=heights, vtex=[1] * 256))
+    ridge_x, ridge_y = 4.5 * 8192.0, -8.5 * 8192.0
+    records.append(
+        exterior(
+            4,
+            -9,
+            door_to(
+                "door_in",
+                320,
+                (ridge_x + 88.0, ridge_y + 88.0, 0.0),
+                "Test Room",
+                (0.0, 0.0, 0.0),
+                0.0,
+                rot_z=math.pi / 4,
+            ),
+        )
+    )
     write_content_file(out / "Morrowind.esm", Header(), records)
     # The game's font, named by Morrowind.ini as the game's names its own.
     (out / "Fonts").mkdir(exist_ok=True)

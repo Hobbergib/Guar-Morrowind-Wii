@@ -72,15 +72,17 @@ static f32 own_scale(const Cell *c, u32 r)
  * with it (the model's own sphere worked back out of the original). s0 is
  * the original's own scale; what its matrix has beyond that along each of
  * the model's axes (an NPC's race: its weight sideways, its height upwards;
- * OpenMW's Npc::adjustScale) stays, under the new scale and rotation. */
+ * OpenMW's Npc::adjustScale) stays, under the new scale and rotation. A mod
+ * may place an actor at a scale of 0 or less: s0 is then what it is. */
 static void place(const GclRef *original, f32 s0, bool actor, bool inverse,
                   const WorldPlacement *placement, GclRef *out)
 {
     const f32(*m0)[4] = original->matrix;
     f32 d[3] = { original->center[0] - m0[0][3], original->center[1] - m0[1][3],
                  original->center[2] - m0[2][3] };
+    f32 size = s0 != 0.0f ? fabsf(s0) : 1.0f;
     f32 local[3]; /* the sphere's center in the model's space */
-    f32 shape[3]; /* each of the model's axes' scale, over s0 */
+    f32 shape[3]; /* each of the model's axes' scale, over s0's size */
     for (int k = 0; k < 3; k++) {
         f32 g2 = m0[0][k] * m0[0][k] + m0[1][k] * m0[1][k] + m0[2][k] * m0[2][k];
         if (g2 <= 0.0f) {
@@ -89,7 +91,7 @@ static void place(const GclRef *original, f32 s0, bool actor, bool inverse,
             continue;
         }
         local[k] = (m0[0][k] * d[0] + m0[1][k] * d[1] + m0[2][k] * d[2]) / g2;
-        shape[k] = sqrtf(g2) / s0;
+        shape[k] = sqrtf(g2) / size;
     }
 
     f32 r[3][3];
@@ -103,7 +105,32 @@ static void place(const GclRef *original, f32 s0, bool actor, bool inverse,
         out->center[i] = out->matrix[i][0] * local[0] + out->matrix[i][1] * local[1] +
                          out->matrix[i][2] * local[2] + placement->pos[i];
     }
-    out->radius = original->radius / s0 * s;
+    out->radius = original->radius / size * fabsf(s);
+}
+
+/* One object as the world state has it (w: its change, or NULL). */
+static void apply_change(Cell *c, u32 r, const WorldChange *w, Arena *arena)
+{
+    c->ref_hidden[r] = w && (w->flags & (WS_DISABLED | WS_DELETED | WS_ELSEWHERE));
+    bool moved = w && (w->flags & WS_MOVED);
+    if (moved && !c->moved_refs) {
+        c->moved_refs = arena_alloc(arena, sizeof(GclRef) * c->ref_count, 32);
+        if (!c->moved_refs) {
+            log_warn("cell", "no room in the cell's arena to move its objects");
+            return;
+        }
+        memcpy(c->moved_refs, c->file_refs, sizeof(GclRef) * c->ref_count);
+        c->refs = c->moved_refs;
+    }
+    if (!c->moved_refs)
+        return;
+    if (moved)
+        place(&c->file_refs[r], own_scale(c, r), c->ref_ids[r].flags & GCL_REF_ACTOR,
+              w->flags & WS_INVERSE, &w->placement, &c->moved_refs[r]);
+    else
+        c->moved_refs[r] = c->file_refs[r];
+    if (c->moved_refs[r].radius > c->max_radius)
+        c->max_radius = c->moved_refs[r].radius;
 }
 
 void cell_apply_world_state(Cell *c, Arena *arena)
@@ -111,31 +138,22 @@ void cell_apply_world_state(Cell *c, Arena *arena)
     u32 generation = worldstate_generation();
     if (!c->header || c->world_generation == generation)
         return;
+    /* Usually an object or two since last frame (a script moving something,
+     * a door turning, a creature put on the ground): those alone. */
+    WorldRef recent[WORLDSTATE_RECENT];
+    int changed = worldstate_changed_since(c->world_generation, recent);
     c->world_generation = generation;
-    bool any = worldstate_count() > 0;
-    for (u32 r = 0; r < c->ref_count; r++) {
-        const WorldChange *w = any ? worldstate_find(ref_of(c, r)) : NULL;
-        c->ref_hidden[r] = w && (w->flags & (WS_DISABLED | WS_DELETED | WS_ELSEWHERE));
-        bool moved = w && (w->flags & WS_MOVED);
-        if (moved && !c->moved_refs) {
-            c->moved_refs = arena_alloc(arena, sizeof(GclRef) * c->ref_count, 32);
-            if (!c->moved_refs) {
-                log_warn("cell", "no room in the cell's arena to move its objects");
-                continue;
+    for (int i = 0; i < changed; i++)
+        for (u32 r = 0; r < c->ref_count; r++)
+            if (c->ref_ids[r].number == recent[i].number && c->ref_ids[r].file == recent[i].file) {
+                apply_change(c, r, worldstate_find(recent[i]), arena);
+                break;
             }
-            memcpy(c->moved_refs, c->file_refs, sizeof(GclRef) * c->ref_count);
-            c->refs = c->moved_refs;
-        }
-        if (!c->moved_refs)
-            continue;
-        if (moved)
-            place(&c->file_refs[r], own_scale(c, r), c->ref_ids[r].flags & GCL_REF_ACTOR,
-                  w->flags & WS_INVERSE, &w->placement, &c->moved_refs[r]);
-        else
-            c->moved_refs[r] = c->file_refs[r];
-        if (c->moved_refs[r].radius > c->max_radius)
-            c->max_radius = c->moved_refs[r].radius;
-    }
+    if (changed >= 0)
+        return;
+    bool any = worldstate_count() > 0;
+    for (u32 r = 0; r < c->ref_count; r++)
+        apply_change(c, r, any ? worldstate_find(ref_of(c, r)) : NULL, arena);
 }
 
 const char *cell_ref_info(const Cell *c, u32 r, WorldRef *ref, f32 center[3], f32 *radius)

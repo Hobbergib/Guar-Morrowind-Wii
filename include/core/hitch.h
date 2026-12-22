@@ -41,6 +41,9 @@ void hitch_init(uint64_t (*now_us)(void));
  * Its length, start to start, is measured here. */
 void hitch_begin(float cpu_ms, float gpu_ms, float budget_ms);
 
+/* The frame begun last isn't counted: nobody sees it (a loading screen). */
+void hitch_skip(void);
+
 /* The time since the last mark (or the frame's start) was spent on part. */
 void hitch_mark(const char *part);
 

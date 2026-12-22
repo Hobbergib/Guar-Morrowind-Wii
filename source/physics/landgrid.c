@@ -4,12 +4,13 @@
 
 /* Square (qx, qy) split along 0-3 (along) or 1-2, its corners numbered
  * 0 (qx, qy), 1 (qx + 1, qy), 2 (qx, qy + 1), 3 (qx + 1, qy + 1): first the
- * triangle west of the diagonal, then the east one, as Bullet's
- * processAllTriangles gives them. */
+ * triangle west of the diagonal, then the east one, their corners as
+ * Bullet's processAllTriangles lists them (clockwise from above): the last
+ * bits of what its GJK finds go by that order. */
 static void split(int qx, int qy, bool along, int out[2][3][2])
 {
-    static const int k_along[2][3] = { { 0, 3, 2 }, { 0, 1, 3 } };
-    static const int k_across[2][3] = { { 0, 1, 2 }, { 1, 3, 2 } };
+    static const int k_along[2][3] = { { 0, 2, 3 }, { 0, 3, 1 } };
+    static const int k_across[2][3] = { { 0, 2, 1 }, { 1, 2, 3 } };
     const int(*tri)[3] = along ? k_along : k_across;
     for (int t = 0; t < 2; t++)
         for (int i = 0; i < 3; i++) {

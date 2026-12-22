@@ -14,6 +14,7 @@
 #include "scene/cell.h"
 #include "scene/eyepoint.h"
 #include "scene/groundray.h"
+#include "scene/nearby.h"
 #include "scene/player.h"
 #include "scene/terrain.h"
 #include "world/cellslots.h"
@@ -37,7 +38,8 @@
 #define MAX_RAY_TRIS 128 /* what the line down through the feet meets, when placing */
 
 static PhysTri s_tris[MAX_TRIS];
-static int s_count;
+static PhysShape s_shapes[NEARBY_SHAPES];
+static PhysTris s_near;              /* what's gathered of them, round the feet */
 static PhysTri s_ray[MAX_RAY_TRIS];  /* 4.5 KB, in the BSS too */
 static PhysBox s_actors[MAX_ACTORS]; /* 1.5 KB, with the triangles in the BSS */
 static int s_actor_count;
@@ -115,6 +117,17 @@ void player_init(void)
     free(list);
 }
 
+static V3 at_feet(void)
+{
+    return (V3){ s_feet.x, s_feet.y, s_feet.z };
+}
+
+/* Where the body's last step left it. */
+static void feet_follow(void)
+{
+    s_feet = (guVector){ s_mover.feet.x, s_mover.feet.y, s_mover.feet.z };
+}
+
 void player_place(const guVector *feet, bool settle)
 {
     s_feet = *feet;
@@ -129,8 +142,7 @@ void player_place(const guVector *feet, bool settle)
     s_left = *feet;
     s_left_count = 0;
     s_full_warned = false;
-    V3 origin = { 0.0f, 0.0f, 0.0f };
-    mover_init(&s_mover, origin, s_half);
+    mover_init(&s_mover, at_feet(), s_half);
 }
 
 /* Whether the ground under the feet has loaded: the exterior cell they're
@@ -153,23 +165,15 @@ static void gather(f32 reach, f32 below, f32 above)
     f32 origin[3] = { s_feet.x, s_feet.y, s_feet.z };
     f32 lo[3] = { s_feet.x - reach, s_feet.y - reach, s_feet.z - below };
     f32 hi[3] = { s_feet.x + reach, s_feet.y + reach, s_feet.z + above };
-    s_count = 0;
+    nearby_triangles(lo, hi, at_feet(), s_tris, MAX_TRIS, s_shapes, &s_near);
     s_actor_count = 0;
-    for (int i = 0; i < cellslots_count() && s_count < MAX_TRIS; i++) {
+    for (int i = 0; i < cellslots_count(); i++) {
         const CellSlot *s = cellslots_slot(i);
-        if (s->state != SLOT_SHOWN)
-            continue;
-        if (s->terrain_ok)
-            s_count += terrain_collect_collision(&s->terrain, lo, hi, origin, s_tris + s_count,
-                                                 MAX_TRIS - s_count);
-        if (s->cell_ok) {
-            s_count += cell_collect_collision(&s->cell, lo, hi, origin, s_tris + s_count,
-                                              MAX_TRIS - s_count);
+        if (s->state == SLOT_SHOWN && s->cell_ok)
             s_actor_count += cell_collect_actors(&s->cell, lo, hi, origin, s_actors + s_actor_count,
                                                  MAX_ACTORS - s_actor_count);
-        }
     }
-    if (s_count >= MAX_TRIS && !s_full_warned) {
+    if (s_near.count >= MAX_TRIS && !s_full_warned) {
         s_full_warned = true;
         log_warn("player",
                  "more than %d collision triangles near %.0f %.0f %.0f: some left out, so "
@@ -230,12 +234,12 @@ bool player_walk(f32 forward, f32 side, f32 yaw, f32 dt, bool jump, guVector *fe
         f32 origin[3] = { s_feet.x, s_feet.y, s_feet.z };
         int rays = groundray_collect(s_feet.x, s_feet.y, s_feet.z, s_feet.z - SETTLE_DEPTH, origin,
                                      s_ray, MAX_RAY_TRIS);
-        s_mover.feet.x = s_mover.feet.y = s_mover.feet.z = 0.0f;
-        if (mover_trace_down(&s_mover, SETTLE_DEPTH, s_tris, s_count, s_ray, rays)) {
-            s_feet.x += s_mover.feet.x;
-            s_feet.y += s_mover.feet.y;
-            s_feet.z += s_mover.feet.z;
-        }
+        const PhysTri *line = rays < 0 ? s_tris : s_ray; /* too many: the box's */
+        if (rays < 0)
+            rays = s_near.count;
+        PhysWorld below = { s_near, NULL, 0 };
+        if (mover_trace_down(&s_mover, SETTLE_DEPTH, &below, line, rays))
+            feet_follow();
         s_last_from = s_feet;
     }
     gather(fmaxf(s_half.x, s_half.y) + along * span + MOVER_STEP_UP + GATHER_SLACK,
@@ -244,33 +248,26 @@ bool player_walk(f32 forward, f32 side, f32 yaw, f32 dt, bool jump, guVector *fe
     if (s_first_step) {
         s_first_step = false;
         log_info("player", "placed at %.0f %.0f %.0f: %d collision triangles near", s_feet.x,
-                 s_feet.y, s_feet.z, s_count);
+                 s_feet.y, s_feet.z, s_near.count);
     }
-    s_mover.feet.x = s_mover.feet.y = s_mover.feet.z = 0.0f;
+    /* What's near is relative to where the feet are now; the body itself is
+     * in the world, whose floats round its position as OpenMW's do. */
+    PhysWorld world = { s_near, s_actors, s_actor_count };
     V3 from = s_mover.feet;
-    PhysWorld world = { s_tris, s_count, s_actors, s_actor_count };
     u64 start = gettime();
     for (unsigned i = 0; i < steps; i++) {
         from = s_mover.feet;
-        mover_unstuck(&s_mover, move, s_tris, s_count); /* PreStep */
-        mover_move_among(&s_mover, move, step_dt, &world);
+        mover_unstuck(&s_mover, move, &world); /* PreStep */
+        mover_move(&s_mover, move, step_dt, &world);
     }
     if (steps) {
         fixedstep_took(&s_steps, (f32)ticks_to_microsecs(gettime() - start) * 1e-6f, steps);
-        s_last_from.x = s_feet.x + from.x;
-        s_last_from.y = s_feet.y + from.y;
-        s_last_from.z = s_feet.z + from.z;
+        s_last_from = (guVector){ from.x, from.y, from.z };
     }
-    s_feet.x += s_mover.feet.x;
-    s_feet.y += s_mover.feet.y;
-    s_feet.z += s_mover.feet.z;
-    /* Where it was last stuck, from the new origin (the feet). */
-    s_mover.last_stuck.x -= s_mover.feet.x;
-    s_mover.last_stuck.y -= s_mover.feet.y;
-    s_mover.last_stuck.z -= s_mover.feet.z;
+    feet_follow();
     if (s_mover.on_ground) {
         s_left = s_feet;
-        s_left_count = s_count;
+        s_left_count = s_near.count;
     }
     f32 was_falling = s_falling;
     s_falling = s_mover.on_ground ? 0.0f : s_falling + dt;
@@ -282,7 +279,7 @@ bool player_walk(f32 forward, f32 side, f32 yaw, f32 dt, bool jump, guVector *fe
     if (s_mover.on_ground && !s_landed) {
         s_landed = true;
         log_info("player", "standing at %.0f %.0f %.0f (placed at %.0f; %d triangles near)",
-                 s_feet.x, s_feet.y, s_feet.z, s_placed.z, s_count);
+                 s_feet.x, s_feet.y, s_feet.z, s_placed.z, s_near.count);
     }
     if (s_falling > FALL_LIMIT) {
         log_warn("player",
@@ -310,7 +307,7 @@ bool player_fell_away(void)
 
 int player_triangles(void)
 {
-    return s_count;
+    return s_near.count;
 }
 
 void player_box(guVector *center, guVector *half)

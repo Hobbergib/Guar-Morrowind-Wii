@@ -14,8 +14,9 @@
 #include "physics/sweep.h"
 
 /* The triangles a line straight down through (x, y), from top to bottom
- * (world units), can meet, relative to origin: at most max into out
- * (any more are left out); returns how many. */
+ * (world units), can meet, relative to origin, into out: returns how many,
+ * or -1 if they don't fit in max (the floor may be one left out: use what
+ * the box meets instead, its land split the box's way). */
 int groundray_collect(f32 x, f32 y, f32 top, f32 bottom, const f32 origin[3], PhysTri *out,
                       int max);
 

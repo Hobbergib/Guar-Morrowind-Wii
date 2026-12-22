@@ -4,7 +4,7 @@
 
 #define EMPTY       0xFFFFu
 #define FILE_MAGIC  "GWST"
-#define FILE_VER    1
+#define FILE_VER    2  /* 2: an actor's scale is its own, without its race's or record's */
 #define FILE_HEADER 12 /* magic, version, reserved, count */
 #define FILE_CHANGE 48
 
@@ -16,6 +16,8 @@ static uint32_t s_mask;
 static uint32_t s_capacity;
 static uint32_t s_count;
 static uint32_t s_generation = 1;
+static WorldRef s_recent[WORLDSTATE_RECENT]; /* what each of the last generations changed */
+static uint32_t s_all_changed = 1;           /* the last one that changed them all */
 
 /* The index has a power of two entries, at least twice the capacity, so
  * runs stay short. */
@@ -32,10 +34,17 @@ size_t worldstate_memory_size(uint32_t capacity)
     return (size_t)capacity * sizeof(WorldChange) + (size_t)index_entries(capacity) * 2u;
 }
 
-static void changed(void)
+static void changed(WorldRef ref)
 {
     if (++s_generation == 0)
         s_generation = 1;
+    s_recent[s_generation % WORLDSTATE_RECENT] = ref;
+}
+
+static void changed_all(void)
+{
+    changed((WorldRef){ 0 });
+    s_all_changed = s_generation;
 }
 
 bool worldstate_init(void *memory, size_t size, uint32_t capacity)
@@ -55,7 +64,7 @@ void worldstate_clear(void)
     s_count = 0;
     if (s_index)
         memset(s_index, 0xFF, (size_t)(s_mask + 1u) * 2u);
-    changed();
+    changed_all();
 }
 
 static uint32_t home(uint32_t number, uint16_t file)
@@ -144,11 +153,10 @@ static void remove_if_unchanged(WorldRef ref)
 
 WorldResult worldstate_set_flags(WorldRef ref, uint16_t flags, bool on)
 {
-    if (!on) {
-        const WorldChange *found = worldstate_find(ref);
-        if (!found || !(found->flags & flags))
-            return WS_OK;
-    }
+    const WorldChange *found = worldstate_find(ref);
+    uint16_t now = found ? found->flags : 0;
+    if ((on ? now | flags : now & ~flags) == now)
+        return WS_OK; /* already so */
     WorldChange *c = find_or_add(ref);
     if (!c)
         return WS_FULL;
@@ -157,7 +165,7 @@ WorldResult worldstate_set_flags(WorldRef ref, uint16_t flags, bool on)
     else
         c->flags &= (uint16_t)~flags;
     remove_if_unchanged(ref);
-    changed();
+    changed(ref);
     return WS_OK;
 }
 
@@ -166,9 +174,11 @@ WorldResult worldstate_move(WorldRef ref, const WorldPlacement *placement)
     WorldChange *c = find_or_add(ref);
     if (!c)
         return WS_FULL;
+    if ((c->flags & WS_MOVED) && memcmp(&c->placement, placement, sizeof *placement) == 0)
+        return WS_OK; /* already there */
     c->flags |= WS_MOVED;
     c->placement = *placement;
-    changed();
+    changed(ref);
     return WS_OK;
 }
 
@@ -183,7 +193,7 @@ void worldstate_unmove(WorldRef ref)
     c->flags &= (uint16_t)~WS_MOVED;
     memset(&c->placement, 0, sizeof c->placement);
     remove_if_unchanged(ref);
-    changed();
+    changed(ref);
 }
 
 uint32_t worldstate_count(void)
@@ -204,6 +214,23 @@ bool worldstate_nearly_full(void)
 uint32_t worldstate_generation(void)
 {
     return s_generation;
+}
+
+int worldstate_changed_since(uint32_t generation, WorldRef out[WORLDSTATE_RECENT])
+{
+    uint32_t since = s_generation - generation;
+    if (!generation || since > WORLDSTATE_RECENT || s_generation - s_all_changed < since)
+        return -1;
+    int count = 0;
+    for (uint32_t i = 0; i < since; i++) {
+        WorldRef ref = s_recent[(s_generation - i) % WORLDSTATE_RECENT];
+        bool listed = false;
+        for (int k = 0; k < count && !listed; k++)
+            listed = out[k].number == ref.number && out[k].file == ref.file;
+        if (!listed)
+            out[count++] = ref;
+    }
+    return count;
 }
 
 uint32_t worldstate_longest_probe(void)
@@ -316,6 +343,6 @@ bool worldstate_read(const void *buf, size_t size)
         }
         pl->scale = get_float(p + 32);
     }
-    changed();
+    changed_all();
     return true;
 }

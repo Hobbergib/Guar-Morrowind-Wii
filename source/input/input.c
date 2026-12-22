@@ -28,7 +28,7 @@ static const u32 k_gamecube_map[ACTION_COUNT] = {
     [ACTION_ACTIVATE] = PAD_BUTTON_A,
     [ACTION_BACK] = PAD_BUTTON_B,
     [ACTION_MENU] = PAD_BUTTON_START,
-    [ACTION_JUMP] = PAD_BUTTON_Y,
+    [ACTION_JUMP] = PAD_BUTTON_X,
     [ACTION_TAB_PREV] = PAD_TRIGGER_L,
     [ACTION_TAB_NEXT] = PAD_TRIGGER_R,
     [ACTION_UI_UP] = PAD_BUTTON_UP,
@@ -595,7 +595,7 @@ const char *input_button_name(InputDevice device, InputAction action)
     /* clang-format off */
     static const char *const k_gamecube[ACTION_COUNT] = {
         [ACTION_ACTIVATE] = "A", [ACTION_BACK] = "B", [ACTION_MENU] = "Start",
-        [ACTION_JUMP] = "Y", [ACTION_TAB_PREV] = "L", [ACTION_TAB_NEXT] = "R",
+        [ACTION_JUMP] = "X", [ACTION_TAB_PREV] = "L", [ACTION_TAB_NEXT] = "R",
         [ACTION_UI_UP] = "Up", [ACTION_UI_DOWN] = "Down", [ACTION_UI_LEFT] = "Left",
         [ACTION_UI_RIGHT] = "Right", [ACTION_ATTACK] = "R", [ACTION_SYSTEM_EXIT] = "Start+Z",
         [ACTION_DEBUG_OVERLAY] = "Z+Down",

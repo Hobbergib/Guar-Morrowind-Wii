@@ -11,8 +11,9 @@
  * takes (x, y)-(x + 1, y + 1) for an odd square, the diagonal its box
  * sweeps (processAllTriangles) take for an even one; so far in every
  * Bullet version (2.89 to 3.25). OpenMW's thin ray down when it places an
- * actor (MovementSolver::traceDown) and what the player faces are rays, so
- * they meet landgrid_collect_ray's triangles.
+ * actor (MovementSolver::traceDown) is such a ray, so it meets
+ * landgrid_collect_ray's triangles. (What the player faces isn't: OpenMW
+ * finds that against its drawn land.)
  *
  * Every diagonal ends at two vertices whose x + y is even, so the four
  * squares around a vertex with x and y both odd are one triangle fan of
@@ -40,8 +41,8 @@ static inline bool landgrid_flipped(int qx, int qy)
     return ((qx + qy) & 1) != 0;
 }
 
-/* Square (qx, qy)'s two triangles as grid vertices, (x, y) each,
- * counterclockwise from above. */
+/* Square (qx, qy)'s two triangles as grid vertices, (x, y) each, in the
+ * order Bullet lists them (clockwise from above). */
 void landgrid_square(int qx, int qy, int out[2][3][2]);
 
 /* landgrid_square as Bullet's rays split it: along the other diagonal. */

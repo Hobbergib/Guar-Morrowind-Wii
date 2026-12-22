@@ -1635,7 +1635,9 @@ def build_pack(resolved: Resolved, out: Path, models: list[str] | None, max_size
         except (RuntimeError, OSError):
             function_table = []  # an older scriptc: the Wii names functions by number
     writer.add(scripts.GLOBALS_NAME, scripts.globals_list(world))
-    writer.add(scripts.START_SCRIPTS_NAME, scripts.start_scripts(world))
+    starts = scripts.start_scripts(world)
+    writer.add(scripts.START_SCRIPTS_NAME, starts)
+    writer.add(scripts.STARTED_SCRIPTS_NAME, scripts.started_scripts(starts, compiled_scripts))
     writer.add(scripts.SCRIPT_IDS_NAME, scripts.script_ids(world))
     far = farrefs.far_refs(world)
     writer.add(farrefs.FARREFS_NAME, far)

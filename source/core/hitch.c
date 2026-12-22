@@ -12,6 +12,7 @@
 static uint64_t (*s_now)(void);
 static uint64_t s_mark, s_start;
 static bool s_open; /* a frame is being marked */
+static bool s_skip; /* ... and won't count */
 static HitchFrame s_frame;
 static uint32_t s_number;
 
@@ -110,7 +111,7 @@ static void cmd_hitches(int argc, char **argv)
 void hitch_init(uint64_t (*now_us)(void))
 {
     s_now = now_us;
-    s_open = false;
+    s_open = s_skip = false;
     s_number = 0;
     memset(&s_look, 0, sizeof s_look);
     memset(&s_run, 0, sizeof s_run);
@@ -126,7 +127,7 @@ void hitch_begin(float cpu_ms, float gpu_ms, float budget_ms)
     if (!s_now)
         return;
     uint64_t now = s_now();
-    if (s_open) {
+    if (s_open && !s_skip) {
         HitchFrame *f = &s_frame;
         f->cpu_ms = cpu_ms;
         f->gpu_ms = gpu_ms;
@@ -150,6 +151,12 @@ void hitch_begin(float cpu_ms, float gpu_ms, float budget_ms)
     s_frame.number = s_number++;
     s_mark = s_start = now;
     s_open = true;
+    s_skip = false;
+}
+
+void hitch_skip(void)
+{
+    s_skip = true;
 }
 
 void hitch_mark(const char *part)

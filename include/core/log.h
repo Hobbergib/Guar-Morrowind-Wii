@@ -14,8 +14,11 @@
  * line at a time is slow on an SD card. The buffer is written out on
  * errors, when it's three-quarters full, on log_flush() (called after
  * start-up and on exit), and for warnings at the next log_drain(), at most
- * once a second, so a burst of warnings in play isn't a burst of SD writes
- * in one frame. Until a writer is set, lines wait in the buffer.
+ * once a second. One write takes 30-45 ms on the Wii (measured), so in play
+ * the text is handed to another thread to write (log_set_background());
+ * only errors and log_flush() write there and then, so an error is in the
+ * file even if the game stops right after it. Until a writer is set, lines
+ * wait in the buffer.
  *
  * Other threads (the music reader, the cell loader) may log too: their
  * lines wait in a small queue until the main loop calls log_drain(), so the
@@ -46,6 +49,16 @@ void log_init(double (*seconds)(void), bool echo_stdout);
 typedef bool (*LogWriter)(const char *text, size_t len);
 void log_set_writer(LogWriter writer);
 
+/* Takes the text to be written by another thread, copying it: false while
+ * the last is still being written (it's offered again at the next
+ * log_drain()). The LogWriter above must then write what was handed over
+ * before its own text. NULL: every write is made there and then. */
+typedef bool (*LogBackground)(const char *text, size_t len);
+void log_set_background(LogBackground background);
+
+/* The most text a writer or background gets at once. */
+#define LOG_BUFFER_SIZE (16 * 1024)
+
 void log_message(LogLevel level, const char *category, const char *format, ...)
     __attribute__((format(printf, 3, 4)));
 
@@ -58,6 +71,7 @@ void log_message(LogLevel level, const char *category, const char *format, ...)
  * console prints itself (the console's MWScript, script/consolescript.c). */
 void log_quiet(const char *category, const char *format, ...) __attribute__((format(printf, 2, 3)));
 
+/* Writes everything out now, on this thread. */
 void log_flush(void);
 
 /* How the log tells threads apart. on_main_thread() says whether the

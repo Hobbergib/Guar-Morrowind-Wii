@@ -10,6 +10,8 @@
  *   run <console command>        e.g. run coe -2 -9
  *   wait <frames>                let frames pass
  *   wait loaded                  until the cell has loaded and the player stands
+ *   wait arrived                 until the loading screen goes, as the player
+ *                                arrives (other cells may still be loading)
  *   wait perf                    until the perf command has finished (its
  *                                results are in the log)
  *   view <yaw> <pitch>           look this way (degrees; yaw 0 is north, clockwise)
@@ -27,6 +29,7 @@
  *   expect standing              the player is on the ground
  *   expect airborne              the player is in the air (jumping, falling)
  *   expect cell <text>           the cell's name contains text
+ *   expect cells <n>             n cells are in (the 3x3 outside, or the interior)
  *   expect facing <text>         the door faced is named, or leads to, text
  *   expect facing nothing        no door is faced
  *   expect message <text>        the message on screen contains text

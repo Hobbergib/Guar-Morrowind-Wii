@@ -75,9 +75,14 @@ bool terrain_height(const Terrain *terrain, f32 x, f32 y, f32 *height);
 int terrain_collect_collision(const Terrain *terrain, const f32 lo[3], const f32 hi[3],
                               const f32 origin[3], PhysTri *out, int max);
 
-/* terrain_collect_collision for a ray (what the player faces, the thin line
- * down when placing an actor): split as Bullet's rays split OpenMW's land,
- * the other way (physics/landgrid.h). */
+/* The middle of the land as OpenMW's collision shape has it
+ * (physics/sweep.h's PhysShape): the cell's, halfway between its lowest and
+ * highest (BulletHelpers::getHeightfieldShift). */
+V3 terrain_shape_center(const Terrain *terrain);
+
+/* terrain_collect_collision for a Bullet ray (the thin line down when
+ * placing an actor): split as Bullet's rays split OpenMW's land, the other
+ * way (physics/landgrid.h). */
 int terrain_collect_ray(const Terrain *terrain, const f32 lo[3], const f32 hi[3],
                         const f32 origin[3], PhysTri *out, int max);
 

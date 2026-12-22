@@ -7,12 +7,13 @@
 #include "core/console.h"
 #include "core/log.h"
 #include "core/gamedata.h"
-#include "gfx/debugtext.h"
+#include "gfx/draw2d.h"
 #include "gfx/video.h"
 #include "input/input.h"
 #include "scene/assets.h"
 #include "scene/model.h"
 #include "scene/modelviewer.h"
+#include "ui/uitext.h"
 
 /* Holding left or right steps through models: the first step at once, then
  * after REPEAT_DELAY frames one every REPEAT_EVERY frames. */
@@ -238,44 +239,42 @@ void modelviewer_draw_3d(void)
 
 void modelviewer_draw_2d(f32 x, f32 y)
 {
+    const f32 w = draw2d_right() - UI_SAFE_X - x;
     if (s_model_count == 0) {
-        debugtext_draw(x, y, 2, k_text, "No models to view");
-        debugtext_draw(x, y + 24.0f, 1, k_text_dim,
-                       "Convert some with guarconv mesh convert and copy them to guar/data");
+        y += uitext_draw(x, y, w, k_text, "No models to view");
+        uitext_draw(x, y, w, k_text_dim,
+                    "Convert some with guarconv mesh convert and copy them to guar/data");
         return;
     }
     /* The page can draw before its first update has picked a model. */
     int shown = s_current >= 0 ? s_current : s_wanted;
-    debugtext_printf(x, y, 2, k_text, "Model %d/%d", shown + 1, s_model_count);
-    debugtext_draw(x, y + 20.0f, 1, k_text, s_models[shown]);
+    y += uitext_printf(x, y, w, k_text, "Model %d/%d", shown + 1, s_model_count);
+    y += uitext_draw(x, y, w, k_text, s_models[shown]);
     const Model *m = shown_model();
     if (s_state == VIEW_LOADING) {
-        debugtext_draw(x, y + 34.0f, 1, k_text_dim, "Loading...");
+        y += uitext_draw(x, y, w, k_text_dim, "Loading...");
     } else if (!m) {
-        debugtext_draw(x, y + 34.0f, 1, k_warn, "Couldn't load it; the log says why");
+        y += uitext_draw(x, y, w, k_warn, "Couldn't load it; the log says why");
     } else {
-        debugtext_printf(x, y + 34.0f, 1, k_text_dim,
-                         "%d batches, %u triangles, %d textures, %u KB, %.0f ms to load",
-                         model_batch_count(m), (unsigned)model_triangle_count(m),
-                         model_texture_count(m), (unsigned)(assets_bytes(s_model) / 1024),
-                         s_load_ms);
+        y += uitext_printf(
+            x, y, w, k_text_dim, "%d batches, %u triangles, %d textures, %u KB, %.0f ms to load",
+            model_batch_count(m), (unsigned)model_triangle_count(m), model_texture_count(m),
+            (unsigned)(assets_bytes(s_model) / 1024), s_load_ms);
         int missing = assets_missing_textures(s_model);
         if (missing)
-            debugtext_printf(x, y + 46.0f, 1, k_warn, "%d textures missing (drawn untextured)",
-                             missing);
+            y += uitext_printf(x, y, w, k_warn, "%d textures missing (drawn untextured)", missing);
     }
-    if (s_grid > 1 && m)
-        debugtext_printf(x, y + 74.0f, 1, k_warn,
-                         "Grid test: %d copies of %d models, %u draw calls, %u triangles",
-                         s_grid * s_grid, s_mix_count, (unsigned)s_grid_lists,
-                         (unsigned)s_grid_triangles);
     if (s_model_count > 1)
-        debugtext_draw(x, y + 62.0f, 1, k_text_dim,
-                       "Stick: turn   D-pad up/down: zoom   left/right (hold): next model");
+        y += uitext_draw(x, y, w, k_text_dim,
+                         "Stick: turn   D-pad up/down: zoom   left/right (hold): next model");
     else
-        debugtext_draw(
-            x, y + 62.0f, 1, k_text_dim,
-            "Stick: turn   D-pad up/down: zoom   (build a pack to page through every model)");
+        y += uitext_draw(x, y, w, k_text_dim,
+                         "Stick: turn   D-pad up/down: zoom   (build a pack to page through "
+                         "every model)");
+    if (s_grid > 1 && m)
+        uitext_printf(
+            x, y, w, k_warn, "Grid test: %d copies of %d models, %u draw calls, %u triangles",
+            s_grid * s_grid, s_mix_count, (unsigned)s_grid_lists, (unsigned)s_grid_triangles);
 }
 
 static void cmd_grid(int argc, char **argv)

@@ -80,7 +80,8 @@ const WorldChange *worldstate_find(WorldRef ref);
  * removes the object's change. */
 WorldResult worldstate_set_flags(WorldRef ref, uint16_t flags, bool on);
 
-/* Records where the object is now (sets WS_MOVED). */
+/* Records where the object is now (sets WS_MOVED). Where it already was:
+ * no change. */
 WorldResult worldstate_move(WorldRef ref, const WorldPlacement *placement);
 
 /* Puts the object back where its cell placed it (clears WS_MOVED). */
@@ -94,6 +95,14 @@ bool worldstate_nearly_full(void); /* 90% or more */
 /* Counts every change to the pool, so a cell can tell whether to look at
  * its objects again (scene/cell.h). Never 0. */
 uint32_t worldstate_generation(void);
+
+/* Which objects changed since an earlier generation, into out (room for
+ * WORLDSTATE_RECENT), each once: how many, or -1 when that isn't known any
+ * more (too many since, or all of them: cleared, loaded) or generation is
+ * 0. So a cell a script moves something in every frame needn't look at all
+ * of its objects again. */
+#define WORLDSTATE_RECENT 16
+int worldstate_changed_since(uint32_t generation, WorldRef out[WORLDSTATE_RECENT]);
 
 /* The longest run of index entries a lookup walks (for tests and the
  * debug "ws" command). */

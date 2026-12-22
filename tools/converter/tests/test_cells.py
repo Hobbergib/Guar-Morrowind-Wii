@@ -517,6 +517,8 @@ class PackCellsTest(unittest.TestCase):
 
     def test_start_scripts(self):
         self.assertEqual(self.reader.read("pack/startscripts.txt"), b"main\nStartMe\n")
+        # none of them compiled here: nothing they start
+        self.assertEqual(self.reader.read("pack/startedscripts.txt"), b"")
 
     def test_doors(self):
         outside = cells.read_gcl(self.reader.read("cells/ext/-2,-9.gcl"))

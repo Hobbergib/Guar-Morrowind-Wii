@@ -11,6 +11,7 @@
 #include "scene/actorsettle.h"
 #include "scene/animkeys.h"
 #include "scene/model.h"
+#include "scene/normalmtx.h"
 #include "scene/skinpose.h"
 
 /* Models use vertex format 2; draw2d uses 0 and 1. The converter writes
@@ -666,18 +667,10 @@ static void load_matrices(const Model *m, Mtx view, Mtx world)
     GX_LoadPosMtxImm(modelview, GX_PNMTX0);
 
     /* Normals are stored unscaled, in model space, so they only turn: by
-     * the world's rotation (its scale divided out, as GX doesn't
-     * renormalize) and the view's. */
+     * the world's (scene/normalmtx.h) and the view's. */
     if (world) {
-        f32 scale = sqrtf(world[0][0] * world[0][0] + world[1][0] * world[1][0] +
-                          world[2][0] * world[2][0]);
-        f32 inv = scale > 1e-6f ? 1.0f / scale : 1.0f;
         Mtx rotation, normal;
-        for (int r = 0; r < 3; r++) {
-            for (int c = 0; c < 3; c++)
-                rotation[r][c] = world[r][c] * inv;
-            rotation[r][3] = 0.0f;
-        }
+        normal_matrix(world, rotation);
         guMtxConcat(view, rotation, normal);
         GX_LoadNrmMtxImm(normal, GX_PNMTX0);
     } else {
@@ -707,16 +700,8 @@ static void load_palette(const Model *m, const SkinPalette *palette, const SkinM
     local[2][3] = h->center[2];
     if (world) {
         guMtxConcat(view, world, placed_view);
-        /* the world's turn, its scale divided out (GX doesn't renormalize) */
-        f32 scale = sqrtf(world[0][0] * world[0][0] + world[1][0] * world[1][0] +
-                          world[2][0] * world[2][0]);
-        f32 inv = scale > 1e-6f ? 1.0f / scale : 1.0f;
         Mtx rotation;
-        for (int r = 0; r < 3; r++) {
-            for (int c = 0; c < 3; c++)
-                rotation[r][c] = world[r][c] * inv;
-            rotation[r][3] = 0.0f;
-        }
+        normal_matrix(world, rotation);
         guMtxConcat(view, rotation, normal_view);
     } else {
         guMtxCopy(view, placed_view);

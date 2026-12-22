@@ -21,7 +21,8 @@ way they do there:
 The triangles go into the model's .gmd as a collision section
 (docs/formats.md): positions as 16-bit integers around their own center,
 triangles as 16-bit indices, and a bounding volume tree of boxes so the
-Wii only tests the triangles near the player.
+Wii only tests the triangles near the player, in the order OpenMW's Bullet
+meets them (bvhorder.py).
 
 Not yet: animated collision (doors that swing, platforms that move) stays
 in its rest pose, and models with nothing to draw but collision aren't in
@@ -34,6 +35,7 @@ import math
 import struct
 from dataclasses import dataclass, field
 
+import bvhorder
 from mesh import IDENTITY, MeshError, Transform, node_transform, shape_triangles
 from nif import NifFile, Record
 
@@ -55,6 +57,7 @@ NODE = struct.Struct(">3h3hHH")  # box min, max; a, b: 16 bytes
 class CollisionMesh:
     vertices: list[tuple[float, float, float]] = field(default_factory=list)
     triangles: list[tuple[int, int, int]] = field(default_factory=list)
+    shapes: list = field(default_factory=list)  # each shape's triangles, as a tree (bvhorder.py)
     why_none: str = ""  # when there's none: "no collision marker (NC)", ...
     skipped: dict[str, int] = field(default_factory=dict)
 
@@ -124,12 +127,16 @@ def collision_mesh(nif: NifFile) -> CollisionMesh:
             elif not data.vertices:
                 mesh.skip("no vertices")
             else:
-                v = data.vertices
-                base = len(mesh.vertices)
-                mesh.vertices.extend(world.apply(v[i : i + 3]) for i in range(0, len(v), 3))
-                mesh.triangles.extend(
-                    (base + a, base + b, base + c) for a, b, c in shape_triangles(data)
-                )
+                v = [tuple(data.vertices[i : i + 3]) for i in range(0, len(data.vertices), 3)]
+                base, first = len(mesh.vertices), len(mesh.triangles)
+                tris = list(shape_triangles(data))
+                mesh.vertices.extend(world.apply(p) for p in v)
+                mesh.triangles.extend((base + a, base + b, base + c) for a, b, c in tris)
+                # OpenMW gives each shape a Bullet mesh of its own, in its
+                # own space.
+                tree = bvhorder.bullet_tree([tuple(v[i] for i in t) for t in tris])
+                if tree is not None:
+                    mesh.shapes.append(bvhorder.renumber(tree, lambda i, first=first: first + i))
         children = getattr(rec, "children", ())
         if rec.type in ("NiSwitchNode", "NiFltAnimationNode"):
             children = children[:1]
@@ -163,6 +170,7 @@ class QuantizedMesh:
     sphere_radius: float
     vertices: list[tuple[int, int, int]]
     triangles: list[tuple[int, int, int]]
+    shapes: list = field(default_factory=list)  # each shape's triangles, as a tree
     nodes: list[tuple] = field(default_factory=list)  # (min3, max3, a, b)
 
 
@@ -186,7 +194,8 @@ def quantize(mesh: CollisionMesh) -> QuantizedMesh:
         remap.append(index[q])
     triangles = []
     seen = set()
-    for a, b, c in mesh.triangles:
+    kept: dict[int, int] = {}  # each triangle's new number
+    for i, (a, b, c) in enumerate(mesh.triangles):
         t = (remap[a], remap[b], remap[c])
         if len(set(t)) < 3:
             continue
@@ -194,19 +203,33 @@ def quantize(mesh: CollisionMesh) -> QuantizedMesh:
         if key in seen:
             continue  # the same triangle twice (both faces count as one: collision is two-sided)
         seen.add(key)
+        kept[i] = len(triangles)
         triangles.append(t)
     used = [vertices[i] for t in triangles for i in t]
     sphere_center = center
     radius = max((math.dist(center, p) for p in vs), default=0.0)
     if used:
         radius = max(math.dist((0, 0, 0), (q[0] * scale, q[1] * scale, q[2] * scale)) for q in used)
-    return QuantizedMesh(center, scale, sphere_center, radius, vertices, triangles)
+    shapes = [bvhorder.renumber(shape, kept.get) for shape in mesh.shapes]
+    return QuantizedMesh(
+        center,
+        scale,
+        sphere_center,
+        radius,
+        vertices,
+        triangles,
+        [shape for shape in shapes if shape is not None],
+    )
 
 
 def build_tree(q: QuantizedMesh) -> None:
     """A bounding volume tree over the triangles, depth first: an inner
     node's first child follows it and `a` is its second child; a leaf has
-    `b` triangles starting at `a`. The triangles are reordered to match."""
+    `b` triangles starting at `a`. The triangles are reordered to match, so
+    walking the tree gives them in this order: a shape's as Bullet's own tree
+    gives them (bvhorder.py), as OpenMW's Bullet keeps the last of two
+    triangles a body meets at once. The shapes themselves are put together
+    by where they are (Bullet's order between shapes isn't followed)."""
     tris = q.triangles
     boxes = []
     for t in tris:
@@ -225,29 +248,37 @@ def build_tree(q: QuantizedMesh) -> None:
         hi = tuple(max(boxes[i][1][k] for i in items) for k in range(3))
         return lo, hi
 
-    def build(items: list[int]) -> int:
+    def join(shapes: list) -> object:
+        """One tree of the shapes' trees, split at the median along the
+        longest side of their middles' box."""
+        if len(shapes) == 1:
+            return shapes[0][1]
+        span = [max(c[k] for c, _ in shapes) - min(c[k] for c, _ in shapes) for k in range(3)]
+        axis = span.index(max(span))
+        shapes = sorted(shapes, key=lambda s: s[0][axis])
+        half = len(shapes) // 2
+        return join(shapes[:half]), join(shapes[half:])
+
+    def build(tree) -> int:
+        """Adds tree's nodes; returns the first one's number."""
+        items = bvhorder.leaves(tree)
         at = len(nodes)
-        lo, hi = bounds(items)
-        nodes.append([lo, hi, 0, 0])
+        nodes.append([*bounds(items), 0, 0])
         if len(items) <= LEAF_TRIANGLES:
             nodes[at][2] = len(order)
             nodes[at][3] = len(items)
             order.extend(items)
             return at
-        # Split at the median along the longest side of the centers' box.
-        centers = {i: tuple(boxes[i][0][k] + boxes[i][1][k] for k in range(3)) for i in items}
-        span = [
-            max(centers[i][k] for i in items) - min(centers[i][k] for i in items) for k in range(3)
-        ]
-        axis = span.index(max(span))
-        items = sorted(items, key=lambda i: centers[i][axis])
-        half = len(items) // 2
-        build(items[:half])
-        nodes[at][2] = build(items[half:])  # the second child; b stays 0: inner node
+        build(tree[0])
+        nodes[at][2] = build(tree[1])  # the second child; b stays 0: inner node
         return at
 
-    if tris:
-        build(list(range(len(tris))))
+    shapes = []
+    for shape in q.shapes:
+        lo, hi = bounds(bvhorder.leaves(shape))
+        shapes.append((tuple(lo[k] + hi[k] for k in range(3)), shape))
+    if shapes:
+        build(join(shapes))
     q.triangles = [tris[i] for i in order]
     q.nodes = [tuple(n) for n in nodes]
 

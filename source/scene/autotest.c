@@ -40,11 +40,12 @@ static char s_script[SCRIPT_MAX];
 static bool s_running, s_finished;
 static char *s_next; /* the next line */
 static int s_line;
-static int s_wait;         /* frames left to wait */
-static bool s_wait_loaded; /* waiting for the cell */
-static bool s_wait_shot;   /* waiting for a picture to be saved */
-static bool s_wait_perf;   /* waiting for perf to finish */
-static int s_stick_frames; /* frames left holding the stick */
+static int s_wait;          /* frames left to wait */
+static bool s_wait_loaded;  /* waiting for the cell */
+static bool s_wait_arrived; /* ... for its loading screen to go */
+static bool s_wait_shot;    /* waiting for a picture to be saved */
+static bool s_wait_perf;    /* waiting for perf to finish */
+static int s_stick_frames;  /* frames left holding the stick */
 static f32 s_forward, s_side;
 static bool s_hold; /* the stick stays where "stick" left it, with no frame count */
 static u32 s_press; /* actions to press this frame, then let go */
@@ -112,6 +113,12 @@ static void expect(char *what)
         snprintf(text, sizeof text, "the loading screen showed \"%.60s\" (\"%.90s\")", what + 11,
                  last);
         result(contains(last, what + 11), text);
+    } else if (strncmp(what, "cells ", 6) == 0) {
+        int want = atoi(what + 6), have = 0;
+        for (int i = 0; i < cellslots_count(); i++)
+            have += cellslots_slot(i)->state == SLOT_SHOWN;
+        snprintf(text, sizeof text, "%d cells in (%d)", want, have);
+        result(have == want, text);
     } else if (strncmp(what, "changes ", 8) == 0) {
         unsigned want = (unsigned)atoi(what + 8), have = (unsigned)worldstate_count();
         snprintf(text, sizeof text, "%u objects changed in the world state (%u)", want, have);
@@ -402,6 +409,10 @@ static bool run_line(char *line)
         s_wait_loaded = true;
         s_wait = LOADED_FRAMES;
         return false;
+    } else if (strcmp(line, "wait arrived") == 0) {
+        s_wait_arrived = true;
+        s_wait = LOADED_FRAMES;
+        return false;
     } else if (strcmp(line, "wait perf") == 0) {
         s_wait_perf = true;
         s_wait = PERF_FRAMES;
@@ -509,6 +520,16 @@ void autotest_frame(void)
     }
     input_override(side, forward, 0.0f, 0.0f, actions | s_held);
 
+    if (s_wait_arrived) {
+        if (cellview_in_world() || --s_wait <= 0) {
+            if (!cellview_in_world())
+                result(false, "arrived in time");
+            s_wait_arrived = false;
+            s_wait = 0;
+        } else {
+            return;
+        }
+    }
     if (s_wait_loaded) {
         if (!cellview_busy() && player_on_ground()) {
             s_wait_loaded = false;

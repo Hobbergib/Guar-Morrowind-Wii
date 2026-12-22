@@ -91,9 +91,9 @@ static const GXColor k_text = { 0xf0, 0xe6, 0xd2, 0xff };
 static const GXColor k_text_dim = { 0xb0, 0xa0, 0x88, 0xff };
 
 /* Status text layout (scale-2 text is 16 pixels per character). */
-#define TEXT_X      (UI_SAFE_X + 16.0f)
-#define TEXT_Y      116.0f
-#define LINE_HEIGHT 20.0f
+#define TEXT_X (UI_SAFE_X + 16.0f)
+#define TEXT_Y 116.0f
+#define TEXT_W (UI_WIDTH - 2.0f * TEXT_X)
 
 #define ATTACK_FLASH_FRAMES 30
 
@@ -132,11 +132,8 @@ static void draw_device_tiles(void)
         if (active)
             draw2d_rect_outline(x - 4, y - 4, tile_w + 8, tile_h + 8, 3, k_border);
 
-        /* Center the label; the debug font is 8 pixels per character. */
-        const char *label = k_labels[d];
-        f32 label_w = 8.0f * (f32)strlen(label);
-        debugtext_draw(x + (tile_w - label_w) * 0.5f, y + (tile_h - 8.0f) * 0.5f, 1,
-                       active ? k_dark : k_text, label);
+        uitext_draw_centered(x + tile_w * 0.5f, y + (tile_h - uitext_line_height()) * 0.5f,
+                             active ? k_dark : k_text, k_labels[d]);
         x += tile_w + gap;
     }
 }
@@ -147,9 +144,10 @@ static void draw_charge_bar(f32 x, f32 y)
     if (charge <= 0.0f)
         return;
     const f32 w = 200.0f, h = 10.0f;
-    debugtext_draw(x, y, 2, k_text, "Charge");
-    draw2d_rect(x + 112.0f, y + 3.0f, w, h, k_dark);
-    draw2d_rect(x + 112.0f, y + 3.0f, w * charge, h, k_attack);
+    uitext_draw(x, y, -1.0f, k_text, "Charge");
+    f32 top = y + (uitext_line_height() - h) * 0.5f;
+    draw2d_rect(x + 112.0f, top, w, h, k_dark);
+    draw2d_rect(x + 112.0f, top, w * charge, h, k_attack);
 }
 
 /* The actions currently held, as "Activate Attack", or "-" for none. */
@@ -196,54 +194,46 @@ static void draw_status(const SwingEvent *last_attack)
     InputPointer ptr = input_pointer();
     f32 y = TEXT_Y;
 
-    debugtext_printf(TEXT_X, y, 2, k_text, "Using: %s", input_device_name(input_last_device()));
-    y += LINE_HEIGHT;
+    y += uitext_printf(TEXT_X, y, TEXT_W, k_text, "Using: %s",
+                       input_device_name(input_last_device()));
     char ports[16] = "-";
     u32 connected = input_gamecube_ports();
     for (int p = 0, len = 0; p < 4; p++) {
         if (connected & (1u << p))
             len += snprintf(ports + len, sizeof ports - len, "%s%d", len ? " " : "", p + 1);
     }
-    debugtext_printf(TEXT_X, y, 2, k_text, "GameCube ports: %s", ports);
-    y += LINE_HEIGHT;
-    debugtext_printf(TEXT_X, y, 2, k_text, "Wii Remote 1: %s",
-                     remote == INPUT_DEVICE_NONE ? "-" : input_device_name(remote));
-    y += LINE_HEIGHT;
+    y += uitext_printf(TEXT_X, y, TEXT_W, k_text, "GameCube ports: %s", ports);
+    y += uitext_printf(TEXT_X, y, TEXT_W, k_text, "Wii Remote 1: %s",
+                       remote == INPUT_DEVICE_NONE ? "-" : input_device_name(remote));
     if (!keyboard_available())
-        debugtext_draw(TEXT_X, y, 2, k_text, "Keyboard: no driver");
+        y += uitext_draw(TEXT_X, y, TEXT_W, k_text, "Keyboard: no driver");
     else if (keyboard_connected())
-        debugtext_draw(TEXT_X, y, 2, k_text, "Keyboard: ` opens the console");
+        y += uitext_draw(TEXT_X, y, TEXT_W, k_text, "Keyboard: ` opens the console");
     else
-        debugtext_draw(TEXT_X, y, 2, k_text, "Keyboard: -");
-    y += LINE_HEIGHT;
-    debugtext_printf(TEXT_X, y, 2, k_text, "Held: %s", held);
-    y += LINE_HEIGHT;
-    debugtext_printf(TEXT_X, y, 2, k_text, "Move %+.2f %+.2f  Look %+.2f %+.2f", input_move_x(),
-                     input_move_y(), input_look_x(), input_look_y());
-    y += LINE_HEIGHT;
+        y += uitext_draw(TEXT_X, y, TEXT_W, k_text, "Keyboard: -");
+    y += uitext_printf(TEXT_X, y, TEXT_W, k_text, "Held: %s", held);
+    y += uitext_printf(TEXT_X, y, TEXT_W, k_text, "Move %+.2f %+.2f  Look %+.2f %+.2f",
+                       input_move_x(), input_move_y(), input_look_x(), input_look_y());
     if (ptr.valid)
-        debugtext_printf(TEXT_X, y, 2, k_text, "Pointer: %.0f, %.0f%s", ptr.x, ptr.y,
-                         ptr.held ? " (held: swing)" : (ptr.on_screen ? "" : " (edge)"));
+        y += uitext_printf(TEXT_X, y, TEXT_W, k_text, "Pointer: %.0f, %.0f%s", ptr.x, ptr.y,
+                           ptr.held ? " (held: swing)" : (ptr.on_screen ? "" : " (edge)"));
     else
-        debugtext_draw(TEXT_X, y, 2, k_text, "Pointer: -");
-    y += LINE_HEIGHT;
+        y += uitext_draw(TEXT_X, y, TEXT_W, k_text, "Pointer: -");
     if (last_attack->type == ATTACK_NONE)
-        debugtext_draw(TEXT_X, y, 2, k_text, "Last attack: -");
+        y += uitext_draw(TEXT_X, y, TEXT_W, k_text, "Last attack: -");
     else
-        debugtext_printf(TEXT_X, y, 2, k_text, "Last attack: %s %d%%",
-                         attack_type_name(last_attack->type),
-                         (int)(last_attack->strength * 100.0f + 0.5f));
-    y += LINE_HEIGHT;
+        y += uitext_printf(TEXT_X, y, TEXT_W, k_text, "Last attack: %s %d%%",
+                           attack_type_name(last_attack->type),
+                           (int)(last_attack->strength * 100.0f + 0.5f));
     if (last_attack->swung) {
-        debugtext_printf(TEXT_X + 16.0f, y, 1, k_text_dim,
-                         "push (g): forward %+.2f  up %+.2f  side %+.2f", last_attack->forward,
-                         last_attack->up, last_attack->sideways);
+        y += uitext_printf(TEXT_X + 16.0f, y, TEXT_W, k_text_dim,
+                           "push (g): forward %+.2f  up %+.2f  side %+.2f", last_attack->forward,
+                           last_attack->up, last_attack->sideways);
     }
-    debugtext_printf(TEXT_X + 16.0f, y + 10.0f, 1, k_text_dim,
-                     "motion peak (g): forward %+.2f  up %+.2f  side %+.2f", s_motion_peak[1],
-                     s_motion_peak[0], s_motion_peak[2]);
-    y += LINE_HEIGHT + 4.0f;
-    draw_charge_bar(TEXT_X, y);
+    y += uitext_printf(TEXT_X + 16.0f, y, TEXT_W, k_text_dim,
+                       "motion peak (g): forward %+.2f  up %+.2f  side %+.2f", s_motion_peak[1],
+                       s_motion_peak[0], s_motion_peak[2]);
+    draw_charge_bar(TEXT_X, y + 4.0f);
 }
 
 /* Shows the most recent attack, fading out over ATTACK_FLASH_FRAMES. */
@@ -424,6 +414,8 @@ int main(int argc, char **argv)
         frametime_begin();
         hitch_begin(frametime_get()->cpu_ms, frametime_get()->gpu_ms,
                     video_frame_seconds() * 1000.0f);
+        if (page == PAGE_CELL && loadscreen_active())
+            hitch_skip(); /* behind the loading screen: nothing to see stutter */
         arena_reset(&frame_arena);
         font_update(); /* a menu font just chosen in Options */
         input_update();
@@ -583,6 +575,7 @@ int main(int argc, char **argv)
     cellview_shutdown(); /* the loaders read the pack; the cell loader waits on assets */
     assets_shutdown();
     gamedata_shutdown();
+    logfile_shutdown();
     storage_shutdown();
 
     /* Returning from main goes back to the loader (e.g. the Homebrew Channel). */

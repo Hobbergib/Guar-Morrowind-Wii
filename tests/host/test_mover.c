@@ -2,8 +2,10 @@
  * falling onto a floor, walls, sliding, stairs up and down, slopes, ledges,
  * other actors' boxes. */
 #include <math.h>
+#include <stddef.h>
 #include <stdio.h>
 
+#include "physics/bulletcast.h"
 #include "physics/mover.h"
 
 static int s_failures;
@@ -35,6 +37,36 @@ static V3 normalized_p(float x, float y, float z)
 /* A player-sized box (OpenMW's base_anim.nif box is about this). */
 static const V3 k_half = { 29.0f, 29.0f, 66.5f };
 
+static const V3 k_middle = { 0, 0, 0 }; /* where the triangles are measured from */
+
+/* The triangles, and no actors. */
+static const PhysWorld *around(void)
+{
+    static PhysWorld world;
+    world = (PhysWorld){ { s_tris, s_count, k_middle, NULL, 0 }, NULL, 0 };
+    return &world;
+}
+
+static void move(Mover *m, V3 movement)
+{
+    mover_move(m, movement, 1.0f / 60.0f, around());
+}
+
+static void walk(Mover *m, float vx, float vy)
+{
+    move(m, p(vx, vy, 0));
+}
+
+static void unstuck(Mover *m, V3 movement)
+{
+    mover_unstuck(m, movement, around());
+}
+
+static bool down(Mover *m, float max_height, const PhysTri *line, int count)
+{
+    return mover_trace_down(m, max_height, around(), line, count);
+}
+
 /* A quad a b c d (in order round its edge) as two triangles. */
 static void quad(V3 a, V3 b, V3 c, V3 d)
 {
@@ -59,7 +91,7 @@ static void wall_x(float x0, float z0, float z1)
 static void run(Mover *m, float vx, float vy, float seconds)
 {
     for (float t = 0.0f; t < seconds; t += 1.0f / 60.0f)
-        mover_step(m, vx, vy, 1.0f / 60.0f, s_tris, s_count);
+        walk(m, vx, vy);
 }
 
 static void test_ray(void)
@@ -103,11 +135,11 @@ static void test_traced_down(void)
     floor_at(300, -1000, 1000); /* a floor above: the trace starts under it */
     Mover m;
     mover_init(&m, p(0, 0, 120), k_half);
-    CHECK(mover_trace_down(&m, 8192.0f, s_tris, s_count, s_tris, s_count));
+    CHECK(down(&m, 8192.0f, s_tris, s_count));
     CHECK(m.on_ground && fabsf(m.feet.z - 1.0f) < 0.01f);
     s_count = 0;
     mover_init(&m, p(0, 0, 120), k_half);
-    CHECK(!mover_trace_down(&m, 8192.0f, s_tris, s_count, s_tris, s_count)); /* nothing below */
+    CHECK(!down(&m, 8192.0f, s_tris, s_count)); /* nothing below */
     CHECK(!m.on_ground && m.feet.z == 120.0f);
 }
 
@@ -121,30 +153,30 @@ static void test_traced_down_with_an_offset_box(void)
     bool on_slope;
     s_count = 0;
     floor_at(0, -1000, 1000);
-    CHECK(mover_trace_down_box(p(20, 10, 30), p(0, 0, 30), p(0, 0, 120), 8192.0f, s_tris, s_count,
-                               s_tris, s_count, &out, &on_slope));
+    CHECK(mover_trace_down_box(p(20, 10, 30), p(0, 0, 30), p(0, 0, 120), 8192.0f, around(), s_tris,
+                               s_count, &out, &on_slope));
     CHECK(fabsf(out.z - 1.0f) < 0.01f && out.x == 0.0f && !on_slope);
     /* a box whose center sits 15 up and 10 aside (a long creature turned) */
-    CHECK(mover_trace_down_box(p(20, 10, 15), p(10, 0, 15), p(0, 0, 120), 8192.0f, s_tris, s_count,
-                               s_tris, s_count, &out, &on_slope));
+    CHECK(mover_trace_down_box(p(20, 10, 15), p(10, 0, 15), p(0, 0, 120), 8192.0f, around(), s_tris,
+                               s_count, &out, &on_slope));
     CHECK(fabsf(out.z - 1.0f) < 0.01f);
     /* a ledge 20 high under the box's side, the floor under the origin:
      * the box rests on the ledge, within 35 of the line's floor */
     floor_at(20, 5, 1000);
-    CHECK(mover_trace_down_box(p(20, 10, 15), p(10, 0, 15), p(0, 0, 120), 8192.0f, s_tris, s_count,
-                               s_tris, s_count, &out, &on_slope));
+    CHECK(mover_trace_down_box(p(20, 10, 15), p(10, 0, 15), p(0, 0, 120), 8192.0f, around(), s_tris,
+                               s_count, &out, &on_slope));
     CHECK(fabsf(out.z - 21.0f) < 0.01f);
     /* a ledge 50 high: more than 35 above where the line meets the floor,
      * so the origin goes down the line (OpenMW's broken door spots) */
     s_count = 0;
     floor_at(0, -1000, 1000);
     floor_at(50, 5, 1000);
-    CHECK(mover_trace_down_box(p(20, 10, 15), p(10, 0, 15), p(0, 0, 120), 8192.0f, s_tris, s_count,
-                               s_tris, s_count, &out, &on_slope));
+    CHECK(mover_trace_down_box(p(20, 10, 15), p(10, 0, 15), p(0, 0, 120), 8192.0f, around(), s_tris,
+                               s_count, &out, &on_slope));
     CHECK(fabsf(out.z - 1.0f) < 0.01f);
     s_count = 0;
-    CHECK(!mover_trace_down_box(p(20, 10, 15), p(0, 0, 15), p(0, 0, 120), 8192.0f, s_tris, s_count,
-                                s_tris, s_count, &out, &on_slope)); /* nothing below */
+    CHECK(!mover_trace_down_box(p(20, 10, 15), p(0, 0, 15), p(0, 0, 120), 8192.0f, around(), s_tris,
+                                s_count, &out, &on_slope)); /* nothing below */
 }
 
 /* The thin line down meets its own list (the land split as Bullet's rays
@@ -159,10 +191,10 @@ static void test_traced_down_line_has_its_own_list(void)
     line[1] = (PhysTri){ { p(-1000, -1000, -50), p(1000, 1000, -50), p(-1000, 1000, -50) } };
     Mover m;
     mover_init(&m, p(0, 0, 120), k_half);
-    CHECK(mover_trace_down(&m, 8192.0f, s_tris, s_count, line, 2));
+    CHECK(down(&m, 8192.0f, line, 2));
     CHECK(m.on_ground && fabsf(m.feet.z - -49.0f) < 0.01f);
     mover_init(&m, p(0, 0, 120), k_half);
-    CHECK(mover_trace_down(&m, 8192.0f, s_tris, s_count, line, 0)); /* the line meets nothing */
+    CHECK(down(&m, 8192.0f, line, 0)); /* the line meets nothing */
     CHECK(m.on_ground && fabsf(m.feet.z - 1.0f) < 0.01f);
 }
 
@@ -244,7 +276,7 @@ static void test_walks_down_stairs_on_the_ground(void)
     CHECK(m.on_ground && fabsf(m.feet.z - 161.0f) < 0.5f);
     int airborne = 0;
     for (int i = 0; i < 240; i++) {
-        mover_step(&m, -200, 0, 1.0f / 60.0f, s_tris, s_count);
+        walk(&m, -200, 0);
         airborne += !m.on_ground;
     }
     CHECK(m.feet.x < 50.0f);
@@ -298,7 +330,7 @@ static void test_walks_off_a_ledge(void)
     CHECK(m.on_ground && fabsf(m.feet.z - 201.0f) < 0.5f);
     bool fell = false;
     for (int i = 0; i < 180; i++) {
-        mover_step(&m, 200, 0, 1.0f / 60.0f, s_tris, s_count);
+        walk(&m, 200, 0);
         fell |= !m.on_ground;
     }
     CHECK(fell);
@@ -322,7 +354,7 @@ static void test_ledge_just_past_stepping_down(void)
     CHECK(m.on_ground);
     float lowest_drop = 0.0f, z = m.feet.z;
     for (int i = 0; i < 90; i++) {
-        mover_step(&m, 300, 0, 1.0f / 60.0f, s_tris, s_count);
+        walk(&m, 300, 0);
         lowest_drop = fmaxf(lowest_drop, z - m.feet.z);
         z = m.feet.z;
     }
@@ -331,8 +363,8 @@ static void test_ledge_just_past_stepping_down(void)
 
     /* The trace itself: touching only at its end is no hit. */
     Trace t;
-    sweep_box(k_half, p(500, 0, 66.5f - 63.0f + 64.0f), p(500, 0, 66.5f - 63.0f), s_tris, s_count,
-              &t);
+    sweep_box(k_half, p(500, 0, 66.5f - 63.0f + 64.0f), p(500, 0, 66.5f - 63.0f), false,
+              &around()->tris, &t);
     CHECK(!t.hit);
 }
 
@@ -348,7 +380,7 @@ static void test_traced_down_onto_a_steep_slope(void)
          p(1000 * cosf(a), 1000, 1000 * sinf(a)), p(0, 1000, 0));
     Mover m;
     mover_init(&m, p(300, 0, 2000), k_half);
-    CHECK(mover_trace_down(&m, 4000, s_tris, s_count, s_tris, s_count));
+    CHECK(down(&m, 4000, s_tris, s_count));
     float surface = 300.0f * tanf(a);
     CHECK(fabsf(m.feet.z - (surface + 1.0f)) < 0.1f);
     CHECK(m.on_ground && m.on_slope);
@@ -366,18 +398,18 @@ static void test_pushed_out_of_a_wall(void)
     Mover m;
     mover_init(&m, p(0, 0, 1), k_half);
     m.on_ground = true;
-    mover_unstuck(&m, p(0, 0, 0), s_tris, s_count);
+    unstuck(&m, p(0, 0, 0));
     CHECK(m.feet.x == 0.0f && m.stuck_frames == 0); /* not moving: left alone */
-    mover_unstuck(&m, p(150, 20, 0), s_tris, s_count);
+    unstuck(&m, p(150, 20, 0));
     CHECK(m.stuck_frames == 1);
     CHECK(fabsf(m.feet.x + 19.2f) < 0.01f); /* 29 - 10 out, and the margin */
     BoxContacts c;
-    box_contacts(k_half, p(m.feet.x, m.feet.y, m.feet.z + k_half.z), p(150, 20, 0), s_tris, s_count,
+    box_contacts(k_half, p(m.feet.x, m.feet.y, m.feet.z + k_half.z), p(150, 20, 0), &around()->tris,
                  &c);
     CHECK(c.distance == 0.0f); /* out */
-    mover_move(&m, p(150, 20, 0), 1.0f / 60.0f, s_tris, s_count);
+    move(&m, p(150, 20, 0));
     CHECK(m.on_ground && !m.on_slope); /* stuck counts as standing */
-    mover_unstuck(&m, p(150, 20, 0), s_tris, s_count);
+    unstuck(&m, p(150, 20, 0));
     CHECK(m.stuck_frames == 0); /* free again */
 }
 
@@ -386,39 +418,84 @@ static void test_box_trace(void)
     s_count = 0;
     floor_at(0, -1000, 1000);
     Trace t;
-    sweep_box(k_half, p(0, 0, 166.5f), p(0, 0, -33.5f), s_tris, s_count, &t);
+    sweep_box(k_half, p(0, 0, 166.5f), p(0, 0, -33.5f), false, &around()->tris, &t);
     CHECK(t.hit);
     CHECK(fabsf(t.fraction - 0.5f) < 0.001f); /* 100 down to touch, of 200 */
     CHECK(fabsf(t.end.z - 66.5f) < 0.01f);
     CHECK(t.normal.z > 0.99f);
-    sweep_box(k_half, p(0, 0, 166.5f), p(0, 0, 216.5f), s_tris, s_count, &t);
+    sweep_box(k_half, p(0, 0, 166.5f), p(0, 0, 216.5f), false, &around()->tris, &t);
     CHECK(!t.hit && t.fraction == 1.0f); /* moving away */
     /* Sideways along the floor, just touching it: nothing stops it. */
-    sweep_box(k_half, p(0, 0, 66.5f), p(100, 0, 66.5f), s_tris, s_count, &t);
+    sweep_box(k_half, p(0, 0, 66.5f), p(100, 0, 66.5f), false, &around()->tris, &t);
     CHECK(!t.hit);
     /* A wall: the box's side touches it, a half width away. */
     wall_x(200, -10, 300);
-    sweep_box(k_half, p(0, 0, 100), p(400, 0, 100), s_tris, s_count, &t);
+    sweep_box(k_half, p(0, 0, 100), p(400, 0, 100), false, &around()->tris, &t);
     CHECK(t.hit && fabsf(t.end.x - (200.0f - 29.0f)) < 0.01f && t.normal.x < -0.99f);
 }
 
 /* Two triangles met at the same time: the later one in the list counts, as
- * Bullet keeps the last triangle it meets at the same fraction. A valley
- * whose sides the box's bottom corners touch at once. */
+ * Bullet keeps the last triangle it meets at the same fraction. Two pieces
+ * of a level floor, one under each side of the box. */
 static void test_box_trace_tie(void)
 {
-    const PhysTri west = { { p(0, -1000, 0), p(0, 1000, 0), p(-100, 0, 100) } };
-    const PhysTri east = { { p(0, -1000, 0), p(100, 0, 100), p(0, 1000, 0) } };
-    PhysTri both[2];
+    const PhysTri west = { { p(-10, -100, 0), p(-10, 100, 0), p(-200, 0, 0) } };
+    const PhysTri east = { { p(10, -100, 0), p(200, 0, 0), p(10, 100, 0) } };
+    PhysTri both[2] = { west, east };
+    const PhysTris pair = { both, 2, k_middle, NULL, 0 };
     Trace t;
-    both[0] = west;
-    both[1] = east;
-    sweep_box(k_half, p(0, 0, 200), p(0, 0, 0), both, 2, &t);
-    CHECK(t.hit && t.normal.x < -0.5f); /* east's, facing west */
+    sweep_box(k_half, p(0, 0, 200), p(0, 0, 0), false, &pair, &t);
+    CHECK(t.hit && t.point.x > 5.0f); /* on the east one */
     both[0] = east;
     both[1] = west;
-    sweep_box(k_half, p(0, 0, 200), p(0, 0, 0), both, 2, &t);
-    CHECK(t.hit && t.normal.x > 0.5f);
+    sweep_box(k_half, p(0, 0, 200), p(0, 0, 0), false, &pair, &t);
+    CHECK(t.hit && t.point.x < -5.0f);
+}
+
+/* Counts what's asked of Bullet (the linker's --wrap, tests/host/Makefile). */
+static int s_casts;
+bool __real_bullet_cast(V3 half, const double from[3], const double to[3], const double center[3],
+                        const double tri[3][3], BulletHit *out);
+bool __wrap_bullet_cast(V3 half, const double from[3], const double to[3], const double center[3],
+                        const double tri[3][3], BulletHit *out);
+bool __wrap_bullet_cast(V3 half, const double from[3], const double to[3], const double center[3],
+                        const double tri[3][3], BulletHit *out)
+{
+    s_casts++;
+    return __real_bullet_cast(half, from, to, center, tri, out);
+}
+
+/* Inside a plant: a hundred leaves through the box. The last one in the way
+ * is the answer (as in Bullet, all of them being met at the start), and the
+ * others aren't asked about: each costs Bullet's slow search for a depth. */
+static void test_inside_many(void)
+{
+    s_count = 0;
+    for (int i = 0; i < 100; i++) {
+        float x = -20.0f + 0.4f * (float)i;
+        s_tris[s_count++] = (PhysTri){ { p(x, -60, 20), p(x, 60, 20), p(x, 0, 120) } };
+    }
+    Trace t;
+    s_casts = 0;
+    sweep_box(k_half, p(0, 0, 66.5f), p(4, 0, 66.5f), false, &around()->tris, &t);
+    CHECK(t.hit && t.fraction == 0.0f && t.normal.x < -0.99f);
+    CHECK(fabsf(t.point.x - 19.6f) < 0.1f); /* the last leaf */
+    CHECK(s_casts < 5);
+}
+
+/* The first 2.1 units on their own find the same as the whole way, near or
+ * far (ActorTracer::doTrace's short trace). */
+static void test_short_first(void)
+{
+    s_count = 0;
+    floor_at(0, -1000, 1000);
+    for (float z = 67.0f; z < 100.0f; z += 0.7f) {
+        Trace whole, first;
+        sweep_box(k_half, p(0, 0, z), p(3, 0, z - 62.0f), false, &around()->tris, &whole);
+        sweep_box(k_half, p(0, 0, z), p(3, 0, z - 62.0f), true, &around()->tris, &first);
+        CHECK(whole.hit && first.hit && fabsf(whole.fraction - first.fraction) < 1e-5f);
+        CHECK(fabsf(first.end.z - whole.end.z) < 1e-3f && first.normal.z > 0.99f);
+    }
 }
 
 static void test_placed_under_a_floor_lands_on_it(void)
@@ -480,7 +557,7 @@ static void test_never_under_the_land(void)
             vx = -copysignf(252.0f, m.feet.x); /* turn back before the edge */
         if (fabsf(m.feet.y) > 700.0f)
             vy = -copysignf(252.0f, m.feet.y);
-        mover_step(&m, vx, vy, 1.0f / 60.0f, s_tris, s_count);
+        walk(&m, vx, vy);
         float below = m.feet.z - land(m.feet.x, m.feet.y);
         if (below < lowest)
             lowest = below;
@@ -557,7 +634,7 @@ static void step_from_feet(Mover *m, V3 *feet, float vx, float vy)
         s_tris[s_count++] = t;
     }
     m->feet = p(0, 0, 0);
-    mover_step(m, vx, vy, 1.0f / 60.0f, s_tris, s_count);
+    walk(m, vx, vy);
     feet->x += m->feet.x;
     feet->y += m->feet.y;
     feet->z += m->feet.z;
@@ -602,10 +679,10 @@ static void test_fall_speed(void)
     mover_init(&m, p(0, 0, 100000), k_half);
     float before = m.feet.z;
     for (int i = 0; i < 600; i++) /* 10 s */
-        mover_step(&m, 0, 0, 1.0f / 60.0f, s_tris, s_count);
+        walk(&m, 0, 0);
     CHECK(fabsf(m.inertia.z - MOVER_MAX_FALL) < 0.01f);
     before = m.feet.z;
-    mover_step(&m, 0, 0, 1.0f / 60.0f, s_tris, s_count);
+    walk(&m, 0, 0);
     CHECK(fabsf((before - m.feet.z) - 4005.5f / 60.0f) < 0.5f); /* no faster */
 }
 
@@ -619,12 +696,12 @@ static void test_jumps(void)
     CHECK(m.on_ground);
 
     float peak = 0.0f, air = 0.0f;
-    mover_move(&m, p(0, 0, 289.0f), 1.0f / 60.0f, s_tris, s_count);
+    move(&m, p(0, 0, 289.0f));
     for (int i = 0; i < 120 && !m.on_ground; i++) {
         air += 1.0f / 60.0f;
         if (m.feet.z > peak)
             peak = m.feet.z;
-        mover_step(&m, 0, 0, 1.0f / 60.0f, s_tris, s_count);
+        walk(&m, 0, 0);
     }
     printf("  standing jump: %.1f high, %.2f s in the air\n", peak, air);
     CHECK(peak > 60.0f && peak < 72.0f); /* 289^2 / (2 x 627) = 67 */
@@ -633,9 +710,9 @@ static void test_jumps(void)
 
     /* Running: 204 up and along, then the stick at 132 in the air. */
     m.feet = p(0, 0, 1);
-    mover_move(&m, p(204.0f, 0, 204.0f), 1.0f / 60.0f, s_tris, s_count);
+    move(&m, p(204.0f, 0, 204.0f));
     for (int i = 0; i < 120 && !m.on_ground; i++)
-        mover_step(&m, 132.0f, 0, 1.0f / 60.0f, s_tris, s_count);
+        walk(&m, 132.0f, 0);
     printf("  running jump: %.0f along\n", m.feet.x);
     CHECK(m.on_ground && m.feet.x > 200.0f && m.feet.x < 240.0f); /* 336 x 0.65 s */
 
@@ -646,7 +723,7 @@ static void test_jumps(void)
     quad(p(40, -100, 0), p(40, 100, 0), p(40, 100, 50), p(40, -100, 50));
     mover_init(&m, p(0, 0, 1), k_half);
     run(&m, 0, 0, 0.5f);
-    mover_move(&m, p(0, 0, 289.0f), 1.0f / 60.0f, s_tris, s_count);
+    move(&m, p(0, 0, 289.0f));
     run(&m, 140.0f, 0, 1.0f);
     CHECK(m.on_ground && m.feet.z > 49.0f && m.feet.x > 70.0f);
 }
@@ -654,10 +731,10 @@ static void test_jumps(void)
 /* Steps among the floor triangles and one other actor's box. */
 static void run_among(Mover *m, const PhysBox *box, float vx, float vy, float seconds)
 {
-    PhysWorld world = { s_tris, s_count, box, 1 };
+    PhysWorld world = { { s_tris, s_count, k_middle, NULL, 0 }, box, 1 };
     for (float t = 0.0f; t < seconds; t += 1.0f / 60.0f) {
-        mover_unstuck(m, p(vx, vy, 0), s_tris, s_count);
-        mover_move_among(m, p(vx, vy, 0), 1.0f / 60.0f, &world);
+        unstuck(m, p(vx, vy, 0));
+        mover_move(m, p(vx, vy, 0), 1.0f / 60.0f, &world);
     }
 }
 
@@ -710,6 +787,8 @@ int main(void)
     test_actors();
     test_box_trace();
     test_box_trace_tie();
+    test_inside_many();
+    test_short_first();
     test_ray();
     test_traced_down();
     test_traced_down_with_an_offset_box();

@@ -53,7 +53,7 @@ namespace
         V3 half = { 29.0f, 29.0f, 66.5f }; // base_anim.nif's box (Guar's default)
         bool placed = true; // put down onto the ground first (traceDown)
         std::vector<Input> inputs;
-        float tolerance = 0.5f; // units apart, at most
+        float tolerance = 0.001f; // units apart, at most: the same numbers, in fact
         // A cell's land: 65 x 65 heights in eighths of a unit, as a .gtr
         // stores them (none: no land), and which cell it is.
         std::vector<int16_t> land;
@@ -183,6 +183,26 @@ namespace
             }
         }
 
+        // The scene's triangles as Bullet's tree gives them, which is how the
+        // converter puts them in a pack (tools/converter/bvhorder.py).
+        std::vector<PhysTri> inBulletsOrder()
+        {
+            struct Take : btTriangleCallback
+            {
+                std::vector<PhysTri> got;
+                void processTriangle(btVector3* t, int, int) override
+                {
+                    PhysTri tri;
+                    for (int k = 0; k < 3; k++)
+                        tri.v[k] = V3{ float(t[k].x()), float(t[k].y()), float(t[k].z()) };
+                    got.push_back(tri);
+                }
+            } take;
+            if (mShape)
+                mShape->processAllTriangles(&take, btVector3(-1e6, -1e6, -1e6), btVector3(1e6, 1e6, 1e6));
+            return take.got;
+        }
+
         // One physics step (mtphysics.cpp: InitPosition, PreStep, Move,
         // UpdatePosition, Sync).
         void step(const V3& movement)
@@ -299,23 +319,39 @@ namespace
 
     // Physics steps a frame: 1 is 60 fps, 2 is 30 fps (--frames 2).
     int s_frame_steps = 1;
+    bool s_quiet = false; // only what differs, and the summary (--quiet)
 
     bool run(const Scene& scene, bool verbose)
     {
         OpenMW omw(scene);
         // Guar's: the scene's triangles and the land's (scene/player.c
         // gathers both, scene/terrain.c through physics/landgrid.c).
-        std::vector<PhysTri> tris = scene.tris, ray_tris = scene.tris;
+        std::vector<PhysTri> tris = omw.inBulletsOrder(), ray_tris = tris;
         if (!scene.land.empty())
         {
             std::vector<PhysTri> land = land_triangles(scene), ray_land = land_triangles(scene, true);
             tris.insert(tris.end(), land.begin(), land.end());
             ray_tris.insert(ray_tris.end(), ray_land.begin(), ray_land.end());
         }
+        // The land measured from its own middle, as OpenMW's shape is
+        // (scene/terrain.c's terrain_shape_center); the rest is a mesh
+        // standing at the world's.
+        PhysShape shapes[2] = { { int(scene.tris.size()), v3(0, 0, 0) } };
+        if (!scene.land.empty())
+        {
+            const auto [low, high] = std::minmax_element(scene.land.begin(), scene.land.end());
+            shapes[1] = { int(tris.size()),
+                v3((scene.land_x + 0.5f) * kCellSize, (scene.land_y + 0.5f) * kCellSize,
+                    (*high * kHeightUnit + *low * kHeightUnit) * 0.5f) };
+        }
+        const PhysTris near = { tris.data(), int(tris.size()), v3(0, 0, 0), shapes, scene.land.empty() ? 1 : 2 };
         Mover guar;
         mover_init(&guar, scene.feet, scene.half);
         if (scene.placed)
-            mover_trace_down(&guar, 2000.0f, tris.data(), int(tris.size()), ray_tris.data(), int(ray_tris.size()));
+        {
+            PhysWorld below = { near, nullptr, 0 };
+            mover_trace_down(&guar, 2000.0f, &below, ray_tris.data(), int(ray_tris.size()));
+        }
 
         float worst = 0.0f;
         int worst_step = 0, ground_disagree = 0, first_disagree = -1, step = 0;
@@ -356,15 +392,17 @@ namespace
                 for (int k = 0; k < s_frame_steps; k++)
                 {
                     omw.step(movement);
-                    PhysWorld world = { tris.data(), int(tris.size()), scene.actors.data(), int(scene.actors.size()) };
-                    mover_unstuck(&guar, movement, tris.data(), int(tris.size()));
-                    mover_move_among(&guar, movement, kStep, &world);
+                    PhysWorld world = { near, scene.actors.data(), int(scene.actors.size()) };
+                    mover_unstuck(&guar, movement, &world);
+                    mover_move(&guar, movement, kStep, &world);
                     step++;
                 }
                 compare("frame");
             }
         }
         bool ok = worst <= scene.tolerance && ground_disagree == 0;
+        if (ok && s_quiet)
+            return true;
         std::printf("%s %-28s apart at most %7.3f (step %d)", ok ? "ok  " : "DIFF", scene.name.c_str(), worst,
             worst_step);
         if (ground_disagree)
@@ -631,31 +669,95 @@ namespace
         return out;
     }
 
-    // Walks over random rolling land, the same ones each time (a fixed
-    // seed): for measuring, not passing. Bullet's GJK rounds its own way
-    // where a box meets two triangles at once, which Guar's exact tests
-    // can't copy, and on steep land a tiny difference can grow (docs/
-    // status.md has the counts).
-    std::vector<Scene> survey(int count)
+    // The same numbers each time, from a seed.
+    struct Random
+    {
+        unsigned seed = 12345;
+        float operator()(float lo, float hi)
+        {
+            seed = seed * 1103515245u + 12345u;
+            return lo + (hi - lo) * float((seed >> 8) & 0xFFFF) / 65536.0f;
+        }
+    };
+
+    // Walks over random rolling land.
+    std::vector<Scene> land_survey(int count)
     {
         std::vector<Scene> out;
         const float walk = 150.0f, run = 300.0f;
-        unsigned seed = 12345;
-        auto rnd = [&seed]() {
-            seed = seed * 1103515245u + 12345u;
-            return float((seed >> 8) & 0xFFFF) / 65536.0f;
-        };
+        Random rnd;
         const float amplitudes[] = { 12, 22, 30 };
         for (int i = 0; i < count; i++)
         {
             Scene s{ "random land " + std::to_string(i) };
             s.land = rolling_land(amplitudes[i % 3]);
-            s.land_x = int(rnd() * 8) - 4;
-            s.land_y = int(rnd() * 8) - 4;
-            float a = rnd() * 6.2831853f, speed = (i & 1) ? run : walk * (0.5f + rnd());
+            s.land_x = int(rnd(0, 8)) - 4;
+            s.land_y = int(rnd(0, 8)) - 4;
+            float a = rnd(0, 6.2831853f), speed = (i & 1) ? run : walk * rnd(0.5f, 1.5f);
             V3 d = v3(speed * std::cos(a), speed * std::sin(a), 0);
-            s.feet = v3(s.land_x * kCellSize + 2048 + rnd() * 4096, s.land_y * kCellSize + 2048 + rnd() * 4096, 900);
+            float x = rnd(2048, 6144), y = rnd(2048, 6144);
+            s.feet = v3(s.land_x * kCellSize + x, s.land_y * kCellSize + y, 900);
             s.inputs = { { d, 240 }, { v3(0, 0, 0), 30 }, { v3(-d.x, -d.y, 0), 120 } };
+            out.push_back(s);
+        }
+        return out;
+    }
+
+    // A box (a crate, a plank, a step) standing at center, turned about z
+    // and tipped about its own x: whole units and turns now and then, as
+    // placed by hand, so that things line up.
+    void crate(Scene& s, V3 center, V3 half, float turn, float tip)
+    {
+        V3 c[8];
+        for (int k = 0; k < 8; k++)
+        {
+            float x = k & 1 ? half.x : -half.x, y = k & 2 ? half.y : -half.y, z = k & 4 ? half.z : -half.z;
+            float y1 = y * std::cos(tip) - z * std::sin(tip), z1 = y * std::sin(tip) + z * std::cos(tip);
+            c[k] = v3(center.x + x * std::cos(turn) - y1 * std::sin(turn),
+                center.y + x * std::sin(turn) + y1 * std::cos(turn), center.z + z1);
+        }
+        quad(s, c[0], c[2], c[3], c[1]);
+        quad(s, c[4], c[5], c[7], c[6]);
+        quad(s, c[0], c[1], c[5], c[4]);
+        quad(s, c[2], c[6], c[7], c[3]);
+        quad(s, c[0], c[4], c[6], c[2]);
+        quad(s, c[1], c[3], c[7], c[5]);
+    }
+
+    // Any way, or now and then straight along an axis.
+    float neat_turn(Random& rnd)
+    {
+        float a = rnd(0, 6.2831853f);
+        return rnd(0, 1) < 0.3f ? 1.5707963f * std::floor(a / 1.5707963f) : a;
+    }
+
+    // Walks among random crates, planks, steps and tipped slabs on a floor.
+    std::vector<Scene> clutter_survey(int count)
+    {
+        std::vector<Scene> out;
+        Random rnd;
+        for (int i = 0; i < count; i++)
+        {
+            Scene s{ "random clutter " + std::to_string(i) };
+            floor_at(s, -1500, 1500, -1500, 1500, 0);
+            for (int k = 0; k < 60; k++)
+            {
+                bool neat = rnd(0, 1) < 0.5f; // lined up with the world, on whole units
+                V3 half = v3(rnd(8, 90), rnd(8, 90), rnd(2, 45));
+                V3 at = v3(rnd(-600, 600), rnd(-600, 600), rnd(-10, 50));
+                float turn = rnd(0, 6.2831853f), tip = rnd(0, 1) < 0.3f ? rnd(-0.9f, 0.9f) : 0.0f;
+                if (neat)
+                {
+                    half = v3(std::floor(half.x), std::floor(half.y), std::floor(half.z));
+                    at = v3(8 * std::floor(at.x / 8), 8 * std::floor(at.y / 8), half.z + 8 * std::floor(rnd(0, 4)));
+                    turn = tip = 0.0f;
+                }
+                crate(s, at, half, turn, tip);
+            }
+            float a = neat_turn(rnd), speed = (i & 1) ? 300.0f : 150.0f;
+            V3 d = v3(speed * std::cos(a), speed * std::sin(a), 0);
+            s.feet = v3(std::floor(rnd(-300, 300)), std::floor(rnd(-300, 300)), 300);
+            s.inputs = { { d, 150 }, { v3(-d.y, d.x, 0), 90 }, { v3(-d.x, -d.y, 0), 120 } };
             out.push_back(s);
         }
         return out;
@@ -667,19 +769,27 @@ int main(int argc, char** argv)
     bool verbose = false;
     const char* only = nullptr;
     int surveyed = 0;
+    bool clutter = false;
     for (int i = 1; i < argc; i++)
     {
         if (!std::strcmp(argv[i], "-v"))
             verbose = true;
+        else if (!std::strcmp(argv[i], "--quiet"))
+            s_quiet = true;
         else if (!std::strcmp(argv[i], "--frames") && i + 1 < argc)
             s_frame_steps = std::atoi(argv[++i]);
         else if (!std::strcmp(argv[i], "--survey") && i + 1 < argc)
             surveyed = std::atoi(argv[++i]);
+        else if (!std::strcmp(argv[i], "--clutter") && i + 1 < argc)
+        {
+            surveyed = std::atoi(argv[++i]);
+            clutter = true;
+        }
         else
             only = argv[i];
     }
     int failed = 0, count = 0;
-    for (const Scene& s : surveyed > 0 ? survey(surveyed) : scenes())
+    for (const Scene& s : surveyed > 0 ? (clutter ? clutter_survey(surveyed) : land_survey(surveyed)) : scenes())
     {
         if (only && s.name.find(only) == std::string::npos)
             continue;
@@ -689,9 +799,11 @@ int main(int argc, char** argv)
     }
     if (surveyed > 0)
     {
-        std::printf("physref survey: %d of %d random land walks agree with OpenMW\n", count - failed, count);
-        return 0;
+        std::printf("physref: %d of %d random walks over %s agree with OpenMW\n", count - failed, count,
+            clutter ? "clutter" : "land");
+        return failed ? 1 : 0;
     }
-    std::printf("physref: %d of %d scenes agree with OpenMW\n", count - failed, count);
+    std::printf("physref: %d of %d scenes agree with OpenMW at %d fps\n", count - failed, count,
+        60 / s_frame_steps);
     return failed ? 1 : 0;
 }

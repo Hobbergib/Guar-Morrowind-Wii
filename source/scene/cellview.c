@@ -31,6 +31,7 @@
 #include "script/scriptvm.h"
 #include "ui/loadscreen.h"
 #include "ui/msgbox.h"
+#include "ui/uitext.h"
 #include "world/cellslots.h"
 
 #define CELLS_LIST   "pack/cells.txt"
@@ -646,7 +647,8 @@ static void stream_exteriors(void)
         cy = s_center_y;
     }
     bool moved = !s_center_known || cx != s_center_x || cy != s_center_y;
-    if (!moved && --s_stream_timer > 0)
+    /* Behind the loading screen, a slot that comes free is used at once. */
+    if (!moved && --s_stream_timer > 0 && !s_place_camera)
         return;
     s_stream_timer = STREAM_EVERY;
     if (moved && s_center_known) {
@@ -697,6 +699,32 @@ static void place_player(bool settle)
     player_place(&feet, settle);
 }
 
+/* A place is in: its creatures onto the ground while the loading screen
+ * still covers it, then the player. */
+static void arrive(void)
+{
+    guVector feet = feet_under_eye();
+    actorsettle_arrive(&feet);
+    s_place_camera = false;
+    s_have_dest = false;
+    loadscreen_end();
+    place_player(true);
+}
+
+/* Whether every cell of the 3x3 that exists is in, as OpenMW loads the whole
+ * grid behind its loading screen (Scene::changeCellGrid): with only the
+ * middle in, the cells round it came into view one by one. */
+static bool grid_shown(void)
+{
+    for (int dy = -1; dy <= 1; dy++)
+        for (int dx = -1; dx <= 1; dx++) {
+            const CellSlot *s = cellslots_find_exterior(s_center_x + dx, s_center_y + dy);
+            if (s ? s->state != SLOT_SHOWN : exterior_exists(s_center_x + dx, s_center_y + dy))
+                return false;
+        }
+    return true;
+}
+
 static void place_camera(void)
 {
     if (s_mode == MODE_INTERIOR) {
@@ -713,14 +741,10 @@ static void place_camera(void)
             s_pitch = 0.0f;
             eye_over(&feet);
         }
-        s_place_camera = false;
-        s_have_dest = false;
-        loadscreen_end();
-        place_player(true);
+        arrive();
         return;
     }
-    CellSlot *center = cellslots_find_exterior(s_center_x, s_center_y);
-    if (!s_center_known || !center || center->state != SLOT_SHOWN)
+    if (!s_center_known || !grid_shown())
         return;
     /* The land under the feet: the eye is a few units from them, so near a
      * border it can be over the next cell. */
@@ -737,10 +761,7 @@ static void place_camera(void)
     if (on_land && (!s_have_dest || feet.z < ground))
         feet.z = ground;
     eye_over(&feet);
-    s_place_camera = false;
-    s_have_dest = false;
-    loadscreen_end();
-    place_player(true);
+    arrive();
 }
 
 static void show_message(const char *text)
@@ -1590,9 +1611,10 @@ static void draw_facing(void)
 void cellview_draw_2d(f32 x, f32 y)
 {
     if (!s_has_cells) {
-        debugtext_draw(x, y, 2, k_text, "No cells to show");
-        debugtext_draw(x, y + 24.0f, 1, k_text_dim,
-                       "Build the pack again with guarconv pack build and copy it to guar/data");
+        const f32 w = draw2d_right() - UI_SAFE_X - x;
+        y += uitext_draw(x, y, w, k_text, "No cells to show");
+        uitext_draw(x, y, w, k_text_dim,
+                    "Build the pack again with guarconv pack build and copy it to guar/data");
         return;
     }
     if (s_place_camera && s_mode != MODE_NONE)

@@ -1,0 +1,21 @@
+# Pile Room (tests/game/make_world.py): more triangles straight under you
+# than the thin line down that places an actor holds (scene/groundray.c),
+# the floor's among those left out: you stand on the floor, not on the pile
+# 300 below it. And creatures a mod placed at a scale of 0 or less don't
+# keep the room from loading (scene/cell.c).
+
+run coc "Pile Room"
+wait loaded
+expect cell Pile Room
+expect standing
+expect near 0 0 0 3
+wait 30
+run "test_beast"->GetScale
+expect console 0.0000
+run clear
+run "test_beast_dead"->GetScale
+expect console -1.0000
+run clear
+run "test_beast_dead"->GetPos z
+expect console 1.00
+exit
