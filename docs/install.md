@@ -42,7 +42,7 @@ Then run guar-setup again.
 | Walk | Control stick | Nunchuk stick | Left stick |
 | Look | C-stick | Point toward the edges of the screen | Right stick |
 | Use (doors) | A | A | A |
-| Jump | Y | C | X |
+| Jump | X | C | X |
 | Exit to the Homebrew Channel | Start + Z | HOME | HOME |
 
 ## If something goes wrong
