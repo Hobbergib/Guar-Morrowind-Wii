@@ -194,12 +194,9 @@ static void head_block(f32 x, f32 y, f32 w, f32 h)
 void uiskin_caption(f32 x, f32 y, f32 w, const char *title)
 {
     /* MW_Caption: the title, with a head block each side of it, a gap of
-     * the title's own between. Titles are in the game's font, whichever
-     * font the menus' text is in. */
+     * the title's own between, in the menus' font like all their text. */
     const f32 gap = 8.0f;
-    const Font *font = font_game();
-    f32 text_w = font ? font_text_width(font, title) : uitext_width(title);
-    f32 line_h = font ? font_line_height(font) : uitext_line_height();
+    f32 text_w = uitext_width(title), line_h = uitext_line_height();
     f32 middle = x + w * 0.5f;
     f32 text_left = middle - text_w * 0.5f - gap, text_right = middle + text_w * 0.5f + gap;
     f32 text_y = y + (UISKIN_CAPTION_H - line_h) * 0.5f;
@@ -207,8 +204,5 @@ void uiskin_caption(f32 x, f32 y, f32 w, const char *title)
         head_block(x, y, text_left - x, UISKIN_CAPTION_H);
         head_block(text_right, y, x + w - text_right, UISKIN_CAPTION_H);
     }
-    if (font)
-        font_draw_centered(font, middle, text_y, uitext_color(UI_HEADER), title);
-    else
-        uitext_draw_centered(middle, text_y, uitext_color(UI_HEADER), title);
+    uitext_draw_centered(middle, text_y, uitext_color(UI_HEADER), title);
 }

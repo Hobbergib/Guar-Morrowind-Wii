@@ -206,6 +206,35 @@ class ScriptIdsTest(unittest.TestCase):
         self.assertEqual(scripts.id_hash("a"), 0xAF63DC4C8601EC8C)
 
 
+def gsc(*strings):
+    """A compiled script with a code, an int, a float and these literals."""
+    blob, offsets = b"", []
+    for s in strings:
+        offsets.append(len(blob))
+        blob += s.encode("latin-1") + b"\0"
+    header = b"GSCR" + struct.pack(">HH5I", 1, 0, 1, 1, 1, len(strings), len(blob))
+    arrays = struct.pack(">IIf", 7, 8, 9.0) + b"".join(struct.pack(">I", o) for o in offsets)
+    return header.ljust(scripts.GSC_HEADER, b"\0") + arrays + blob + b"local\0"
+
+
+class StartedScriptsTest(unittest.TestCase):
+    def test_strings(self):
+        self.assertEqual(scripts.gsc_strings(gsc("a b", "", "c")), ["a b", "", "c"])
+        self.assertEqual(scripts.gsc_strings(gsc()), [])
+
+    def test_what_the_start_scripts_start(self):
+        compiled = {
+            "Main": gsc("bloodCheck", "not a script"),
+            "StartMe": gsc("StartMe", "MAIN"),  # themselves: already read
+            "BloodCheck": gsc("Deeper", "bloodcheck"),  # started by one that was started
+            "Deeper": gsc("Main", "BloodCheck"),
+            "Quest": gsc("Main"),  # nothing the start scripts start starts it
+        }
+        starts = b"main\nStartMe\nNotCompiled\n"
+        self.assertEqual(scripts.started_scripts(starts, compiled), b"BloodCheck\nDeeper\n")
+        self.assertEqual(scripts.started_scripts(starts, {}), b"")
+
+
 class GlobalsTest(unittest.TestCase):
     def test_globals(self):
         with tempfile.TemporaryDirectory() as tmp:

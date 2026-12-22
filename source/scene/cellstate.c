@@ -138,16 +138,22 @@ void cell_apply_world_state(Cell *c, Arena *arena)
     u32 generation = worldstate_generation();
     if (!c->header || c->world_generation == generation)
         return;
+    /* Usually an object or two since last frame (a script moving something,
+     * a door turning, a creature put on the ground): those alone. */
+    WorldRef recent[WORLDSTATE_RECENT];
+    int changed = worldstate_changed_since(c->world_generation, recent);
     c->world_generation = generation;
+    for (int i = 0; i < changed; i++)
+        for (u32 r = 0; r < c->ref_count; r++)
+            if (c->ref_ids[r].number == recent[i].number && c->ref_ids[r].file == recent[i].file) {
+                apply_change(c, r, worldstate_find(recent[i]), arena);
+                break;
+            }
+    if (changed >= 0)
+        return;
     bool any = worldstate_count() > 0;
     for (u32 r = 0; r < c->ref_count; r++)
         apply_change(c, r, any ? worldstate_find(ref_of(c, r)) : NULL, arena);
-}
-
-void cell_apply_ref(Cell *c, u32 r, Arena *arena)
-{
-    if (c->header && r < c->ref_count)
-        apply_change(c, r, worldstate_find(ref_of(c, r)), arena);
 }
 
 const char *cell_ref_info(const Cell *c, u32 r, WorldRef *ref, f32 center[3], f32 *radius)

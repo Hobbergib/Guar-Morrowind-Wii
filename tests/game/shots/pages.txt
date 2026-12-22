@@ -1,0 +1,27 @@
+# The main menu's other pages, their text in the menus' font (ui.font): the
+# model viewer, then the input test.
+
+run coc "Test Room"
+wait loaded
+run set debug.overlay 0
+press menu
+wait 2
+press down
+wait 1
+press down
+wait 1
+press down
+wait 1
+press activate
+wait 60
+shot pages: the model viewer
+press menu
+wait 2
+press up
+wait 1
+press up
+wait 1
+press activate
+wait 30
+shot pages: the input test
+exit

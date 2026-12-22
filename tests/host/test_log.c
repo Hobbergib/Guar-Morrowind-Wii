@@ -36,6 +36,22 @@ static bool fake_writer(const char *text, size_t len)
     return true;
 }
 
+/* Another thread's writes: what it was handed, "written" when it's done. */
+static char s_handed[LOG_BUFFER_SIZE + 1];
+static bool s_busy;
+static int s_hands;
+
+static bool fake_background(const char *text, size_t len)
+{
+    if (s_busy)
+        return false;
+    memcpy(s_handed, text, len);
+    s_handed[len] = '\0';
+    s_busy = true;
+    s_hands++;
+    return true;
+}
+
 static double s_now = 12.5;
 
 static double fake_clock(void)
@@ -90,6 +106,49 @@ static void test_buffering_and_flush(void)
 
     log_error("test", "broken");
     CHECK(s_writes == 4 && strstr(s_file, "error test: broken"), "errors are written at once");
+}
+
+/* In play another thread writes: the main loop never waits for the drive,
+ * except for errors. */
+static void test_background(void)
+{
+    setup();
+    log_set_writer(fake_writer);
+    log_set_background(fake_background);
+    s_busy = false;
+    s_hands = 0;
+    log_warn("test", "first");
+    log_drain();
+    CHECK(s_hands == 1 && s_writes == 0, "handed over, not written here (%d, %d)", s_hands,
+          s_writes);
+    CHECK(strstr(s_handed, "test: first") != NULL, "the text: %s", s_handed);
+
+    log_warn("test", "second");
+    s_now += 1.5;
+    log_drain();
+    CHECK(s_hands == 1 && s_writes == 0, "still writing the first: the second waits");
+    s_busy = false;
+    log_drain();
+    CHECK(s_hands == 2 && strstr(s_handed, "test: second") != NULL, "then it goes: %s", s_handed);
+    CHECK(!strstr(s_handed, "first"), "once each");
+
+    log_error("test", "broken");
+    CHECK(s_writes == 1 && strstr(s_file, "test: broken") != NULL, "errors there and then");
+
+    /* A filling buffer goes the same way; with the writer stuck, it's
+     * written here only once there's no room left. */
+    s_file_len = 0;
+    s_writes = 0;
+    s_busy = false;
+    int before = s_hands, lines = 0;
+    while (s_hands == before && lines < 1000)
+        log_info("test", "line %d with some padding to fill the buffer", lines++);
+    CHECK(s_hands == before + 1 && s_writes == 0, "three-quarters full: handed over");
+    while (!s_writes && lines < 2000)
+        log_info("test", "line %d with some padding to fill the buffer", lines++);
+    CHECK(s_writes == 1 && log_dropped() == 0, "stuck and full: written, nothing lost");
+    log_flush();
+    CHECK(s_writes == 2, "log_flush writes here");
 }
 
 static void test_levels(void)
@@ -203,6 +262,7 @@ int main(void)
 {
     test_quiet();
     test_buffering_and_flush();
+    test_background();
     test_levels();
     test_before_writer_and_overflow();
     test_other_threads();

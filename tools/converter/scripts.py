@@ -11,9 +11,9 @@ guarconv scripts check reports what fails, and which of the game's
 functions the scripts use that Guar doesn't have yet; pack build puts each
 compiled script in the pack as scripts/<id>.gsc, the globals with their
 starting values in pack/globals.txt, the start scripts in
-pack/startscripts.txt and the functions' names in pack/functions.txt
-(docs/formats.md), for the Wii's interpreter (script/scriptvm.c, a port of
-OpenMW's).
+pack/startscripts.txt, those they start in pack/startedscripts.txt, and the
+functions' names in pack/functions.txt (docs/formats.md), for the Wii's
+interpreter (script/scriptvm.c, a port of OpenMW's).
 """
 
 from __future__ import annotations
@@ -57,6 +57,7 @@ ID_TYPES = (
 EXE = "scriptc.exe" if os.name == "nt" else "scriptc"
 GLOBALS_NAME = "pack/globals.txt"
 START_SCRIPTS_NAME = "pack/startscripts.txt"
+STARTED_SCRIPTS_NAME = "pack/startedscripts.txt"
 FUNCTIONS_NAME = "pack/functions.txt"
 SCRIPT_IDS_NAME = "pack/scriptids.bin"
 SCRIPT_IDS_MAGIC = b"GSID"
@@ -252,6 +253,36 @@ def start_scripts(world) -> bytes:
             if name and name.lower() not in (n.lower() for n in names):
                 names.append(name)
     return "".join(n + "\n" for n in names).encode(ENCODING, errors="replace")
+
+
+def gsc_strings(gsc: bytes) -> list[str]:
+    """A compiled script's string literals (docs/formats.md)."""
+    codes, ints, floats, strings, size = struct.unpack_from(">5I", gsc, 8)
+    at = GSC_HEADER + 4 * (codes + ints + floats)
+    offsets = struct.unpack_from(f">{strings}I", gsc, at)
+    blob = gsc[at + 4 * strings : at + 4 * strings + size]
+    return [blob[o : blob.index(b"\0", o)].decode("latin-1") for o in offsets]
+
+
+def started_scripts(starts: bytes, compiled: dict[str, bytes]) -> bytes:
+    """pack/startedscripts.txt: the compiled scripts the start scripts
+    name, and those they name in turn, a line each: what StartScript brings
+    in on a game's first frame. The Wii reads them at start-up with the
+    start scripts, as reading them from the SD card one by one in that
+    frame made it 50 ms long. Naming one is enough to be listed: reading one
+    script too many costs nothing in play."""
+    by_name = {normalize(name): name for name in compiled}
+    todo = [normalize(n) for n in starts.decode("latin-1").splitlines()]
+    seen, found = set(todo), []
+    while todo:
+        gsc = compiled.get(by_name.get(todo.pop(0), ""))
+        for text in gsc_strings(gsc) if gsc else ():
+            key = normalize(text)
+            if key in by_name and key not in seen:
+                seen.add(key)
+                todo.append(key)
+                found.append(by_name[key])
+    return "".join(n + "\n" for n in found).encode("latin-1")
 
 
 @dataclass

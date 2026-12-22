@@ -98,6 +98,44 @@ static void test_full(void)
     CHECK(worldstate_count() == 10);
 }
 
+/* What changed since a generation: each object once, or not known. */
+static void test_changed_since(void)
+{
+    start(1000);
+    WorldRef out[WORLDSTATE_RECENT];
+    uint32_t gen = worldstate_generation();
+    CHECK(worldstate_changed_since(0, out) == -1); /* never looked */
+    CHECK(worldstate_changed_since(gen, out) == 0);
+    CHECK(worldstate_changed_since(gen - 1, out) == -1); /* started since: everything */
+
+    WorldPlacement a = { { 1, 2, 3 }, { 0, 0, 0 }, 1.0f }, b = { { 4, 5, 6 }, { 0, 0, 0 }, 1.0f };
+    worldstate_move(ref(1, 7), &a);
+    worldstate_set_flags(ref(1, 7), WS_INVERSE, true);
+    worldstate_set_flags(ref(2, 7), WS_DISABLED, true);
+    CHECK(worldstate_changed_since(gen, out) == 2);
+    CHECK(out[0].file == 2 && out[1].file == 1 && out[1].number == 7);
+
+    /* The same again isn't a change (a script's SetPos every frame). */
+    uint32_t still = worldstate_generation();
+    worldstate_move(ref(1, 7), &a);
+    worldstate_set_flags(ref(1, 7), WS_INVERSE, true);
+    CHECK(worldstate_generation() == still && worldstate_changed_since(still, out) == 0);
+    worldstate_move(ref(1, 7), &b);
+    CHECK(worldstate_changed_since(still, out) == 1 && out[0].file == 1);
+    worldstate_unmove(ref(1, 7));
+    CHECK(worldstate_changed_since(still, out) == 1);
+
+    gen = worldstate_generation();
+    for (uint32_t i = 0; i < WORLDSTATE_RECENT; i++)
+        worldstate_set_flags(ref(3, i), WS_DELETED, true);
+    CHECK(worldstate_changed_since(gen, out) == WORLDSTATE_RECENT);
+    worldstate_set_flags(ref(3, 99), WS_DELETED, true);
+    CHECK(worldstate_changed_since(gen, out) == -1); /* one more than are kept */
+    gen = worldstate_generation();
+    worldstate_clear();
+    CHECK(worldstate_changed_since(gen, out) == -1);
+}
+
 static void test_write_read(void)
 {
     start(1000);
@@ -196,6 +234,7 @@ int main(void)
 {
     test_basics();
     test_full();
+    test_changed_since();
     test_write_read();
     test_random();
     test_capacity();

@@ -101,7 +101,8 @@ static bool neighbours_ready(const f32 lo[3], const f32 hi[3])
 /* World::adjustPosition for one creature of own's cell, from where it is
  * now; ground: the cell it stands in (its own, or a neighbour outside).
  * False to try again later: a cell round it is still loading. */
-static bool settle(CellSlot *own, const CellSlot *ground, const GclActor *a, WorldPlacement *p)
+static bool settle(const CellSlot *own, const CellSlot *ground, const GclActor *a,
+                   WorldPlacement *p)
 {
     /* Only the traced are moved. OpenMW lifts fliers, swimmers and actors
      * without a box 20 too, each time their cell loads, then its physics
@@ -144,7 +145,8 @@ static bool settle(CellSlot *own, const CellSlot *ground, const GclActor *a, Wor
     if (z == p->pos[2])
         return true;
     p->pos[2] = z;
-    worldsave_check(cellslots_move_ref(own, a->ref, p), "put a creature on the ground");
+    WorldRef ref = { own->cell.ref_ids[a->ref].number, own->cell.ref_ids[a->ref].file };
+    worldsave_check(worldstate_move(ref, p), "put a creature on the ground");
     return true;
 }
 
@@ -185,7 +187,7 @@ static int settle_nearest(const guVector *player, u32 budget_us)
     for (int k = 0; k < count; k++) {
         if (budget_us && k > 0 && ticks_to_microsecs(gettime() - start) >= budget_us)
             break;
-        CellSlot *s = cellslots_slot(waiting[k].slot);
+        const CellSlot *s = cellslots_slot(waiting[k].slot);
         const Cell *c = &s->cell;
         const GclActor *a = &c->actors[waiting[k].index];
         WorldPlacement p;

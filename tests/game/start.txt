@@ -2,6 +2,10 @@
 # Seyda Neen by default, standing in the middle of exterior -2, -9 as coe
 # puts you, not in the Census office whose way out is locked.
 
+log the whole 3x3 is in when the loading screen goes, as in OpenMW
+wait arrived
+expect cells 9
+
 log the start: outside, on the ground
 wait loaded
 expect setting game.start seyda_neen

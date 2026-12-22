@@ -24,11 +24,13 @@
 #include "world/globals.h"
 
 #define START_SCRIPTS_NAME "pack/startscripts.txt"
+#define STARTED_NAME       "pack/startedscripts.txt" /* what the start scripts start */
 #define FAR_REFS_NAME      "pack/farrefs.bin"
 #define FUNCTIONS_NAME     "pack/functions.txt"
 #define WARNED_MAX         128 /* scripts warned about once */
 
 static bool s_ready;
+static unsigned s_read_at_start; /* scripts read before play began */
 static bool s_warned_full;
 static u32 s_warned[WARNED_MAX]; /* hashes of the missing scripts warned about */
 static int s_warned_count;
@@ -83,6 +85,21 @@ static void start_scripts(void)
     }
     free(text);
     log_info("script", "%d start scripts running", started);
+}
+
+/* The scripts the start scripts start, read now: they start them in the
+ * first frame, which would read them from the drive one by one. */
+static void load_started_scripts(void)
+{
+    char *text = gamedata_size(STARTED_NAME) ? gamedata_load_text(STARTED_NAME, NULL) : NULL;
+    int loaded = 0;
+    for (char *line = text ? strtok(text, "\n") : NULL; line; line = strtok(NULL, "\n"))
+        loaded += scriptstore_get(line) != NULL;
+    free(text);
+    unsigned copied;
+    scriptstore_counts(&copied, &s_read_at_start);
+    if (loaded)
+        log_info("script", "%d scripts they start read with them", loaded);
 }
 
 /* The objects scripts name, wherever they are (script/farrefs.h): MEM2,
@@ -140,6 +157,7 @@ void localscripts_init(void)
     log_info("script", "room for %d objects' variables and %d global scripts", LOCALSCRIPTS_OBJECTS,
              LOCALSCRIPTS_GLOBALS);
     start_scripts();
+    load_started_scripts();
 }
 
 /* A scripted object: where its cell placed it (DATA, exactly), and where
@@ -393,6 +411,7 @@ static void cmd_scripts(int argc, char **argv)
                    (unsigned)s_last_objects, s_last_us / 1000.0, s_peak_us / 1000.0);
     unsigned copied, read;
     scriptstore_counts(&copied, &read);
+    read -= s_read_at_start;
     console_printf("scripts loaded: %u read with their cells, %u from the pack mid-frame", copied,
                    read);
     log_info("script",

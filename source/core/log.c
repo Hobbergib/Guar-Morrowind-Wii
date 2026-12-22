@@ -6,19 +6,18 @@
 #include "core/log.h"
 #include "core/settings.h"
 
-#define BUFFER_SIZE (16 * 1024)
-#define FLUSH_AT    (BUFFER_SIZE * 3 / 4)
+#define FLUSH_AT    (LOG_BUFFER_SIZE * 3 / 4)
 #define MESSAGE_MAX 256
 /* Warnings are written at the next log_drain(), at most this often: each
- * write opens, appends to and closes the file on the SD card, a few
- * milliseconds of the main loop, and a cell arriving can bring dozens of
- * script warnings in one frame. Errors are written at once. */
+ * write opens, appends to and closes the file on the SD card, and a cell
+ * arriving can bring dozens of script warnings in one frame. */
 #define WARN_FLUSH_SECONDS 1.0
 
-static char s_buffer[BUFFER_SIZE];
+static char s_buffer[LOG_BUFFER_SIZE];
 static size_t s_used;
 static size_t s_dropped;
 static LogWriter s_writer;
+static LogBackground s_background;
 static double (*s_seconds)(void);
 static bool s_echo_stdout;
 static int s_level = LOG_LEVEL_INFO; /* the most detailed level kept */
@@ -47,6 +46,7 @@ void log_init(double (*seconds)(void), bool echo_stdout)
 {
     s_used = s_dropped = 0;
     s_writer = NULL;
+    s_background = NULL;
     s_warned = false;
     s_flushed_at = 0.0;
     memset(&s_threads, 0, sizeof s_threads);
@@ -64,21 +64,41 @@ void log_set_writer(LogWriter writer)
     s_writer = writer;
 }
 
-void log_flush(void)
+void log_set_background(LogBackground background)
 {
-    if (!s_writer || s_used == 0)
-        return;
-    s_writer(s_buffer, s_used); /* on failure the text is dropped, not retried */
+    s_background = background;
+}
+
+static void written(void)
+{
     s_used = 0;
     s_warned = false;
     s_flushed_at = s_seconds ? s_seconds() : 0.0;
 }
 
+void log_flush(void)
+{
+    if (!s_writer || s_used == 0)
+        return;
+    s_writer(s_buffer, s_used); /* on failure the text is dropped, not retried */
+    written();
+}
+
+/* The buffer to the file without waiting for the drive: another thread
+ * writes it. While that's busy with the last, the text stays here. */
+static void flush_soon(void)
+{
+    if (!s_background)
+        log_flush();
+    else if (s_used && s_background(s_buffer, s_used))
+        written();
+}
+
 static void append(const char *text, size_t len)
 {
-    if (s_used + len > BUFFER_SIZE)
+    if (s_used + len > LOG_BUFFER_SIZE)
         log_flush();
-    if (s_used + len > BUFFER_SIZE) { /* still no room: no writer yet */
+    if (s_used + len > LOG_BUFFER_SIZE) { /* still no room: no writer yet */
         s_dropped += len;
         return;
     }
@@ -107,8 +127,10 @@ static void emit(LogLevel level, const char *category, const char *message, doub
     else
         console_printf("%s: %s", category, message);
 
-    if (level == LOG_LEVEL_ERROR || s_used >= FLUSH_AT)
+    if (level == LOG_LEVEL_ERROR)
         log_flush();
+    else if (s_used >= FLUSH_AT)
+        flush_soon();
     else if (level == LOG_LEVEL_WARN)
         s_warned = true;
 }
@@ -121,7 +143,7 @@ static void flush_warnings(void)
         return;
     if (s_seconds && s_seconds() - s_flushed_at < WARN_FLUSH_SECONDS)
         return;
-    log_flush();
+    flush_soon();
 }
 
 static void queue(LogLevel level, const char *category, const char *message, double t)

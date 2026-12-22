@@ -4,17 +4,18 @@
  * The game's font: the converter takes the font Morrowind.ini names
  * (Fonts_Font_0, the game's magic_cards_regular) from the player's data, as
  * OpenMW does, and puts it in the pack as fonts/default.gfn
- * (tools/converter/font.py). Window titles use it. Without that file (an install with
- * no fonts) font_game() is NULL and callers use the debug font (gfx/debugtext.h), where OpenMW
- * would use its own free font, MysticCards.
+ * (tools/converter/font.py). It's drawn when the menus' font can't be
+ * read. Without either, callers use the debug font (gfx/debugtext.h).
  *
  * The menus' font (a Wii-specific choice, setting ui.font): one of the
  * fonts/menu/NAME.gfn files the converter puts in the pack, three of the game's and
  * three free ones, each with its line cut to its letters so that one
  * layout suits them all. Some of the game's fonts have strokes too thin to
  * read on a TV, so the player picks; without the chosen file the menus use
- * the game's font. The text over the world (the prompt over a door,
- * messages such as "Locked") uses it too, like the rest of the interface.
+ * the game's font. All the text of the game's interface is in it: menus,
+ * window titles, message boxes, the loading screen, and what's over the
+ * world (the prompt over a door, messages such as "Locked"). Only the
+ * debug overlay and the console have their own (gfx/debugtext.h).
  *
  * Text is laid out as MyGUI lays it out for OpenMW (gfx/fontlayout.h).
  *

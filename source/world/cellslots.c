@@ -385,24 +385,6 @@ CellSlot *cellslots_slot(int index)
     return &s_slots[index];
 }
 
-WorldResult cellslots_move_ref(CellSlot *slot, u32 ref, const WorldPlacement *placement)
-{
-    WorldRef id = { slot->cell.ref_ids[ref].number, slot->cell.ref_ids[ref].file };
-    u32 before = worldstate_generation();
-    WorldResult result = worldstate_move(id, placement);
-    u32 after = worldstate_generation();
-    if (result != WS_OK || after == before)
-        return result;
-    cell_apply_ref(&slot->cell, ref, &slot->arena);
-    /* Cells that were up to date still are: only this object changed. */
-    for (int i = 0; i < SLOT_TOTAL; i++) {
-        CellSlot *s = &s_slots[i];
-        if (s->state == SLOT_SHOWN && s->cell_ok && s->cell.world_generation == before)
-            s->cell.world_generation = after;
-    }
-    return result;
-}
-
 const Arena *cellslots_summary(void)
 {
     return &s_summary;

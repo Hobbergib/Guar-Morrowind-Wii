@@ -1,3 +1,4 @@
+#include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -137,6 +138,16 @@ f32 uitext_draw(f32 x, f32 y, f32 max_width, GXColor color, const char *text)
     for (const char *p = text; *p; p++)
         lines += *p == '\n';
     return (f32)lines * 8.0f * DEBUG_SCALE;
+}
+
+f32 uitext_printf(f32 x, f32 y, f32 max_width, GXColor color, const char *format, ...)
+{
+    char text[256];
+    va_list args;
+    va_start(args, format);
+    vsnprintf(text, sizeof text, format, args);
+    va_end(args);
+    return uitext_draw(x, y, max_width, color, text);
 }
 
 void uitext_draw_centered(f32 x, f32 y, GXColor color, const char *text)

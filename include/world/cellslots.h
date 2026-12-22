@@ -37,7 +37,6 @@
 #include "scene/cell.h"
 #include "scene/terrain.h"
 #include "script/scriptstage.h"
-#include "world/worldstate.h"
 
 #define CELLSLOTS_SLOTS     15 /* a 3x3 and up to six ahead */
 #define CELLSLOTS_SLOT_SIZE (1024 * 1024)
@@ -112,13 +111,6 @@ f32 cellslots_load_ms(void);
 /* All slots, for drawing the shown ones: index 0 to cellslots_count() - 1. */
 int cellslots_count(void);
 CellSlot *cellslots_slot(int index);
-
-/* Moves one object of a shown cell (worldstate_move) and brings its cell up
- * to date with it at once. Every shown cell looks through all its objects
- * after any other change to the world state; this one is known to be here,
- * so they needn't: creatures put on the ground a few a frame, and doors
- * turning, cost only their own object. */
-WorldResult cellslots_move_ref(CellSlot *slot, u32 ref, const WorldPlacement *placement);
 
 /* Every slot's memory as one arena, for the debug overlay. */
 const Arena *cellslots_summary(void);

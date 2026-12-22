@@ -105,6 +105,23 @@ static void test_only_the_slowest_stay(void)
               (unsigned)f[i].number, i);
 }
 
+/* A frame behind the loading screen: not counted, and the next one is. */
+static void test_skipped(void)
+{
+    setup();
+    hitch_begin(0, 0, 16.7f);
+    hitch_skip();
+    frame(90000, 0, 90.0f, 0.0f); /* ends the skipped one */
+    frame(3000, 0, 3.0f, 0.0f);
+    uint32_t frames, over;
+    hitch_counts(&frames, &over);
+    CHECK(frames == 1 && over == 0, "one frame counted: got %u, %u over", (unsigned)frames,
+          (unsigned)over);
+    HitchFrame f[HITCH_KEPT];
+    int n = hitch_take(f, HITCH_KEPT, false);
+    CHECK(n == 1 && f[0].number == 1 && f[0].parts[0].us == 3000, "the one after: %d", n);
+}
+
 static void test_same_part_marked_twice(void)
 {
     setup();
@@ -162,6 +179,7 @@ int main(void)
 {
     test_slowest_kept_with_their_parts();
     test_only_the_slowest_stay();
+    test_skipped();
     test_same_part_marked_twice();
     test_too_many_parts();
     test_console_command();
