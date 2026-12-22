@@ -1,8 +1,8 @@
 # NPCs in NPC Room (tests/game/make_world.py): test_npc dressed as OpenMW
 # dresses it (tools/converter/npcs.py, attach.py), standing in its idle,
-# put on the ground as creatures are (scene/actorsettle.c), and stopping
-# the player at its box. test_npc_dead lies in its death's last pose (not
-# posed each frame), put on the ground too.
+# put on the ground as creatures are (scene/actorsettle.c) keeping its
+# race's shape, and stopping the player at its box. test_npc_dead lies in
+# its death's last pose (not posed each frame), put on the ground too.
 
 run coc "NPC Room"
 wait loaded
@@ -17,6 +17,22 @@ expect console 1.00
 run clear
 run "test_npc_dead"->GetPos z
 expect console 1.00
+
+log moved to the ground, test_npc keeps its race's shape: 0.9 wide, 1.1 tall
+expect drawn 0.9 0.9 1.1 0.001 test_npc
+run clear
+run "test_npc"->GetScale
+expect console 1.00
+log SetScale scales the race's shape (OpenMW: Npc::adjustScale)
+run "test_npc"->SetScale 2
+wait 2
+expect drawn 1.8 1.8 2.2 0.001 test_npc
+run clear
+run "test_npc"->GetScale
+expect console 2.00
+run "test_npc"->SetScale 1
+wait 2
+expect drawn 0.9 0.9 1.1 0.001 test_npc
 
 log running north into test_npc: stopped at its box (370, less the player's 29)
 run player->SetPos x 0

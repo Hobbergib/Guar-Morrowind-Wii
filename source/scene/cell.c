@@ -10,7 +10,7 @@
 #include "scene/gcl.h"
 #include "scene/wireframe.h"
 
-_Static_assert(sizeof(GclActor) == 32, "a .gcl creature entry is 32 bytes");
+_Static_assert(sizeof(GclActor) == 36, "a .gcl creature entry is 36 bytes");
 
 static bool fail(const char *name, const char *why)
 {
@@ -44,7 +44,7 @@ bool cell_load(Cell *c, const char *pack_name, Arena *arena)
     const GclHeader *h = (const GclHeader *)c->file;
     if (c->file_size < sizeof *h || memcmp(h->magic, "GCEL", 4) != 0)
         return fail(pack_name, "not a .gcl file");
-    if (h->version != 6)
+    if (h->version != 7)
         return fail(pack_name, "unsupported .gcl version (build the pack again)");
     if (!table_in_file(c, h->models_offset, h->model_count, (u32)sizeof(GclModel)) ||
         !table_in_file(c, h->refs_offset, h->ref_count, (u32)sizeof(GclRef)) ||
@@ -142,7 +142,7 @@ bool cell_load(Cell *c, const char *pack_name, Arena *arena)
         c->actor_count = count;
         for (u32 i = 0; i < count; i++) {
             const GclActor *a = &c->actors[i];
-            bool sane = a->ref < c->ref_count;
+            bool sane = a->ref < c->ref_count && isfinite(a->scale) && a->scale > 0.0f;
             for (int k = 0; k < 3; k++)
                 sane = sane && isfinite(a->half[k]) && a->half[k] >= 0.0f && isfinite(a->offset[k]);
             if (!sane) {

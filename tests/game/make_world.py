@@ -88,7 +88,9 @@ you, placed 300 up: dressed as OpenMW dresses NPCs (npcs.py, attach.py) on
 meshes/xbase_anim.nif's skeleton, with its race's skin for the chest (an
 upright banner skinned to Bip01 and Bone Low, swung by xbase_anim.kf's
 idle) and its record's head (a box on the Head node, 160 up). Test Race is
-1.1 tall for a man. Its box is the skeleton's Bounding Box, 60 wide.
+1.1 tall and 0.9 wide for a man (the player's first-person body only takes
+the height: Npc::adjustScale). Its box is the skeleton's Bounding Box, 60
+wide, whatever the race's shape.
 test_npc_dead, to the right, has no health: it lies in xbase_anim.kf's
 Death1's last pose, its upper half folded over.
 
@@ -841,8 +843,9 @@ def main(out: Path) -> None:
 
     out_dest = (X0, Y0 - 300.0, 0.0)
     # RADT: skill and attribute bonuses, then height and weight (man,
-    # woman), then flags (1: playable).
-    radt = bytes(120) + struct.pack("<4fi", 1.1, 1.0, 1.0, 1.0, 1)
+    # woman), then flags (1: playable). A man is 1.1 tall and 0.9 wide, so
+    # a test sees both kept when he's moved (tests/game/npcs.txt).
+    radt = bytes(120) + struct.pack("<4fi", 1.1, 1.0, 0.9, 1.0, 1)
     records = [
         global_record("TestCount", "s", 5.0),
         global_record("TestFloat", "f", 3.0),

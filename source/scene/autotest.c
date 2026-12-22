@@ -15,6 +15,7 @@
 #include "input/input.h"
 #include "scene/autotest.h"
 #include "scene/cellview.h"
+#include "scene/gcl.h"
 #include "scene/perfprobe.h"
 #include "scene/player.h"
 #include "ui/consolepad.h"
@@ -25,6 +26,7 @@
 #include "ui/uitext.h"
 #include "script/localscripts.h"
 #include "script/scriptnames.h"
+#include "world/cellslots.h"
 #include "world/globals.h"
 #include "world/worldstate.h"
 
@@ -278,6 +280,40 @@ static void expect(char *what)
         snprintf(text, sizeof text, "the console said \"%.60s\" %d times (%d)", what + 5 + at, want,
                  have);
         result(have == want, text);
+    } else if (strncmp(what, "drawn ", 6) == 0) {
+        /* "drawn <x> <y> <z> <within> <id>": how much its matrix scales the
+         * model along each of the model's axes (an NPC: its scale times its
+         * race's weight, weight, height) */
+        float want[3], within;
+        int at = 0;
+        if (sscanf(what + 6, "%f %f %f %f %n", &want[0], &want[1], &want[2], &within, &at) != 4 ||
+            at == 0) {
+            result(false, "expect drawn <x> <y> <z> <within> <id>");
+            return;
+        }
+        const char *id = what + 6 + at;
+        ScriptTarget t;
+        const GclRef *ref = NULL;
+        if (localscripts_find(id, &t)) {
+            CellSlot *cells[CELLSLOTS_SLOTS];
+            int n = cellview_active_cells(cells, CELLSLOTS_SLOTS);
+            for (int i = 0; i < n && !ref; i++) {
+                const Cell *c = &cells[i]->cell;
+                for (u32 r = 0; r < c->ref_count && !ref; r++)
+                    if (c->ref_ids[r].number == t.ref.number && c->ref_ids[r].file == t.ref.file)
+                        ref = &c->refs[r];
+            }
+        }
+        f32 have[3] = { 0.0f, 0.0f, 0.0f };
+        bool ok = ref != NULL;
+        for (int k = 0; ref && k < 3; k++) {
+            const f32(*m)[4] = ref->matrix;
+            have[k] = sqrtf(m[0][k] * m[0][k] + m[1][k] * m[1][k] + m[2][k] * m[2][k]);
+            ok = ok && fabsf(have[k] - want[k]) <= within;
+        }
+        snprintf(text, sizeof text, "%.40s drawn at %.3f %.3f %.3f (%s%.3f %.3f %.3f)", id, want[0],
+                 want[1], want[2], ref ? "" : "not found: ", have[0], have[1], have[2]);
+        result(ok, text);
     } else if (strncmp(what, "gone ", 5) == 0) {
         /* not in the active cells (moved to another cell, deleted) */
         ScriptTarget t;

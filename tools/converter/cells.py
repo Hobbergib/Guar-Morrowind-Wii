@@ -43,7 +43,7 @@ from mesh import GMD_FLAG_SKIN, GMD_HEADER, GMD_VERSION_ANIMATED, GMD_VERSION_SK
 from pack import normalize
 
 GCL_MAGIC = b"GCEL"
-GCL_VERSION = 6
+GCL_VERSION = 7
 # 128 bytes: the fields, the scripted objects', the names', the display
 # name's and the actors' offsets, then 4 reserved u32
 GCL_HEADER = struct.Struct(">4sHHIIII4B4B4Bf3f3f3ffIIIIIIII16x")
@@ -60,11 +60,13 @@ GCL_REF_ID = struct.Struct(">IHH")
 GCL_REF_NAME = struct.Struct(">II")
 REF_ID_ACTOR = 0x0001  # turns about Z only (creatures, NPCs)
 REF_ID_NO_COLLISION = 0x0002  # its triangles don't collide (items; actors, whose box does)
-# The placed creatures (actors.py): the placed object, flags, then its
-# collision box's half extents and its center's offset from the creature's
-# origin, scaled and turned as placed: 32 bytes. After a u32 count and a
+# The placed creatures and NPCs (actors.py): the placed object, flags, then
+# its collision box's half extents and its center's offset from the
+# creature's origin, scaled and turned as placed, then the reference's own
+# scale (XSCL; its matrix is that times what drawing adds: a creature's
+# scale, an NPC's race proportions): 36 bytes. After a u32 count and a
 # reserved u32.
-GCL_ACTOR = struct.Struct(">IHH3f3f")
+GCL_ACTOR = struct.Struct(">IHH3f3ff")
 ACTOR_SETTLES = 0x0001  # World::adjustPosition traces it down onto the ground
 ACTOR_DEAD = 0x0002  # starts dead: OpenMW turns its collision off once it lies there
 NO_LIGHT = 0xFFFF
@@ -188,6 +190,7 @@ class Placed:
     box: tuple | None = None  # an actor's: (half extents, center offset), world-aligned
     settles: bool = False  # an actor traced down onto the ground (World::adjustPosition)
     dead: bool = False  # an actor that starts dead (no health in its record)
+    ref_scale: float = 1.0  # an actor's own scale (XSCL), without what drawing adds
     door: Door | None = None  # a door that leads somewhere
     lights: list[int] = field(default_factory=list)  # indices into the cell's lights
     slots: tuple[int, ...] = (NO_LIGHT,) * 8  # the light in each GX slot
@@ -791,6 +794,7 @@ def build_cells(
             placed.obj = spelled_obj
             placed.actor = actor
             placed.item = kind in ITEM_TYPES
+            placed.ref_scale = ref_scale
             if kind == "DOOR":
                 placed.door = door_of(world, ref, obj)
             if creature:
@@ -957,7 +961,7 @@ def write_gcl(header, cf: CellFile, entrance, snowy: bool = False) -> bytes:
         for i, p in placed_actors:
             half, offset = p.box
             flags = (ACTOR_SETTLES if p.settles else 0) | (ACTOR_DEAD if p.dead else 0)
-            body += GCL_ACTOR.pack(i, flags, 0, *half, *offset)
+            body += GCL_ACTOR.pack(i, flags, 0, *half, *offset, p.ref_scale)
 
     # The cell's name for scripts (GetPCCell), NUL-terminated.
     display_name_offset = GCL_HEADER.size + len(body)
@@ -1055,7 +1059,9 @@ def read_gcl(data: bytes) -> dict:
         count = struct.unpack_from(">I", data, f[37])[0]
         for i in range(count):
             a = GCL_ACTOR.unpack_from(data, f[37] + 8 + GCL_ACTOR.size * i)
-            actors.append({"ref": a[0], "flags": a[1], "half": a[3:6], "offset": a[6:9]})
+            actors.append(
+                {"ref": a[0], "flags": a[1], "half": a[3:6], "offset": a[6:9], "scale": a[9]}
+            )
     names = []
     if f[35]:
         for i in range(ref_count):

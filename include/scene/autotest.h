@@ -49,6 +49,10 @@
  *   expect enabled <id>          ...or isn't
  *   expect triangles <n>         the shown placed objects' triangles in the 3x3
  *   expect gone <id>             no object with that ID in the active cells
+ *   expect drawn <x> <y> <z> <within> <id>
+ *                                how much an object's matrix scales its model
+ *                                along the model's axes (an NPC: its scale by
+ *                                its race's weight, weight, height)
  *   expect console <text>        one of the console's last 8 lines has text
  *   expect said <n> <text>       n of the console's kept lines have text
  *   expect scrolled <n>          the console scrolled back at least n lines (0: not)

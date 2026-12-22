@@ -40,8 +40,8 @@ struct GclHeader {
     u32 reserved[4];
 };
 
-/* A placed creature (tools/converter/actors.py): its collision box, for
- * putting it on the ground as OpenMW's World::adjustPosition does
+/* A placed creature or NPC (tools/converter/actors.py): its collision box,
+ * for putting it on the ground as OpenMW's World::adjustPosition does
  * (scene/actorsettle.c) and for walking into (scene/cellcollide.c). The table is a u32 count and a
  * reserved u32, then these. */
 struct GclActor {
@@ -50,6 +50,11 @@ struct GclActor {
     u16 reserved;
     f32 half[3];   /* the box's half extents, as placed (scaled; world-aligned) */
     f32 offset[3]; /* the box's center from the creature's origin, as placed */
+    /* The reference's own scale (XSCL), what GetScale says. Its matrix is
+     * this times what drawing adds (Class::adjustScale): a creature's
+     * record's scale; an NPC's race, sideways by its weight and upwards by
+     * its height. Moving it keeps those (scene/cellstate.c). */
+    f32 scale;
 };
 #define GCL_ACTOR_SETTLES 0x0001 /* traced down onto the ground (it neither flies nor swims) */
 /* It starts dead: OpenMW turns a dead actor's collision off once its death
