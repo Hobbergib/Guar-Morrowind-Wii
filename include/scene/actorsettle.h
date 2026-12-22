@@ -20,10 +20,11 @@
  * nothing below it or too many triangles to be sure of its floor. Outside,
  * a creature waits until the cells round it have their models in.
  *
- * Wii: OpenMW settles every creature that came within range in that frame;
+ * Arriving somewhere settles every creature in range at once, as OpenMW
+ * does, before the loading screen goes. Wii: in play, as cells come in,
  * Guar settles the nearest first, about 2 ms of them a frame (at least one),
- * so arriving in a town isn't one long frame (docs/status.md). Memory: 36 KB
- * of .bss for the collision triangles under one creature.
+ * where OpenMW settles all of them in one frame (docs/status.md). Memory:
+ * 36 KB of .bss for the collision triangles under one creature.
  */
 #ifndef GUAR_SCENE_ACTORSETTLE_H
 #define GUAR_SCENE_ACTORSETTLE_H
@@ -37,6 +38,10 @@
  * loading. Each frame the world isn't paused, after the world state is
  * applied. */
 void actorsettle_update(const guVector *player);
+
+/* All of them at once: as a place finishes loading, behind its loading
+ * screen, so none is seen dropping onto the ground. */
+void actorsettle_arrive(const guVector *player);
 
 /* Creatures put on the ground since start-up (the anim command). */
 u32 actorsettle_count(void);

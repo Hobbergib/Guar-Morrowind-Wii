@@ -90,7 +90,8 @@ static void load(void)
     if (ok)
         report("loaded " SAVE_NAME ": ");
     else
-        console_print("ws load: " SAVE_NAME " is damaged or too big; nothing changed");
+        console_print("ws load: " SAVE_NAME " is damaged, too big or from an older "
+                      "version; nothing changed");
 }
 
 static void cmd_ws(int argc, char **argv)

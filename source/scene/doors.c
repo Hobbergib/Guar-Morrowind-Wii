@@ -62,11 +62,10 @@ static bool turn(Moving *m, const WorldPlacement *now, f32 z)
 {
     WorldPlacement p = *now;
     p.rot[2] = z;
-    if (worldstate_move(m->id, &p) != WS_OK) {
+    if (cellslots_move_ref(m->slot, m->ref, &p) != WS_OK) {
         log_warn("door", "the world state is full: the door stays put");
         return false;
     }
-    cell_apply_world_state(&m->slot->cell, &m->slot->arena);
     return true;
 }
 

@@ -20,5 +20,5 @@ int groundray_collect(f32 x, f32 y, f32 top, f32 bottom, const f32 origin[3], Ph
         if (s->cell_ok)
             n += cell_collect_collision(&s->cell, lo, hi, origin, out + n, max - n);
     }
-    return n;
+    return n < max ? n : -1; /* full: the floor may be one left out */
 }

@@ -128,6 +128,10 @@ static void test_write_read(void)
     buf[0] = 'X';
     CHECK(!worldstate_read(buf, size));
     buf[0] = 'G';
+    CHECK(buf[4] == 0 && buf[5] == 2);
+    buf[5] = 1; /* version 1's actors' scales had their race's in them */
+    CHECK(!worldstate_read(buf, size));
+    buf[5] = 2;
     start(100); /* holds fewer than the file has */
     worldstate_set_flags(ref(9, 9), WS_DISABLED, true);
     CHECK(!worldstate_read(buf, size));

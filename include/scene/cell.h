@@ -165,6 +165,9 @@ void cell_draw(const Cell *cell, Mtx view, const Frustum *frustum, CellDrawStats
  * Main loop, before drawing; scene/cellstate.c. */
 void cell_apply_world_state(Cell *cell, Arena *arena);
 
+/* The same for one object alone, for cellslots_move_ref(). */
+void cell_apply_ref(Cell *cell, u32 index, Arena *arena);
+
 /* A placed object's identity, model pack name, and sphere (as drawn), or
  * NULL if there's no such object. */
 const char *cell_ref_info(const Cell *cell, u32 index, WorldRef *ref, f32 center[3], f32 *radius);

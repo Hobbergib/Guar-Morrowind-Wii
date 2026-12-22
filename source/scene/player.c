@@ -230,8 +230,11 @@ bool player_walk(f32 forward, f32 side, f32 yaw, f32 dt, bool jump, guVector *fe
         f32 origin[3] = { s_feet.x, s_feet.y, s_feet.z };
         int rays = groundray_collect(s_feet.x, s_feet.y, s_feet.z, s_feet.z - SETTLE_DEPTH, origin,
                                      s_ray, MAX_RAY_TRIS);
+        const PhysTri *line = rays < 0 ? s_tris : s_ray; /* too many: the box's */
+        if (rays < 0)
+            rays = s_count;
         s_mover.feet.x = s_mover.feet.y = s_mover.feet.z = 0.0f;
-        if (mover_trace_down(&s_mover, SETTLE_DEPTH, s_tris, s_count, s_ray, rays)) {
+        if (mover_trace_down(&s_mover, SETTLE_DEPTH, s_tris, s_count, line, rays)) {
             s_feet.x += s_mover.feet.x;
             s_feet.y += s_mover.feet.y;
             s_feet.z += s_mover.feet.z;

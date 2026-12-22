@@ -142,7 +142,8 @@ bool cell_load(Cell *c, const char *pack_name, Arena *arena)
         c->actor_count = count;
         for (u32 i = 0; i < count; i++) {
             const GclActor *a = &c->actors[i];
-            bool sane = a->ref < c->ref_count && isfinite(a->scale) && a->scale > 0.0f;
+            /* Any scale, as OpenMW takes any XSCL (0: placed, but not seen). */
+            bool sane = a->ref < c->ref_count && isfinite(a->scale);
             for (int k = 0; k < 3; k++)
                 sane = sane && isfinite(a->half[k]) && a->half[k] >= 0.0f && isfinite(a->offset[k]);
             if (!sane) {

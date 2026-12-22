@@ -4,7 +4,7 @@
 
 #define EMPTY       0xFFFFu
 #define FILE_MAGIC  "GWST"
-#define FILE_VER    1
+#define FILE_VER    2  /* 2: an actor's scale is its own, without its race's or record's */
 #define FILE_HEADER 12 /* magic, version, reserved, count */
 #define FILE_CHANGE 48
 

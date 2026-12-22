@@ -6,7 +6,7 @@ CFLAGS  := -std=gnu11 -O1 -g -Wall -Wextra -Werror -iquote ../../include
 ROOT    := ../..
 OUT     := build
 
-TESTS   := test_swing test_pointer test_framepace test_framegraph test_pngwrite test_yuvrows test_console test_log test_pack test_ima test_checksum test_blockalloc test_worldstate test_mover test_landgrid test_movement test_headbob test_coltree test_eyepoint test_fontlayout test_focus test_mwscript test_scriptvm test_scriptlocals test_globalscripts test_scriptnames test_gametime test_consolecompile test_padkeys test_farrefs test_msgbox test_skinpose test_animkeys test_fixedstep test_hitch test_scriptstage
+TESTS   := test_swing test_pointer test_framepace test_framegraph test_pngwrite test_yuvrows test_console test_log test_pack test_ima test_checksum test_blockalloc test_worldstate test_mover test_landgrid test_movement test_headbob test_coltree test_eyepoint test_fontlayout test_focus test_mwscript test_scriptvm test_scriptlocals test_globalscripts test_scriptnames test_gametime test_consolecompile test_padkeys test_farrefs test_msgbox test_skinpose test_animkeys test_fixedstep test_hitch test_scriptstage test_nearest test_normalmtx
 
 .PHONY: all clean
 all: $(addprefix $(OUT)/,$(TESTS))
@@ -46,6 +46,15 @@ $(OUT)/test_scriptstage: test_scriptstage.c $(ROOT)/source/script/scriptstage.c 
 		$(ROOT)/include/script/scriptstage.h
 	@mkdir -p $(OUT)
 	$(CC) $(CFLAGS) -o $@ test_scriptstage.c $(ROOT)/source/script/scriptstage.c
+
+$(OUT)/test_nearest: test_nearest.c $(ROOT)/source/scene/nearest.c $(ROOT)/include/scene/nearest.h
+	@mkdir -p $(OUT)
+	$(CC) $(CFLAGS) -o $@ test_nearest.c $(ROOT)/source/scene/nearest.c
+
+$(OUT)/test_normalmtx: test_normalmtx.c $(ROOT)/source/scene/normalmtx.c \
+		$(ROOT)/include/scene/normalmtx.h
+	@mkdir -p $(OUT)
+	$(CC) $(CFLAGS) -o $@ test_normalmtx.c $(ROOT)/source/scene/normalmtx.c -lm
 
 $(OUT)/test_hitch: test_hitch.c $(ROOT)/source/core/hitch.c $(ROOT)/source/core/console.c \
 		$(ROOT)/source/core/settings.c $(ROOT)/source/core/log.c $(ROOT)/include/core/hitch.h
