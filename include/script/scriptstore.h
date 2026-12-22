@@ -8,7 +8,9 @@
  * and loading starts again (the log says so), so a pointer from
  * scriptstore_get() is good until the next call, or while a script runs
  * (scriptstore_lock: then a script that doesn't fit isn't loaded).
- * Loading reads the pack on the main thread.
+ * Loading copies the script from the loaded cells' (script/scriptstage.h:
+ * the cell loader read the scripts their objects run) or, failing that,
+ * reads the pack on the main thread.
  */
 #ifndef GUAR_SCRIPT_SCRIPTSTORE_H
 #define GUAR_SCRIPT_SCRIPTSTORE_H
@@ -31,6 +33,20 @@ void scriptstore_init(void);
 /* The script by its ID (any case), loading it if need be; NULL if the pack
  * has no such compiled script (it failed to compile, or doesn't exist). */
 const LoadedScript *scriptstore_get(const char *name);
+
+/* Where scriptstore_get() looks before reading the pack: the file of a
+ * script by its ID and hash (scriptlocals_hash), and its size, or NULL. It
+ * stays where it is until the next frame at least: it's copied. */
+typedef const void *(*ScriptSource)(const char *name, uint32_t hash, uint32_t *size);
+void scriptstore_set_source(ScriptSource source);
+
+/* The pack's name for a script's compiled file, "scripts/<id>.gsc" in
+ * lower case; false if the ID is too long for one. */
+bool scriptstore_path(const char *name, char *path, size_t size);
+
+/* Scripts loaded since start-up: copied from the source, and read from the
+ * pack on the main thread (mid-frame: what stutters). */
+void scriptstore_counts(unsigned *copied, unsigned *read);
 
 /* Whether the pack has the compiled script, without loading it. */
 bool scriptstore_exists(const char *name);

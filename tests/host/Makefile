@@ -6,7 +6,7 @@ CFLAGS  := -std=gnu11 -O1 -g -Wall -Wextra -Werror -iquote ../../include
 ROOT    := ../..
 OUT     := build
 
-TESTS   := test_swing test_pointer test_framepace test_framegraph test_pngwrite test_yuvrows test_console test_log test_pack test_ima test_checksum test_blockalloc test_worldstate test_mover test_landgrid test_movement test_headbob test_coltree test_eyepoint test_fontlayout test_focus test_mwscript test_scriptvm test_scriptlocals test_globalscripts test_scriptnames test_gametime test_consolecompile test_padkeys test_farrefs test_msgbox test_skinpose test_animkeys test_fixedstep
+TESTS   := test_swing test_pointer test_framepace test_framegraph test_pngwrite test_yuvrows test_console test_log test_pack test_ima test_checksum test_blockalloc test_worldstate test_mover test_landgrid test_movement test_headbob test_coltree test_eyepoint test_fontlayout test_focus test_mwscript test_scriptvm test_scriptlocals test_globalscripts test_scriptnames test_gametime test_consolecompile test_padkeys test_farrefs test_msgbox test_skinpose test_animkeys test_fixedstep test_hitch test_scriptstage
 
 .PHONY: all clean
 all: $(addprefix $(OUT)/,$(TESTS))
@@ -41,6 +41,17 @@ $(OUT)/test_console: test_console.c $(ROOT)/source/core/console.c $(ROOT)/source
 	@mkdir -p $(OUT)
 	$(CC) $(CFLAGS) -o $@ test_console.c $(ROOT)/source/core/console.c $(ROOT)/source/core/settings.c \
 		$(ROOT)/source/core/log.c -lm
+
+$(OUT)/test_scriptstage: test_scriptstage.c $(ROOT)/source/script/scriptstage.c \
+		$(ROOT)/include/script/scriptstage.h
+	@mkdir -p $(OUT)
+	$(CC) $(CFLAGS) -o $@ test_scriptstage.c $(ROOT)/source/script/scriptstage.c
+
+$(OUT)/test_hitch: test_hitch.c $(ROOT)/source/core/hitch.c $(ROOT)/source/core/console.c \
+		$(ROOT)/source/core/settings.c $(ROOT)/source/core/log.c $(ROOT)/include/core/hitch.h
+	@mkdir -p $(OUT)
+	$(CC) $(CFLAGS) -o $@ test_hitch.c $(ROOT)/source/core/hitch.c $(ROOT)/source/core/console.c \
+		$(ROOT)/source/core/settings.c $(ROOT)/source/core/log.c -lm
 
 $(OUT)/test_log: test_log.c $(ROOT)/source/core/log.c $(ROOT)/source/core/console.c \
 		$(ROOT)/source/core/settings.c $(ROOT)/include/core/log.h

@@ -40,6 +40,7 @@
 #include "core/console.h"
 #include "core/diskbench.h"
 #include "core/frametime.h"
+#include "core/hitch.h"
 #include "audio/music.h"
 #include "core/gamedata.h"
 #include "core/log.h"
@@ -102,6 +103,12 @@ static u64 s_start_ticks;
 static double seconds_since_start(void)
 {
     return ticks_to_microsecs(gettime() - s_start_ticks) / 1e6;
+}
+
+/* The frame profiler's clock (core/hitch.h). */
+static uint64_t now_us(void)
+{
+    return ticks_to_microsecs(gettime());
 }
 
 static void draw_device_tiles(void)
@@ -394,6 +401,7 @@ int main(int argc, char **argv)
     autotest_init();
     log_flush();
     frametime_init(video_refresh_hz());
+    hitch_init(now_us);
 
     /* Per-frame scratch memory, reset every frame. */
     Arena frame_arena;
@@ -414,14 +422,19 @@ int main(int argc, char **argv)
 
     for (;;) {
         frametime_begin();
+        hitch_begin(frametime_get()->cpu_ms, frametime_get()->gpu_ms,
+                    video_frame_seconds() * 1000.0f);
         arena_reset(&frame_arena);
         font_update(); /* a menu font just chosen in Options */
         input_update();
         autotest_frame(); /* a scripted run stands in for the controller */
         keyboard_update();
         music_update();
-        log_drain();       /* what other threads logged */
+        hitch_mark("input");
+        log_drain(); /* what other threads logged */
+        hitch_mark("log");
         assets_maintain(); /* the GPU is idle: video_end_frame() waited for it */
+        hitch_mark("assets");
         wireframe_begin_frame();
         debugoverlay_update();
 
@@ -466,9 +479,12 @@ int main(int argc, char **argv)
         model_set_clock(s_play_seconds);
         if (page == PAGE_VIEWER && !paused)
             modelviewer_update();
+        hitch_mark("menus");
         if (page == PAGE_CELL && !paused) {
             cellview_update();
+            hitch_mark("moving");
             localscripts_update(); /* the objects' scripts, then the global ones */
+            hitch_mark("scripts");
         }
 
         update_motion_peak();
@@ -506,6 +522,7 @@ int main(int argc, char **argv)
                 cellview_draw_3d();
             else
                 modelviewer_draw_3d();
+            hitch_mark("draw 3D");
             draw2d_begin();
             if (menu_is_open())
                 ; /* the menu hides the page's own text, as OpenMW's hides the HUD */
@@ -526,6 +543,7 @@ int main(int argc, char **argv)
             msgboxview_draw(); /* over the console: it has the controller */
             menu_draw();
             draw_pointer();
+            hitch_mark("draw 2D");
             video_end_frame();
             continue;
         }
@@ -556,6 +574,7 @@ int main(int argc, char **argv)
 
     debugoverlay_log_arenas();
     assets_report();
+    hitch_log();
     log_info("guar", "exiting");
     log_flush();
     keyboard_shutdown();

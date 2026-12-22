@@ -48,6 +48,7 @@ static int s_stick_frames; /* frames left holding the stick */
 static f32 s_forward, s_side;
 static bool s_hold; /* the stick stays where "stick" left it, with no frame count */
 static u32 s_press; /* actions to press this frame, then let go */
+static u32 s_held;  /* actions kept down ("hold") */
 static bool s_release;
 static int s_passed, s_failed;
 
@@ -438,6 +439,18 @@ static bool run_line(char *line)
             }
         }
         log_warn("autotest", "line %d: no action \"%s\" (input_action_name)", s_line, line + 6);
+    } else if (strncmp(line, "hold ", 5) == 0) {
+        if (strcasecmp(line + 5, "none") == 0) {
+            s_held = 0;
+            return true;
+        }
+        for (int a = 0; a < ACTION_COUNT; a++) {
+            if (strcasecmp(line + 5, input_action_name((InputAction)a)) == 0) {
+                s_held |= 1u << a;
+                return true;
+            }
+        }
+        log_warn("autotest", "line %d: no action \"%s\" (input_action_name)", s_line, line + 5);
     } else if (strncmp(line, "expect ", 7) == 0) {
         expect(line + 7);
     } else if (strncmp(line, "shot ", 5) == 0) {
@@ -494,7 +507,7 @@ void autotest_frame(void)
         if (s_stick_frames > 0)
             s_stick_frames--;
     }
-    input_override(side, forward, 0.0f, 0.0f, actions);
+    input_override(side, forward, 0.0f, 0.0f, actions | s_held);
 
     if (s_wait_loaded) {
         if (!cellview_busy() && player_on_ground()) {

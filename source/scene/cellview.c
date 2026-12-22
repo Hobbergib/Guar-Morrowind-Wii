@@ -6,6 +6,7 @@
 
 #include "core/console.h"
 #include "core/gamedata.h"
+#include "core/hitch.h"
 #include "core/log.h"
 #include "core/pack.h"
 #include "core/settings.h"
@@ -1079,15 +1080,18 @@ void cellview_update(void)
     teleport_now();
     track_velocity(video_elapsed_seconds());
     cellslots_update();
+    hitch_mark("cell slots");
     for (int i = 0; i < cellslots_count(); i++) {
         CellSlot *s = cellslots_slot(i);
         if (s->state == SLOT_SHOWN && s->cell_ok)
             cell_apply_world_state(&s->cell, &s->arena);
     }
+    hitch_mark("world state");
     if (s_mode == MODE_INTERIOR && !s_interior_queued)
         s_interior_queued = cellslots_queue_interior(s_interior, s_label);
     if (s_mode == MODE_EXTERIOR)
         stream_exteriors();
+    hitch_mark("streaming");
     if (s_place_camera) {
         report_progress();
         place_camera();
@@ -1099,10 +1103,12 @@ void cellview_update(void)
      * (World::update and updatePhysics, paused). Cells still load. */
     bool window = msgbox_is_open();
     doors_update(window ? 0.0f : dt, s_walking);
+    hitch_mark("doors");
     if (!window && s_mode != MODE_NONE && !s_place_camera) {
         guVector player = feet_under_eye();
         actorsettle_update(&player); /* creatures onto the ground, as OpenMW's Actors::update */
     }
+    hitch_mark("settling");
     s_facing_door = false;
     update_short_view(dt);
     if (s_mode == MODE_NONE || s_hold_camera || window)

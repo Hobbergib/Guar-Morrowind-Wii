@@ -21,6 +21,9 @@
  *   press <action>               press an action's button for one frame:
  *                                activate, jump, menu, back, up, down, left,
  *                                right, tabprev, tabnext (input_action_name)
+ *   hold <action>                keep an action's button down while the next
+ *                                lines run (hold none lets go): hold activate
+ *                                with tcl flies fast
  *   expect standing              the player is on the ground
  *   expect airborne              the player is in the air (jumping, falling)
  *   expect cell <text>           the cell's name contains text

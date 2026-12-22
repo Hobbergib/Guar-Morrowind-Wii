@@ -36,15 +36,18 @@ static bool fake_writer(const char *text, size_t len)
     return true;
 }
 
+static double s_now = 12.5;
+
 static double fake_clock(void)
 {
-    return 12.5;
+    return s_now;
 }
 
 static void setup(void)
 {
     settings_clear();
     console_reset();
+    s_now = 12.5;
     log_init(fake_clock, false);
     s_file_len = 0;
     s_file[0] = '\0';
@@ -64,9 +67,29 @@ static void test_buffering_and_flush(void)
     CHECK(s_writes == 1, "an empty flush writes nothing");
 
     log_warn("test", "careful");
-    CHECK(s_writes == 2 && strstr(s_file, "warn  test: careful"), "warnings flush at once");
+    CHECK(s_writes == 1, "a warning waits for the next log_drain (%d writes)", s_writes);
     CHECK(strcmp(console_output_line(console_output_count() - 1), "warn test: careful") == 0,
-          "mirrored to the console: %s", console_output_line(console_output_count() - 1));
+          "mirrored to the console at once: %s", console_output_line(console_output_count() - 1));
+    log_drain();
+    CHECK(s_writes == 1, "not within a second of the last write");
+    s_now = 13.6;
+    log_drain();
+    CHECK(s_writes == 2 && strstr(s_file, "warn  test: careful"),
+          "written at the drain a second later (%d writes)", s_writes);
+
+    log_warn("test", "again");
+    log_warn("test", "and again");
+    s_now = 13.7;
+    log_drain();
+    CHECK(s_writes == 2, "a burst of warnings waits out the second");
+    s_now = 14.7;
+    log_drain();
+    CHECK(s_writes == 3 && strstr(s_file, "warn  test: and again"), "then goes in one write");
+    log_drain();
+    CHECK(s_writes == 3, "nothing waiting, nothing written");
+
+    log_error("test", "broken");
+    CHECK(s_writes == 4 && strstr(s_file, "error test: broken"), "errors are written at once");
 }
 
 static void test_levels(void)

@@ -15,7 +15,8 @@
  * the main loop waits for the GPU or the next frame), loads queued cells:
  * the cell file, which asks the asset cache for its models, then the land,
  * whose mesh it builds while the cache reads models; then it waits until
- * the cache has every model and texture. It doesn't touch GX. The main
+ * the cache has every model and texture, and reads the compiled scripts
+ * the cell's objects run (script/scriptstage.h). It doesn't touch GX. The main
  * loop calls cellslots_update() once a frame, before drawing: a cell that
  * finished loading is logged, the GPU's caches are dropped
  * (model_forget_gpu_caches()), and it's shown from then on. Unloading a
@@ -35,6 +36,7 @@
 #include "scene/assets.h"
 #include "scene/cell.h"
 #include "scene/terrain.h"
+#include "script/scriptstage.h"
 
 #define CELLSLOTS_SLOTS     15 /* a 3x3 and up to six ahead */
 #define CELLSLOTS_SLOT_SIZE (1024 * 1024)
@@ -60,6 +62,8 @@ typedef struct CellSlot {
     Cell cell;
     Terrain terrain;
     bool cell_ok, terrain_ok;
+    StagedScript *scripts; /* the scripts its objects run, read with it (in its arena) */
+    u32 script_count;
     f32 load_ms;
     GamedataStats io;  /* its own files: the cell's and the land's */
     AssetStats assets; /* the asset cache's work while it loaded */
@@ -68,6 +72,10 @@ typedef struct CellSlot {
 /* Takes the MEM2 region and starts the loader. Call after gamedata_init()
  * and logfile_init_threads(). */
 void cellslots_init(void);
+
+/* A script the shown cells' loads read (scriptstore_set_source): its file
+ * and size, or NULL. Main loop. */
+const void *cellslots_find_script(const char *name, uint32_t hash, uint32_t *size);
 
 /* The exterior cell at (x, y) in any state but free, or NULL. */
 CellSlot *cellslots_find_exterior(int x, int y);
