@@ -3,7 +3,9 @@
  *
  * The pack stores land compactly (heights, normals, colors, and the ground
  * texture of every quad); loading builds the mesh, a regular 64 x 64 grid
- * of quads, in 4 x 4 chunks for culling. Ground textures blend over two
+ * of quads split in OpenMW's checkerboard (physics/landgrid.h), drawn as
+ * fans of four quads round a vertex, in 4 x 4 chunks for culling. Walking
+ * meets the same triangles. Ground textures blend over two
  * quads where they meet, as OpenMW's do. A quad's blend uses at most four
  * textures (the texture grid is 4 quads wide), so each chunk draws its
  * quads grouped by their four textures, in one pass: TEV adds texture x
@@ -11,7 +13,7 @@
  * channel), then multiplies by the light.
  *
  * Memory: the arena passed to terrain_load(), next to the cell, holds the
- * file, the positions (25 KB), and the display lists (about 100 KB a
+ * file, the positions (25 KB), and the display lists (about 105 KB a
  * cell); the ground textures are in the shared asset cache
  * (scene/assets.h), held until terrain_release().
  */
@@ -68,9 +70,16 @@ bool terrain_height(const Terrain *terrain, f32 x, f32 y, f32 *height);
 
 /* The land's triangles inside the box lo..hi (world units), relative to
  * origin, for walking (physics/sweep.h): at most max into out; returns how
- * many. They're split as the land is drawn. */
+ * many. They're split as the land is drawn, in the order Bullet's box
+ * sweeps meet OpenMW's (physics/landgrid.h). */
 int terrain_collect_collision(const Terrain *terrain, const f32 lo[3], const f32 hi[3],
                               const f32 origin[3], PhysTri *out, int max);
+
+/* terrain_collect_collision for a ray (what the player faces, the thin line
+ * down when placing an actor): split as Bullet's rays split OpenMW's land,
+ * the other way (physics/landgrid.h). */
+int terrain_collect_ray(const Terrain *terrain, const f32 lo[3], const f32 hi[3],
+                        const f32 origin[3], PhysTri *out, int max);
 
 /* Draws the visible chunks. Call between model_begin() and model_end(),
  * before the cell's objects. */

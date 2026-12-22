@@ -6,6 +6,7 @@
 #include "scene/actorsettle.h"
 #include "scene/cell.h"
 #include "scene/gcl.h"
+#include "scene/groundray.h"
 #include "scene/terrain.h"
 #include "world/cellslots.h"
 #include "world/worldsave.h"
@@ -16,8 +17,10 @@
 #define SETTLE_DEPTH 8192.0f /* ... and trace down a cell's size */
 #define GATHER_SLACK 32.0f
 #define MAX_TRIS     1024
+#define MAX_RAY_TRIS 128 /* what the line down through its position meets */
 
 static PhysTri s_tris[MAX_TRIS];
+static PhysTri s_ray[MAX_RAY_TRIS];
 static u32 s_settled;
 static bool s_full_warned;
 
@@ -119,10 +122,13 @@ static bool settle(const CellSlot *own, const CellSlot *ground, const GclActor *
     int count = gather(lo, hi, origin);
     if (count >= MAX_TRIS)
         return true; /* some left out: the floor might be one, so it stays put */
+    int rays = groundray_collect(origin[0], origin[1], origin[2], origin[2] - SETTLE_DEPTH, origin,
+                                 s_ray, MAX_RAY_TRIS);
     V3 landed;
     bool on_slope;
     V3 here = { 0.0f, 0.0f, 0.0f };
-    if (!mover_trace_down_box(half, offset, here, SETTLE_DEPTH, s_tris, count, &landed, &on_slope))
+    if (!mover_trace_down_box(half, offset, here, SETTLE_DEPTH, s_tris, count, s_ray, rays, &landed,
+                              &on_slope))
         return true; /* nothing below: left where it is (not lifted again each visit) */
     z = fminf(z, z + landed.z);
     if (z == p->pos[2])

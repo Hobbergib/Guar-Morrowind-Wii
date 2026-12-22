@@ -2,7 +2,8 @@
 # mwphysics, on Bullet) beside Guar's (source/physics), moved the same way
 # through the same shapes and compared step by step (physref.cpp).
 #
-#   make -C tools/physref check   (make test runs it)
+#   make -C tools/physref check    (make test runs it)
+#   make -C tools/physref survey   (300 walks over random land, counted)
 #
 # Needs Bullet built with double precision, as OpenMW uses it (Debian and
 # Ubuntu: libbullet-dev, whose -float64 libraries are that build; elsewhere
@@ -36,14 +37,15 @@ CFLAGS   := -std=gnu11 -O2 -Wall -Wextra -I $(GUAR)/include
 OMW_SRC  := $(addprefix $(OPENMW)/apps/openmw/mwphysics/,movementsolver.cpp stepper.cpp trace.cpp \
             actorconvexcallback.cpp contacttestwrapper.cpp)
 OMW_OBJ  := $(patsubst $(OPENMW)/apps/openmw/mwphysics/%.cpp,$(OUT)/obj/%.o,$(OMW_SRC))
-GUAR_OBJ := $(OUT)/obj/mover.o $(OUT)/obj/sweep.o $(OUT)/obj/actorsweep.o
+GUAR_OBJ := $(OUT)/obj/mover.o $(OUT)/obj/sweep.o $(OUT)/obj/actorsweep.o $(OUT)/obj/landgrid.o
 HEADERS  := $(wildcard $(OPENMW)/apps/openmw/*/*.hpp $(OPENMW)/apps/openmw/*/*.h \
-            $(OPENMW)/components/misc/*.hpp $(OPENMW)/components/esm3/*.hpp $(GUAR)/include/physics/*.h)
+            $(OPENMW)/components/misc/*.hpp $(OPENMW)/components/esm3/*.hpp \
+            $(OPENMW)/components/bullethelpers/*.hpp $(GUAR)/include/physics/*.h)
 EXE      := $(OUT)/physref
 
-.PHONY: all check clean
+.PHONY: all check survey clean
 ifeq ($(READY),)
-all check:
+all check survey:
 	@echo "physref: skipped: comparing with OpenMW's own physics needs Bullet with double"
 	@echo "  precision and OpenSceneGraph (Debian/Ubuntu: sudo apt install libbullet-dev"
 	@echo "  libopenscenegraph-dev). See tools/physref/Makefile."
@@ -58,6 +60,11 @@ check: $(EXE)
 		echo "$$out" | grep -v '^ok' | sed "s/scenes agree with OpenMW/& at $$((60 / f)) fps/"; \
 		[ $$status -eq 0 ] || exit 1; \
 	done
+
+# For measuring, not passing: how many of 300 walks over random rolling
+# land end the same as OpenMW's (the ones that don't are listed).
+survey: $(EXE)
+	@$(EXE) --survey 300 | grep -v '^ok'
 
 $(EXE): $(OUT)/obj/physref.o $(OMW_OBJ) $(GUAR_OBJ)
 	$(CXX) -o $@ $^ $(BULLET_LIBS) -losg

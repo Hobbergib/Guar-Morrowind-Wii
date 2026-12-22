@@ -82,8 +82,13 @@ void mover_step(Mover *m, float vx, float vy, float dt, const PhysTri *tris, int
  * Where the box lands on something too steep, or more than 35 from where a
  * thin line straight down from the feet meets something, the feet go where
  * the line does (some of Morrowind.esm's door destinations need it). False,
- * and left where it is, if there's nothing. */
-bool mover_trace_down(Mover *m, float max_height, const PhysTri *tris, int count);
+ * and left where it is, if there's nothing.
+ * The box meets tris; the line meets ray_tris: the same things, but with
+ * the land split as Bullet's rays split it, the other way from its box
+ * sweeps (terrain_collect_ray, physics/landgrid.h). Only what's straight
+ * below the feet matters to the line. With no land, pass tris twice. */
+bool mover_trace_down(Mover *m, float max_height, const PhysTri *tris, int count,
+                      const PhysTri *ray_tris, int ray_count);
 
 /* MovementSolver::traceDown for any actor's box: a box of half sizes half,
  * its center offset from the actor's position, traced straight down from
@@ -92,7 +97,8 @@ bool mover_trace_down(Mover *m, float max_height, const PhysTri *tris, int count
  * what it stands on) and *on_slope; false if there's nothing below. The
  * triangles are relative to the same origin as position. */
 bool mover_trace_down_box(V3 half, V3 offset, V3 position, float max_height, const PhysTri *tris,
-                          int count, V3 *out, bool *on_slope);
+                          int count, const PhysTri *ray_tris, int ray_count, V3 *out,
+                          bool *on_slope);
 
 /* Whether a surface with this (unit, world) normal can be stood on. */
 bool mover_walkable(V3 normal);

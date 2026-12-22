@@ -5,6 +5,7 @@
 #include "core/checksum.h"
 #include "core/gamedata.h"
 #include "core/log.h"
+#include "physics/landgrid.h"
 #include "scene/assets.h"
 #include "scene/terrain.h"
 
@@ -43,6 +44,10 @@ struct GtrHeader {
 };
 
 _Static_assert(sizeof(struct GtrHeader) == 64, "the .gtr header is 64 bytes");
+_Static_assert(LAND_SIZE == LANDGRID_VERTS && QUADS == LANDGRID_QUADS &&
+                   QUAD_SIZE == LANDGRID_QUAD_SIZE,
+               "the land is physics/landgrid.h's grid");
+_Static_assert(CHUNK_QUADS % 2 == 0, "chunks hold whole fans (four quads each)");
 
 struct TerrainBatch {
     u8 *list;
@@ -120,29 +125,6 @@ static u32 vertex_size(const Terrain *t)
     return (t->header->flags & GTR_FLAG_COLORS) ? 10 : 8;
 }
 
-/* Runs of quads in one row of a chunk that share a key: each is a strip. */
-static u32 batch_size(const Terrain *t, int chunk_x, int chunk_y, u32 key, u32 *triangles)
-{
-    u32 size = 0;
-    *triangles = 0;
-    for (int qy = chunk_y * CHUNK_QUADS; qy < (chunk_y + 1) * CHUNK_QUADS; qy++) {
-        int run = 0;
-        for (int qx = chunk_x * CHUNK_QUADS; qx <= (chunk_x + 1) * CHUNK_QUADS; qx++) {
-            bool in = qx < (chunk_x + 1) * CHUNK_QUADS && s_quad_keys[qy * QUADS + qx] == key;
-            if (in) {
-                run++;
-                continue;
-            }
-            if (run) {
-                size += 3 + (u32)(2 * run + 2) * vertex_size(t);
-                *triangles += (u32)(2 * run);
-            }
-            run = 0;
-        }
-    }
-    return size;
-}
-
 static u8 *put_u16(u8 *p, u16 v)
 {
     p[0] = (u8)(v >> 8);
@@ -176,29 +158,41 @@ static u8 *put_vertex(const Terrain *t, u8 *p, int vx, int vy, u32 key)
     return p;
 }
 
-static void write_batch(const Terrain *t, int chunk_x, int chunk_y, u32 key, u8 *out)
+/* The chunk's quads that use the key, as triangle fans: the four quads
+ * around each vertex with odd x and y are one fan, split in OpenMW's
+ * checkerboard (physics/landgrid.h), so the land is drawn as it's collided
+ * with. Writes the fans to out, or with out NULL only counts; returns the
+ * bytes. */
+static u32 write_fans(const Terrain *t, int chunk_x, int chunk_y, u32 key, u8 *out, u32 *triangles)
 {
+    u32 size = 0;
     u8 *p = out;
-    for (int qy = chunk_y * CHUNK_QUADS; qy < (chunk_y + 1) * CHUNK_QUADS; qy++) {
-        int start = -1;
-        for (int qx = chunk_x * CHUNK_QUADS; qx <= (chunk_x + 1) * CHUNK_QUADS; qx++) {
-            bool in = qx < (chunk_x + 1) * CHUNK_QUADS && s_quad_keys[qy * QUADS + qx] == key;
-            if (in && start < 0)
-                start = qx;
-            if (in || start < 0)
-                continue;
-            /* A strip along the row: top, bottom, top, bottom; with GX's
-             * flipped odd triangles every one is counterclockwise from above. */
-            int run = qx - start;
-            *p++ = GX_TRIANGLESTRIP | TERRAIN_VTXFMT;
-            p = put_u16(p, (u16)(2 * run + 2));
-            for (int x = start; x <= qx; x++) {
-                p = put_vertex(t, p, x, qy + 1, key);
-                p = put_vertex(t, p, x, qy, key);
+    *triangles = 0;
+    for (int cy = chunk_y * CHUNK_QUADS + 1; cy < (chunk_y + 1) * CHUNK_QUADS; cy += 2)
+        for (int cx = chunk_x * CHUNK_QUADS + 1; cx < (chunk_x + 1) * CHUNK_QUADS; cx += 2) {
+            unsigned mask = 0;
+            for (int k = 0; k < 4; k++) {
+                int qx, qy;
+                landgrid_fan_square(cx, cy, k, &qx, &qy);
+                mask |= (unsigned)(s_quad_keys[qy * QUADS + qx] == key) << k;
             }
-            start = -1;
+            int first[2], count[2];
+            int fans = landgrid_fans(mask, first, count);
+            for (int f = 0; f < fans; f++) {
+                int v[10][2];
+                int n = landgrid_fan_vertices(cx, cy, first[f], count[f], v);
+                size += 3 + (u32)n * vertex_size(t);
+                *triangles += (u32)(2 * count[f]);
+                if (!out)
+                    continue;
+                /* Counterclockwise from above, as models' front faces. */
+                *p++ = GX_TRIANGLEFAN | TERRAIN_VTXFMT;
+                p = put_u16(p, (u16)n);
+                for (int i = 0; i < n; i++)
+                    p = put_vertex(t, p, v[i][0], v[i][1], key);
+            }
         }
-    }
+    return size;
 }
 
 static const s16 *heights(const Terrain *t)
@@ -312,12 +306,12 @@ bool terrain_load(Terrain *t, int x, int y, Arena *arena)
         int cx = c % CHUNKS, cy = c / CHUNKS;
         for (int k = 0; k < chunk_key_count[c]; k++) {
             u32 key = chunk_keys[c][k], triangles;
-            u32 size = batch_size(t, cx, cy, key, &triangles);
+            u32 size = write_fans(t, cx, cy, key, NULL, &triangles);
             u32 padded = (size + 31) & ~31u;
             u8 *list = arena_alloc(arena, padded, 32);
             if (!list)
                 return fail(name, "no room in the arena for its display lists");
-            write_batch(t, cx, cy, key, list);
+            write_fans(t, cx, cy, key, list, &triangles);
             memset(list + size, 0, padded - size); /* GX_NOP */
             DCFlushRange(list, padded);
             TerrainBatch *b = &t->batches[t->batch_count++];
@@ -385,54 +379,27 @@ bool terrain_height(const Terrain *t, f32 x, f32 y, f32 *height)
     const s16 *h = heights(t);
     f32 h00 = h[iy * LAND_SIZE + ix], h10 = h[iy * LAND_SIZE + ix + 1];
     f32 h01 = h[(iy + 1) * LAND_SIZE + ix], h11 = h[(iy + 1) * LAND_SIZE + ix + 1];
-    /* On the triangle the point is in: the quad splits along
-     * (ix, iy)-(ix + 1, iy + 1), as it's drawn and collided with. */
-    f32 on = ay > ax ? h00 + (h11 - h01) * ax + (h01 - h00) * ay
-                     : h00 + (h10 - h00) * ax + (h11 - h10) * ay;
-    *height = on * HEIGHT_UNIT;
+    /* On the triangle the point is in, as it's drawn and collided with. */
+    *height = landgrid_height(ix, iy, ax, ay, h00, h10, h01, h11) * HEIGHT_UNIT;
     return true;
 }
 
 int terrain_collect_collision(const Terrain *t, const f32 lo[3], const f32 hi[3],
                               const f32 origin[3], PhysTri *out, int max)
 {
-    if (!t->header || max <= 0)
+    if (!t->header)
         return 0;
-    f32 x0 = (f32)t->header->x * CELL_SIZE, y0 = (f32)t->header->y * CELL_SIZE;
-    int qx0 = (int)floorf((lo[0] - x0) / QUAD_SIZE), qx1 = (int)floorf((hi[0] - x0) / QUAD_SIZE);
-    int qy0 = (int)floorf((lo[1] - y0) / QUAD_SIZE), qy1 = (int)floorf((hi[1] - y0) / QUAD_SIZE);
-    if (qx0 < 0)
-        qx0 = 0;
-    if (qy0 < 0)
-        qy0 = 0;
-    if (qx1 > QUADS - 1)
-        qx1 = QUADS - 1;
-    if (qy1 > QUADS - 1)
-        qy1 = QUADS - 1;
-    const s16 *h = heights(t);
-    int n = 0;
-    for (int qy = qy0; qy <= qy1; qy++) {
-        for (int qx = qx0; qx <= qx1; qx++) {
-            V3 c[4]; /* (qx, qy), (qx + 1, qy), (qx, qy + 1), (qx + 1, qy + 1) */
-            f32 top = -1e30f, bottom = 1e30f;
-            for (int k = 0; k < 4; k++) {
-                int vx = qx + (k & 1), vy = qy + (k >> 1);
-                c[k].x = x0 + (f32)vx * QUAD_SIZE - origin[0];
-                c[k].y = y0 + (f32)vy * QUAD_SIZE - origin[1];
-                c[k].z = (f32)h[vy * LAND_SIZE + vx] * HEIGHT_UNIT - origin[2];
-                top = fmaxf(top, c[k].z);
-                bottom = fminf(bottom, c[k].z);
-            }
-            if (top < lo[2] - origin[2] || bottom > hi[2] - origin[2])
-                continue;
-            if (n + 2 > max)
-                return n;
-            /* Split along (qx, qy)-(qx + 1, qy + 1), as the strips draw it. */
-            out[n++] = (PhysTri){ { c[0], c[3], c[2] } };
-            out[n++] = (PhysTri){ { c[0], c[1], c[3] } };
-        }
-    }
-    return n;
+    return landgrid_collect(heights(t), HEIGHT_UNIT, (f32)t->header->x * CELL_SIZE,
+                            (f32)t->header->y * CELL_SIZE, lo, hi, origin, out, max);
+}
+
+int terrain_collect_ray(const Terrain *t, const f32 lo[3], const f32 hi[3], const f32 origin[3],
+                        PhysTri *out, int max)
+{
+    if (!t->header)
+        return 0;
+    return landgrid_collect_ray(heights(t), HEIGHT_UNIT, (f32)t->header->x * CELL_SIZE,
+                                (f32)t->header->y * CELL_SIZE, lo, hi, origin, out, max);
 }
 
 /* TEV: for each layer, previous + texture x its weight (the weights are

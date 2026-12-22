@@ -10,8 +10,10 @@
 //
 // Exit status: 0 if every scene stays within its tolerance, 1 if not.
 
+#include <BulletCollision/CollisionShapes/btHeightfieldTerrainShape.h>
 #include <btBulletCollisionCommon.h>
 
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -21,12 +23,14 @@
 #include <string>
 #include <vector>
 
+#include "components/bullethelpers/heightfield.hpp"
 #include "mwphysics/actor.hpp"
 #include "mwphysics/collisiontype.hpp"
 #include "mwphysics/movementsolver.hpp"
 #include "mwphysics/physicssystem.hpp"
 
 extern "C" {
+#include "physics/landgrid.h"
 #include "physics/mover.h"
 }
 
@@ -50,7 +54,29 @@ namespace
         bool placed = true; // put down onto the ground first (traceDown)
         std::vector<Input> inputs;
         float tolerance = 0.5f; // units apart, at most
+        // A cell's land: 65 x 65 heights in eighths of a unit, as a .gtr
+        // stores them (none: no land), and which cell it is.
+        std::vector<int16_t> land;
+        int land_x = 0, land_y = 0;
     };
+
+    constexpr float kCellSize = 8192.0f;
+    constexpr float kHeightUnit = 8.0f;
+
+    // Guar's side of the land: its triangles, all of them, as the box sweeps
+    // meet them, or (ray) as Bullet's rays do: physics/landgrid.h.
+    std::vector<PhysTri> land_triangles(const Scene& s, bool ray = false)
+    {
+        std::vector<PhysTri> out(2 * LANDGRID_QUADS * LANDGRID_QUADS);
+        const float lo[3] = { -1e9f, -1e9f, -1e9f }, hi[3] = { 1e9f, 1e9f, 1e9f }, origin[3] = { 0, 0, 0 };
+        float x0 = s.land_x * kCellSize, y0 = s.land_y * kCellSize;
+        int n = ray ? landgrid_collect_ray(s.land.data(), kHeightUnit, x0, y0, lo, hi, origin, out.data(),
+                          int(out.size()))
+                    : landgrid_collect(s.land.data(), kHeightUnit, x0, y0, lo, hi, origin, out.data(),
+                          int(out.size()));
+        out.resize(n);
+        return out;
+    }
 
     V3 v3(float x, float y, float z)
     {
@@ -99,12 +125,17 @@ namespace
             mWorld.setForceUpdateAllAabbs(false); // as PhysicsSystem
             for (const PhysTri& t : scene.tris)
                 mMesh.addTriangle(bt(t.v[0]), bt(t.v[1]), bt(t.v[2]));
-            mShape = std::make_unique<btBvhTriangleMeshShape>(&mMesh, true);
-            mStatic.setCollisionShape(mShape.get());
-            mStatic.setUserPointer(&mObject);
-            mWorld.addCollisionObject(&mStatic, MWPhysics::CollisionType_World,
-                MWPhysics::CollisionType_Actor | MWPhysics::CollisionType_HeightMap
-                    | MWPhysics::CollisionType_Projectile);
+            if (!scene.tris.empty()) // Bullet can't build an empty one
+            {
+                mShape = std::make_unique<btBvhTriangleMeshShape>(&mMesh, true);
+                mStatic.setCollisionShape(mShape.get());
+                mStatic.setUserPointer(&mObject);
+                mWorld.addCollisionObject(&mStatic, MWPhysics::CollisionType_World,
+                    MWPhysics::CollisionType_Actor | MWPhysics::CollisionType_HeightMap
+                        | MWPhysics::CollisionType_Projectile);
+            }
+            if (!scene.land.empty())
+                addLand(scene);
 
             // Actor::Actor: an axis-aligned box with a tiny margin.
             mBox.setMargin(0.001f);
@@ -195,6 +226,41 @@ namespace
     private:
         static btVector3 bt(const V3& v) { return btVector3(v.x, v.y, v.z); }
 
+        // A cell's land as OpenMW's scene.cpp and HeightField's constructor
+        // (apps/openmw/mwphysics/heightfield.cpp) make it: Bullet's
+        // heightfield of the land's float heights, split in a checkerboard.
+        void addLand(const Scene& scene)
+        {
+            const int verts = LANDGRID_VERTS, size = int(kCellSize);
+            mHeights.resize(scene.land.size());
+            float minH = 1e30f, maxH = -1e30f;
+            for (size_t i = 0; i < scene.land.size(); i++)
+            {
+                mHeights[i] = scene.land[i] * kHeightUnit; // OpenMW's LandData::mHeights
+                minH = std::min(minH, mHeights[i]);
+                maxH = std::max(maxH, mHeights[i]);
+            }
+#if BT_BULLET_VERSION < 310
+            mScalarHeights.assign(mHeights.begin(), mHeights.end());
+            mLand = std::make_unique<btHeightfieldTerrainShape>(
+                verts, verts, mScalarHeights.data(), 1, minH, maxH, 2, PHY_FLOAT, false);
+#else
+            mLand = std::make_unique<btHeightfieldTerrainShape>(verts, verts, mHeights.data(), minH, maxH, 2, false);
+#endif
+            mLand->setUseDiamondSubdivision(true);
+            const float scaling = static_cast<float>(size) / static_cast<float>(verts - 1);
+            mLand->setLocalScaling(btVector3(scaling, scaling, 1));
+#if BT_BULLET_VERSION >= 289
+            mLand->buildAccelerator();
+#endif
+            const btTransform transform(btQuaternion::getIdentity(),
+                BulletHelpers::getHeightfieldShift(scene.land_x, scene.land_y, size, minH, maxH));
+            mLandObject.setCollisionShape(mLand.get());
+            mLandObject.setWorldTransform(transform);
+            mWorld.addCollisionObject(&mLandObject, MWPhysics::CollisionType_HeightMap,
+                MWPhysics::CollisionType_Actor | MWPhysics::CollisionType_Projectile);
+        }
+
         // Actor::updateCollisionObjectPosition: the box's center over the feet.
         void place()
         {
@@ -213,6 +279,10 @@ namespace
         std::unique_ptr<btBvhTriangleMeshShape> mShape;
         btCollisionObject mStatic;
         MWPhysics::Object mObject;
+        std::vector<float> mHeights;
+        std::vector<btScalar> mScalarHeights;
+        std::unique_ptr<btHeightfieldTerrainShape> mLand;
+        btCollisionObject mLandObject;
         btBoxShape mBox;
         btCollisionObject mActor;
         std::vector<std::unique_ptr<btBoxShape>> mOtherShapes;
@@ -233,10 +303,19 @@ namespace
     bool run(const Scene& scene, bool verbose)
     {
         OpenMW omw(scene);
+        // Guar's: the scene's triangles and the land's (scene/player.c
+        // gathers both, scene/terrain.c through physics/landgrid.c).
+        std::vector<PhysTri> tris = scene.tris, ray_tris = scene.tris;
+        if (!scene.land.empty())
+        {
+            std::vector<PhysTri> land = land_triangles(scene), ray_land = land_triangles(scene, true);
+            tris.insert(tris.end(), land.begin(), land.end());
+            ray_tris.insert(ray_tris.end(), ray_land.begin(), ray_land.end());
+        }
         Mover guar;
         mover_init(&guar, scene.feet, scene.half);
         if (scene.placed)
-            mover_trace_down(&guar, 2000.0f, scene.tris.data(), int(scene.tris.size()));
+            mover_trace_down(&guar, 2000.0f, tris.data(), int(tris.size()), ray_tris.data(), int(ray_tris.size()));
 
         float worst = 0.0f;
         int worst_step = 0, ground_disagree = 0, first_disagree = -1, step = 0;
@@ -277,9 +356,8 @@ namespace
                 for (int k = 0; k < s_frame_steps; k++)
                 {
                     omw.step(movement);
-                    PhysWorld world
-                        = { scene.tris.data(), int(scene.tris.size()), scene.actors.data(), int(scene.actors.size()) };
-                    mover_unstuck(&guar, movement, scene.tris.data(), int(scene.tris.size()));
+                    PhysWorld world = { tris.data(), int(tris.size()), scene.actors.data(), int(scene.actors.size()) };
+                    mover_unstuck(&guar, movement, tris.data(), int(tris.size()));
                     mover_move_among(&guar, movement, kStep, &world);
                     step++;
                 }
@@ -299,6 +377,18 @@ namespace
     // ------------------------------------------------------------------
     // The scenes
     // ------------------------------------------------------------------
+
+    // Rolling hills (slopes to about 35 degrees at 12, past the 46 degrees
+    // that can be walked up at 22).
+    std::vector<int16_t> rolling_land(float amplitude)
+    {
+        std::vector<int16_t> h(LANDGRID_VERTS * LANDGRID_VERTS);
+        for (int y = 0; y < LANDGRID_VERTS; y++)
+            for (int x = 0; x < LANDGRID_VERTS; x++)
+                h[y * LANDGRID_VERTS + x] = int16_t(std::lround(
+                    amplitude * (std::sin(x * 0.35f) * std::cos(y * 0.27f) + 0.5f * std::sin((x + y) * 0.9f))));
+        return h;
+    }
 
     std::vector<Scene> scenes()
     {
@@ -486,6 +576,88 @@ namespace
             s.inputs = { { v3(walk, 20, 0), 60 } };
             out.push_back(s);
         }
+
+        // Land: Bullet's heightfield on OpenMW's side, Guar's triangles of
+        // the same heights on the other, split the same way or not. Rolling
+        // hills, and an egg crate whose every square's split decides where
+        // the ground is.
+        auto egg_crate = [](int16_t up) {
+            std::vector<int16_t> h(LANDGRID_VERTS * LANDGRID_VERTS);
+            for (int y = 0; y < LANDGRID_VERTS; y++)
+                for (int x = 0; x < LANDGRID_VERTS; x++)
+                    h[y * LANDGRID_VERTS + x] = ((x + y) & 1) ? up : 0;
+            return h;
+        };
+        struct LandWalk
+        {
+            const char* name;
+            float amplitude; // 0: the egg crate
+            int cell_x, cell_y;
+            V3 direction; // a second's movement
+        };
+        for (const LandWalk& w : std::initializer_list<LandWalk>{
+                 { "land walk east", 12, 0, 0, v3(walk, 0, 0) },
+                 { "land walk north", 12, 0, 0, v3(0, walk, 0) },
+                 { "land run diagonal", 12, -2, -9, v3(run * 0.7071f, run * 0.7071f, 0) },
+                 { "land run askew", 12, 3, -4, v3(-run * 0.94f, run * 0.34f, 0) },
+                 { "land steep walk", 22, 0, 0, v3(walk * 0.8f, walk * 0.6f, 0) },
+                 { "land steep run", 22, -1, 1, v3(-run * 0.6f, -run * 0.8f, 0) },
+                 { "land egg crate walk", 0, 0, 0, v3(walk, 0, 0) },
+                 { "land egg crate diagonal", 0, -2, -9, v3(walk * 0.7071f, walk * 0.7071f, 0) },
+             })
+        {
+            Scene s{ w.name };
+            s.land = w.amplitude > 0 ? rolling_land(w.amplitude) : egg_crate(6);
+            s.land_x = w.cell_x;
+            s.land_y = w.cell_y;
+            // The .01: from y + 11, the steep run's box side lands exactly on
+            // a line between two rows of squares (step 42), where which of
+            // the two triangles Bullet reports first is its rounding's call
+            // (GJK's fractions differ in the last bits). The random land
+            // survey (--survey) counts how often that kind of thing shows.
+            s.feet = v3(w.cell_x * kCellSize + 4096 + 37, w.cell_y * kCellSize + 4096 + 11.01f, 600);
+            s.inputs = { { w.direction, 240 }, { v3(0, 0, 0), 30 }, { v3(-w.direction.x, -w.direction.y, 0), 120 } };
+            out.push_back(s);
+        }
+        {
+            // Dropped onto the land, and standing where the split matters.
+            Scene s{ "land egg crate drop" };
+            s.land = egg_crate(6);
+            s.feet = v3(4096 + 64, 4096 + 64, 300);
+            s.placed = false;
+            s.inputs = { { v3(0, 0, 0), 120 } };
+            out.push_back(s);
+        }
+        return out;
+    }
+
+    // Walks over random rolling land, the same ones each time (a fixed
+    // seed): for measuring, not passing. Bullet's GJK rounds its own way
+    // where a box meets two triangles at once, which Guar's exact tests
+    // can't copy, and on steep land a tiny difference can grow (docs/
+    // status.md has the counts).
+    std::vector<Scene> survey(int count)
+    {
+        std::vector<Scene> out;
+        const float walk = 150.0f, run = 300.0f;
+        unsigned seed = 12345;
+        auto rnd = [&seed]() {
+            seed = seed * 1103515245u + 12345u;
+            return float((seed >> 8) & 0xFFFF) / 65536.0f;
+        };
+        const float amplitudes[] = { 12, 22, 30 };
+        for (int i = 0; i < count; i++)
+        {
+            Scene s{ "random land " + std::to_string(i) };
+            s.land = rolling_land(amplitudes[i % 3]);
+            s.land_x = int(rnd() * 8) - 4;
+            s.land_y = int(rnd() * 8) - 4;
+            float a = rnd() * 6.2831853f, speed = (i & 1) ? run : walk * (0.5f + rnd());
+            V3 d = v3(speed * std::cos(a), speed * std::sin(a), 0);
+            s.feet = v3(s.land_x * kCellSize + 2048 + rnd() * 4096, s.land_y * kCellSize + 2048 + rnd() * 4096, 900);
+            s.inputs = { { d, 240 }, { v3(0, 0, 0), 30 }, { v3(-d.x, -d.y, 0), 120 } };
+            out.push_back(s);
+        }
         return out;
     }
 }
@@ -494,23 +666,31 @@ int main(int argc, char** argv)
 {
     bool verbose = false;
     const char* only = nullptr;
+    int surveyed = 0;
     for (int i = 1; i < argc; i++)
     {
         if (!std::strcmp(argv[i], "-v"))
             verbose = true;
         else if (!std::strcmp(argv[i], "--frames") && i + 1 < argc)
             s_frame_steps = std::atoi(argv[++i]);
+        else if (!std::strcmp(argv[i], "--survey") && i + 1 < argc)
+            surveyed = std::atoi(argv[++i]);
         else
             only = argv[i];
     }
     int failed = 0, count = 0;
-    for (const Scene& s : scenes())
+    for (const Scene& s : surveyed > 0 ? survey(surveyed) : scenes())
     {
         if (only && s.name.find(only) == std::string::npos)
             continue;
         count++;
         if (!run(s, verbose))
             failed++;
+    }
+    if (surveyed > 0)
+    {
+        std::printf("physref survey: %d of %d random land walks agree with OpenMW\n", count - failed, count);
+        return 0;
     }
     std::printf("physref: %d of %d scenes agree with OpenMW\n", count - failed, count);
     return failed ? 1 : 0;

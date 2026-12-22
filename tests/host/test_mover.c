@@ -103,11 +103,11 @@ static void test_traced_down(void)
     floor_at(300, -1000, 1000); /* a floor above: the trace starts under it */
     Mover m;
     mover_init(&m, p(0, 0, 120), k_half);
-    CHECK(mover_trace_down(&m, 8192.0f, s_tris, s_count));
+    CHECK(mover_trace_down(&m, 8192.0f, s_tris, s_count, s_tris, s_count));
     CHECK(m.on_ground && fabsf(m.feet.z - 1.0f) < 0.01f);
     s_count = 0;
     mover_init(&m, p(0, 0, 120), k_half);
-    CHECK(!mover_trace_down(&m, 8192.0f, s_tris, s_count)); /* nothing below */
+    CHECK(!mover_trace_down(&m, 8192.0f, s_tris, s_count, s_tris, s_count)); /* nothing below */
     CHECK(!m.on_ground && m.feet.z == 120.0f);
 }
 
@@ -122,17 +122,17 @@ static void test_traced_down_with_an_offset_box(void)
     s_count = 0;
     floor_at(0, -1000, 1000);
     CHECK(mover_trace_down_box(p(20, 10, 30), p(0, 0, 30), p(0, 0, 120), 8192.0f, s_tris, s_count,
-                               &out, &on_slope));
+                               s_tris, s_count, &out, &on_slope));
     CHECK(fabsf(out.z - 1.0f) < 0.01f && out.x == 0.0f && !on_slope);
     /* a box whose center sits 15 up and 10 aside (a long creature turned) */
     CHECK(mover_trace_down_box(p(20, 10, 15), p(10, 0, 15), p(0, 0, 120), 8192.0f, s_tris, s_count,
-                               &out, &on_slope));
+                               s_tris, s_count, &out, &on_slope));
     CHECK(fabsf(out.z - 1.0f) < 0.01f);
     /* a ledge 20 high under the box's side, the floor under the origin:
      * the box rests on the ledge, within 35 of the line's floor */
     floor_at(20, 5, 1000);
     CHECK(mover_trace_down_box(p(20, 10, 15), p(10, 0, 15), p(0, 0, 120), 8192.0f, s_tris, s_count,
-                               &out, &on_slope));
+                               s_tris, s_count, &out, &on_slope));
     CHECK(fabsf(out.z - 21.0f) < 0.01f);
     /* a ledge 50 high: more than 35 above where the line meets the floor,
      * so the origin goes down the line (OpenMW's broken door spots) */
@@ -140,11 +140,30 @@ static void test_traced_down_with_an_offset_box(void)
     floor_at(0, -1000, 1000);
     floor_at(50, 5, 1000);
     CHECK(mover_trace_down_box(p(20, 10, 15), p(10, 0, 15), p(0, 0, 120), 8192.0f, s_tris, s_count,
-                               &out, &on_slope));
+                               s_tris, s_count, &out, &on_slope));
     CHECK(fabsf(out.z - 1.0f) < 0.01f);
     s_count = 0;
     CHECK(!mover_trace_down_box(p(20, 10, 15), p(0, 0, 15), p(0, 0, 120), 8192.0f, s_tris, s_count,
-                                &out, &on_slope)); /* nothing below */
+                                s_tris, s_count, &out, &on_slope)); /* nothing below */
+}
+
+/* The thin line down meets its own list (the land split as Bullet's rays
+ * split it), not the box's: more than 35 below where the box lands, the
+ * feet go to where the line meets. */
+static void test_traced_down_line_has_its_own_list(void)
+{
+    s_count = 0;
+    floor_at(0, -1000, 1000);
+    PhysTri line[2];
+    line[0] = (PhysTri){ { p(-1000, -1000, -50), p(1000, -1000, -50), p(1000, 1000, -50) } };
+    line[1] = (PhysTri){ { p(-1000, -1000, -50), p(1000, 1000, -50), p(-1000, 1000, -50) } };
+    Mover m;
+    mover_init(&m, p(0, 0, 120), k_half);
+    CHECK(mover_trace_down(&m, 8192.0f, s_tris, s_count, line, 2));
+    CHECK(m.on_ground && fabsf(m.feet.z - -49.0f) < 0.01f);
+    mover_init(&m, p(0, 0, 120), k_half);
+    CHECK(mover_trace_down(&m, 8192.0f, s_tris, s_count, line, 0)); /* the line meets nothing */
+    CHECK(m.on_ground && fabsf(m.feet.z - 1.0f) < 0.01f);
 }
 
 static void test_falls_onto_a_floor(void)
@@ -329,7 +348,7 @@ static void test_traced_down_onto_a_steep_slope(void)
          p(1000 * cosf(a), 1000, 1000 * sinf(a)), p(0, 1000, 0));
     Mover m;
     mover_init(&m, p(300, 0, 2000), k_half);
-    CHECK(mover_trace_down(&m, 4000, s_tris, s_count));
+    CHECK(mover_trace_down(&m, 4000, s_tris, s_count, s_tris, s_count));
     float surface = 300.0f * tanf(a);
     CHECK(fabsf(m.feet.z - (surface + 1.0f)) < 0.1f);
     CHECK(m.on_ground && m.on_slope);
@@ -381,6 +400,25 @@ static void test_box_trace(void)
     wall_x(200, -10, 300);
     sweep_box(k_half, p(0, 0, 100), p(400, 0, 100), s_tris, s_count, &t);
     CHECK(t.hit && fabsf(t.end.x - (200.0f - 29.0f)) < 0.01f && t.normal.x < -0.99f);
+}
+
+/* Two triangles met at the same time: the later one in the list counts, as
+ * Bullet keeps the last triangle it meets at the same fraction. A valley
+ * whose sides the box's bottom corners touch at once. */
+static void test_box_trace_tie(void)
+{
+    const PhysTri west = { { p(0, -1000, 0), p(0, 1000, 0), p(-100, 0, 100) } };
+    const PhysTri east = { { p(0, -1000, 0), p(100, 0, 100), p(0, 1000, 0) } };
+    PhysTri both[2];
+    Trace t;
+    both[0] = west;
+    both[1] = east;
+    sweep_box(k_half, p(0, 0, 200), p(0, 0, 0), both, 2, &t);
+    CHECK(t.hit && t.normal.x < -0.5f); /* east's, facing west */
+    both[0] = east;
+    both[1] = west;
+    sweep_box(k_half, p(0, 0, 200), p(0, 0, 0), both, 2, &t);
+    CHECK(t.hit && t.normal.x > 0.5f);
 }
 
 static void test_placed_under_a_floor_lands_on_it(void)
@@ -671,9 +709,11 @@ int main(void)
 {
     test_actors();
     test_box_trace();
+    test_box_trace_tie();
     test_ray();
     test_traced_down();
     test_traced_down_with_an_offset_box();
+    test_traced_down_line_has_its_own_list();
     test_falls_onto_a_floor();
     test_wall_stops_and_slides();
     test_climbs_stairs();
