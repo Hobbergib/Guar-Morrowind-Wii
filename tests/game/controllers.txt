@@ -1,0 +1,160 @@
+# Every controller with its buttons really pressed: tools/autotest.py works
+# Dolphin's (the "pad" lines), so this goes through the game's own tables of
+# each (input/input.c), where the other scripts press actions. With each one:
+# the main menu and Options, the console's on-screen keyboard, walking and
+# jumping.
+
+run coc "Test Room"
+wait loaded
+
+log GameCube: X jumps, Y does nothing (it's for the inventory)
+pad gamecube press X
+expect held jump
+expect button jump X
+wait 10
+expect airborne
+pad gamecube release X
+wait 60
+expect standing
+pad gamecube press Y
+expect held nothing
+wait 10
+expect standing
+pad gamecube release Y
+
+log GameCube: the stick walks
+pad gamecube stick 0 1
+wait 20
+pad gamecube stick 0 0
+expect in -20 40 -5 20 140 5
+
+log GameCube: the menus
+pad gamecube tap Start
+expect menu Main menu: Return
+pad gamecube tap Down
+expect menu Main menu: Options
+pad gamecube tap A
+expect menu Options, Graphics: View distance
+pad gamecube tap Right
+expect setting view.distance 6644.00
+pad gamecube tap Y
+expect setting view.distance 6644.00
+pad gamecube tap X
+expect setting view.distance 6144.00
+pad gamecube tap R
+expect menu Options, Gameplay
+pad gamecube tap L
+expect menu Options, Graphics
+pad gamecube tap B
+expect menu Main menu: Options
+
+log GameCube: the console, a line typed and run with X
+pad gamecube tap Down
+expect menu Main menu: Console
+pad gamecube tap A
+expect pad 1
+pad gamecube tap A
+pad gamecube tap A
+pad gamecube tap A
+pad gamecube tap A
+pad gamecube tap A
+pad gamecube tap X
+expect said 2 11111
+pad gamecube tap Start
+expect pad closed
+
+log Wii Remote alone: the D-pad walks, and nothing jumps
+run coc "Test Room"
+wait loaded
+pad wiimote press Up
+wait 20
+pad wiimote release Up
+expect in -20 40 -5 20 140 5
+expect button jump
+
+log Wii Remote alone: the menus, with the D-pad and the pointer
+pad wiimote tap +
+expect menu Main menu: Return
+pad wiimote tap Down
+expect menu Main menu: Options
+pad wiimote point 0 -0.6
+wait 40
+expect menu Main menu: Exit
+pad wiimote point 0 0.15
+wait 40
+expect menu Main menu: Options
+pad wiimote tap A
+expect menu Options, Graphics
+pad wiimote tap 2
+expect menu Options, Gameplay
+pad wiimote tap 1
+expect menu Options, Graphics
+pad wiimote tap B
+expect menu Main menu: Options
+pad wiimote tap B
+expect menu closed
+
+log Nunchuk: C jumps, its stick walks, and C puts a setting back
+pad plug press nunchuk
+wait 30
+pad nunchuk press C
+expect button jump C
+wait 10
+expect airborne
+pad nunchuk release C
+wait 60
+run coc "Test Room"
+wait loaded
+pad nunchuk stick 0 1
+wait 20
+pad nunchuk stick 0 0
+expect in -20 40 -5 20 140 5
+pad wiimote tap +
+pad wiimote tap Down
+pad wiimote tap A
+expect menu Options, Graphics
+pad wiimote tap Right
+pad nunchuk tap C
+expect setting view.distance 6144.00
+pad wiimote tap B
+pad wiimote tap B
+expect menu closed
+
+log Classic: x jumps, its stick walks, and the menus
+pad plug release nunchuk
+pad plug press classic
+wait 30
+pad classic press X
+expect button jump x
+wait 10
+expect airborne
+pad classic release X
+wait 60
+run coc "Test Room"
+wait loaded
+pad classic stick 0 1
+wait 20
+pad classic stick 0 0
+expect in -20 40 -5 20 140 5
+pad classic tap +
+pad classic tap Down
+expect menu Main menu: Options
+pad classic tap A
+expect menu Options, Graphics: View distance
+pad classic tap Left
+expect setting view.distance 5644.00
+pad classic tap X
+expect setting view.distance 6144.00
+pad classic tap ZR
+expect menu Options, Gameplay
+pad classic tap ZL
+expect menu Options, Graphics
+pad classic tap B
+pad classic tap B
+expect menu closed
+
+log GameCube: Start and Z together exit (the last line: the game goes)
+pad gamecube press Z
+pad gamecube press Start
+expect held exit
+exit

@@ -26,6 +26,16 @@
  *   hold <action>                keep an action's button down while the next
  *                                lines run (hold none lets go): hold activate
  *                                with tcl flies fast
+ *   pad <controller> press <button>    work one of Dolphin's controllers, and
+ *   pad <controller> release <button>  wait until the game sees it change (tap:
+ *   pad <controller> tap <button>      press, then release): tools/autotest.py
+ *   pad <controller> stick <x> <y>     does it (its PADS has the names; "pad
+ *                                plug press nunchuk" plugs one in). From the
+ *                                first pad line on, the real controllers count
+ *                                whenever the script isn't pressing or pushing
+ *                                anything itself
+ *   pad wiimote point <x> <y>    point the Wii Remote (-1 to 1 each way from
+ *                                the middle); it takes some frames to get there
  *   expect standing              the player is on the ground
  *   expect airborne              the player is in the air (jumping, falling)
  *   expect cell <text>           the cell's name contains text
@@ -65,6 +75,10 @@
  *   expect input <text>          the console's command line is text
  *   expect pad <label>           the console's on-screen keyboard is on that key
  *   expect pad closed            ...isn't open
+ *   expect held <action>         an action's button is down (hold's names;
+ *                                "expect held nothing": none is)
+ *   expect button <action> <name>  prompts call that action's button this, on
+ *                                the controller last used (no name: it has none)
  *   expect msgbox <label>        a message box with buttons is open, on that button
  *   expect msgbox closed         ...isn't open
  *   expect missing <function> <n>  a function Guar doesn't have stopped n

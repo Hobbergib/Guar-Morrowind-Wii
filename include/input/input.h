@@ -121,4 +121,9 @@ u32 input_gamecube_ports(void);
 int input_gamecube_port(void);
 InputDevice input_wiimote_kind(void);
 
+/* A number that changes whenever a real controller does: a button, a stick,
+ * or what's plugged into the Wii Remote. Scripted runs that work Dolphin's
+ * controllers wait for it (scene/autotest.h, "pad"). */
+u32 input_controllers_state(void);
+
 #endif
