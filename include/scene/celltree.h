@@ -24,7 +24,7 @@
 bool celltree_open(Cell *cell);
 
 /* Placed object ref isn't where the cell file has it any more (or its turn
- * or size aren't). */
+ * or size aren't). After cell_moved_refs. */
 void celltree_moved(Cell *cell, u32 ref);
 
 /* The solid objects whose boxes meet lo..hi (in the world), and those that

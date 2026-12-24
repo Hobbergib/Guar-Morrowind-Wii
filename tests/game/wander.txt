@@ -43,6 +43,20 @@ log and still walk the same rows
 wait at 550 300 0 70 test_walker
 wait at -800 300 0 70 test_npc_walker
 
+log a script puts one somewhere else: it stays there now
+run "test_npc_stander"->SetPos x 200
+run "test_npc_stander"->SetPos y 700
+wait 60
+expect at 200 700 1 10 test_npc_stander
+
+log disabled, one stops where it is; enabled, it goes on
+wait at -800 800 0 70 test_npc_walker
+run "test_npc_walker"->Disable
+wait 120
+expect at -800 800 0 80 test_npc_walker
+run "test_npc_walker"->Enable
+wait at -800 300 0 70 test_npc_walker
+
 log told not to think (a setting), they stand still
 run set actors.think 0
 run clear

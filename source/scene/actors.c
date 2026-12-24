@@ -46,7 +46,9 @@ static const struct {
 #define SWAY 4.0f
 /* Its lights are looked at again this often (seconds). */
 #define RELIGHT 0.5f
-/* It fell through the world: back where it wanders from. */
+/* It has fallen this far below where it wanders from: there's no floor (a
+ * few of the game's unused cells). OpenMW lets it fall for ever; here it's
+ * put back, and stays. */
 #define FALLEN 2048.0f
 /* Poses: how far away each step fewer is (units: every frame, every second
  * one, ...), and at most. */
@@ -76,6 +78,7 @@ struct Actor {
     bool started;    /* on the ground, and thinking */
     bool wanders;
     bool in_view; /* when it was last drawn */
+    bool stays;   /* it fell where there is no floor: it stays where it was placed */
     u16 envelopes;
     u8 pose_age;          /* frames since it was posed; 0xFF: never */
     WorldPlacement known; /* where the world state (or its cell) has it */
@@ -312,6 +315,11 @@ static void bring_to_life(CellSlot *slot)
     c->live = live;
 }
 
+static const char *id_of(const Cell *c, const Actor *a)
+{
+    return c->ref_names ? cell_string(c, c->ref_names[a->entry->ref].name) : "an actor";
+}
+
 /* A step of physics as long as the time since the last, or none for one
  * that stands. */
 static void walk(Actor *a, const CellSlot *slot, const f32 velocity[2], f32 dt)
@@ -319,6 +327,8 @@ static void walk(Actor *a, const CellSlot *slot, const f32 velocity[2], f32 dt)
     f32 s = sinf(a->yaw), c = cosf(a->yaw);
     V3 v = { velocity[0] * c + velocity[1] * s, velocity[1] * c - velocity[0] * s, 0.0f };
     bool stands = a->character.move == CHARACTER_STILL && a->body.on_ground && !a->body.on_slope;
+    if (a->stays)
+        return;
     a->sway.x += v.x * dt;
     a->sway.y += v.y * dt;
     if (stands && a->sway.x * a->sway.x + a->sway.y * a->sway.y < SWAY * SWAY)
@@ -334,10 +344,11 @@ static void walk(Actor *a, const CellSlot *slot, const f32 velocity[2], f32 dt)
     s_count.gather_us += actorwalk_cost()->gather_us;
     s_count.move_us += actorwalk_cost()->move_us;
     if (a->body.feet.z < a->home.z - FALLEN) {
-        log_warn("actors", "%s: an actor fell through the world: back where it was placed",
-                 slot->label);
+        log_info("actors", "%s: %s fell, with no floor below: it stays where it was placed",
+                 slot->label, id_of(&slot->cell, a));
         mover_init(&a->body, a->home, a->body.half);
         a->body.on_ground = true;
+        a->stays = true;
     }
 }
 
@@ -461,11 +472,6 @@ static void show(Cell *c, Actor *a, f32 dt)
         a->lit = RELIGHT;
         cell_light(c, &c->moved_refs[a->entry->ref]);
     }
-}
-
-static const char *id_of(const Cell *c, const Actor *a)
-{
-    return c->ref_names ? cell_string(c, c->ref_names[a->entry->ref].name) : "an actor";
 }
 
 /* For the actors command: how long a thought took. */
@@ -637,7 +643,14 @@ bool actors_placement(const Cell *c, u32 r, WorldPlacement *out)
     int i = c->live ? cell_actor(c, r) : -1;
     if (i < 0 || !c->live[i].started)
         return false;
-    where_now(&c->live[i], out);
+    /* A script has just put it somewhere, and it isn't there yet
+     * (actors_keep, at the start of the next frame). */
+    const WorldChange *w = worldstate_find((WorldRef){ c->ref_ids[r].number, c->ref_ids[r].file });
+    if (w && (w->flags & WS_MOVED) &&
+        memcmp(&w->placement, &c->live[i].known, sizeof w->placement) != 0)
+        *out = w->placement;
+    else
+        where_now(&c->live[i], out);
     return true;
 }
 

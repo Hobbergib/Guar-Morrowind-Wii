@@ -1131,7 +1131,7 @@ void cellview_update(void)
         guVector player = feet_under_eye();
         actorsettle_update(&player); /* creatures onto the ground, as OpenMW's Actors::update */
         hitch_mark("settling");
-        actors_update(&player, fminf(dt, 0.2f));
+        actors_update(&player, s_hold_camera ? 0.0f : fminf(dt, 0.2f)); /* perf: all still */
     }
     hitch_mark("actors");
     s_facing_door = false;

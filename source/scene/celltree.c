@@ -41,13 +41,6 @@ void celltree_moved(Cell *c, u32 ref)
     for (int i = 0; i < c->moved_count; i++)
         if (c->moved_solids[i].ref == ref)
             return;
-    if (c->moved_count == CELL_MOVED_SOLIDS) {
-        if (!s_full_warned)
-            log_warn("cell", "more than %d solid objects moved in one cell: some don't collide",
-                     CELL_MOVED_SOLIDS);
-        s_full_warned = true;
-        return;
-    }
     int model = cell_ref_model(c, ref);
     if (model >= 0)
         c->moved_solids[c->moved_count++] = (CellSolid){ (u16)ref, (u16)model };

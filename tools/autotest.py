@@ -42,8 +42,10 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent / "converter"))
 import shots  # noqa: E402  (tools/converter/shots.py)
 
+# As fast as it goes, not at a Wii's speed: the game sees the same time pass.
 DOLPHIN_INI = """[Core]
 GFXBackend = {video}
+EmulationSpeed = 0.0
 WiiSDCard = True
 WiiSDCardEnableFolderSync = True
 CPUThread = True

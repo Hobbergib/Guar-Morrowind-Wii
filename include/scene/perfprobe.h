@@ -4,7 +4,7 @@
  * enough from numbers rather than guesses.
  *
  * "perf" closes the console, waits for loading to finish, holds the camera
- * still, and draws the same view several ways, 30 frames each after 10 to
+ * and everyone in view still, and draws the same view several ways, 30 frames each after 10 to
  * settle: as it is, then without point lights, without any lighting,
  * without textures, in a quarter of the pixels (the view drawn at half the
  * width and height: same vertices, a quarter of the pixel work), without

@@ -3,7 +3,7 @@
  * and objects in a box, as a body moves among them (physics/sweep.h).
  *
  * Memory: callers pass their buffers (static, in the BSS); one is here for
- * those that use theirs at once (NEARBY_BUFFER triangles, 36 KB).
+ * those that use theirs at once (NEARBY_BUFFER triangles, 72 KB).
  */
 #ifndef GUAR_SCENE_NEARBY_H
 #define GUAR_SCENE_NEARBY_H
@@ -16,7 +16,7 @@
 
 /* A buffer to gather into, for what's worked out before anything else can
  * use it: putting actors on the ground and walking them, one at a time. */
-#define NEARBY_BUFFER 1024
+#define NEARBY_BUFFER 2048
 PhysTri *nearby_buffer(void);
 
 /* The triangles in lo..hi (in the world), relative to origin: at most max

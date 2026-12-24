@@ -45,7 +45,6 @@ typedef struct Actor Actor; /* scene/actors.h */
 typedef struct CellSolid {
     u16 ref, model;
 } CellSolid;
-#define CELL_MOVED_SOLIDS 64
 
 typedef struct Cell {
     u8 *file;
@@ -60,7 +59,8 @@ typedef struct Cell {
     const char *display_name;    /* its name for scripts, as OpenMW's getCellName ("": none) */
     u8 *ref_hidden;              /* per ref: 1 if disabled or deleted (world state) */
     const GclTree *tree;         /* its solid objects', where the file has them; NULL: none */
-    CellSolid moved_solids[CELL_MOVED_SOLIDS]; /* those that aren't there any more */
+    CellSolid *moved_solids;     /* those that aren't there any more: as many as the cell has
+                                  * objects, with moved_refs */
     int moved_count;
     u32 world_generation; /* the world state's generation last applied (0: never) */
     AssetId *model_ids;   /* one per model_table entry (ASSET_NONE: damaged) */

@@ -113,11 +113,13 @@ GclRef *cell_moved_refs(Cell *c, Arena *arena)
 {
     if (c->moved_refs)
         return c->moved_refs;
-    c->moved_refs = arena_alloc(arena, sizeof(GclRef) * c->ref_count, 32);
-    if (!c->moved_refs) {
+    GclRef *refs = arena_alloc(arena, sizeof(GclRef) * c->ref_count, 32);
+    c->moved_solids = arena_alloc(arena, sizeof(CellSolid) * c->ref_count, 4);
+    if (!refs || !c->moved_solids) {
         log_warn("cell", "no room in the cell's arena to move its objects");
         return NULL;
     }
+    c->moved_refs = refs;
     memcpy(c->moved_refs, c->file_refs, sizeof(GclRef) * c->ref_count);
     c->refs = c->moved_refs;
     return c->moved_refs;

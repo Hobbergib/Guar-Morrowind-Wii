@@ -51,5 +51,23 @@ Used by `tools/physref`, which moves OpenMW's actor and Guar's
 them step by step (`make test`, on a PC with a double-precision Bullet and
 OpenSceneGraph; see its Makefile).
 
+## OpenMW's wandering actors
+
+From a later commit, `bbd200cd83667aa208e12612124e13646194e907`
+(2026-12-20), unchanged: `apps/openmw/mwmechanics/` `aiwander`, `aipackage`,
+`pathfinding`, `pathgrid`, `obstacle` and `steering` (how an actor with
+nothing to do decides, finds its way and steps round things), with the headers
+`aitimer`, `aistate`, `aistatefwd`, `aitemporarybase`, `typedaipackage`,
+`aipackagetypeid`, `movement` and `greetingstate`;
+`mwworld/movementdirection.hpp`; `components/misc/` `rng`, `timer.hpp`,
+`coordinateconverter.hpp` and `pathgridutils.hpp`; and
+`components/detournavigator/` `flags.hpp` and `status.hpp`. What else they
+include is stood in for by `tools/airef/openmw_world.hpp`: a flat world of
+points, walls and other actors, and no navigation mesh.
+
+Used by `tools/airef`, which has OpenMW's actor and Guar's (`source/ai/`) do
+nothing in particular in the same places with the same random numbers, and
+compares them step by step (`make test`, on a PC with OpenSceneGraph).
+
 To update: copy those files again from a newer OpenMW, run `make test`, and
-record the commit here.
+record the commit here (each section's own).
