@@ -1,4 +1,4 @@
-/* Host tests for physics/sweep.c, physics/actorsweep.c and physics/mover.c:
+/* Host tests for physics/sweep.c, actorsweep.c, ray.c and mover.c:
  * falling onto a floor, walls, sliding, stairs up and down, slopes, ledges,
  * other actors' boxes. */
 #include <math.h>
@@ -7,6 +7,7 @@
 
 #include "physics/bulletcast.h"
 #include "physics/mover.h"
+#include "physics/ray.h"
 
 static int s_failures;
 

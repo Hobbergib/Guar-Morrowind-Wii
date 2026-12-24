@@ -79,6 +79,11 @@ void cellview_show_message(const char *text, float seconds);
 struct CellSlot;
 bool cellview_in_world(void); /* a place is in, the player in it */
 bool cellview_in_interior(void);
+/* The middle of the 3x3 of exterior cells round the player; false inside, or
+ * before there is one. */
+bool cellview_center(int *x, int *y);
+/* The player walks (and is walked into), rather than flies. */
+bool cellview_walking(void);
 /* The player's cell's name as OpenMW's World::getCellName gives it, for
  * GetPCCell: an interior's or a named exterior's own name, else its
  * region's, else sDefaultCellname (the converter writes it into the

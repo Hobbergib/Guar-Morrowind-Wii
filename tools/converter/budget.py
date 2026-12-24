@@ -56,7 +56,7 @@ class ModelCost:
     textures: list[str]  # pack names of its textures
     vertices: int = 0  # sent to the GPU by its display lists (strips share them)
     skinned: bool = False  # actors using it aren't placed yet (cells.build_cells)...
-    idles: bool = False  # ...unless it plays an actor's idle (cells.model_plays_group)
+    anim_set: str = ""  # ...unless it has an animation set (animset.py): its pack name
 
 
 @dataclass
@@ -90,7 +90,7 @@ def model_pack_name(model: str) -> str:
 
 
 def model_costs(reader: PackReader) -> dict[str, ModelCost]:
-    from cells import model_plays_group, model_skinned  # cells imports this module
+    from cells import model_set, model_skinned  # cells imports this module
 
     costs = {}
     for entry in reader.entries:
@@ -105,7 +105,7 @@ def model_costs(reader: PackReader) -> dict[str, ModelCost]:
                 textures,
                 vertices,
                 model_skinned(data),
-                model_plays_group(data),
+                model_set(data),
             )
     return costs
 
@@ -125,11 +125,11 @@ def object_models(world) -> dict[str, str]:
 
 def actor_model(model_name: str, models: dict[str, ModelCost]) -> str:
     """The model an actor is drawn with: its corrected one (actors.py's
-    "x" model) where the pack converted that with the actor's idle."""
+    "x" model) where the pack converted that with an animation set."""
     folder, _, name = model_name.rpartition("/")
     corrected = f"{folder}/x{name}"
     found = models.get(corrected)
-    return corrected if found is not None and found.idles else model_name
+    return corrected if found is not None and found.anim_set else model_name
 
 
 def cell_costs(world, reader: PackReader, label_of, models=None) -> list[CellCost]:
@@ -161,7 +161,7 @@ def cell_costs(world, reader: PackReader, label_of, models=None) -> list[CellCos
             if name in actors:
                 model_name = actor_model(model_name, models)
             model = models.get(model_name)
-            if model is None or (model.skinned and name in actors and not model.idles):
+            if model is None or (model.skinned and name in actors and not model.anim_set):
                 cost.not_converted += 1
                 continue
             cost.drawn += 1
@@ -170,6 +170,8 @@ def cell_costs(world, reader: PackReader, label_of, models=None) -> list[CellCos
             cost.models.add(model_name)
             cost.model_copies[model_name] = cost.model_copies.get(model_name, 0) + 1
             cost.textures.update(model.textures)
+            if name in actors and model.anim_set:
+                cost.models.add(model.anim_set)  # in memory once, like a model
         if key[1] == "ext":
             land = reader.find(f"terrain/{key[2]},{key[3]}.gtr")
             if land is not None:

@@ -236,7 +236,7 @@ class AnimatedModelTest(unittest.TestCase):
 
     def test_a_rigid_part_under_an_animated_node_is_posed_as_a_bone(self):
         data = write_gmd(build_model(flatten_model(read_nif(lantern()))))
-        self.assertEqual(int.from_bytes(data[4:6], "big"), 4)
+        self.assertEqual(int.from_bytes(data[4:6], "big"), 5)
         self.assertFalse(model_skinned(data))  # placed actors with it aren't held back
         model = read_gmd(data)
         self.assertTrue(model.batches[0].attributes & ATTR_MATRIX)
@@ -348,7 +348,7 @@ class AnimatedModelTest(unittest.TestCase):
         flat = flatten_model(read_nif(data))
         self.assertTrue(flat.skinned)
         out = write_gmd(build_model(flat))
-        self.assertEqual(int.from_bytes(out[4:6], "big"), 4)
+        self.assertEqual(int.from_bytes(out[4:6], "big"), 5)
         self.assertTrue(model_skinned(out))
         model = read_gmd(out)
         self.assertEqual([model.skin["bones"][b]["name"] for b, _t in model.animation], ["Bone B"])

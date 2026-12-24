@@ -144,6 +144,8 @@ static void test_write_read(void)
         worldstate_set_flags(ref((uint16_t)(i % 3), i * 7u), i % 2 ? WS_DISABLED : WS_DELETED,
                              true);
     worldstate_move(ref(1, 0x00FFFFFF), &where);
+    const float home[3] = { 1.5f, -2.0f, 300.0f };
+    CHECK(worldstate_set_home(ref(1, 0x00FFFFFF), home) == WS_OK);
     size_t size = worldstate_write(NULL, 0);
     CHECK(size == 12 + 501 * 48);
     uint8_t *buf = malloc(size);
@@ -159,7 +161,19 @@ static void test_write_read(void)
         CHECK(c && c->flags == (i % 2 ? WS_DISABLED : WS_DELETED));
     }
     const WorldChange *c = worldstate_find(ref(1, 0x00FFFFFF));
-    CHECK(c && c->flags == WS_MOVED && memcmp(&c->placement, &where, sizeof where) == 0);
+    CHECK(c && c->flags == (WS_MOVED | WS_HOME) &&
+          memcmp(&c->placement, &where, sizeof where) == 0 &&
+          memcmp(c->home, home, sizeof home) == 0);
+    /* Moving it again leaves its home; putting it back forgets it. */
+    where.pos[0] = 5.0f;
+    worldstate_move(ref(1, 0x00FFFFFF), &where);
+    c = worldstate_find(ref(1, 0x00FFFFFF));
+    CHECK(c && (c->flags & WS_HOME) && c->home[2] == 300.0f);
+    uint32_t generation = worldstate_generation();
+    CHECK(worldstate_set_home(ref(1, 0x00FFFFFF), home) == WS_OK &&
+          worldstate_generation() == generation); /* the same home: no change */
+    worldstate_unmove(ref(1, 0x00FFFFFF));
+    CHECK(!worldstate_find(ref(1, 0x00FFFFFF)));
 
     /* Damaged or too big: refused, and the pool stays as it was. */
     CHECK(!worldstate_read(buf, size - 1));

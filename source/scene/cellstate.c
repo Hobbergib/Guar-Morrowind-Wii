@@ -5,7 +5,9 @@
 #include <string.h>
 
 #include "core/log.h"
+#include "scene/actors.h"
 #include "scene/cell.h"
+#include "scene/celltree.h"
 #include "scene/gcl.h"
 
 static WorldRef ref_of(const Cell *c, u32 r)
@@ -60,10 +62,9 @@ static f32 matrix_scale(const GclRef *ref)
  * (scene/gcl.h's GclActor); anything else's is its matrix's. */
 static f32 own_scale(const Cell *c, u32 r)
 {
-    if (c->ref_ids[r].flags & GCL_REF_ACTOR)
-        for (u32 i = 0; i < c->actor_count; i++)
-            if (c->actors[i].ref == r)
-                return c->actors[i].scale;
+    int actor = cell_actor(c, r);
+    if (actor >= 0)
+        return c->actors[actor].scale;
     f32 s = matrix_scale(&c->file_refs[r]);
     return s > 0.0f ? s : 1.0f;
 }
@@ -108,27 +109,37 @@ static void place(const GclRef *original, f32 s0, bool actor, bool inverse,
     out->radius = original->radius / size * fabsf(s);
 }
 
+GclRef *cell_moved_refs(Cell *c, Arena *arena)
+{
+    if (c->moved_refs)
+        return c->moved_refs;
+    c->moved_refs = arena_alloc(arena, sizeof(GclRef) * c->ref_count, 32);
+    if (!c->moved_refs) {
+        log_warn("cell", "no room in the cell's arena to move its objects");
+        return NULL;
+    }
+    memcpy(c->moved_refs, c->file_refs, sizeof(GclRef) * c->ref_count);
+    c->refs = c->moved_refs;
+    return c->moved_refs;
+}
+
 /* One object as the world state has it (w: its change, or NULL). */
 static void apply_change(Cell *c, u32 r, const WorldChange *w, Arena *arena)
 {
     c->ref_hidden[r] = w && (w->flags & (WS_DISABLED | WS_DELETED | WS_ELSEWHERE));
+    int actor = cell_actor(c, r);
+    if (actor >= 0 && actors_keep(c, (u32)actor, w))
+        return; /* it's where it has walked, or was put just now */
     bool moved = w && (w->flags & WS_MOVED);
-    if (moved && !c->moved_refs) {
-        c->moved_refs = arena_alloc(arena, sizeof(GclRef) * c->ref_count, 32);
-        if (!c->moved_refs) {
-            log_warn("cell", "no room in the cell's arena to move its objects");
-            return;
-        }
-        memcpy(c->moved_refs, c->file_refs, sizeof(GclRef) * c->ref_count);
-        c->refs = c->moved_refs;
-    }
-    if (!c->moved_refs)
+    if ((moved && !cell_moved_refs(c, arena)) || !c->moved_refs)
         return;
     if (moved)
         place(&c->file_refs[r], own_scale(c, r), c->ref_ids[r].flags & GCL_REF_ACTOR,
               w->flags & WS_INVERSE, &w->placement, &c->moved_refs[r]);
     else
         c->moved_refs[r] = c->file_refs[r];
+    if (moved && !(c->ref_ids[r].flags & GCL_REF_NO_COLLISION))
+        celltree_moved(c, r);
     if (c->moved_refs[r].radius > c->max_radius)
         c->max_radius = c->moved_refs[r].radius;
 }
@@ -173,6 +184,8 @@ const char *cell_ref_info(const Cell *c, u32 r, WorldRef *ref, f32 center[3], f3
 
 void cell_ref_placement(const Cell *c, u32 r, WorldPlacement *out)
 {
+    if (actors_placement(c, r, out))
+        return;
     const WorldChange *w = worldstate_find(ref_of(c, r));
     if (w && (w->flags & WS_MOVED)) {
         *out = w->placement;

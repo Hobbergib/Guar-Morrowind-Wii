@@ -35,6 +35,7 @@
 #define WS_MOVED     0x0004 /* placed elsewhere: WorldChange.placement */
 #define WS_ELSEWHERE 0x0008 /* moved to another cell (PositionCell): gone from its own */
 #define WS_INVERSE   0x0010 /* turned by a script: OpenMW's inverse order (World::rotateObject) */
+#define WS_HOME      0x0020 /* an actor that wanders: from where, WorldChange.home */
 
 typedef struct WorldRef {
     uint32_t number; /* in the content file that created it */
@@ -54,7 +55,7 @@ typedef struct WorldChange {
     uint16_t file;
     uint16_t flags;
     WorldPlacement placement; /* when WS_MOVED */
-    uint8_t reserved[12];     /* later: the cell it moved to, a lock, a count */
+    float home[3];            /* when WS_HOME; later, for others: a lock, a count */
 } WorldChange;                /* 48 bytes */
 
 typedef enum WorldResult {
@@ -84,8 +85,14 @@ WorldResult worldstate_set_flags(WorldRef ref, uint16_t flags, bool on);
  * no change. */
 WorldResult worldstate_move(WorldRef ref, const WorldPlacement *placement);
 
-/* Puts the object back where its cell placed it (clears WS_MOVED). */
+/* Puts the object back where its cell placed it (clears WS_MOVED, and
+ * WS_HOME: it's home again). */
 void worldstate_unmove(WorldRef ref);
+
+/* Records where an actor wanders from (sets WS_HOME), as OpenMW's saves
+ * keep AiWander's mInitialActorPosition: it may be somewhere else by now,
+ * and goes on wandering there. */
+WorldResult worldstate_set_home(WorldRef ref, const float home[3]);
 
 /* How many objects have changes, and the capacity. */
 uint32_t worldstate_count(void);

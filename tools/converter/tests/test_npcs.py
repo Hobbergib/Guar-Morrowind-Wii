@@ -13,6 +13,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+import actorstats  # noqa: E402
 import attach  # noqa: E402
 import cells  # noqa: E402
 import npcs  # noqa: E402
@@ -169,34 +170,34 @@ class LevelledTest(unittest.TestCase):
         w = world(
             levelled("never", [("a", 1)], chance=100),
             levelled("low", [("a", 1), ("b", 1), ("c", 5)]),
-            levelled("all", [("a", 1), ("c", 5)], flags=N.ITEM_LEVELLED_ALL),
+            levelled("all", [("a", 1), ("c", 5)], flags=actorstats.ITEM_LEVELLED_ALL),
             levelled("outer", [("low", 1)]),
         )
         rng = random.Random(1)
-        self.assertEqual(N.levelled_item(w, w.get("LEVI", "never"), rng), "")
+        self.assertEqual(actorstats.levelled_item(w, w.get("LEVI", "never"), rng), "")
         # at level 1: only the highest level reached (1), never the level-5 item
-        picks = {N.levelled_item(w, w.get("LEVI", "low"), rng) for _ in range(50)}
+        picks = {actorstats.levelled_item(w, w.get("LEVI", "low"), rng) for _ in range(50)}
         self.assertEqual(picks, {"a", "b"})
-        picks = {N.levelled_item(w, w.get("LEVI", "all"), rng, level=5) for _ in range(50)}
+        picks = {actorstats.levelled_item(w, w.get("LEVI", "all"), rng, level=5) for _ in range(50)}
         self.assertEqual(picks, {"a", "c"})
-        picks = {N.levelled_item(w, w.get("LEVI", "low"), rng, level=5) for _ in range(20)}
+        picks = {actorstats.levelled_item(w, w.get("LEVI", "low"), rng, level=5) for _ in range(20)}
         self.assertEqual(picks, {"c"})
         # a list in a list
-        self.assertIn(N.levelled_item(w, w.get("LEVI", "outer"), rng), {"a", "b"})
+        self.assertIn(actorstats.levelled_item(w, w.get("LEVI", "outer"), rng), {"a", "b"})
 
     def test_each_item_of_a_count_picks_again(self):
         w = world(
-            levelled("each", [("a", 1), ("b", 1), ("c", 1)], flags=N.ITEM_LEVELLED_EACH),
+            levelled("each", [("a", 1), ("b", 1), ("c", 1)], flags=actorstats.ITEM_LEVELLED_EACH),
             levelled("once", [("x", 1), ("y", 1), ("z", 1)]),
             npc("n", items=[("each", 30), ("once", 30), ("plain", 1), ("plain", 2)]),
         )
-        items = N.inventory(w, w.get("NPC_", "n"), random.Random(5))
+        items = actorstats.inventory(w, w.get("NPC_", "n"), random.Random(5))
         self.assertEqual(set(items[:3]), {"a", "b", "c"})
         self.assertEqual(len(items), 5)  # three from "each", one from "once", "plain" once
         self.assertIn(items[3], {"x", "y", "z"})
         self.assertEqual(items[4], "plain")
         # the same seed, the same items
-        self.assertEqual(items, N.inventory(w, w.get("NPC_", "n"), random.Random(5)))
+        self.assertEqual(items, actorstats.inventory(w, w.get("NPC_", "n"), random.Random(5)))
 
 
 class SkillsTest(unittest.TestCase):
@@ -211,7 +212,7 @@ class SkillsTest(unittest.TestCase):
             named("CLAS", "Guard", sub("CLDT", cldt)),
             npc("n", npdt=sub("NPDT", struct.pack("<h6xi", 5, 0))),
         )
-        skills = N.npc_skills(w, w.get("NPC_", "n"))
+        skills = actorstats.npc_skills(w, w.get("NPC_", "n"))
         self.assertEqual(skills[N.SKILL_HEAVY_ARMOR], 25 + 5 + 5 + 5 + 4 * 1.5)  # 46
         self.assertEqual(skills[N.SKILL_UNARMORED], 10 + 5 + 4 * 1.0)  # magic: no bonus
         self.assertEqual(skills[N.SKILL_LIGHT_ARMOR], 5)  # 5.4
@@ -219,7 +220,7 @@ class SkillsTest(unittest.TestCase):
 
     def test_a_records_own(self):
         w = world(race("Dark Elf"), npc("n", npdt=stats({N.SKILL_UNARMORED: 33})))
-        self.assertEqual(N.npc_skills(w, w.get("NPC_", "n"))[N.SKILL_UNARMORED], 33)
+        self.assertEqual(actorstats.npc_skills(w, w.get("NPC_", "n"))[N.SKILL_UNARMORED], 33)
 
 
 CUIRASS_PART = ((N.PRT_CUIRASS, "a_chest", ""),)
@@ -596,18 +597,13 @@ class PlacingTest(unittest.TestCase):
         people = N.Npcs(w, vfs)
         name = people.by_id["walker"].look.pack_name()
         corpse_look = people.by_id["corpse"].look
-        people._groups[corpse_look.sources] = {"idle", "death1"}  # as xbase_anim.kf's
-        dead = corpse_look.pack_name("death1")
-        self.assertTrue(dead.endswith(".death1.gmd"))
-        self.assertEqual(
-            people.looks(w),
-            {name: (people.by_id["walker"].look, "idle"), dead: (corpse_look, "death1")},
-        )
+        dead = corpse_look.pack_name()
+        self.assertEqual(people.looks(w), {name: people.by_id["walker"].look, dead: corpse_look})
         bounds = {name: ((0.0, 0.0, 50.0), 10.0), dead: ((0.0, 0.0, 10.0), 50.0)}
         both = {name, dead}
-        [room] = cells.build_cells(w, bounds, skinned=both, idling=both, npcs=people)
+        [room] = cells.build_cells(w, bounds, skinned=both, animated=both, npcs=people)
         [walker] = room.models[name]
-        [corpse] = room.models[dead]  # lying in its death's last pose
+        [corpse] = room.models[dead]
         self.assertEqual(room.skipped, 0)
         self.assertTrue(corpse.dead and not walker.dead)
         # race proportions: sideways 0.8, upwards 1.2, then the reference's 2
@@ -628,21 +624,12 @@ class PlacingTest(unittest.TestCase):
         # the reference's own scale, so moving it keeps the race's proportions
         self.assertAlmostEqual(box["scale"], 2.0, places=5)
         self.assertAlmostEqual(corpse_box["scale"], 1.0, places=5)
-
-
-class DeathTest(unittest.TestCase):
-    def test_a_dead_npc_plays_its_death(self):
-        vfs = Files({"meshes\\base_anim.nif": boxed((30, 30, 60), (0, 0, 60))})
-        w = world(race("Dark Elf"), *SKIN, npc("alive"), npc("corpse", npdt=stats(health=0)))
-        people = N.Npcs(w, vfs)
-        people._groups[people.by_id["corpse"].look.sources] = {"idle", "death1", "swimdeath"}
-        self.assertEqual(people.group("alive", 0.0, 1.0, None), "idle")
-        self.assertEqual(people.group("corpse", 0.0, 1.0, None), "death1")
-        # 0.9 of its box (120 tall) under water: swimming, so it swims dead
-        self.assertEqual(people.group("corpse", -110.0, 1.0, 0.0), "swimdeath")
-        self.assertEqual(people.group("corpse", -10.0, 1.0, 0.0), "death1")
-        people._groups[people.by_id["corpse"].look.sources] = {"idle"}
-        self.assertEqual(people.group("corpse", 0.0, 1.0, None), "idle")  # no death to play
+        # what it walks by: the race's weight counts, its height doesn't
+        self.assertAlmostEqual(box["stride"], 1.6, places=5)
+        self.assertEqual(
+            box["flags"] & (cells.ACTOR_BIPED | cells.ACTOR_WALKS | cells.ACTOR_SWIMS),
+            cells.ACTOR_BIPED | cells.ACTOR_WALKS | cells.ACTOR_SWIMS,
+        )
 
 
 if __name__ == "__main__":

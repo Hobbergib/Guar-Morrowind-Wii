@@ -2,6 +2,7 @@
 #include <math.h>
 #include <stdbool.h>
 
+#include "core/fpu.h"
 #include "physics/actorsweep.h"
 
 static float axis(V3 v, int k)
@@ -92,7 +93,7 @@ void sweep_actors(V3 half, V3 me, V3 start, V3 end, const PhysBox *boxes, int co
             /* Worked out as OpenMW does: sliding along it is square to the
              * way out, so rounding decides, and only the same rounding
              * agrees (its motion is from minus to, in Bullet's doubles). */
-            float l = sqrtf(apart.x * apart.x + apart.y * apart.y);
+            float l = fpu_sqrtf(apart.x * apart.x + apart.y * apart.y);
             V3 n = { 0.0f, 0.0f, 0.0f };
             if (l > 0.0f) {
                 float inv = 1.0f / l;

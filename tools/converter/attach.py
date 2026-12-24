@@ -18,7 +18,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-import anim
+import animset
 import skin
 from mesh import (
     FlattenResult,
@@ -28,6 +28,7 @@ from mesh import (
     flatten_model,
     local_transform,
     node_transform,
+    own_tracks,
 )
 from nif import NifFile
 
@@ -89,15 +90,14 @@ def filter_matches(name: str, wanted: str) -> bool:
 
 def dress(
     skeleton: NifFile,
-    actor: tuple[dict[int, anim.Track], anim.Group] | None,
+    actor: animset.AnimSet | None,
     parts: list[tuple[PartFile, str, str]],
 ) -> FlattenResult:
-    """The skeleton wearing parts: (part file, node it hangs on, filter)."""
+    """The skeleton wearing parts: (part file, node it hangs on, filter).
+    actor: the skeleton's animations (animset.build)."""
     result = FlattenResult()
     result.bones = skin.SkinBones(skin.parent_records(skeleton))
-    tracks = anim.autoplay_tracks(skeleton)
-    if actor is not None:
-        tracks.update(actor[0])
+    tracks = own_tracks(skeleton, actor)
     names = node_names(skeleton)
 
     def bone(record: int) -> int | None:

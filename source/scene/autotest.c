@@ -13,6 +13,7 @@
 #include "gfx/font.h"
 #include "gfx/screenshot.h"
 #include "input/input.h"
+#include "scene/actors.h"
 #include "scene/autotest.h"
 #include "scene/cellview.h"
 #include "scene/gcl.h"
@@ -36,6 +37,7 @@
 #define SHOT_FRAMES   1800 /* "shot" gives up on the picture being saved after this */
 #define PERF_FRAMES   7200 /* "wait perf" gives up after this (2 minutes) */
 #define PAD_FRAMES    600  /* "pad" gives up on the controller after this (10 s) */
+#define UNTIL_FRAMES  5400 /* "wait at" and "wait playing" give up after this (90 s) */
 
 static char s_script[SCRIPT_MAX];
 static bool s_running, s_finished;
@@ -46,6 +48,7 @@ static bool s_wait_loaded;  /* waiting for the cell */
 static bool s_wait_arrived; /* ... for its loading screen to go */
 static bool s_wait_shot;    /* waiting for a picture to be saved */
 static bool s_wait_perf;    /* waiting for perf to finish */
+static char s_until[96];    /* waiting for this to hold (object_does) */
 static bool s_wait_pad;     /* waiting for a real controller to change... */
 static u32 s_pad_before;    /* ...from this (input_controllers_state) */
 static bool s_pads;         /* the real controllers count too ("pad") */
@@ -97,10 +100,66 @@ static void finish(void)
     log_info("autotest", "done: %d passed, %d failed", s_passed, s_failed);
 }
 
+/* The object of the active cells with this ID (the first): its cell, and its
+ * index there in *ref. NULL if there's none. */
+static const Cell *find_object(const char *id, u32 *ref)
+{
+    ScriptTarget t;
+    if (!localscripts_find(id, &t))
+        return NULL;
+    CellSlot *cells[CELLSLOTS_SLOTS];
+    int n = cellview_active_cells(cells, CELLSLOTS_SLOTS);
+    for (int i = 0; i < n; i++) {
+        const Cell *c = &cells[i]->cell;
+        for (u32 r = 0; r < c->ref_count; r++)
+            if (c->ref_ids[r].number == t.ref.number && c->ref_ids[r].file == t.ref.file) {
+                *ref = r;
+                return c;
+            }
+    }
+    return NULL;
+}
+
+/* "at <x> <y> <z> <within> <id>": that object is that close to there now;
+ * "playing <group> <id>": that creature or NPC plays that animation. What
+ * it looked for and found goes to text. */
+static bool object_does(const char *what, char *text, size_t size)
+{
+    char group[24];
+    f32 want[3], within;
+    int at = 0;
+    u32 r;
+    if (sscanf(what, "at %f %f %f %f %n", &want[0], &want[1], &want[2], &within, &at) == 4 && at) {
+        const Cell *c = find_object(what + at, &r);
+        WorldPlacement p = { 0 };
+        f32 off = 0.0f;
+        if (c)
+            cell_ref_placement(c, r, &p);
+        for (int k = 0; k < 3; k++)
+            off += (p.pos[k] - want[k]) * (p.pos[k] - want[k]);
+        snprintf(text, size, "%.40s at %.0f %.0f %.0f (%sat %.0f %.0f %.0f, %.0f away)", what + at,
+                 want[0], want[1], want[2], c ? "" : "not found: ", p.pos[0], p.pos[1], p.pos[2],
+                 sqrtf(off));
+        return c && off <= within * within;
+    }
+    if (sscanf(what, "playing %23s %n", group, &at) == 1 && at) {
+        const Cell *c = find_object(what + at, &r);
+        const char *plays = c ? actors_playing(c, r) : "";
+        snprintf(text, size, "%.40s playing %s (%s%s)", what + at, group, c ? "" : "not found",
+                 plays);
+        return strcasecmp(plays, group) == 0;
+    }
+    snprintf(text, size, "at <x> <y> <z> <within> <id>, or playing <group> <id> (\"%.60s\")", what);
+    return false;
+}
+
 static void expect(char *what)
 {
     char text[320];
-    if (strcmp(what, "standing") == 0) {
+    if (strncmp(what, "at ", 3) == 0 || strncmp(what, "playing ", 8) == 0) {
+        bool ok = object_does(what, text, sizeof text);
+        result(ok, text);
+    } else if (strcmp(what, "standing") == 0) {
         result(player_on_ground(), "standing");
     } else if (strcmp(what, "airborne") == 0) {
         result(!player_on_ground(), "in the air");
@@ -316,18 +375,9 @@ static void expect(char *what)
             return;
         }
         const char *id = what + 6 + at;
-        ScriptTarget t;
-        const GclRef *ref = NULL;
-        if (localscripts_find(id, &t)) {
-            CellSlot *cells[CELLSLOTS_SLOTS];
-            int n = cellview_active_cells(cells, CELLSLOTS_SLOTS);
-            for (int i = 0; i < n && !ref; i++) {
-                const Cell *c = &cells[i]->cell;
-                for (u32 r = 0; r < c->ref_count && !ref; r++)
-                    if (c->ref_ids[r].number == t.ref.number && c->ref_ids[r].file == t.ref.file)
-                        ref = &c->refs[r];
-            }
-        }
+        u32 r;
+        const Cell *c = find_object(id, &r);
+        const GclRef *ref = c ? &c->refs[r] : NULL;
         f32 have[3] = { 0.0f, 0.0f, 0.0f };
         bool ok = ref != NULL;
         for (int k = 0; ref && k < 3; k++) {
@@ -463,6 +513,10 @@ static bool run_line(char *line)
         s_wait_perf = true;
         s_wait = PERF_FRAMES;
         return false;
+    } else if (strncmp(line, "wait at ", 8) == 0 || strncmp(line, "wait playing ", 13) == 0) {
+        snprintf(s_until, sizeof s_until, "%s", line + 5);
+        s_wait = UNTIL_FRAMES;
+        return false;
     } else if (strncmp(line, "wait ", 5) == 0) {
         s_wait = atoi(line + 5);
         return s_wait <= 0;
@@ -526,6 +580,10 @@ static bool run_line(char *line)
         return false;
     } else if (strncmp(line, "log ", 4) == 0) {
         log_info("autotest", "%s", line + 4);
+    } else if (strncmp(line, "print ", 6) == 0) {
+        int count = console_output_count(), first = count - atoi(line + 6);
+        for (int i = first < 0 ? 0 : first; i < count; i++)
+            log_quiet("console", "%s", console_output_line(i));
     } else if (strcmp(line, "exit") == 0) {
         finish();
         return false;
@@ -610,6 +668,15 @@ void autotest_frame(void)
             result(false, "loaded in time");
         }
         return;
+    }
+    if (s_until[0]) {
+        char text[320];
+        bool ok = object_does(s_until, text, sizeof text);
+        if (!ok && --s_wait > 0)
+            return;
+        result(ok, text);
+        s_until[0] = '\0';
+        s_wait = 0;
     }
     if (s_wait_shot) {
         if (!screenshot_busy()) {

@@ -161,12 +161,14 @@ class PackBuildTest(unittest.TestCase):
             mock.patch.dict(os.environ, {"GUAR_CANVAS": "1"}),
             contextlib.redirect_stderr(err),
         ):
-            models_for = guarconv._paint_canvas(writer, world, m, bounds, {}, 512)
+            solid = {"meshes/f/furn_painting_01.gmd": ((0.0, 0.0, 0.0), (9.0, 1.0, 9.0))}
+            models_for = guarconv._paint_canvas(writer, world, m, bounds, {}, solid, 512)
         ((key, copy),) = models_for.items()
         self.assertEqual(key, ("Seyda Neen, Arrille's Tradehouse", 7))
         self.assertNotEqual(copy, "meshes/f/furn_painting_01.gmd")
         self.assertIn(copy, writer.files)
         self.assertIn(copy, bounds)
+        self.assertEqual(solid[copy], solid["meshes/f/furn_painting_01.gmd"])  # and as solid
         new_texture = gmd_texture_names(writer.files[copy])[0]
         self.assertNotEqual(new_texture.lower(), texture.lower())
         self.assertIn(new_texture.lower(), writer.files)

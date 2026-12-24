@@ -73,11 +73,6 @@ typedef struct Trace {
  * own, and a hit there is taken, before the whole way is. */
 void sweep_box(V3 half, V3 start, V3 end, bool short_first, const PhysTris *tris, Trace *out);
 
-/* Whether the line from the origin along dir crosses triangle t (from
- * either side), and how far along it, in lengths of dir (Moller and
- * Trumbore's test). For what the player faces. */
-bool ray_hits_triangle(V3 dir, const PhysTri *t, float *distance);
-
 /* How deep a box (half sizes half) at the origin is into triangle t, by the
  * same separating axes: the least distance it would have to move to come
  * out, 0 if they're apart.
@@ -97,12 +92,5 @@ typedef struct BoxContacts {
 
 /* The box (half sizes half) at center, moving at velocity. */
 void box_contacts(V3 half, V3 center, V3 velocity, const PhysTris *tris, BoxContacts *out);
-
-/* Whether the line from the origin along dir (a unit vector) meets the
- * sphere at center, and where it goes in (*distance). From inside the
- * sphere it counts only when it points within half the radius of the
- * middle, at distance 0, so a sphere round the eye isn't met whichever way
- * it looks. */
-bool ray_hits_sphere(V3 dir, V3 center, float radius, float *distance);
 
 #endif

@@ -61,17 +61,18 @@ def dressed(part):
 
 class ReachTest(unittest.TestCase):
     def test_a_piece_on_its_bone_is_fine(self):
-        self.assertEqual(npccheck.check_model(dressed(skinned_part()), "ok.gmd"), [])
+        self.assertEqual(npccheck.check_model(read_gmd(dressed(skinned_part())), "ok.gmd"), [])
 
     def test_a_piece_far_from_its_bone_is_flagged(self):
-        [problem] = npccheck.check_model(dressed(shifted_skinned_part(100)), "bad.gmd")
+        [problem] = npccheck.check_model(read_gmd(dressed(shifted_skinned_part(100))), "bad.gmd")
         self.assertEqual(problem.bone, "Bip01 Head")
         self.assertAlmostEqual(problem.distance, 100, delta=2)
         self.assertEqual(problem.limit, npccheck.reach_limit("Bip01 Head"))
 
     def test_a_little_way_off_is_within_reach(self):
         # helmets on Bip01 Head reach about 23 in the patch's own models
-        self.assertEqual(npccheck.check_model(dressed(shifted_skinned_part(20)), "helm.gmd"), [])
+        helm = read_gmd(dressed(shifted_skinned_part(20)))
+        self.assertEqual(npccheck.check_model(helm, "helm.gmd"), [])
 
     def test_reaches_by_bone(self):
         [reach] = npccheck.reaches(read_gmd(dressed(shifted_skinned_part(60))))

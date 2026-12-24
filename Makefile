@@ -55,7 +55,7 @@ include $(DEVKITPPC)/wii_rules
 #---------------------------------------------------------------------------------
 TARGET    := guar
 BUILD     := build
-SOURCES   := source source/audio source/core source/gfx source/input source/physics source/scene source/world source/ui source/script \
+SOURCES   := source source/ai source/audio source/core source/gfx source/input source/physics source/scene source/world source/ui source/script \
              third_party/openmw/components/compiler third_party/openmw/components/misc
 DATA      := data
 INCLUDES  := include
@@ -84,7 +84,8 @@ export VPATH    := $(foreach dir,$(SOURCES),$(CURDIR)/$(dir)) \
 export DEPSDIR  := $(CURDIR)/$(BUILD)
 
 CFILES    := $(foreach dir,$(SOURCES),$(notdir $(wildcard $(dir)/*.c)))
-CPPFILES  := $(foreach dir,$(SOURCES),$(notdir $(wildcard $(dir)/*.cpp)))
+# OpenMW's rng.cpp is only for tools/airef; Guar's is core/dice.c.
+CPPFILES  := $(filter-out rng.cpp,$(foreach dir,$(SOURCES),$(notdir $(wildcard $(dir)/*.cpp))))
 SFILES    := $(foreach dir,$(SOURCES),$(notdir $(wildcard $(dir)/*.S)))
 BINFILES  := $(foreach dir,$(DATA),$(notdir $(wildcard $(dir)/*.*)))
 
@@ -178,7 +179,7 @@ DEPENDS := $(OFILES:.o=.d)
 # which round once where a PC rounds twice. Bullet's contact code
 # (third_party/bullet, compiled inside bulletcast.cpp) runs several times a
 # frame: fast rather than small.
-sweep.o mover.o actorsweep.o landgrid.o: CFLAGS += -ffp-contract=off
+sweep.o mover.o actorsweep.o landgrid.o ray.o: CFLAGS += -ffp-contract=off
 bulletcast.o: CXXFLAGS := -g -O2 -Wall -Wextra -std=c++20 -ffp-contract=off -fno-exceptions -fno-rtti \
             -ffunction-sections -fdata-sections $(MACHDEP) $(INCLUDE) -isystem $(CURDIR)/../third_party/bullet
 
@@ -248,7 +249,7 @@ autotest-shots: autotest-world
 	python3 tools/autotest.py --pack $(AUTOTEST)/guar.pak --user $(AUTOTEST)/dolphin \
 		--dol $(OUTPUT).dol --shots $(AUTOTEST)/shots tests/game/shots/*.txt
 
-.PHONY: doctor scriptc physref test format format-check sdlog wiicheck autotest autotest-world autotest-shots
+.PHONY: doctor scriptc physref airef test format format-check sdlog wiicheck autotest autotest-world autotest-shots
 doctor:
 	@sh tools/doctor.sh
 
@@ -265,10 +266,16 @@ HOSTCC ?= cc
 physref:
 	@$(MAKE) --no-print-directory -C tools/physref check CXX=$(HOSTCXX) CC=$(HOSTCC)
 
+# OpenMW's own wandering actors beside Guar's (tools/airef), when the PC has
+# OpenSceneGraph; else it says so and skips.
+airef:
+	@$(MAKE) --no-print-directory -C tools/airef check CXX=$(HOSTCXX) CC=$(HOSTCC)
+
 test: scriptc
 	python3 -m unittest discover -s tools/converter/tests
 	$(MAKE) --no-print-directory -C tests/host
 	@$(MAKE) --no-print-directory -C tools/physref check CXX=$(HOSTCXX) CC=$(HOSTCC)
+	@$(MAKE) --no-print-directory -C tools/airef check CXX=$(HOSTCXX) CC=$(HOSTCC)
 
 sddata:
 	@if [ ! -d "$(SD)" ]; then \

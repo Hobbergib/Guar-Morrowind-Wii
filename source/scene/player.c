@@ -170,8 +170,9 @@ static void gather(f32 reach, f32 below, f32 above)
     for (int i = 0; i < cellslots_count(); i++) {
         const CellSlot *s = cellslots_slot(i);
         if (s->state == SLOT_SHOWN && s->cell_ok)
-            s_actor_count += cell_collect_actors(&s->cell, lo, hi, origin, s_actors + s_actor_count,
-                                                 MAX_ACTORS - s_actor_count);
+            s_actor_count +=
+                cell_collect_actors(&s->cell, lo, hi, origin, 0.0f, -1, s_actors + s_actor_count,
+                                    MAX_ACTORS - s_actor_count);
     }
     if (s_near.count >= MAX_TRIS && !s_full_warned) {
         s_full_warned = true;

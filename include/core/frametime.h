@@ -37,6 +37,7 @@ void frametime_set_refreshes(int refreshes);
 
 void frametime_begin(void);    /* start of a frame, right after the vertical refresh */
 void frametime_cpu_done(void); /* CPU work issued; about to wait for the GPU */
+f32 frametime_so_far(void);    /* ms since this frame began */
 void frametime_gpu_done(void); /* GPU finished drawing */
 
 /* Timings of the last completed frame. */

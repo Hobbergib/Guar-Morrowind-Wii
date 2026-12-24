@@ -1,0 +1,23 @@
+# Walk Room (tests/game/make_world.py): on the right a creature walks its
+# row, on the left an NPC its own, each turned the way it goes, its upper
+# half swinging with its steps; the NPC straight ahead stays, now and then
+# bowing (idle2).
+run coc "Walk Room"
+wait loaded
+run set debug.overlay 0
+run actors seed 1
+view 55 0
+wait 60
+shot creature 1
+wait 20
+shot creature 2
+view -50 0
+wait 20
+shot npc 1
+wait 20
+shot npc 2
+view 0 0
+wait playing idle2 test_npc_stander
+wait 20
+shot bowing
+exit

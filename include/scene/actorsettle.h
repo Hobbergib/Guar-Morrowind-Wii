@@ -24,7 +24,7 @@
  * does, before the loading screen goes. Wii: in play, as cells come in,
  * Guar settles the nearest first, about 2 ms of them a frame (at least one),
  * where OpenMW settles all of them in one frame (docs/status.md). Memory:
- * 36 KB of .bss for the collision triangles under one creature.
+ * the triangles under one creature are in scene/nearby.h's buffer.
  */
 #ifndef GUAR_SCENE_ACTORSETTLE_H
 #define GUAR_SCENE_ACTORSETTLE_H

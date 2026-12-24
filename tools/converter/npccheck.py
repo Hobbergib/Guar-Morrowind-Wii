@@ -20,6 +20,7 @@ from dataclasses import dataclass, field
 from types import SimpleNamespace
 
 import anim
+import animset
 import skin
 from mesh import ATTR_MATRIX, GxModel, read_gmd
 
@@ -121,13 +122,18 @@ class Reach:
     distance: float
 
 
-def reaches(model: GxModel, clock: float = 0.0) -> list[Reach]:
+def reaches(model: GxModel, moves: animset.AnimSet | None = None) -> list[Reach]:
     """For each skinned batch and bone: how far its farthest vertex is from
-    the bone that moves it most, posed as the Wii poses it at this clock."""
+    the bone that moves it most, posed as the Wii poses it as its idle
+    starts (moves: its animation set), or at rest."""
     section = model.skin
     if section is None:
         return []
-    locals_ = anim.bone_locals(section, model.animation, clock, model.group)
+    idle = moves.group("idle") if moves is not None else None
+    if idle is not None:
+        locals_ = animset.bone_locals(section, model.set_map, moves, idle, 0.0)
+    else:
+        locals_ = anim.bone_locals(section, model.animation, 0.0)
     worlds = _bone_worlds(section, locals_)
     envelopes = skin.envelope_matrices(section, locals_)
     # Each envelope's main bone: its heaviest binding's (the first if tied).
@@ -170,12 +176,20 @@ class Problem:
     limit: float
 
 
-def check_model(data: bytes, name: str) -> list[Problem]:
+def set_of(reader, model: GxModel, seen: dict[str, animset.AnimSet]) -> animset.AnimSet | None:
+    """The model's animation set, from the pack (each read once, in seen)."""
+    if not model.set_name:
+        return None
+    if model.set_name not in seen:
+        seen[model.set_name] = animset.unpack_set(reader.read(model.set_name))
+    return seen[model.set_name]
+
+
+def check_model(model: GxModel, name: str, moves: animset.AnimSet | None = None) -> list[Problem]:
     """The pieces of one NPC model drawn too far from their bones."""
-    model = read_gmd(data, name)
     return [
         Problem(name, r.bone, r.texture, r.distance, reach_limit(r.bone))
-        for r in reaches(model)
+        for r in reaches(model, moves)
         if r.distance > reach_limit(r.bone)
     ]
 
@@ -203,10 +217,12 @@ def npc_models(reader) -> list[str]:
 
 def check_pack(reader, names: list[str] | None = None) -> Report:
     report = Report()
+    sets: dict[str, animset.AnimSet] = {}
     for name in names if names is not None else npc_models(reader):
         report.models += 1
         try:
-            report.problems += check_model(reader.read(name), name)
+            model = read_gmd(reader.read(name), name)
+            report.problems += check_model(model, name, set_of(reader, model, sets))
         except Exception as e:  # a damaged model is a finding too
             report.errors.append((name, str(e)))
     return report
@@ -216,8 +232,10 @@ def measure(reader) -> dict[str, float]:
     """The farthest any vertex is from its main bone, by bone, over every
     NPC model in the pack: BONE_REACH, from a pack of the game alone."""
     out: dict[str, float] = {}
+    sets: dict[str, animset.AnimSet] = {}
     for name in npc_models(reader):
-        for r in reaches(read_gmd(reader.read(name), name)):
+        model = read_gmd(reader.read(name), name)
+        for r in reaches(model, set_of(reader, model, sets)):
             key = r.bone.lower()
             out[key] = max(out.get(key, 0.0), r.distance)
     return out
@@ -226,13 +244,10 @@ def measure(reader) -> dict[str, float]:
 def who_wears(world, people, cell_label) -> dict[str, list[Placed]]:
     """Pack model name -> the placed NPCs drawn with it. cell_label: a
     cell's (name for people, console command to go there)."""
-    import actors
-
     out: dict[str, list[Placed]] = {}
     seen = set()
-    for header, obj, z, ref_scale in people.placed(world):
-        group = people.group(obj, z, ref_scale, actors.cell_water(header))
-        model = people.by_id[obj].look.pack_name(group)
+    for header, obj, _z, _ref_scale in people.placed(world):
+        model = people.by_id[obj].look.pack_name()
         if (model, obj) in seen:
             continue
         seen.add((model, obj))

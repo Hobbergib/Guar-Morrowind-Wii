@@ -12,6 +12,7 @@
 #define GCL_FLAG_HAS_ENTRANCE 0x0002
 #define GCL_FLAG_HAS_LIGHTING 0x0004
 #define GCL_FLAG_SNOWY        0x0008
+#define GCL_FLAG_WATER        0x0010 /* it has water, at GclHeader.water */
 
 struct GclHeader {
     char magic[4];
@@ -36,30 +37,66 @@ struct GclHeader {
     u32 scripts_offset;      /* the objects with local scripts; 0: none */
     u32 names_offset;        /* every placed object's ID (GclRefName); 0: none */
     u32 display_name_offset; /* the cell's name for scripts (GetPCCell); 0: none (older packs) */
-    u32 actors_offset;       /* the placed creatures' boxes (GclActor); 0: none */
-    u32 reserved[4];
+    u32 actors_offset;       /* the placed creatures and NPCs (GclActor); 0: none */
+    u32 grid_offset;         /* the path grid they walk along (ai/pathgrid.h); 0: none */
+    f32 water;               /* its water's height, with GCL_FLAG_WATER */
+    u32 solids_offset;       /* the tree of its solid objects (GclTree); 0: none */
+    u32 reserved;
 };
 
 /* A placed creature or NPC (tools/converter/actors.py): its collision box,
  * for putting it on the ground as OpenMW's World::adjustPosition does
- * (scene/actorsettle.c) and for walking into (scene/cellcollide.c). The table is a u32 count and a
- * reserved u32, then these. */
+ * (scene/actorsettle.c), for walking into (scene/cellcollide.c) and for
+ * walking with (scene/actors.c); what it can do and how fast, and what it
+ * does. The table is a u32 count and a reserved u32, then these. */
 struct GclActor {
     u32 ref;   /* its index in the placed objects */
-    u16 flags; /* GCL_ACTOR_SETTLES, GCL_ACTOR_DEAD */
-    u16 reserved;
-    f32 half[3];   /* the box's half extents, as placed (scaled; world-aligned) */
-    f32 offset[3]; /* the box's center from the creature's origin, as placed */
+    u16 flags; /* GCL_ACTOR_... */
+    u16 package_count;
+    /* The box's half extents and its center from the creature's origin:
+     * scaled as placed, but not turned (cell_actor_box turns them). */
+    f32 half[3];
+    f32 offset[3];
     /* The reference's own scale (XSCL), what GetScale says. Its matrix is
      * this times what drawing adds (Class::adjustScale): a creature's
      * record's scale; an NPC's race, sideways by its weight and upwards by
      * its height. Moving it keeps those (scene/cellstate.c). */
     f32 scale;
+    f32 walk, run, swim, fly; /* its speeds, units a second */
+    f32 stride;               /* what its animations' movement is multiplied by */
+    u32 packages;             /* its AI packages' offset in the file (GclPackage) */
+    u32 reserved;
 };
 #define GCL_ACTOR_SETTLES 0x0001 /* traced down onto the ground (it neither flies nor swims) */
 /* It starts dead: OpenMW turns a dead actor's collision off once its death
  * has played (Actors::update), and one that starts dead lies there already. */
-#define GCL_ACTOR_DEAD 0x0002
+#define GCL_ACTOR_DEAD  0x0002
+#define GCL_ACTOR_BIPED 0x0004
+#define GCL_ACTOR_WALKS 0x0008
+#define GCL_ACTOR_SWIMS 0x0010
+#define GCL_ACTOR_FLIES 0x0020
+#define GCL_ACTOR_NPC   0x0040
+/* Its box isn't square, or not centered with it: OpenMW turns it with it. */
+#define GCL_ACTOR_BOX_TURNS 0x0080
+
+/* An AI package (tools/converter/actorstats.py). An actor's are in a row,
+ * the first the one it begins with. */
+struct GclPackage {
+    u8 kind; /* GCL_PACKAGE_... */
+    u8 repeats;
+    u8 idles[8]; /* wandering: the chances of idle2 to idle9 */
+    u16 hours;
+    u16 distance; /* wandering: how far */
+    u16 time;     /* the hour it was meant for */
+    f32 position[3];
+    u32 target; /* offsets in the file of NUL-terminated strings, or 0: whom */
+    u32 cell;   /* it follows or what it uses, and the interior that's in */
+};
+#define GCL_PACKAGE_WANDER   1
+#define GCL_PACKAGE_TRAVEL   2
+#define GCL_PACKAGE_FOLLOW   3
+#define GCL_PACKAGE_ESCORT   4
+#define GCL_PACKAGE_ACTIVATE 5
 
 /* A placed object whose record has a script (its local script); the table
  * is a u32 count and a reserved u32, then these, then their strings. In
@@ -110,6 +147,15 @@ struct GclRefName {
 #define GCL_REF_NO_COLLISION \
     0x0002 /* its triangles don't collide: items, and actors (their box does) */
 
+/* The tree of a cell's solid objects (tools/converter/solids.py), for
+ * scene/celltree.h: those with collision triangles, and the doors without.
+ * A box in the world is center + scale x a node's (physics/boxtree.h). */
+struct GclTree {
+    f32 center[3], scale;
+    u32 node_count, solid_count;
+    u32 nodes, solids; /* offsets in the file: BoxNode, and CellSolid (scene/cell.h) */
+};
+
 /* A door that leads somewhere; the doors' table is a u32 count and a
  * reserved u32, then these, then their strings. */
 struct GclDoor {
@@ -141,12 +187,15 @@ struct GclLight {
 #define POINT_SLOTS 7 /* GX_LIGHT7 is the sun's (scene/model.c) */
 
 _Static_assert(sizeof(struct GclHeader) == 128, "the .gcl header is 128 bytes");
+_Static_assert(sizeof(struct GclActor) == 64, "a .gcl actor is 64 bytes");
+_Static_assert(sizeof(struct GclPackage) == 36, "a .gcl AI package is 36 bytes");
 _Static_assert(sizeof(struct GclScripted) == 48, "a .gcl scripted object is 48 bytes");
 _Static_assert(sizeof(struct GclModel) == 16, "a .gcl model entry is 16 bytes");
 _Static_assert(sizeof(struct GclRef) == 80, "a .gcl reference is 80 bytes");
 _Static_assert(sizeof(struct GclLight) == 48, "a .gcl light is 48 bytes");
 _Static_assert(sizeof(struct GclRefName) == 8, "a .gcl reference name is 8 bytes");
 _Static_assert(sizeof(struct GclRefId) == 8, "a .gcl reference id is 8 bytes");
+_Static_assert(sizeof(struct GclTree) == 32, "a .gcl tree's header is 32 bytes");
 _Static_assert(sizeof(struct GclDoor) == 44, "a .gcl door is 44 bytes");
 
 #endif

@@ -6,7 +6,9 @@
 #include <stdbool.h>
 #include <stddef.h>
 
+#include "core/fpu.h"
 #include "physics/mover.h"
+#include "physics/ray.h"
 
 #define COS_MAX_SLOPE    0.6946584f /* cos(46 degrees) */
 #define COLLISION_MARGIN 0.2f       /* sCollisionMargin */
@@ -59,7 +61,7 @@ static float length2(V3 a)
 
 static V3 normalized(V3 a)
 {
-    float l = sqrtf(dot(a, a));
+    float l = fpu_sqrtf(dot(a, a));
     return l > 0.0f ? scale(a, 1.0f / l) : a;
 }
 
@@ -199,7 +201,7 @@ static bool step(const World *w, V3 *position, V3 *velocity, float *remaining, b
     V3 to_move = scale(*velocity, *remaining);
     V3 tracer_pos = add(*position, v3(0, 0, up_distance));
     V3 normal_move = to_move;
-    float move_distance = sqrtf(length2(normal_move));
+    float move_distance = fpu_sqrtf(length2(normal_move));
     normal_move = normalized(normal_move);
 
     /* Attempt 1: the move. Attempts 2 and 3, on the first bounce only,
@@ -383,7 +385,7 @@ void mover_move(Mover *m, V3 movement, float dt, const PhysWorld *world)
         }
         /* No sliding up steep slopes with gravity on. */
         if (!mover_walkable(plane) && !used_seam)
-            new_velocity.z = fminf(new_velocity.z, velocity.z);
+            new_velocity.z = fpu_min(new_velocity.z, velocity.z);
 
         times_slid++;
         last_slide_fallback = last_slide;
@@ -426,7 +428,7 @@ void mover_move(Mover *m, V3 movement, float dt, const PhysWorld *world)
     if (on_ground && !on_slope) {
         m->inertia = v3(0, 0, 0);
     } else {
-        inertia.z = fmaxf(inertia.z - dt * MOVER_GRAVITY, MOVER_MAX_FALL);
+        inertia.z = fpu_max(inertia.z - dt * MOVER_GRAVITY, MOVER_MAX_FALL);
         m->inertia = inertia;
     }
     m->on_ground = on_ground;

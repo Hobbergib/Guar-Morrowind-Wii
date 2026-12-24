@@ -1,6 +1,6 @@
 #include <math.h>
 
-#include "physics/sweep.h"
+#include "physics/ray.h"
 #include "scene/facing.h"
 #include "scene/terrain.h"
 

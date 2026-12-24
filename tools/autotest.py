@@ -190,7 +190,8 @@ def save_shots(guar: Path, out: Path) -> list[Path]:
 
 
 def run(dolphin: str, user: Path, dol: Path, timeout: float) -> tuple[list[str], bool]:
-    """The game's autotest lines (and warnings), and whether it got to "done"."""
+    """The game's autotest lines, warnings, and what "print" put in the log,
+    and whether it got to "done"."""
     proc = subprocess.Popen(
         [dolphin, "-u", str(user), "-p", "headless", "-e", str(dol)],
         stdout=subprocess.PIPE,
@@ -225,7 +226,7 @@ def run(dolphin: str, user: Path, dol: Path, timeout: float) -> tuple[list[str],
             if "OSREPORT" not in line:
                 continue
             text = line.split(": ", 1)[-1].strip()  # after Dolphin's prefix
-            if "autotest:" in text or " warn " in text:
+            if "autotest:" in text or " warn " in text or " info  console:" in text:
                 lines.append(text)
             pads.follow(text)
             done = "autotest: done:" in text

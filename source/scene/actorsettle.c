@@ -20,7 +20,7 @@
 #define SETTLE_LIFT  20.0f   /* World::adjustPosition: "place slightly above terrain" */
 #define SETTLE_DEPTH 8192.0f /* ... and trace down a cell's size */
 #define GATHER_SLACK 32.0f
-#define MAX_TRIS     1024
+#define MAX_TRIS     NEARBY_BUFFER
 #define MAX_RAY_TRIS 128 /* what the line down through its position meets */
 /* Each settle gathers and sweeps a column a cell deep, and cells coming in
  * bring every creature in them into range at once: a frame of play settles
@@ -28,7 +28,6 @@
 #define SETTLE_BUDGET_US 2000
 #define MAX_WAITING      64
 
-static PhysTri s_tris[MAX_TRIS];
 static PhysShape s_shapes[NEARBY_SHAPES];
 static PhysTri s_ray[MAX_RAY_TRIS];
 static u32 s_settled;
@@ -52,7 +51,7 @@ static const CellSlot *ground_slot(f32 x, f32 y)
  * origin. */
 static void gather(const f32 lo[3], const f32 hi[3], V3 origin, PhysTris *out)
 {
-    nearby_triangles(lo, hi, origin, s_tris, MAX_TRIS, s_shapes, out);
+    nearby_triangles(lo, hi, origin, nearby_buffer(), MAX_TRIS, s_shapes, out);
     if (out->count >= MAX_TRIS && !s_full_warned) {
         s_full_warned = true;
         log_warn("actors",
@@ -106,13 +105,14 @@ static bool settle(const CellSlot *own, const CellSlot *ground, const GclActor *
         terrain_height(&ground->terrain, p->pos[0], p->pos[1], &land))
         z = fmaxf(z, land);
     z += SETTLE_LIFT;
-    V3 half = { a->half[0], a->half[1], a->half[2] };
-    V3 offset = { a->offset[0], a->offset[1], a->offset[2] };
+    f32 h[3], o[3];
+    cell_actor_box(a, p->rot[2], h, o);
+    V3 half = { h[0], h[1], h[2] }, offset = { o[0], o[1], o[2] };
     f32 origin[3] = { p->pos[0], p->pos[1], z };
     f32 lo[3], hi[3];
     for (int k = 0; k < 3; k++) {
-        lo[k] = origin[k] + a->offset[k] - a->half[k] - GATHER_SLACK;
-        hi[k] = origin[k] + a->offset[k] + a->half[k] + GATHER_SLACK;
+        lo[k] = origin[k] + o[k] - h[k] - GATHER_SLACK;
+        hi[k] = origin[k] + o[k] + h[k] + GATHER_SLACK;
     }
     lo[2] -= SETTLE_DEPTH;
     if (!ground->interior && !neighbours_ready(lo, hi))
@@ -124,7 +124,7 @@ static bool settle(const CellSlot *own, const CellSlot *ground, const GclActor *
         return true; /* some left out: the floor might be one, so it stays put */
     int rays = groundray_collect(origin[0], origin[1], origin[2], origin[2] - SETTLE_DEPTH, origin,
                                  s_ray, MAX_RAY_TRIS);
-    const PhysTri *line = rays < 0 ? s_tris : s_ray; /* too many: the box's */
+    const PhysTri *line = rays < 0 ? nearby_buffer() : s_ray; /* too many: the box's */
     if (rays < 0)
         rays = below.tris.count;
     V3 landed;

@@ -1,12 +1,14 @@
-/* Host tests for physics/coltree.c: the triangles of a placed model inside
- * a box, checked against looking at every triangle, for random meshes,
- * placements, and boxes; and a narrow column over a big floor collects only
- * what's under it (the player put on the ground through a door). */
+/* Host tests for physics/coltree.c and boxtree.c: the triangles of a placed
+ * model inside a box, and how far along a line the nearest is, checked
+ * against looking at every triangle, for random meshes, placements, boxes
+ * and lines; and a narrow column over a big floor collects only what's under
+ * it (the player put on the ground through a door). */
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 
 #include "physics/coltree.h"
+#include "physics/ray.h"
 
 static int s_failures;
 
@@ -25,7 +27,7 @@ static int s_failures;
 static int16_t s_verts[MAX_TRIS * 3][3];
 static uint16_t s_tris[MAX_TRIS][3];
 static uint16_t s_order[MAX_TRIS], s_sorted[MAX_TRIS][3];
-static CollisionNode s_nodes[MAX_NODES];
+static BoxNode s_nodes[MAX_NODES];
 static int s_node_count, s_vert_count, s_tri_count, s_order_count;
 static int s_sort_axis;
 static PhysTri s_out[MAX_TRIS], s_all[MAX_TRIS];
@@ -52,7 +54,7 @@ static int by_axis(const void *a, const void *b)
 static int build(uint16_t *items, int count)
 {
     int at = s_node_count++;
-    CollisionNode *n = &s_nodes[at];
+    BoxNode *n = &s_nodes[at];
     for (int k = 0; k < 3; k++) {
         n->min[k] = INT16_MAX;
         n->max[k] = INT16_MIN;
@@ -125,7 +127,8 @@ static void placement(float m[3][4], float rx, float ry, float rz, float s, floa
     m[2][3] = tz;
 }
 
-/* Every triangle placed, relative to origin: the answer to check against. */
+/* Every triangle placed, relative to origin (by the same sums, so that a line
+ * along an edge goes the same way): the answer to check against. */
 static void place_all(const ModelCollision *mc, float m[3][4], const float origin[3])
 {
     for (int i = 0; i < s_tri_count; i++)
@@ -135,7 +138,7 @@ static void place_all(const ModelCollision *mc, float m[3][4], const float origi
                            mc->center[2] + mc->scale * v[2] };
             float *w = &s_all[i].v[c].x;
             for (int k = 0; k < 3; k++)
-                w[k] = m[k][0] * p[0] + m[k][1] * p[1] + m[k][2] * p[2] + m[k][3] - origin[k];
+                w[k] = m[k][0] * p[0] + m[k][1] * p[1] + m[k][2] * p[2] + (m[k][3] - origin[k]);
         }
 }
 
@@ -159,28 +162,33 @@ static int same_tri(const PhysTri *a, const PhysTri *b)
     return 1;
 }
 
+/* A random mesh: 300 small triangles in a 4000-step cube, placed. */
+static void random_model(ModelCollision *mc, float m[3][4])
+{
+    s_vert_count = s_tri_count = 0;
+    for (int t = 0; t < 300; t++) {
+        int cx = (int)(rnd() * 4000) - 2000, cy = (int)(rnd() * 4000) - 2000;
+        int cz = (int)(rnd() * 4000) - 2000;
+        for (int c = 0; c < 3; c++) {
+            s_verts[s_vert_count][0] = (int16_t)(cx + (int)(rnd() * 200) - 100);
+            s_verts[s_vert_count][1] = (int16_t)(cy + (int)(rnd() * 200) - 100);
+            s_verts[s_vert_count][2] = (int16_t)(cz + (int)(rnd() * 200) - 100);
+            s_tris[t][c] = (uint16_t)s_vert_count++;
+        }
+        s_tri_count++;
+    }
+    finish(mc, 0.25f);
+    placement(m, rnd() * 6.3f, rnd() * 1.2f - 0.6f, rnd() * 6.3f, 0.5f + rnd() * 1.5f,
+              rnd() * 2000 - 1000, rnd() * 2000 - 1000, rnd() * 500);
+}
+
 static void test_matches_every_triangle(void)
 {
     ModelCollision mc;
     int checked = 0, found_total = 0;
     for (int round = 0; round < 40; round++) {
-        /* A random mesh: 300 small triangles in a 2000-step cube. */
-        s_vert_count = s_tri_count = 0;
-        for (int t = 0; t < 300; t++) {
-            int cx = (int)(rnd() * 4000) - 2000, cy = (int)(rnd() * 4000) - 2000;
-            int cz = (int)(rnd() * 4000) - 2000;
-            for (int c = 0; c < 3; c++) {
-                s_verts[s_vert_count][0] = (int16_t)(cx + (int)(rnd() * 200) - 100);
-                s_verts[s_vert_count][1] = (int16_t)(cy + (int)(rnd() * 200) - 100);
-                s_verts[s_vert_count][2] = (int16_t)(cz + (int)(rnd() * 200) - 100);
-                s_tris[t][c] = (uint16_t)s_vert_count++;
-            }
-            s_tri_count++;
-        }
-        finish(&mc, 0.25f);
         float m[3][4];
-        placement(m, rnd() * 6.3f, rnd() * 1.2f - 0.6f, rnd() * 6.3f, 0.5f + rnd() * 1.5f,
-                  rnd() * 2000 - 1000, rnd() * 2000 - 1000, rnd() * 500);
+        random_model(&mc, m);
         float origin[3] = { m[0][3] + 13.0f, m[1][3] - 7.0f, m[2][3] + 3.0f };
         place_all(&mc, m, origin);
         for (int b = 0; b < 20; b++) {
@@ -250,9 +258,74 @@ static void test_narrow_column(void)
     CHECK(coltree_collect(&mc, m, wide_lo, wide_hi, origin, s_out, 100) == 100);
 }
 
+/* The nearest triangle a line meets, looking at every one. */
+static float nearest_of_all(const ModelCollision *mc, float m[3][4], const float from[3],
+                            const float dir[3], float max)
+{
+    place_all(mc, m, from);
+    V3 ray = { dir[0], dir[1], dir[2] };
+    for (int i = 0; i < s_tri_count; i++) {
+        float d;
+        if (ray_hits_triangle(ray, &s_all[i], &d) && d < max)
+            max = d;
+    }
+    return max;
+}
+
+static void test_lines(void)
+{
+    ModelCollision mc;
+    int lines = 0, met = 0;
+    for (int round = 0; round < 60; round++) {
+        float m[3][4];
+        random_model(&mc, m);
+        for (int l = 0; l < 200; l++) {
+            /* From round the model or inside it, toward one of its corners
+             * or near it; every tenth straight along an axis. */
+            float from[3], dir[3], far2 = 0.0f, max = 200.0f + rnd() * 3000.0f;
+            const int16_t *v = s_verts[(int)(rnd() * (float)(s_vert_count - 1))];
+            for (int k = 0; k < 3; k++) {
+                float at = m[k][0] * v[0] + m[k][1] * v[1] + m[k][2] * v[2];
+                at = m[k][3] + mc.scale * at + rnd() * 60 - 30;
+                from[k] = m[k][3] + rnd() * 3000 - 1500;
+                dir[k] = at - from[k];
+                if (l % 10 == 0 && k != l / 10 % 3) {
+                    from[k] = at;
+                    dir[k] = 0.0f;
+                }
+                far2 += dir[k] * dir[k];
+            }
+            for (int k = 0; k < 3; k++)
+                dir[k] /= sqrtf(far2);
+            float want = nearest_of_all(&mc, m, from, dir, max);
+            float got = coltree_ray(&mc, m, from, dir, max);
+            CHECK(got == want);
+            lines++;
+            met += want < max;
+        }
+    }
+    printf("  coltree: %d lines checked, %d met a triangle\n", lines, met);
+    CHECK(met > lines / 20);
+}
+
+static void test_damaged_trees(void)
+{
+    BoxNode nodes[3] = { { { 0, 0, 0 }, { 9, 9, 9 }, 2, 0 },
+                         { { 0, 0, 0 }, { 4, 9, 9 }, 0, 5 },
+                         { { 5, 0, 0 }, { 9, 9, 9 }, 5, 3 } };
+    CHECK(boxtree_valid(nodes, 3, 8));
+    CHECK(!boxtree_valid(nodes, 3, 7)); /* a leaf's things past the last */
+    CHECK(!boxtree_valid(nodes, 2, 8)); /* a child past the last node */
+    CHECK(!boxtree_valid(nodes, 0, 0));
+    nodes[0].first = 0; /* its own child: it would go round for ever */
+    CHECK(!boxtree_valid(nodes, 3, 8));
+}
+
 int main(void)
 {
     test_matches_every_triangle();
+    test_lines();
+    test_damaged_trees();
     test_narrow_column();
     if (s_failures) {
         fprintf(stderr, "coltree: %d checks failed\n", s_failures);

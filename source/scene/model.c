@@ -93,8 +93,8 @@ struct GmdHeader {
     u32 uvs_offset, uvs_count;
     u32 collision_offset, collision_size; /* version 2: 0 if none */
     u32 skin_offset, skin_size;           /* version 3 (skinned models): 0 if none */
-    u32 anim_offset, anim_size;           /* version 4 (animated models): 0 if none */
-    u32 flags;                            /* version 4: GMD_FLAG_SKIN */
+    u32 anim_offset, anim_size;           /* version 5 (animated models): 0 if none */
+    u32 flags;                            /* version 5: GMD_FLAG_SKIN */
     u8 reserved2[4];
 };
 
@@ -129,7 +129,7 @@ struct GmdBatch {
 
 _Static_assert(sizeof(struct GmdHeader) == 96, "the .gmd header is 96 bytes");
 _Static_assert(sizeof(struct GmdCollision) == 64, "the .gmd collision header is 64 bytes");
-_Static_assert(sizeof(CollisionNode) == 16, "a collision tree node is 16 bytes");
+_Static_assert(sizeof(BoxNode) == 16, "a collision tree node is 16 bytes");
 _Static_assert(sizeof(struct GmdBatch) == 32, "a .gmd batch entry is 32 bytes");
 
 static u32 s_draw_calls;
@@ -144,17 +144,17 @@ static double s_clock;
  * anim command). */
 static u32 s_animated_posed, s_animated_posed_last;
 
-/* Animated models' envelopes this frame, by model and clock: an
- * animation's pose depends only on the clock (every copy plays in step, as
- * OpenMW's do, all on one time source; a creature's idle too, see
- * docs/status.md), so each animated model is posed once a frame however its
- * copies and passes interleave with other models'. One pool for the frame,
- * emptied by model_begin: up to 24 models and 1,024 envelopes between them
- * (placed objects' animations need 4 at the median, 44 at most; creatures'
- * 55 at the median, 426 at most); a model that doesn't fit is posed for each
- * draw. .bss, about 49 KB. */
+/* Animated models' envelopes this frame, by model and clock: the pose of an
+ * animation a model plays by itself depends only on the clock (every copy
+ * plays in step, as OpenMW's do, all on one time source), so each animated
+ * model is posed once a frame however its copies and passes interleave with
+ * other models'. Actors keep poses of their own (scene/actors.h). One pool
+ * for the frame, emptied by model_begin: up to 24 models and 512 envelopes
+ * between them (placed objects' animations need 4 at the median, 44 at
+ * most); a model that doesn't fit is posed for each draw. .bss, about
+ * 25 KB. */
 #define POSE_CACHE_MODELS    24
-#define POSE_CACHE_ENVELOPES 1024
+#define POSE_CACHE_ENVELOPES 512
 typedef struct PoseCacheEntry {
     const u8 *file;
     double clock;
@@ -202,14 +202,8 @@ static bool collision_valid(const Model *m, const GmdHeader *h)
         if (tris[i][0] >= c->vertex_count || tris[i][1] >= c->vertex_count ||
             tris[i][2] >= c->vertex_count)
             return false;
-    const CollisionNode *nodes = (const CollisionNode *)(m->file + at + c->nodes_offset);
-    for (u32 i = 0; i < c->node_count; i++) {
-        const CollisionNode *n = &nodes[i];
-        if (n->count ? n->first + (u32)n->count > c->triangle_count
-                     : n->first <= i || n->first >= c->node_count || i + 1 >= c->node_count)
-            return false;
-    }
-    return true;
+    return boxtree_valid((const BoxNode *)(m->file + at + c->nodes_offset), c->node_count,
+                         c->triangle_count);
 }
 
 bool model_collision(const Model *m, ModelCollision *out)
@@ -226,7 +220,7 @@ bool model_collision(const Model *m, ModelCollision *out)
     out->sphere_radius = c->sphere_radius;
     out->vertices = (const s16(*)[3])(at + c->vertices_offset);
     out->triangles = (const u16(*)[3])(at + c->triangles_offset);
-    out->nodes = (const CollisionNode *)(at + c->nodes_offset);
+    out->nodes = (const BoxNode *)(at + c->nodes_offset);
     out->vertex_count = c->vertex_count;
     out->triangle_count = c->triangle_count;
     out->node_count = c->node_count;
@@ -269,16 +263,17 @@ static u32 names_offset(const GmdHeader *h)
 }
 
 bool model_parse(Model *m, u8 *file, u32 size, const char *name,
-                 AssetId (*want)(const char *texture, void *ctx), void *ctx)
+                 AssetId (*want)(const char *name, bool animation_set, void *ctx), void *ctx)
 {
     memset(m, 0, sizeof *m);
+    m->set_id = ASSET_NONE;
     m->file = file;
     m->file_size = size;
     const GmdHeader *h = (const GmdHeader *)file;
     if (size < sizeof *h || memcmp(h->magic, "GMDL", 4) != 0)
         return fail(name, "not a .gmd file");
-    if (h->version < 2 || h->version > 4)
-        return fail(name, "unsupported .gmd version (convert it again)");
+    if (h->version != 2 && h->version != 3 && h->version != 5)
+        return fail(name, "unsupported .gmd version (build the pack again)");
     m->batches = (const GmdBatch *)(file + sizeof *h);
     if (!in_file(m, sizeof *h, h->batch_count * (u32)sizeof(GmdBatch)) ||
         !in_file(m, h->positions_offset, h->positions_count * 6) ||
@@ -310,9 +305,10 @@ bool model_parse(Model *m, u8 *file, u32 size, const char *name,
     if (h->version >= 3 && !has_skin)
         return fail(name,
                     "damaged (its skin doesn't check out, or has more bones than Guar's limits)");
-    /* An animated model's tracks move its skeleton's bones. */
-    AnimView anim;
-    if (h->version == 4 &&
+    /* An animated model's tracks, or its animation set, move its skeleton's
+     * bones. */
+    AnimView anim = { .set = NULL };
+    if (h->version == 5 &&
         !(h->anim_size && in_file(m, h->anim_offset, h->anim_size) && !(h->anim_offset & 31) &&
           animkeys_view(file + h->anim_offset, h->anim_size, skin.header->bone_count, &anim)))
         return fail(name, "damaged (its animation doesn't check out)");
@@ -343,8 +339,10 @@ bool model_parse(Model *m, u8 *file, u32 size, const char *name,
         memcpy(texture, file + pos + 1, length);
         texture[length] = '\0';
         pos += 1 + length;
-        ids[i] = want ? want(texture, ctx) : ASSET_NONE;
+        ids[i] = want ? want(texture, false, ctx) : ASSET_NONE;
     }
+    if (anim.set && want)
+        m->set_id = want(anim.set, true, ctx);
     m->header = h;
     m->texture_ids = ids;
     return true;
@@ -728,21 +726,60 @@ static void load_palette(const Model *m, const SkinPalette *palette, const SkinM
     }
 }
 
+int model_envelopes(const Model *m)
+{
+    if (!m->header || !m->header->skin_size || m->header->version < 3)
+        return 0;
+    SkinView skin;
+    skinpose_point(m->file + m->header->skin_offset, &skin);
+    return skin.header->envelope_count;
+}
+
+/* The model's skeleton with its own animations at the clock and, if it's
+ * given a set, at that time of the group. */
+static void pose(const Model *m, const SkinView *skin, const AnimSet *set, AnimGroupId group,
+                 f32 time, SkinMtx *envelopes)
+{
+    AnimView anim;
+    animkeys_point(m->file + m->header->anim_offset, &anim);
+    skinpose_locals(skin, s_bone_local);
+    animkeys_pose(&anim, s_clock, s_bone_local);
+    if (set && anim.set_map)
+        animset_pose(set, group, time, anim.set_map, skin->header->bone_count, s_bone_local);
+    skinpose_posed(skin, (const SkinMtx *)s_bone_local, s_bone_world, s_binding, envelopes);
+    s_posed = NULL; /* the scratch bones hold this pose now, not a rest pose */
+    s_animated_posed++;
+}
+
+void model_pose(const Model *m, const AnimSet *set, AnimGroupId group, f32 time, SkinMtx *envelopes)
+{
+    if (!m->header || m->header->version != 5)
+        return;
+    SkinView skin;
+    skinpose_point(m->file + m->header->skin_offset, &skin);
+    pose(m, &skin, set, group, time, envelopes);
+}
+
+/* The time in a group that has gone round and round since clock 0. */
+static f32 looped(const GanGroup *g, double clock)
+{
+    double span = (double)g->loop_stop - (double)g->loop_start;
+    if (clock < (double)g->loop_stop || span <= 0.0)
+        return clock < (double)g->loop_stop ? (f32)clock : g->loop_start;
+    return (f32)((double)g->loop_start + fmod(clock - (double)g->loop_stop, span));
+}
+
 /* An animated model's envelopes at this clock: from the pose cache, or
- * posed now (into the scratch, then kept if it fits). */
+ * posed now (into the scratch, then kept if it fits). An actor's that
+ * nobody poses (the model viewer's) stands in its idle. */
 static const SkinMtx *posed_animation(const Model *m, const SkinView *skin)
 {
-    const GmdHeader *h = m->header;
     for (int i = 0; i < s_pose_cache_count; i++)
         if (s_pose_cache[i].file == m->file && s_pose_cache[i].clock == s_clock)
             return (const SkinMtx *)&s_pose_envelopes[s_pose_cache[i].first];
-    AnimView anim;
-    animkeys_point(m->file + h->anim_offset, &anim);
-    skinpose_locals(skin, s_bone_local);
-    animkeys_pose(&anim, s_clock, s_bone_local);
-    skinpose_posed(skin, (const SkinMtx *)s_bone_local, s_bone_world, s_binding, s_envelope);
-    s_posed = NULL; /* the scratch holds this pose now, not a rest pose */
-    s_animated_posed++;
+    const AnimSet *set = assets_animset(m->set_id);
+    const GanGroup *idle = set ? animset_group(set, ANIM_IDLE) : NULL;
+    pose(m, skin, idle ? set : NULL, ANIM_IDLE, idle ? looped(idle, s_clock) : 0.0f, s_envelope);
     u16 count = skin->header->envelope_count;
     if (s_pose_cache_count == POSE_CACHE_MODELS || count > POSE_CACHE_ENVELOPES - s_pose_cache_used)
         return (const SkinMtx *)s_envelope;
@@ -757,13 +794,17 @@ static const SkinMtx *posed_animation(const Model *m, const SkinView *skin)
 
 void model_draw_pass(const Model *m, Mtx view, Mtx world, ModelPass pass)
 {
+    model_draw_posed(m, view, world, pass, NULL);
+}
+
+void model_draw_posed(const Model *m, Mtx view, Mtx world, ModelPass pass, const SkinMtx *envelopes)
+{
     const GmdHeader *h = m->header;
     if (!h || (pass != MODEL_PASS_ALL && !model_has_pass(m, pass)))
         return;
     load_matrices(m, view, world);
     SkinView skin;
-    bool skin_posed = false;
-    const SkinMtx *envelopes = NULL;
+    bool skin_found = false;
 
     GX_SetArray(GX_VA_POS, m->file + h->positions_offset, 6);
     if (h->normals_count)
@@ -779,22 +820,22 @@ void model_draw_pass(const Model *m, Mtx view, Mtx world, ModelPass pass)
             continue;
         bool matrix = (b->attributes & ATTR_MATRIX) != 0;
         if (matrix) {
-            /* The model's envelopes, with its bones at rest or posed by
-             * its animation at this clock, unless they're posed already;
-             * then this batch's into the slots. model_parse checked the
-             * skin and the animation. */
-            if (!skin_posed) {
+            /* The model's envelopes: those it's given, or with its bones at
+             * rest or posed by its animation at this clock, unless they're
+             * posed already; then this batch's into the slots. model_parse
+             * checked the skin and the animation. */
+            if (!skin_found) {
                 skinpose_point(m->file + h->skin_offset, &skin);
-                if (h->version == 4) {
-                    envelopes = posed_animation(m, &skin);
-                } else {
-                    if (s_posed != m->file) {
-                        skinpose_rest(&skin, s_bone_world, s_binding, s_envelope);
-                        s_posed = m->file;
-                    }
-                    envelopes = (const SkinMtx *)s_envelope;
+                skin_found = true;
+            }
+            if (!envelopes && h->version == 5) {
+                envelopes = posed_animation(m, &skin);
+            } else if (!envelopes) {
+                if (s_posed != m->file) {
+                    skinpose_rest(&skin, s_bone_world, s_binding, s_envelope);
+                    s_posed = m->file;
                 }
-                skin_posed = true;
+                envelopes = (const SkinMtx *)s_envelope;
             }
             load_palette(m, &skin.palettes[i], envelopes, view, world);
         }

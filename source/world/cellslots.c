@@ -9,6 +9,7 @@
 #include "core/log.h"
 #include "core/mem2.h"
 #include "core/pack.h"
+#include "scene/actors.h"
 #include "scene/gcl.h"
 #include "script/scriptlocals.h"
 #include "script/scriptstore.h"
@@ -289,6 +290,8 @@ bool cellslots_queue_interior(const char *pack_name, const char *label)
 
 void cellslots_unload(CellSlot *s)
 {
+    if (s->state == SLOT_SHOWN)
+        actors_leave(s); /* where they've walked to */
     lock();
     bool was_shown = s->state == SLOT_SHOWN;
     if (s->state == SLOT_LOADING) {

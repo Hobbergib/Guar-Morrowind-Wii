@@ -39,7 +39,7 @@ OMW_SRC  := $(addprefix $(OPENMW)/apps/openmw/mwphysics/,movementsolver.cpp step
             actorconvexcallback.cpp contacttestwrapper.cpp)
 OMW_OBJ  := $(patsubst $(OPENMW)/apps/openmw/mwphysics/%.cpp,$(OUT)/obj/%.o,$(OMW_SRC))
 GUAR_OBJ := $(OUT)/obj/mover.o $(OUT)/obj/sweep.o $(OUT)/obj/actorsweep.o $(OUT)/obj/landgrid.o \
-            $(OUT)/obj/bulletcast.o
+            $(OUT)/obj/ray.o $(OUT)/obj/bulletcast.o
 HEADERS  := $(wildcard $(OPENMW)/apps/openmw/*/*.hpp $(OPENMW)/apps/openmw/*/*.h \
             $(OPENMW)/components/misc/*.hpp $(OPENMW)/components/esm3/*.hpp \
             $(OPENMW)/components/bullethelpers/*.hpp $(GUAR)/include/physics/*.h)

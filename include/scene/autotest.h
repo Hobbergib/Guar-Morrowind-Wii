@@ -14,6 +14,9 @@
  *                                arrives (other cells may still be loading)
  *   wait perf                    until the perf command has finished (its
  *                                results are in the log)
+ *   wait at ...                  until an object is somewhere, or an actor plays
+ *   wait playing ...             an animation: as "expect at" and "expect
+ *                                playing" say it, 90 seconds at most
  *   view <yaw> <pitch>           look this way (degrees; yaw 0 is north, clockwise)
  *   stick <forward> <side> <frames>  hold the stick (-1 to 1) for frames
  *   stick <forward> <side>       leave the stick there while the next lines
@@ -69,6 +72,10 @@
  *                                how much an object's matrix scales its model
  *                                along the model's axes (an NPC: its scale by
  *                                its race's weight, weight, height)
+ *   expect at <x> <y> <z> <within> <id>
+ *                                an object is that close to there now
+ *   expect playing <group> <id>  a creature or NPC plays that animation
+ *                                ("walkforward")
  *   expect console <text>        one of the console's last 8 lines has text
  *   expect said <n> <text>       n of the console's kept lines have text
  *   expect scrolled <n>          the console scrolled back at least n lines (0: not)
@@ -86,6 +93,8 @@
  *   shot <label>                 a screenshot (gfx/screenshot.h), labeled; waits
  *                                until it's saved
  *   log <text>                   a line in the log, to find a place in it
+ *   print <n>                    the console's last n lines in the log ("run
+ *                                clear" first for just what follows)
  *   exit                         end the run (it ends after the last line too)
  * The log gets "autotest: ok ..." or "autotest: FAILED ...", and at the end
  * "autotest: done: N passed, M failed".

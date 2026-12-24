@@ -1,5 +1,6 @@
 #include <math.h>
 
+#include "core/fpu.h"
 #include "physics/landgrid.h"
 
 /* Square (qx, qy) split along 0-3 (along) or 1-2, its corners numbered
@@ -104,8 +105,8 @@ static int collect(const int16_t *heights, float height_unit, float x0, float y0
                 c[k].x = x0 + (float)vx * LANDGRID_QUAD_SIZE - origin[0];
                 c[k].y = y0 + (float)vy * LANDGRID_QUAD_SIZE - origin[1];
                 c[k].z = (float)heights[vy * LANDGRID_VERTS + vx] * height_unit - origin[2];
-                top = fmaxf(top, c[k].z);
-                bottom = fminf(bottom, c[k].z);
+                top = fpu_max(top, c[k].z);
+                bottom = fpu_min(bottom, c[k].z);
             }
             if (top < lo[2] - origin[2] || bottom > hi[2] - origin[2])
                 continue;

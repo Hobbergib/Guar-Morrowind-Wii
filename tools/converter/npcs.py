@@ -42,7 +42,8 @@ import struct
 from dataclasses import dataclass
 
 import actors
-import anim
+import actorstats
+from actorstats import NPC_FEMALE, _f32, _float32, _i32, inventory, npc_skills
 
 # ESM::PartReferenceType
 PRT_HEAD, PRT_HAIR, PRT_NECK, PRT_CUIRASS, PRT_GROIN, PRT_SKIRT = range(6)
@@ -121,15 +122,9 @@ SKIRT_COVERS = (PRT_GROIN, PRT_RLEG, PRT_LLEG)
 
 # ESM::Skill indices
 SKILL_MEDIUM_ARMOR, SKILL_HEAVY_ARMOR, SKILL_UNARMORED, SKILL_LIGHT_ARMOR = 2, 3, 17, 21
-SKILL_COUNT = 27
-# Each skill's specialization (0 combat, 1 magic, 2 stealth), as Morrowind.esm's SKIL say
-SPECIALIZATIONS = (0,) * 9 + (1,) * 9 + (2,) * 9
 VAMPIRISM = 133  # ESM::MagicEffect::Vampirism
 
 RACE_BEAST = 0x02  # RADT flags
-NPC_FEMALE = 0x01  # NPC_ FLAG
-ITEM_LEVELLED_EACH, ITEM_LEVELLED_ALL = 0x01, 0x02  # ESM::ItemLevList flags
-PLAYER_LEVEL = 1  # a new game's
 
 # Settings: Models (OpenMW's defaults)
 BASE_ANIM = "meshes\\base_anim.nif"
@@ -170,11 +165,9 @@ class Look:
     sources: tuple[str, ...]  # .kf files, in OpenMW's order
     parts: tuple[Part, ...]  # in part order
 
-    def pack_name(self, group: str = actors.IDLE) -> str:
-        """Its model's pack name; a dead one's lies in its death's last pose,
-        a copy named after the group (as creatures' are)."""
-        digest = hashlib.sha1(repr(self).encode()).hexdigest()[:16]
-        return f"meshes/npcs/{digest}" + ("" if group == actors.IDLE else f".{group}") + ".gmd"
+    def pack_name(self) -> str:
+        """Its model's pack name."""
+        return f"meshes/npcs/{hashlib.sha1(repr(self).encode()).hexdigest()[:16]}.gmd"
 
 
 @dataclass
@@ -209,14 +202,6 @@ class Item:
     parts: tuple[tuple[int, str, str], ...]  # (PRT, male BODY, female BODY)
 
 
-def _f32(data: bytes, at: int) -> float:
-    return struct.unpack_from("<f", data, at)[0]
-
-
-def _i32(data: bytes, at: int) -> int:
-    return struct.unpack_from("<i", data, at)[0]
-
-
 def gmst(world, name: str) -> float:
     """A game setting as a float (getFloat: an integer one, converted)."""
     rec = world.get("GMST", name)
@@ -226,11 +211,6 @@ def gmst(world, name: str) -> float:
             if sub is not None and len(sub.data) >= 4:
                 return float(struct.unpack_from(fmt, sub.data)[0])
     return GMST_DEFAULTS[name]
-
-
-def round_ieee_754(x: float) -> float:
-    """OpenMW's round_ieee_754: halves round to even."""
-    return float(round(x))
 
 
 def body_parts(world) -> dict[str, BodyPart]:
@@ -322,127 +302,6 @@ def read_item(world, item_id: str) -> Item | None:
     return None
 
 
-def levelled_item(world, lev, rng: random.Random, level: int = PLAYER_LEVEL) -> str:
-    """getLevelledItem: an item from a levelled list (LEVI), or "" for
-    none. rng stands in for OpenMW's generator: its rolls are the same
-    kind (0 to 99 against the chance of none; then one of the candidates)."""
-    for _ in range(64):  # lists inside lists, as deep as a damaged file goes
-        flags = chance = 0
-        items: list[tuple[str, int]] = []
-        for sub in lev.subrecords:
-            if sub.tag == "DATA" and len(sub.data) >= 4:
-                flags = _i32(sub.data, 0)
-            elif sub.tag == "NNAM" and sub.data:
-                chance = sub.data[0]
-            elif sub.tag == "INAM":
-                items.append((sub.zstring().lower(), 0))
-            elif sub.tag == "INTV" and items and len(sub.data) >= 2:
-                items[-1] = (items[-1][0], struct.unpack_from("<H", sub.data)[0])
-        if rng.randrange(100) < chance:
-            return ""
-        highest = max((lv for _id, lv in items if lv <= level), default=0)
-        every = bool(flags & ITEM_LEVELLED_ALL)
-        candidates = [i for i, lv in items if level >= lv and (every or lv == highest)]
-        if not candidates:
-            return ""
-        item = candidates[rng.randrange(len(candidates))]
-        nested = world.get("LEVI", item)
-        if nested is None:
-            return item
-        lev = nested
-    return ""
-
-
-def inventory(world, npc, rng: random.Random) -> list[str]:
-    """ContainerStore::fill: the item IDs an NPC starts with, in the order
-    they were first added, levelled lists resolved."""
-    out: list[str] = []
-
-    def add(item_id: str, count: int, top: bool) -> None:
-        if count == 0:
-            return
-        lev = world.get("LEVI", item_id)
-        if lev is None:
-            if item_id not in out:
-                out.append(item_id)
-            return
-        flags = 0
-        data = lev.first("DATA")
-        if data is not None and len(data.data) >= 4:
-            flags = _i32(data.data, 0)
-        if top and abs(count) > 1 and flags & ITEM_LEVELLED_EACH:
-            for _ in range(abs(count)):
-                add(item_id, 1 if count > 0 else -1, True)
-            return
-        chosen = levelled_item(world, lev, rng)
-        if chosen:
-            add(chosen, count, False)
-
-    for sub in npc.subrecords:
-        if sub.tag == "NPCO" and len(sub.data) >= 36:
-            count = _i32(sub.data, 0)
-            name = sub.data[4:36].split(b"\0", 1)[0].decode("cp1252", "replace").lower()
-            add(name, count, True)
-    return out
-
-
-def npc_skills(world, npc) -> list[float]:
-    """The NPC's skills: its record's, or autoCalculateSkills' from its
-    class, race and level for an autocalculated one (a 12-byte NPDT)."""
-    npdt = npc.first("NPDT")
-    data = npdt.data if npdt is not None else b""
-    if len(data) >= 37 and len(data) != 12:
-        return [float(b) for b in data[10:37]]
-    level = struct.unpack_from("<h", data)[0] if len(data) >= 2 else 1
-    skills = [0.0] * SKILL_COUNT
-    cls = world.get("CLAS", npc.string("CNAM") or "")
-    cldt = cls.first("CLDT") if cls is not None else None
-    if cldt is None or len(cldt.data) < 52:
-        return skills
-    specialization = _i32(cldt.data, 8)
-    pairs = [struct.unpack_from("<2i", cldt.data, 12 + 8 * k) for k in range(5)]
-    minor = [p[0] for p in pairs]
-    major = [p[1] for p in pairs]
-    for s in minor:
-        if 0 <= s < SKILL_COUNT:
-            skills[s] += 10
-    for s in major:
-        if 0 <= s < SKILL_COUNT:
-            skills[s] += 25
-    race = world.get("RACE", npc.string("RNAM") or "")
-    radt = race.first("RADT") if race is not None else None
-    bonuses: dict[int, int] = {}
-    if radt is not None and len(radt.data) >= 56:
-        for k in range(7):
-            skill, bonus = struct.unpack_from("<2i", radt.data, 8 * k)
-            bonuses.setdefault(skill, bonus)
-    specs = skill_specializations(world)
-    for s in range(SKILL_COUNT):
-        major_mult = 1.0 if s in minor or s in major else 0.1
-        spec_mult, spec_bonus = (0.5, 5) if specs[s] == specialization else (0.0, 0)
-        value = skills[s] + 5 + bonuses.get(s, 0) + spec_bonus
-        # OpenMW's sum is in float: the multipliers are floats
-        skills[s] = min(
-            round_ieee_754(value + (level - 1) * _float32(major_mult + spec_mult)), 100.0
-        )
-    return skills
-
-
-def _float32(x: float) -> float:
-    return struct.unpack("<f", struct.pack("<f", x))[0]
-
-
-def skill_specializations(world) -> list[int]:
-    """Each skill's specialization, from the SKIL records (SKDT)."""
-    out = list(SPECIALIZATIONS)
-    for s in range(SKILL_COUNT):
-        rec = world.get("SKIL", s)
-        skdt = rec.first("SKDT") if rec is not None else None
-        if skdt is not None and len(skdt.data) >= 8:
-            out[s] = _i32(skdt.data, 4)
-    return out
-
-
 class Npcs:
     """Every NPC record, and what OpenMW draws it with."""
 
@@ -461,7 +320,11 @@ class Npcs:
             if npc is not None:
                 self.by_id[key[1]] = npc
         self._boxes: dict[tuple[str, str], tuple | None] = {}
-        self._groups: dict[tuple[str, ...], set[str]] = {}
+        speeds = actorstats.settings(world)
+        self.stats = {
+            obj: actorstats.npc_stats(world, speeds, world.get("NPC_", obj), obj)
+            for obj in self.by_id
+        }
 
     def skin(self, race: str, female: bool) -> list:
         key = (race.lower(), female)
@@ -666,32 +529,6 @@ class Npcs:
             return False
         return z + self.swim_scale * 2.0 * box[0][2] * ref_scale < water
 
-    def groups(self, npc_id: str) -> set[str]:
-        """The groups its animation sources have (Animation::hasAnimation)."""
-        key = self.by_id[npc_id].look.sources
-        if key not in self._groups:
-            found: set[str] = set()
-            for name in key:
-                kf = actors.read_kf(self.vfs, name)
-                if kf is None:
-                    continue
-                for group in {text.split(": ", 1)[0] for _t, text in kf.text_keys if ": " in text}:
-                    if anim.group_times(kf.text_keys, group) is not None:
-                        found.add(group)
-            self._groups[key] = found
-        return self._groups[key]
-
-    def group(self, npc_id: str, z: float, ref_scale: float, water: float | None) -> str:
-        """What it plays: its idle; a dead one, its death as a creature's
-        (swimdeath if it's swimming and has one, else death1, where OpenMW
-        picks one of death1 to death5 at random)."""
-        if not self.by_id[npc_id].dead:
-            return actors.IDLE
-        groups = self.groups(npc_id)
-        if "swimdeath" in groups and self.swimming(npc_id, z, ref_scale, water):
-            return "swimdeath"
-        return "death1" if "death1" in groups else actors.IDLE
-
     def placed(self, world):
         """Each placed NPC as (cell header, object ID (lowercase), z,
         reference scale), deleted ones left out."""
@@ -712,12 +549,11 @@ class Npcs:
                 z = struct.unpack_from("<f", data, 8)[0] if data else 0.0
                 yield cell.header, obj, z, (struct.unpack_from("<f", xscl)[0] if xscl else 1.0)
 
-    def looks(self, world) -> dict[str, tuple[Look, str]]:
-        """Pack name -> (look, group), for every look and group a placed NPC
-        has (the idle; a dead one's death): what pack build converts."""
-        out: dict[str, tuple[Look, str]] = {}
-        for header, obj, z, ref_scale in self.placed(world):
+    def looks(self, world) -> dict[str, Look]:
+        """Pack name -> look, for every look a placed NPC has: what pack
+        build converts."""
+        out: dict[str, Look] = {}
+        for _header, obj, _z, _ref_scale in self.placed(world):
             look = self.by_id[obj].look
-            group = self.group(obj, z, ref_scale, actors.cell_water(header))
-            out.setdefault(look.pack_name(group), (look, group))
+            out.setdefault(look.pack_name(), look)
         return out
