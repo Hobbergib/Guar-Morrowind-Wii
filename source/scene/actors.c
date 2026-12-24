@@ -41,6 +41,12 @@ static const struct {
  * comes in time however the frames fall: two frames at 60. */
 #define DRAWN_BEHIND (2.0f / 60.0f)
 #define CATCH_UP     0.15f /* how much faster or slower its time is drawn to get there */
+/* A thought can take many times the usual: a creature wedged into a hillside
+ * tries everything OpenMW's movement knows. One whose last took this long
+ * (microseconds) waits for a frame with as much time left, for at most so
+ * many times what it should. */
+#define LONG_THOUGHT 1000
+#define PATIENCE     4.0f
 /* A standing actor's idle sways it: only once it has gone this far (units)
  * is it worth a step of physics. */
 #define SWAY 4.0f
@@ -78,13 +84,16 @@ struct Actor {
     bool started;    /* on the ground, and thinking */
     bool wanders;
     bool in_view; /* when it was last drawn */
-    bool stays;   /* it fell where there is no floor: it stays where it was placed */
+    bool stays;   /* it has no box, or fell where there is no floor: it stays where it is */
+    bool put;     /* it was put where it is, and its body hasn't had a step since */
     u16 envelopes;
     u8 pose_age;          /* frames since it was posed; 0xFF: never */
+    u16 took;             /* its last thought (microseconds) */
     WorldPlacement known; /* where the world state (or its cell) has it */
     Mover body;
     V3 sway; /* what its idle has moved it since its body last did */
     f32 yaw;
+    f32 pitch; /* how far down it looks: where it goes, swimming or flying */
     Character character;
     WanderPackage package;
     u8 package_index;
@@ -102,8 +111,7 @@ static double s_now;   /* seconds of play */
 static bool s_updated; /* this frame, and hasn't thought since */
 static guVector s_player;
 static bool s_player_solid;
-static f32 s_swim_height = 0.9f; /* fSwimHeightScale; the pack's are read at start-up */
-static f32 s_idle_chance = 0.75f;
+static f32 s_idle_chance = 0.75f; /* fIdleChanceMultiplier; the pack's are read at start-up */
 static f32 s_activate = 192.0f;
 static f32 s_hours_a_second; /* of game time */
 static bool s_enabled = true;
@@ -172,9 +180,25 @@ static void scale_to(Actor *a, const Cell *c, f32 scale)
     a->middle[2] = by * (placed->center[2] - m[2][3]);
     a->radius = placed->radius * fabsf(by);
     a->body.half = (V3){ a->entry->half[0] * by, a->entry->half[1] * by, a->entry->half[2] * by };
-    /* The race's height too: getRenderingHalfExtents. */
-    f32 tall = own * by != 0.0f ? a->size[2] / fabsf(own * by) : 1.0f;
-    a->half_height = a->body.half.z * ((a->entry->flags & GCL_ACTOR_NPC) ? tall : 1.0f);
+    a->half_height = actorworld_half_height(c, a->entry, scale);
+}
+
+/* What it moves by: on two legs, walking, swimming, flying. */
+static u16 abilities(const Actor *a)
+{
+    return a->entry->flags &
+           (GCL_ACTOR_BIPED | GCL_ACTOR_WALKS | GCL_ACTOR_SWIMS | GCL_ACTOR_FLIES);
+}
+
+/* Its body, with its feet there, at rest. */
+static void place_body(const Cell *c, Actor *a, V3 feet)
+{
+    mover_init(&a->body, feet, a->body.half);
+    a->body.flies = a->kind.flies;
+    a->body.only_swims = abilities(a) == GCL_ACTOR_SWIMS;
+    actorworld_water(c, a->half_height, &a->body);
+    a->sway = (V3){ 0.0f, 0.0f, 0.0f };
+    a->put = true;
 }
 
 /* Put somewhere, by the world state: it stands there from now on. */
@@ -183,8 +207,8 @@ static void put(Cell *c, Actor *a, const WorldPlacement *p)
     a->known = *p;
     scale_to(a, c, p->scale);
     a->yaw = turned(p->rot[2]);
-    mover_init(&a->body, (V3){ p->pos[0], p->pos[1], p->pos[2] }, a->body.half);
-    a->sway = (V3){ 0.0f, 0.0f, 0.0f };
+    a->pitch = p->rot[0];
+    place_body(c, a, (V3){ p->pos[0], p->pos[1], p->pos[2] });
     for (int k = 0; k < 3; k++) {
         a->snaps[k].feet = a->body.feet;
         a->snaps[k].yaw = a->yaw;
@@ -195,14 +219,14 @@ static void take_snap(Actor *a, bool looped)
 {
     a->snaps[2] = a->snaps[1];
     a->snaps[1] = a->snaps[0];
-    a->snaps[0] =
-        (Snap){ .at = s_now,
-                .feet = { a->body.feet.x + a->sway.x, a->body.feet.y + a->sway.y, a->body.feet.z },
-                .yaw = a->yaw,
-                .time = a->character.play.time,
-                .speed = a->character.play.speed,
-                .group = a->character.play.group,
-                .looped = looped };
+    a->snaps[0] = (Snap){ .at = s_now,
+                          .feet = { a->body.feet.x + a->sway.x, a->body.feet.y + a->sway.y,
+                                    a->body.feet.z + a->sway.z },
+                          .yaw = a->yaw,
+                          .time = a->character.play.time,
+                          .speed = a->character.play.speed,
+                          .group = a->character.play.group,
+                          .looped = looped };
 }
 
 static const AnimSet *set_of(const Actor *a)
@@ -246,7 +270,8 @@ static void start(CellSlot *slot, Actor *a)
     WorldPlacement p;
     placed_at(c, a->entry->ref, &p, &a->home);
     put(c, a, &p);
-    a->body.on_ground = true; /* it was put there; a script's SetPos may leave it in the air */
+    a->body.on_ground = true; /* as OpenMW's begin; a script's SetPos may leave it in the air */
+    a->stays = a->entry->half[2] <= 0.0f; /* without a box there's no physics to move it */
     a->started = true;
     a->last = s_now;
     a->every = k_rates[0].every;
@@ -255,8 +280,7 @@ static void start(CellSlot *slot, Actor *a)
     if (a->alive) {
         character_init(&a->character, set);
         group = (AnimGroupId)a->character.play.group;
-        const u16 can = a->entry->flags & (GCL_ACTOR_WALKS | GCL_ACTOR_SWIMS | GCL_ACTOR_FLIES);
-        a->wanders = can && take_package(a, c);
+        a->wanders = abilities(a) && take_package(a, c); /* isMobile */
         if (a->wanders) {
             const PathGrid *grid = c->has_grid ? &c->grid : NULL;
             int places = wander_places(grid, &a->package, a->home);
@@ -264,8 +288,10 @@ static void start(CellSlot *slot, Actor *a)
             wander_init(&a->wander, &a->package, a->home, room, room ? places : 0, &s_dice);
         }
     } else {
-        /* swimdeath where it swims, if it has one; else death1. */
-        bool swims = actorworld_swims(c, p.pos[2], a->half_height, s_swim_height);
+        /* swimdeath where it swims, if it has one; else death1, as the long
+         * dead who lie on the bottom do too. */
+        bool swims =
+            !(a->entry->flags & GCL_ACTOR_SETTLES) && actorworld_swims(c, p.pos[2], a->half_height);
         group = swims && set && animset_group(set, ANIM_SWIM_DEATH) ? ANIM_SWIM_DEATH : ANIM_DEATH1;
         a->character.play.group = (u8)group;
     }
@@ -321,24 +347,30 @@ static const char *id_of(const Cell *c, const Actor *a)
 }
 
 /* A step of physics as long as the time since the last, or none for one
- * that stands. */
+ * that stands, or hangs in the water or the air: the velocity (to the side
+ * and forward) its animation gives it, up and down too where it swims or
+ * flies. */
 static void walk(Actor *a, const CellSlot *slot, const f32 velocity[2], f32 dt)
 {
-    f32 s = sinf(a->yaw), c = cosf(a->yaw);
-    V3 v = { velocity[0] * c + velocity[1] * s, velocity[1] * c - velocity[0] * s, 0.0f };
-    bool stands = a->character.move == CHARACTER_STILL && a->body.on_ground && !a->body.on_slope;
-    if (a->stays)
+    const V3 go = { velocity[0], velocity[1], 0.0f };
+    const bool floats = a->body.flies || mover_swims(&a->body);
+    const V3 steered = mover_steer(go, a->yaw, a->pitch);
+    const V3 level = floats ? steered : mover_steer(go, a->yaw, 0.0f);
+    bool stands = a->character.move == CHARACTER_STILL && !a->put &&
+                  (floats || (a->body.on_ground && !a->body.on_slope));
+    if (a->stays || dt <= 0.0f)
         return;
-    a->sway.x += v.x * dt;
-    a->sway.y += v.y * dt;
-    if (stands && a->sway.x * a->sway.x + a->sway.y * a->sway.y < SWAY * SWAY)
+    const V3 was = a->sway;
+    a->sway = (V3){ was.x + level.x * dt, was.y + level.y * dt, was.z + level.z * dt };
+    if (stands &&
+        a->sway.x * a->sway.x + a->sway.y * a->sway.y + a->sway.z * a->sway.z < SWAY * SWAY)
         return;
-    if (dt <= 0.0f)
-        return;
-    v.x = a->sway.x / dt;
-    v.y = a->sway.y / dt;
+    V3 by = { was.x / dt, was.y / dt, was.z / dt };
     a->sway = (V3){ 0.0f, 0.0f, 0.0f };
-    actorwalk_step(&a->body, slot, (int)(a->entry - slot->cell.actors), a->yaw, v, dt,
+    a->put = false;
+    actorwalk_step(&a->body, slot, (int)(a->entry - slot->cell.actors), a->yaw,
+                   (V3){ level.x + by.x, level.y + by.y, level.z + by.z },
+                   (V3){ steered.x + by.x, steered.y + by.y, steered.z + by.z }, dt,
                    s_player_solid);
     s_count.walks++;
     s_count.gather_us += actorwalk_cost()->gather_us;
@@ -346,7 +378,7 @@ static void walk(Actor *a, const CellSlot *slot, const f32 velocity[2], f32 dt)
     if (a->body.feet.z < a->home.z - FALLEN) {
         log_info("actors", "%s: %s fell, with no floor below: it stays where it was placed",
                  slot->label, id_of(&slot->cell, a));
-        mover_init(&a->body, a->home, a->body.half);
+        place_body(&slot->cell, a, a->home);
         a->body.on_ground = true;
         a->stays = true;
     }
@@ -364,10 +396,10 @@ static void think(Actor *a, const CellSlot *slot)
     a->every += (dt - a->every) * 0.25f;
     s_count.thoughts++;
 
-    bool swims = actorworld_swims(cell, a->body.feet.z, a->half_height, s_swim_height);
+    actorworld_water(cell, a->half_height, &a->body);
+    const bool swims = mover_swims(&a->body);
     CharacterAsk ask = { 0.0f, 0.0f, 0.0f };
-    /* Guar's movement has no water or air yet: who swims or flies stays. */
-    if (a->wanders && !swims && !a->kind.flies) {
+    if (a->wanders) {
         ActorWorld ctx = { slot, (int)(a->entry - cell->actors) };
         AiWorld world = { .dice = &s_dice,
                           .idle_chance = s_idle_chance,
@@ -376,6 +408,7 @@ static void think(Actor *a, const CellSlot *slot)
         actorworld_answer(&world, &ctx);
         AiBody body = { .position = a->body.feet,
                         .yaw = a->yaw,
+                        .pitch = a->pitch,
                         .half_x = a->body.half.x,
                         .half_y = a->body.half.y,
                         .height = a->body.half.z,
@@ -387,10 +420,11 @@ static void think(Actor *a, const CellSlot *slot)
         V3 agent = slot->interior ? a->body.half : (V3){ 29.28f, 28.48f, 66.5f };
         body.agent_height = agent.z;
         body.agent_reach = fmaxf(agent.x, fmaxf(agent.y, agent.z));
-        const u16 can = a->entry->flags &
-                        (GCL_ACTOR_BIPED | GCL_ACTOR_WALKS | GCL_ACTOR_SWIMS | GCL_ACTOR_FLIES);
-        body.only_swims = can == GCL_ACTOR_SWIMS;
-        body.only_flies = can == GCL_ACTOR_FLIES;
+        body.only_swims = a->body.only_swims;
+        body.only_flies = abilities(a) == GCL_ACTOR_FLIES;
+        /* canActorMoveByZAxis; canSwim: on two legs too. */
+        body.by_z =
+            a->kind.flies || (swims && (abilities(a) & (GCL_ACTOR_SWIMS | GCL_ACTOR_BIPED)));
         for (int i = 2; i <= 9; i++) {
             AnimGroupId id = (AnimGroupId)(ANIM_IDLE2 + i - 2);
             if (animset_group(set, id))
@@ -414,6 +448,7 @@ static void think(Actor *a, const CellSlot *slot)
         if (orders.idle)
             character_play_idle(&a->character, set, (AnimGroupId)(ANIM_IDLE2 + orders.idle - 2));
         ask = (CharacterAsk){ orders.side, orders.forward, orders.turn };
+        a->pitch = fmaxf(-(f32)M_PI_2, fminf(a->pitch + orders.tilt, (f32)M_PI_2));
     }
 
     a->yaw = turned(a->yaw + ask.turn);
@@ -421,8 +456,7 @@ static void think(Actor *a, const CellSlot *slot)
     u8 group = a->character.play.group;
     character_step(&a->character, set, &a->kind, &ask, swims, a->body.on_ground, dt, velocity);
     bool looped = group == a->character.play.group && a->character.play.time < was;
-    if (!swims && !a->kind.flies)
-        walk(a, slot, velocity, dt);
+    walk(a, slot, velocity, dt);
     take_snap(a, looped);
 }
 
@@ -607,7 +641,8 @@ void actors_think(f32 frame_ms, f32 budget_ms)
                 if (!a->started || !a->alive || c->ref_hidden[a->entry->ref])
                     continue;
                 f32 waits = overdue(a);
-                if (waits < longest)
+                if (waits < longest ||
+                    (a->took > LONG_THOUGHT && waits < PATIENCE && (f32)a->took > left - (f32)us))
                     continue;
                 longest = waits;
                 next = a;
@@ -619,6 +654,7 @@ void actors_think(f32 frame_ms, f32 budget_ms)
         u32 walks = s_count.walks, before = us;
         think(next, where);
         us = (u32)ticks_to_microsecs(gettime() - begin);
+        next->took = (u16)(us - before < 0xFFFF ? us - before : 0xFFFF);
         clock_thought(&where->cell, next, us - before, s_count.walks > walks);
     } while (us < most);
     s_count.us += us;
@@ -634,7 +670,8 @@ static void where_now(const Actor *a, WorldPlacement *out)
         return;
     out->pos[0] = a->body.feet.x + a->sway.x;
     out->pos[1] = a->body.feet.y + a->sway.y;
-    out->pos[2] = a->body.feet.z;
+    out->pos[2] = a->body.feet.z + a->sway.z;
+    out->rot[0] = a->pitch;
     out->rot[2] = a->yaw;
 }
 
@@ -786,7 +823,7 @@ void actors_init(void)
         float value;
         if (sscanf(line, "gmst %47s %f", name, &value) == 2) {
             if (strcasecmp(name, "fSwimHeightScale") == 0)
-                s_swim_height = value;
+                actorworld_set_swim_height(value);
             else if (strcasecmp(name, "fIdleChanceMultiplier") == 0)
                 s_idle_chance = value;
             else if (strcasecmp(name, "iMaxActivateDist") == 0)

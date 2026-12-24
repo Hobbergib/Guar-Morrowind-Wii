@@ -37,6 +37,7 @@ SKILL_ATTRIBUTES = (
 
 NPC_FEMALE = 0x01  # NPC_ FLAG
 ITEM_LEVELLED_EACH, ITEM_LEVELLED_ALL = 0x01, 0x02  # ESM::ItemLevList flags
+CREATURE_LEVELLED_ALL = 0x01  # ESM::CreatureLevList's: the other way round
 PLAYER_LEVEL = 1  # a new game's: what levelled items are chosen for
 
 # ESM::Creature's flags, in FLAG's low byte
@@ -160,10 +161,11 @@ def packages(rec) -> tuple[Package, ...]:
     return tuple(out)
 
 
-def levelled_item(world, lev, rng: random.Random, level: int = PLAYER_LEVEL) -> str:
-    """getLevelledItem: an item from a levelled list (LEVI), or "" for
-    none. rng stands in for OpenMW's generator: its rolls are the same
-    kind (0 to 99 against the chance of none; then one of the candidates)."""
+def levelled(world, lev, rng: random.Random, level: int = PLAYER_LEVEL) -> str:
+    """getLevelledItem: an item from a levelled list (LEVI) or a creature
+    from one of those (LEVC), or "" for none. rng stands in for OpenMW's
+    generator: its rolls are the same kind (0 to 99 against the chance of
+    none; then one of the candidates)."""
     for _ in range(64):  # lists inside lists, as deep as a damaged file goes
         flags = chance = 0
         items: list[tuple[str, int]] = []
@@ -172,19 +174,19 @@ def levelled_item(world, lev, rng: random.Random, level: int = PLAYER_LEVEL) -> 
                 flags = _i32(sub.data, 0)
             elif sub.tag == "NNAM" and sub.data:
                 chance = sub.data[0]
-            elif sub.tag == "INAM":
+            elif sub.tag in ("INAM", "CNAM"):
                 items.append((sub.zstring().lower(), 0))
             elif sub.tag == "INTV" and items and len(sub.data) >= 2:
                 items[-1] = (items[-1][0], struct.unpack_from("<H", sub.data)[0])
         if rng.randrange(100) < chance:
             return ""
         highest = max((lv for _id, lv in items if lv <= level), default=0)
-        every = bool(flags & ITEM_LEVELLED_ALL)
+        every = bool(flags & (CREATURE_LEVELLED_ALL if lev.type == "LEVC" else ITEM_LEVELLED_ALL))
         candidates = [i for i, lv in items if level >= lv and (every or lv == highest)]
         if not candidates:
             return ""
         item = candidates[rng.randrange(len(candidates))]
-        nested = world.get("LEVI", item)
+        nested = world.get("LEVI", item) or world.get("LEVC", item)
         if nested is None:
             return item
         lev = nested
@@ -194,6 +196,16 @@ def levelled_item(world, lev, rng: random.Random, level: int = PLAYER_LEVEL) -> 
 def inventory(world, npc, rng: random.Random) -> list[str]:
     """The item IDs an NPC starts with, in the order they were first added."""
     return list(carried(world, npc, rng))
+
+
+def placed_creature(world, ref_id, obj: str) -> str:
+    """The creature that stands where a reference (its ID) places obj: one of
+    a levelled list's (LEVC), "" for nobody; anything else is itself. The
+    dice fall the same way for the same place at every build."""
+    lev = world.get("LEVC", obj)
+    if lev is None:
+        return obj
+    return levelled(world, lev, random.Random(f"{ref_id[0]} {ref_id[1]}"))
 
 
 def carried(world, npc, rng: random.Random) -> dict[str, int]:
@@ -217,7 +229,7 @@ def carried(world, npc, rng: random.Random) -> dict[str, int]:
             for _ in range(abs(count)):
                 add(item_id, 1 if count > 0 else -1, True)
             return
-        chosen = levelled_item(world, lev, rng)
+        chosen = levelled(world, lev, rng)
         if chosen:
             add(chosen, count, False)
 

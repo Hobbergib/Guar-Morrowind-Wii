@@ -28,8 +28,14 @@ Creatures and NPCs also get what they move by: their collision box, speeds
 and AI packages (actors.py, npcs.py, actorstats.py), and the cell its path
 grid (pathgrids.py) and the height of its water.
 
-Not converted yet: levelled creatures, and moved references (MVRF), which
-stay in their original cell.
+A placed list of levelled creatures (LEVC: most of what lives in the wild)
+becomes one of its creatures, standing there. OpenMW picks it when the cell
+first loads, by the player's level (CreatureLevList::insertObjectRendering);
+until Guar's player has one, the converter does, for a new game's level 1,
+by dice that fall the same way for the same place at every build.
+
+Not converted yet: moved references (MVRF), which stay in their original
+cell.
 """
 
 from __future__ import annotations
@@ -270,6 +276,7 @@ class CellFile:
     models: dict[str, list[Placed]] = field(default_factory=dict)
     lights: list[Light] = field(default_factory=list)
     skipped: int = 0  # placed objects whose models aren't in the pack
+    levelled: int = 0  # creatures picked from levelled lists
     scripted: list[Scripted] = field(default_factory=list)  # in OpenMW's order
     start_found: str = ""  # how an interior's start was found (interior_position)
     data: bytes = b""
@@ -756,6 +763,12 @@ def build_cells(
                 continue
             spelled_obj = next((s.zstring() for s in subs if s.tag == "NAME"), "")
             obj = spelled_obj.lower()
+            creature = actorstats.placed_creature(world, ref_id, obj)
+            if creature != obj:
+                if creatures is None or creature not in creatures.by_id:
+                    continue  # nobody this time
+                obj, spelled_obj = creature, world.get("CREA", creature).string("NAME") or creature
+                cf.levelled += 1
             if obj in scripts_of:
                 data = next((s.data for s in subs if s.tag == "DATA" and len(s.data) >= 24), None)
                 if data is not None:
@@ -840,11 +853,8 @@ def build_cells(
                 placed.stride = ref_scale  # not the record's scale: CharacterController::update
             if npc is not None:
                 placed.npc = True
-                box = npcs.box(obj)
-                placed.box = actor_box_placed(box, placed.matrix)
-                placed.settles = box is not None and not npcs.swimming(
-                    obj, pos_rot[2], ref_scale, water
-                )
+                placed.box = actor_box_placed(npcs.box(obj), placed.matrix)
+                placed.settles = npcs.settles(obj, pos_rot[2], ref_scale, water)
                 placed.dead = npc.dead
                 placed.stats = npcs.stats[obj]
                 placed.stride = ref_scale * npc.scale[0]  # and the race's weight

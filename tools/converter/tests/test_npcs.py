@@ -17,7 +17,7 @@ import actorstats  # noqa: E402
 import attach  # noqa: E402
 import cells  # noqa: E402
 import npcs  # noqa: E402
-from esm import zstring  # noqa: E402
+from esm import FLAG_PERSISTENT, zstring  # noqa: E402
 from mesh import build_model, flatten_model, read_gmd, write_gmd  # noqa: E402
 from nif import read_nif  # noqa: E402
 from test_actors import Files, boxed, world  # noqa: E402
@@ -98,7 +98,15 @@ def stats(skills=None, level=1, health=50):
 
 
 def npc(
-    npc_id, race_name="Dark Elf", female=False, items=(), head="", hair="", npdt=None, extra=()
+    npc_id,
+    race_name="Dark Elf",
+    female=False,
+    items=(),
+    head="",
+    hair="",
+    npdt=None,
+    extra=(),
+    persistent=False,
 ):
     subs = [sub("RNAM", zstring(race_name)), sub("CNAM", zstring("Guard"))]
     subs.append(sub("FLAG", struct.pack("<i", N.NPC_FEMALE if female else 0)))
@@ -109,7 +117,8 @@ def npc(
     subs.append(npdt if npdt is not None else stats())
     for item, count in items:
         subs.append(sub("NPCO", struct.pack("<i", count) + item.encode().ljust(32, b"\0")))
-    return named("NPC_", npc_id, *subs, *extra)
+    flags = FLAG_PERSISTENT if persistent else 0
+    return named("NPC_", npc_id, *subs, *extra, flags=flags)
 
 
 SKIN = [
@@ -174,16 +183,16 @@ class LevelledTest(unittest.TestCase):
             levelled("outer", [("low", 1)]),
         )
         rng = random.Random(1)
-        self.assertEqual(actorstats.levelled_item(w, w.get("LEVI", "never"), rng), "")
+        self.assertEqual(actorstats.levelled(w, w.get("LEVI", "never"), rng), "")
         # at level 1: only the highest level reached (1), never the level-5 item
-        picks = {actorstats.levelled_item(w, w.get("LEVI", "low"), rng) for _ in range(50)}
+        picks = {actorstats.levelled(w, w.get("LEVI", "low"), rng) for _ in range(50)}
         self.assertEqual(picks, {"a", "b"})
-        picks = {actorstats.levelled_item(w, w.get("LEVI", "all"), rng, level=5) for _ in range(50)}
+        picks = {actorstats.levelled(w, w.get("LEVI", "all"), rng, level=5) for _ in range(50)}
         self.assertEqual(picks, {"a", "c"})
-        picks = {actorstats.levelled_item(w, w.get("LEVI", "low"), rng, level=5) for _ in range(20)}
+        picks = {actorstats.levelled(w, w.get("LEVI", "low"), rng, level=5) for _ in range(20)}
         self.assertEqual(picks, {"c"})
         # a list in a list
-        self.assertIn(actorstats.levelled_item(w, w.get("LEVI", "outer"), rng), {"a", "b"})
+        self.assertIn(actorstats.levelled(w, w.get("LEVI", "outer"), rng), {"a", "b"})
 
     def test_each_item_of_a_count_picks_again(self):
         w = world(
@@ -579,6 +588,25 @@ class AttachTest(unittest.TestCase):
 
 
 class PlacingTest(unittest.TestCase):
+    def test_who_is_put_on_the_ground(self):
+        vfs = Files({"meshes\\base_anim.nif": boxed((30, 30, 60), (0, 0, 60))})
+        dead = stats(health=0)
+        people = N.Npcs(
+            world(
+                race("Dark Elf", height=(1.0, 1.0), weight=(1.0, 1.0)),
+                *(*SKIN, npc("walker"), npc("corpse", npdt=dead)),
+                npc("old corpse", npdt=dead, persistent=True),
+            ),
+            vfs,
+        )
+        for who in ("walker", "corpse", "old corpse"):
+            self.assertTrue(people.settles(who, -100.0, 1.0, 0.0))  # 0.9 x 120 isn't under
+            self.assertTrue(people.settles(who, -500.0, 1.0, None))  # nor is there water here
+        # in deep water only the long dead lie on the bottom
+        self.assertFalse(people.settles("walker", -110.0, 1.0, 0.0))
+        self.assertFalse(people.settles("corpse", -110.0, 1.0, 0.0))
+        self.assertTrue(people.settles("old corpse", -110.0, 1.0, 0.0))
+
     def test_npcs_in_a_cell(self):
         vfs = Files({"meshes\\base_anim.nif": boxed((30, 30, 60), (0, 0, 60))})
         w = world(

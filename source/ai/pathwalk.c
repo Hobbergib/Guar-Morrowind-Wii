@@ -7,6 +7,7 @@
 
 #define REACTION_TIME      0.25f /* AI_REACTION_TIME, seconds */
 #define REACTION_DEVIATION 0.1f
+#define FRAME              (1.0f / 60.0f)
 #define MIN_TOLERANCE      1.0f /* units */
 #define DEFAULT_TOLERANCE  32.0f
 #define TURN_SPEED         ((float)M_PI * 5.0f) /* 15 degrees a frame at 60: radians a second */
@@ -83,14 +84,20 @@ void ai_reaction_start(float *left, Dice *dice)
     *left = dice_deviate(dice, 0.0f, REACTION_DEVIATION);
 }
 
-bool ai_reaction_due(float *left, float dt, Dice *dice)
+int ai_reactions(float *left, float dt, Dice *dice)
 {
-    if (*left > 0.0f) {
-        *left -= dt;
-        return false;
+    int count = 0;
+    while (dt > 0.0f) {
+        float frame = dt < 1.5f * FRAME ? dt : FRAME;
+        dt -= frame;
+        if (*left > 0.0f) {
+            *left -= frame;
+        } else {
+            *left = dice_deviate(dice, REACTION_TIME, REACTION_DEVIATION);
+            count++;
+        }
     }
-    *left = dice_deviate(dice, REACTION_TIME, REACTION_DEVIATION);
-    return true;
+    return count;
 }
 
 /* ObstacleCheck::update. */
@@ -234,15 +241,24 @@ static float turn_speed(float speed)
     return TURN_SPEED * fmaxf(speed / TURN_BASE_SPEED, 1.0f);
 }
 
-/* zTurn: towards an angle, as fast as it turns. */
-static void turn_to(const AiBody *body, float angle, float dt, AiOrders *orders)
+/* smoothTurn: this step's part of a turn from one angle to another. */
+static float turn_part(float from, float to, float limit)
 {
-    double turns = (double)(angle - body->yaw) / (2.0 * M_PI) + 0.5;
+    double turns = (double)(to - from) / (2.0 * M_PI) + 0.5;
     float turn = (float)((turns - floor(turns) - 0.5) * 2.0 * M_PI);
     if (fabsf(turn) < TURN_EPSILON)
-        return; /* the turning animation moves it slightly: no jerking to and fro */
-    float limit = turn_speed(body->max_speed) * dt;
-    orders->turn = turn > limit ? limit : turn < -limit ? -limit : turn;
+        return 0.0f; /* the turning animation moves it slightly: no jerking to and fro */
+    return turn > limit ? limit : turn < -limit ? -limit : turn;
+}
+
+/* Turns towards a place, up and down too (which only those that swim or fly
+ * go by), as fast as it turns: getZAngleToDir, getXAngleToDir. */
+static void face(const AiBody *body, V3 place, float dt, AiOrders *orders)
+{
+    V3 way = sub(place, body->position);
+    float limit = turn_speed(body->max_speed) * dt, far = sqrtf(dot(way, way));
+    orders->turn = turn_part(body->yaw, atan2f(way.x, way.y), limit);
+    orders->tilt = turn_part(body->pitch, far != 0.0f ? -asinf(way.z / far) : 0.0f, limit);
 }
 
 /* PathFinder::update: drops the steps it has got to. */
@@ -320,7 +336,7 @@ static void look_round(PathWalk *w, const AiWorld *world, const AiBody *body, V3
 bool pathwalk_go(PathWalk *w, const AiWorld *world, const AiBody *body, float tolerance, float dt,
                  AiOrders *orders)
 {
-    bool due = ai_reaction_due(&w->reaction, dt, world->dice);
+    bool due = ai_reactions(&w->reaction, dt, world->dice) > 0;
     const V3 at = body->position;
     if (world->edge(world->ctx, at)) {
         orders->side = orders->forward = 0.0f;
@@ -334,7 +350,7 @@ bool pathwalk_go(PathWalk *w, const AiWorld *world, const AiBody *body, float to
                  fmaxf(MIN_TOLERANCE,
                        2.0f * body->max_speed * dt + 1.2f * fmaxf(body->half_x, body->half_y)));
     if (reached || w->next >= w->count) {
-        turn_to(body, atan2f(goal.x - at.x, goal.y - at.y), dt, orders);
+        face(body, goal, dt, orders);
         return true;
     }
     const V3 next = pathwalk_step(w, world->grid, w->next);
@@ -343,7 +359,7 @@ bool pathwalk_go(PathWalk *w, const AiWorld *world, const AiBody *body, float to
         if (w->turn_checks)
             w->turn_checks--;
     }
-    turn_to(body, atan2f(next.x - at.x, next.y - at.y), dt, orders);
+    face(body, next, dt, orders);
     check_obstacle(&w->obstacle, body, next, dt);
     /* evadeObstacles: past a door it could open it doesn't step aside. */
     if (w->obstacle.state == EVADE &&

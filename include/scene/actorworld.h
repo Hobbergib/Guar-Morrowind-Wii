@@ -12,6 +12,7 @@
 #include <gccore.h>
 
 #include "ai/pathwalk.h"
+#include "physics/mover.h"
 #include "world/cellslots.h"
 
 typedef struct ActorWorld {
@@ -23,9 +24,16 @@ typedef struct ActorWorld {
  * of world (its numbers and random numbers) is the caller's. */
 void actorworld_answer(AiWorld *world, ActorWorld *ctx);
 
-/* An actor whose feet are at at, and whose drawn box is so high (half), is
- * in the cell's water deep enough to swim (World::isSwimming; swim_height:
- * fSwimHeightScale). */
-bool actorworld_swims(const Cell *cell, f32 z, f32 half_height, f32 swim_height);
+/* Half the height an actor swims by at a reference's scale: its box's,
+ * with the race's height for an NPC (getRenderingHalfExtents). */
+f32 actorworld_half_height(const Cell *cell, const GclActor *actor, f32 scale);
+
+/* With its feet at z it's in the cell's water deep enough to swim
+ * (World::isSwimming): with fSwimHeightScale of its height under. */
+bool actorworld_swims(const Cell *cell, f32 z, f32 half_height);
+/* The cell's water as it is now (scripts move it), for its body. */
+void actorworld_water(const Cell *cell, f32 half_height, Mover *body);
+/* fSwimHeightScale, from the pack. */
+void actorworld_set_swim_height(f32 scale);
 
 #endif

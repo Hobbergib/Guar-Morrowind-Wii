@@ -44,6 +44,7 @@ from dataclasses import dataclass
 import actors
 import actorstats
 from actorstats import NPC_FEMALE, _f32, _float32, _i32, inventory, npc_skills
+from esm import FLAG_PERSISTENT
 
 # ESM::PartReferenceType
 PRT_HEAD, PRT_HAIR, PRT_NECK, PRT_CUIRASS, PRT_GROIN, PRT_SKIRT = range(6)
@@ -177,6 +178,7 @@ class Npc:
     collision: str  # the model its box comes from (Npc::getModel), corrected
     plain: str  # that model, uncorrected
     dead: bool  # no health in its record
+    persistent: bool = False  # its record is flagged so: dead, it's long dead
 
 
 @dataclass(frozen=True)
@@ -373,7 +375,8 @@ class Npcs:
             and len(npdt.data) == 52
             and struct.unpack_from("<H", npdt.data, 38)[0] == 0
         )
-        return Npc(Look(smodel, kfs, parts), scale, collision, plain, dead)
+        lasting = bool(rec.flags & FLAG_PERSISTENT)
+        return Npc(Look(smodel, kfs, parts), scale, collision, plain, dead, lasting)
 
     def vampire(self, rec) -> bool:
         """getNpcType's Type_Vampire: a spell of its with Vampirism."""
@@ -528,6 +531,14 @@ class Npcs:
         if water is None or box is None:
             return False
         return z + self.swim_scale * 2.0 * box[0][2] * ref_scale < water
+
+    def settles(self, npc_id: str, z: float, ref_scale: float, water: float | None) -> bool:
+        """Whether World::adjustPosition traces it down where it's placed, as
+        actors.Creatures.settles."""
+        npc = self.by_id[npc_id]
+        if self.box(npc_id) is None:
+            return False
+        return (npc.dead and npc.persistent) or not self.swimming(npc_id, z, ref_scale, water)
 
     def placed(self, world):
         """Each placed NPC as (cell header, object ID (lowercase), z,

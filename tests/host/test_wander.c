@@ -4,6 +4,7 @@
  * actors beside OpenMW's own code; this says what they do. */
 #include <math.h>
 #include <stdio.h>
+#include <stdlib.h>
 
 #include "ai/wander.h"
 #include "gridmaker.h"
@@ -133,9 +134,68 @@ static void live(Walker *w, float seconds)
     }
 }
 
+/* In a minute of steps this long, how often it's time to look round. */
+static int reactions(float step)
+{
+    float left;
+    int count = 0;
+    ai_reaction_start(&left, &s_dice);
+    for (float t = 0.0f; t < 60.0f; t += step)
+        count += ai_reactions(&left, step, &s_dice);
+    return count;
+}
+
+/* One that swims or flies, put down off the height it lives at: it looks
+ * for its way back up (or down), and gets there. */
+static void test_height(float from)
+{
+    Wander w;
+    WanderPackage package = { .distance = 600 };
+    AiBody body = { .position = { 0.0f, 0.0f, 0.0f },
+                    .half_x = 20.0f,
+                    .half_y = 20.0f,
+                    .height = 60.0f,
+                    .max_speed = SPEED,
+                    .agent_height = 60.0f,
+                    .agent_reach = 60.0f,
+                    .by_z = true,
+                    .only_swims = true };
+    uint16_t room[1];
+    wander_init(&w, &package, body.position, room, 0, &s_dice);
+    body.position.z = from;
+    float limit = 5.0f * (float)M_PI * STEP, steepest = 0.0f; /* as fast as it turns */
+    for (float t = 0.0f; t < 60.0f; t += STEP) {
+        AiOrders o;
+        wander_step(&w, &package, &k_world, &body, STEP, &o);
+        CHECK(fabsf(o.tilt) <= limit + 1e-4f);
+        body.yaw += o.turn;
+        body.pitch += o.tilt;
+        body.speed = SPEED * o.forward;
+        float along = o.forward * SPEED * STEP * cosf(body.pitch);
+        body.position.x += sinf(body.yaw) * along;
+        body.position.y += cosf(body.yaw) * along;
+        body.position.z -= o.forward * SPEED * STEP * sinf(body.pitch);
+        steepest = from < 0.0f ? fminf(steepest, body.pitch) : fmaxf(steepest, body.pitch);
+    }
+    CHECK(fabsf(steepest) > 0.2f);         /* it looked the right way */
+    CHECK(fabsf(body.position.z) < 64.0f); /* within what counts as there */
+    CHECK(hypotf(body.position.x, body.position.y) < 700.0f);
+}
+
 int main(void)
 {
     Walker w;
+    printf("time to look round: as often, however long the steps\n");
+    dice_seed(&s_dice, 9);
+    const int often = reactions(1.0f / 60.0f);
+    CHECK(often > 200 && often < 235); /* 0.25 s, and the frames it's noticed in */
+    CHECK(abs(reactions(1.0f / 15.0f) - often) < 12 && abs(reactions(1.0f / 3.0f) - often) < 12);
+
+    printf("a swimmer looks up and down for its way\n");
+    make_world();
+    test_height(-400.0f);
+    test_height(400.0f);
+
     printf("it walks the points it can reach, and no farther than its distance\n");
     make_world();
     begin(&w, (WanderPackage){ .distance = 850 }, 0.0f);

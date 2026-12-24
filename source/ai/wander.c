@@ -429,7 +429,9 @@ bool wander_step(Wander *w, const WanderPackage *p, const AiWorld *world, const 
     *orders = (AiOrders){ 0 };
     w->hours_left -= dt * world->hours_a_second;
     act(w, p, world, body, dt, orders);
-    bool over = ai_reaction_due(&w->reaction, dt, world->dice) && react(w, p, world, body, orders);
+    bool over = false;
+    for (int due = ai_reactions(&w->reaction, dt, world->dice); due > 0 && !over; due--)
+        over = react(w, p, world, body, orders);
     if (w->has_destination)
         ai_slow_near(body, w->destination, orders);
     return over;

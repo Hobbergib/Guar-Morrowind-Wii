@@ -297,7 +297,7 @@ The placed creatures and NPCs, for putting them on the ground as OpenMW's `World
 | Offset | Size | Field |
 |---|---|---|
 | 0 | 4 | The actor: an index into the placed objects |
-| 4 | 2 | Flags: 1 traced down onto the ground (it has a box, and doesn't fly or swim where it's placed); 2 it starts dead (no health in its record), so nothing collides with it (OpenMW turns a dead actor's collision off once its death has played); 4 on two legs; 8 it walks, 16 swims, 32 flies (ESM::Creature's flags; an NPC walks and swims on two legs); 64 an NPC; 128 its box turns with it |
+| 4 | 2 | Flags: 1 traced down onto the ground (it has a box, and doesn't fly or swim where it's placed; the Wii works it out again for the living, wherever they've got to, and goes by this for the dead); 2 it starts dead (no health in its record), so nothing collides with it (OpenMW turns a dead actor's collision off once its death has played); 4 on two legs; 8 it walks, 16 swims, 32 flies (ESM::Creature's flags; an NPC walks and swims on two legs); 64 an NPC; 128 its box turns with it |
 | 6 | 2 | Its AI packages |
 | 8 | 12 | Its collision box's half extents (f32), as placed: scaled by its reference's and a creature's record's scale (an NPC's isn't scaled by its race: OpenMW's `Npc::adjustScale` leaves collision alone), but not turned |
 | 20 | 12 | The box's center from the actor's origin (f32), likewise |

@@ -43,9 +43,17 @@ class BudgetTest(unittest.TestCase):
             named(
                 "CREA", "rat", sub("MODL", zstring("r\\rat.nif"))
             ),  # skinned: waits for animation
-            named("LEVC", "random_rat"),  # no model
+            named(  # one of a levelled list, or nobody
+                "LEVC",
+                "random_rat",
+                *(sub("NNAM", b"\0"), sub("CNAM", zstring("Rat")), sub("INTV", b"\1\0")),
+            ),
+            named("LEVC", "nobody"),
+            named("LIGH", "glow"),  # no model
             interior("Seyda Neen, Shop", ref(1, "barrel_01"), ref(2, "barrel_01"), ref(3, "rat")),
-            exterior(0, 0, ref(4, "barrel_01"), ref(5, "random_rat")),
+            exterior(
+                *(0, 0, ref(4, "barrel_01"), ref(5, "random_rat"), ref(7, "nobody"), ref(8, "glow"))
+            ),
             exterior(1, 0, ref(6, "barrel_01")),
             exterior(5, 5),
         ]
@@ -75,7 +83,7 @@ class BudgetTest(unittest.TestCase):
         self.assertEqual(shop.memory, model + texture)  # shared, so counted once
 
         here = cells[("CELL", "ext", 0, 0)]
-        self.assertEqual(here.no_model, 1)
+        self.assertEqual((here.refs, here.no_model, here.not_converted), (3, 1, 1))
         self.assertEqual(here.memory, model + texture)
         self.assertEqual(here.draw_calls_3x3, 2)  # its barrel and its neighbor's
         cell_file = reader.find("cells/ext/0,0.gcl").size
@@ -107,7 +115,7 @@ class BudgetTest(unittest.TestCase):
             )
         text = report.getvalue()
         self.assertEqual(status, 0)
-        self.assertIn("4 cells (1 interiors, 3 exteriors), 6 placed objects: 4 drawn", text)
+        self.assertIn("4 cells (1 interiors, 3 exteriors), 7 placed objects: 4 drawn", text)
         self.assertIn('coc "Seyda Neen, Shop"', text)
         self.assertIn("Over 1.0 MB: 0 cells", text)
         self.assertIn("Exterior cells over the Wii's 1 MB slot: 0", text)

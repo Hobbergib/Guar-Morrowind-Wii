@@ -162,6 +162,23 @@ int main(int argc, char** argv)
             fail("the sweep", i, &ours.fraction, &theirs.hit.fraction, 7);
         hits += hit;
 
+        /* Asked as from a box that starts touching: the same, this way and,
+         * remembering how it stands there, any other. */
+        for (int way = 0; way < 3; way++)
+        {
+            BulletHit again;
+            hit = bullet_cast(half, from, to, center, t, &ours);
+            bool touching = bullet_cast_touching(half, from, to, center, t, &again);
+            flags[0] = touching;
+            flags[1] = hit;
+            if (touching != hit)
+                fail("the sweep from where it touches", i, &flags[0], &flags[1], 1);
+            else if (hit && !same(&again.fraction, &ours.fraction, 7))
+                fail("the sweep from where it touches", i, &again.fraction, &ours.fraction, 7);
+            for (int k = 0; k < 3; k++)
+                to[k] = one_in(4) ? from[k] : double(float(from[k] + rnd(-20, 20)));
+        }
+
         /* The world's shapes are big (their size sets how near counts as
          * touching, when it's the lesser): a far triangle stands for them. */
         btTriangleMesh mesh;

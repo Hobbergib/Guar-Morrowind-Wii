@@ -45,8 +45,9 @@ static V3 cross(V3 a, V3 b)
 /* Whether the box (half sizes h, center at the origin) moving by v overlaps
  * triangle a b c at any time from 0 to latest (1: the whole move), by the
  * separating axis test: along each axis the box's center must lie within the
- * triangle's span widened by the box's reach. */
-static bool could_touch(V3 h, V3 a, V3 b, V3 c, V3 v, float latest)
+ * triangle's span widened by the box's reach. *first: from when (0: from the
+ * start). */
+static bool could_touch(V3 h, V3 a, V3 b, V3 c, V3 v, float latest, float *first)
 {
     V3 edges[3] = { sub(b, a), sub(c, b), sub(a, c) };
     V3 axes[13];
@@ -83,6 +84,7 @@ static bool could_touch(V3 h, V3 a, V3 b, V3 c, V3 v, float latest)
         if (enter > leave)
             return false;
     }
+    *first = enter;
     return true;
 }
 
@@ -141,14 +143,17 @@ static bool cast(V3 half, const double from[3], const double to[3], const PhysTr
     int shape = tris->shape_count;
     for (int i = tris->count - 1; i >= 0 && best->fraction > 0.0; i--) {
         const V3 *p = tris->list[i].v;
+        float first;
         if (apart(&tris->list[i], lo, hi) ||
             !could_touch(h, sub(p[0], start), sub(p[1], start), sub(p[2], start), v,
-                         (float)best->fraction))
+                         (float)best->fraction, &first))
             continue;
         double center[3], corners[3][3];
         as_shape(tris, i, &shape, center, corners);
         BulletHit hit;
-        if (!bullet_cast(half, from, to, center, corners, &hit) || hit.fraction >= best->fraction)
+        bool met = first <= 0.0f ? bullet_cast_touching(half, from, to, center, corners, &hit)
+                                 : bullet_cast(half, from, to, center, corners, &hit);
+        if (!met || hit.fraction >= best->fraction)
             continue;
         if (motion[0] * hit.normal[0] + motion[1] * hit.normal[1] + motion[2] * hit.normal[2] <=
             0.0)

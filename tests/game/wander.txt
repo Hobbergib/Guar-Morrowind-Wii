@@ -1,7 +1,7 @@
 # People and creatures who walk by themselves (scene/actors.c, ai/wander.c),
-# in Walk Room (tests/game/make_world.py): a creature and an NPC, each on its
-# own part of the path grid, and an NPC who stays and plays its idle2. OpenMW
-# counts a point as reached from 64 units away.
+# in Walk Room (tests/game/make_world.py): two creatures and an NPC, each on
+# its own part of the path grid, and an NPC who stays and plays its idle2.
+# OpenMW counts a point as reached from 64 units away.
 
 run coc "Walk Room"
 wait loaded
@@ -17,6 +17,10 @@ wait at -800 800 0 70 test_npc_walker
 wait at -800 300 0 70 test_npc_walker
 wait at -800 800 0 70 test_npc_walker
 
+log so does one whose record says only that it's on two legs
+wait at 300 -500 0 70 test_skeleton
+wait at -300 -500 0 70 test_skeleton
+
 log the one who stays plays idle2, then its idle, where it was put
 wait playing idle2 test_npc_stander
 wait playing idle test_npc_stander
@@ -28,7 +32,7 @@ run "test_walker"->GetPos z
 expect console 1.00
 run clear
 run actors
-expect console 3 actors (0 dead)
+expect console 4 actors (0 dead)
 
 log gone and back: they go on from where they were, not from where they
 log were put

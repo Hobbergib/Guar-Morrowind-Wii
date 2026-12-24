@@ -259,7 +259,7 @@ bool player_walk(f32 forward, f32 side, f32 yaw, f32 dt, bool jump, guVector *fe
     for (unsigned i = 0; i < steps; i++) {
         from = s_mover.feet;
         mover_unstuck(&s_mover, move, &world); /* PreStep */
-        mover_move(&s_mover, move, step_dt, &world);
+        mover_move(&s_mover, move, move, step_dt, &world);
     }
     if (steps) {
         fixedstep_took(&s_steps, (f32)ticks_to_microsecs(gettime() - start) * 1e-6f, steps);

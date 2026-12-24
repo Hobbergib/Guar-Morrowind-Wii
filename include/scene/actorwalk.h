@@ -19,10 +19,10 @@
 #include "physics/mover.h"
 #include "world/cellslots.h"
 
-/* A step of dt seconds of actor i of slot's cell, turned by yaw, at
- * velocity (in the world, units a second). player: the player's box stops
- * it. */
-void actorwalk_step(Mover *body, const CellSlot *slot, int i, f32 yaw, V3 velocity, f32 dt,
+/* A step of dt seconds of actor i of slot's cell, turned by yaw, at a
+ * velocity in the world, units a second: level, or steered where it swims or
+ * flies (physics/mover.h's mover_move). player: the player's box stops it. */
+void actorwalk_step(Mover *body, const CellSlot *slot, int i, f32 yaw, V3 level, V3 steered, f32 dt,
                     bool player);
 
 /* What the last step cost, for the actors command. */

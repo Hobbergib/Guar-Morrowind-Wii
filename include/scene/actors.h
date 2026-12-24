@@ -1,8 +1,8 @@
 /*
  * actors.h - the creatures and NPCs of the cells round the player, alive:
  * each plays its own animations (scene/character.h) and does what its AI
- * package says (ai/wander.h), walking the world as the player does
- * (physics/mover.h). As OpenMW's Actors::update, those within its processing
+ * package says (ai/wander.h), walking, swimming or flying by the player's
+ * own physics (physics/mover.h). As OpenMW's Actors::update, those within its processing
  * range (7168 units) that their cell has put on the ground.
  *
  * Wii: OpenMW does all of this every frame for everyone. Here an actor

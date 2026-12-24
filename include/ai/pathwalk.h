@@ -25,6 +25,7 @@
 typedef struct AiBody {
     V3 position;
     float yaw;            /* radians, 0 north, clockwise */
+    float pitch;          /* how far down it looks: where it swims or flies */
     float half_x, half_y; /* its box's half sizes */
     float height;         /* half its box's */
     float max_speed;      /* getMaxSpeed: units a second */
@@ -43,7 +44,7 @@ typedef struct AiBody {
 /* What it does about it, for one step (OpenMW's Movement, and playGroup). */
 typedef struct AiOrders {
     float side, forward; /* -1 to 1 */
-    float turn;          /* radians, clockwise */
+    float turn, tilt;    /* radians, clockwise and downwards */
     uint8_t idle;        /* a random idle to start: 2 to 9, or 0 */
 } AiOrders;
 
@@ -109,9 +110,12 @@ bool ai_near_edge(V3 at, int cell_x, int cell_y);
  * height of what's under it (-FLT_MAX: nothing is); water: the water's. */
 bool ai_over_water(float z, float ground, float water);
 
-/* AiReactionTimer: true each 0.25 s, give or take 0.1. */
+/* AiReactionTimer: time to look round each 0.25 s, give or take 0.1. OpenMW
+ * asks each frame; ai_reactions says how often the answer is yes in the
+ * frames of a 60th of a second that dt holds, so that who thinks seldom
+ * decides as often. */
 void ai_reaction_start(float *left, Dice *dice);
-bool ai_reaction_due(float *left, float dt, Dice *dice);
+int ai_reactions(float *left, float dt, Dice *dice);
 
 /* No path; also AiPackage::reset, before a package is used again. */
 void pathwalk_init(PathWalk *walk, Dice *dice);

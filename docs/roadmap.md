@@ -296,8 +296,8 @@ Actors are the first big load on top of the world, so their costs are budgeted f
 - [ ] **Actors on budgets:** re-posed on a time budget by distance and whether they're in view, not every frame; not drawn past a distance (small pieces of them sooner). *Done: thinking, walking and posing each have a time budget, by distance (`scene/actors.c`). Left: not drawing them past a distance, if the Wii's measurements ask for it.*
 - [x] AI movement along the ESM pathgrids, with update rates scaled by distance. *OpenMW's path finding over the grids and its stepping aside, ported and compared with its own code (`ai/`, `tools/airef`).*
 - [ ] Basic NPC behavior: idle, wander, follow, flee. *So far: idle and wander, as OpenMW's AiWander. Next: following and travelling, for scripts and the packages that ask for them (94 of the game's actors begin by following, 33 travelling, 1 escorting), then greeting and doors.*
-- [ ] **Swimming and flying:** OpenMW's movement in water and air (its MovementSolver has both; Guar's port left them out), then the swimmers and fliers wander too, and the player swims.
-- [ ] **Levelled creatures:** 7,478 of the world's placed creatures are lists (`LEVC`) from which OpenMW picks one by the player's level when their cell first loads; the pack leaves them out, so most of the wilderness is empty.
+- [x] **Swimming and flying:** OpenMW's movement in water and air, for creatures and people. *The mover does all of its MovementSolver's water and flight now, and swimmers and fliers wander up and down as OpenMW's (`physics/mover.c`, `ai/pathwalk.c`). The player still walks on the bottom: that goes with drawing the water ("Basic water" in the parking lot).*
+- [x] **Levelled creatures:** 7,478 of the world's placed creatures are lists (`LEVC`) from which OpenMW picks one by the player's level when their cell first loads. *The converter picks, for level 1, until the player has a level (Phase 10): 3,436 creatures; the other 4,042 places are empty at level 1, as in OpenMW.*
 
 **Done when:** Balmora's streets are populated, the frame rate is acceptable, and draw call counts are measured.
 

@@ -29,6 +29,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
+import actorstats
 from esm import cell_key
 from mesh import gmd_summary, gmd_vertices_sent
 from pack import PackReader
@@ -149,11 +150,14 @@ def cell_costs(world, reader: PackReader, label_of, models=None) -> list[CellCos
             continue
         label, command = label_of(cell)
         cost = CellCost(key, label, command)
-        for ref in cell.refs.values():
+        for ref_id, ref in cell.refs.items():
             if any(s.tag == "DELE" for s in ref.subrecords):
                 continue
-            cost.refs += 1
             name = next((s.zstring() for s in ref.subrecords if s.tag == "NAME"), "").lower()
+            name = actorstats.placed_creature(world, ref_id, name)
+            if not name:
+                continue  # a levelled list, and nobody this time
+            cost.refs += 1
             model_name = objects.get(name)
             if model_name is None:
                 cost.no_model += 1

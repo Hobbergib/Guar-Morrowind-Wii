@@ -106,15 +106,25 @@ wide, whatever the race's shape.
 test_npc_dead, to the right, has no health: it lies in xbase_anim.kf's
 Death1's last pose, its upper half folded over.
 
-Walk Room (coc only; tests/game/wander.txt) has a path grid of two parts:
+Walk Room (coc only; tests/game/wander.txt) has a path grid of three parts:
 on the right three points in a row, 300 300, 800 300 and 800 800; on the
-left two, -800 300 and -800 800. On the first stands test_walker, a creature
-that wanders 3000 round (AI_W) and never idles: it walks the row, 150 units
-a second. It's 80 wide and 20 deep, so its collision box turns with it. On
-the left test_npc_walker, an NPC, does the same between its two points and
-never comes over to the right, near as that is. test_npc_stander, straight
-ahead, wanders 0 and always picks idle2, a bow. Both walk by xbase_anim.kf's
-WalkForward, which goes 100 units a second.
+left two, -800 300 and -800 800; behind, -300 -500 and 300 -500. On the
+first stands test_walker, a creature that wanders 3000 round (AI_W) and never
+idles: it walks the row, 150 units a second. It's 80 wide and 20 deep, so its
+collision box turns with it. On the left test_npc_walker, an NPC, does the
+same between its two points and never comes over to the right, near as that
+is; and so does test_skeleton behind, a creature whose record says only that
+it's on two legs. test_npc_stander, straight ahead, wanders 0 and always
+picks idle2, a bow. Those on two legs walk by xbase_anim.kf's WalkForward,
+which goes 100 units a second.
+
+Pool Room (coc only; tests/game/swim.txt) is under water up to 800, over
+test_floor. test_fish only swims: placed 300 up, it wanders 600 round, 120
+units a second by test_walker's walk (it has no swim of its own). test_bird
+flies, 2000 up, which is far enough over the water for OpenMW's fliers to
+wander, and as fast. test_npc_diver, on the floor, wanders too, but no NPC
+picks a place in water to go to: she hangs where she is, 20 higher each time
+the room loads, as OpenMW's do.
 
 Usage: python3 tests/game/make_world.py OUT_DIR
 """
@@ -1077,6 +1087,27 @@ def main(out: Path) -> None:
             sub("NPDT", struct.pack("<24i", 0, 1, *[50] * 4, 49, *[50] * 3, 50, *[0] * 13)),
             wanders(3000),
         ),
+        # as the game's skeletons: bipedal (0x01), and nothing about walking
+        named(
+            "CREA",
+            "test_skeleton",
+            sub("MODL", zstring("r\\test_walker.nif")),
+            sub("FLAG", struct.pack("<I", 0x09)),
+            sub("NPDT", struct.pack("<24i", 0, 1, *[50] * 4, 49, *[50] * 3, 50, *[0] * 13)),
+            wanders(3000),
+        ),
+        # Pool Room's (the docstring): 0x10 swims, 0x20 flies; Speed 40
+        *[
+            named(
+                "CREA",
+                obj,
+                sub("MODL", zstring("r\\test_walker.nif")),
+                sub("FLAG", struct.pack("<I", 0x08 | does)),
+                sub("NPDT", struct.pack("<24i", 0, 1, *[50] * 4, 40, *[50] * 3, 50, *[0] * 13)),
+                wanders(600),
+            )
+            for obj, does in (("test_fish", 0x10), ("test_bird", 0x20))
+        ],
         # BYDT: the part (0 head, 3 chest), vampire, flags, type (0 skin)
         named(
             "BODY",
@@ -1096,6 +1127,7 @@ def main(out: Path) -> None:
         npc_record("test_npc_dead", 0),
         npc_record("test_npc_walker", 50, wanders(3000)),
         npc_record("test_npc_stander", 50, wanders(0, 100)),
+        npc_record("test_npc_diver", 50, wanders(600)),
         door_record("door_in", "t\\door.nif", "Front Door"),
         door_record("door_out", "t\\door.nif", "Way Out"),
         door_record("door_locked", "t\\door.nif", "Locked Door"),
@@ -1185,11 +1217,28 @@ def main(out: Path) -> None:
             placed(481, "test_walker", (300.0, 300.0, 50.0)),
             placed(482, "test_npc_walker", (-800.0, 300.0, 50.0)),
             placed(483, "test_npc_stander", (0.0, 800.0, 50.0), rot=(0.0, 0.0, math.pi)),
+            placed(484, "test_skeleton", (-300.0, -500.0, 50.0)),
         ),
         path_grid(
             "Walk Room",
-            [(300, 300, 0), (800, 300, 0), (800, 800, 0), (-800, 300, 0), (-800, 800, 0)],
-            [[1], [0, 2], [1], [4], [3]],
+            [
+                *((300, 300, 0), (800, 300, 0), (800, 800, 0)),
+                *((-800, 300, 0), (-800, 800, 0)),
+                *((-300, -500, 0), (300, -500, 0)),
+            ],
+            [[1], [0, 2], [1], [4], [3], [6], [5]],
+        ),
+        # DATA's 0x02: it has water, at WHGT's height
+        named(
+            "CELL",
+            "Pool Room",
+            sub("DATA", struct.pack("<Iii", 0x03, 0, 0)),
+            sub("WHGT", struct.pack("<f", 800.0)),
+            sub("AMBI", struct.pack("<IIIf", 0x00404040, 0x00FFFFFF, 0x00102030, 0.5)),
+            *placed(495, "test_floor"),  # the first static: where coc puts you
+            *placed(496, "test_fish", (0.0, 500.0, 300.0)),
+            *placed(497, "test_bird", (0.0, -400.0, 2000.0)),
+            *placed(498, "test_npc_diver", (500.0, -300.0, 0.0)),
         ),
         interior_with_light(
             "Dense Room",

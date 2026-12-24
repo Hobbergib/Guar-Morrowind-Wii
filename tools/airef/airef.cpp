@@ -11,6 +11,9 @@
 // same way, having rolled as often. Prints how much the actors did, so that
 // it's seen what was compared; with -v, each place.
 //
+// --every SECONDS: Guar's actors think only that often, as far ones do in the
+// game; then what's compared is how much each kind does.
+//
 // --cases FILE: places from a file instead (the real game's, say): lines of
 //   grid N M corner_x corner_y      then N lines "x y z", M lines "from to"
 //   actor x y z yaw speed half_x half_y half_z biped distance hours i2 .. i9
@@ -18,6 +21,7 @@
 //
 // Exit status: 0 if every pair agreed all the way, 1 if not.
 
+#include <algorithm>
 #include <cfloat>
 #include <cstdio>
 #include <cstdlib>
@@ -150,7 +154,7 @@ namespace
     {
         const Place* place;
         V3 at;
-        float yaw;
+        float yaw, pitch = 0.0f;
         Character character;
 
         explicit Body(const Place& p)
@@ -163,19 +167,29 @@ namespace
         float max_speed() const { return character_max_speed(&place->kind, place->swims); }
         float speed() const { return character_speed(&character, &place->kind, place->swims); }
 
-        void step(const CharacterAsk& ask)
+        // tilt: as World::rotateObject adds it to an actor's.
+        void step(const CharacterAsk& ask, float tilt, float dt = kFrame)
         {
             float v[2];
             yaw = float(Misc::normalizeAngle(yaw + ask.turn));
-            character_step(&character, &s_set, &place->kind, &ask, place->swims, true, kFrame, v);
+            pitch = std::clamp(pitch + tilt, -osg::PI_2f, osg::PI_2f);
+            character_step(&character, &s_set, &place->kind, &ask, place->swims, true, dt, v);
+            const bool by_z = place->swims || place->kind.flies;
+            // As physics/mover.h's mover_steer: up and down, then round.
+            const float tilted = by_z ? pitch : 0.0f, ahead = v[1] * std::cos(tilted);
             float s = std::sin(yaw), c = std::cos(yaw);
-            float x = at.x + (v[0] * c + v[1] * s) * kFrame, y = at.y + (v[1] * c - v[0] * s) * kFrame;
+            float x = at.x + (v[0] * c + ahead * s) * dt, y = at.y + (ahead * c - v[0] * s) * dt;
             if (place->in_circle(place->things, x, y) || place->in_circle(place->actors, x, y))
                 return;
             at.x = x;
             at.y = y;
-            if (!place->swims && !place->kind.flies)
-                at.z = place->ground(x, y);
+            at.z = by_z ? at.z - v[1] * std::sin(tilted) * dt : place->ground(x, y);
+        }
+        // Something moved it up or down: it has to look for its way back.
+        void shift(float by)
+        {
+            if (place->swims || place->kind.flies)
+                at.z += by;
         }
     };
 }
@@ -205,13 +219,14 @@ struct Side
     void put()
     {
         const V3 at = body.at;
-        ref.mPosition = ESM::Position{ { at.x, at.y, at.z }, { 0.0f, 0.0f, body.yaw } };
+        ref.mPosition = ESM::Position{ { at.x, at.y, at.z }, { body.pitch, 0.0f, body.yaw } };
     }
 };
 
 namespace
 {
     Side* s_side; // the one OpenMW's code runs for
+    long s_idles; // it asked for
     Misc::Rng::Generator s_prng;
 
     V3 v3(const osg::Vec3f& v)
@@ -348,6 +363,7 @@ namespace MWBase
     bool MechanicsManager::playAnimationGroup(const MWWorld::Ptr& p, std::string_view group, int, uint32_t)
     {
         int idle = group[4] - '0';
+        s_idles++;
         return character_play_idle(&p.mRef->mSide->body.character, &s_set, AnimGroupId(ANIM_IDLE2 + idle - 2));
     }
     bool MechanicsManager::checkAnimationPlaying(const MWWorld::Ptr& p, std::string_view group) const
@@ -390,8 +406,9 @@ namespace
         }
         update_movement_speed(*package, side);
         const CharacterAsk ask{ side.movement.mPosition[0], side.movement.mPosition[1], side.movement.mRotation[2] };
+        const float tilt = side.movement.mRotation[0];
         side.movement = MWMechanics::Movement();
-        side.body.step(ask);
+        side.body.step(ask, tilt);
     }
 
     // Guar's copy.
@@ -434,13 +451,15 @@ namespace
             };
         }
 
-        void step()
+        // Returns the idle it starts, if it does.
+        int step(float dt = kFrame)
         {
             const Place& p = *body.place;
             const osg::Vec3f agent = p.agent();
             AiBody b{};
             b.position = body.at;
             b.yaw = body.yaw;
+            b.pitch = body.pitch;
             b.half_x = p.half.x;
             b.half_y = p.half.y;
             b.height = p.half.z;
@@ -457,11 +476,12 @@ namespace
                 if (character_idles(&body.character, AnimGroupId(ANIM_IDLE2 + i - 2)))
                     b.idle = uint8_t(i);
             AiOrders orders;
-            if (wander_step(&wander, &p.package, &world, &b, kFrame, &orders))
+            if (wander_step(&wander, &p.package, &world, &b, dt, &orders))
                 wander_again(&wander, &dice);
             if (orders.idle)
                 character_play_idle(&body.character, &s_set, AnimGroupId(ANIM_IDLE2 + orders.idle - 2));
-            body.step({ orders.side, orders.forward, orders.turn });
+            body.step({ orders.side, orders.forward, orders.turn }, orders.tilt, dt);
+            return orders.idle;
         }
     };
 
@@ -470,6 +490,7 @@ namespace
         int places = 0, apart = 0, walks = 0, arrivals = 0, idles = 0, evasions = 0, manual = 0, doors = 0;
         int longest = 0; // steps of a path
         float off = 0.0f; // the most either was off in a step
+        float steepest = 0.0f; // the most one looked up or down (radians)
         long frames = 0;
     };
 
@@ -493,6 +514,13 @@ namespace
             step_openmw(omw, package, state);
             ours.step();
             t.frames++;
+            // Now and then something moves it up or down.
+            if (f % 900 == 450)
+            {
+                const float by = float((f / 900 * 137 + 60) % 400 - 200);
+                omw.body.shift(by);
+                ours.body.shift(by);
+            }
             const Wander& w = ours.wander;
             if (w.state != was)
             {
@@ -512,17 +540,22 @@ namespace
             check.seed(ours.dice.state);
             float off = std::max(std::hypot(a.x - b.x, a.y - b.y),
                 std::max(std::abs(a.z - b.z),
-                    100.0f * std::abs(float(Misc::normalizeAngle(omw.body.yaw - ours.body.yaw)))));
+                    100.0f
+                        * std::max(std::abs(float(Misc::normalizeAngle(omw.body.yaw - ours.body.yaw))),
+                            std::abs(omw.body.pitch - ours.body.pitch))));
             t.off = std::max(t.off, off);
+            t.steepest = std::max(t.steepest, std::abs(omw.body.pitch));
             // How the last digit rounds (turning a vector with a matrix, or
             // with sines) isn't followed further: both go on from one place.
             ours.body.at = omw.body.at;
             ours.body.yaw = omw.body.yaw;
+            ours.body.pitch = omw.body.pitch;
             if (off > kTolerance || !(check == s_prng))
             {
-                printf("  %s: apart after %d frames: OpenMW's at %.3f %.3f %.3f turned %.4f, Guar's at %.3f %.3f "
-                       "%.3f turned %.4f%s (Guar's state %d%s)\n",
-                    name, f + 1, a.x, a.y, a.z, omw.body.yaw, b.x, b.y, b.z, ours.body.yaw,
+                printf("  %s: apart after %d frames: OpenMW's at %.3f %.3f %.3f turned %.4f %.4f, Guar's at %.3f "
+                       "%.3f %.3f turned %.4f %.4f%s (Guar's state %d%s)\n",
+                    name, f + 1, a.x, a.y, a.z, omw.body.yaw, omw.body.pitch, b.x, b.y, b.z, ours.body.yaw,
+                    ours.body.pitch,
                     check == s_prng ? "" : ", rolls differ", w.state, w.manual ? ", manual" : "");
                 t.apart++;
                 t.walks += walks;
@@ -533,6 +566,90 @@ namespace
         if (verbose)
             printf("  %s: the same for %d frames, %d walks\n", name, frames, walks);
         return true;
+    }
+
+    Place random_place(uint32_t seed);
+
+    // What actors did in a while, whoever decided it.
+    struct Did
+    {
+        double seconds = 0.0, far = 0.0;
+        long walks = 0, idles = 0;
+
+        // A minute's worth of each.
+        double a_minute(double of) const { return seconds > 0.0 ? of * 60.0 / seconds : 0.0; }
+    };
+
+    // Steps of dt seconds: it sets off when it moves after a second and a bit
+    // still.
+    template <class Step>
+    void watch(Did& did, const Body& body, float seconds, float dt, Step step)
+    {
+        float still = 10.0f;
+        for (float t = 0.0f; t < seconds; t += dt)
+        {
+            const V3 was = body.at;
+            step();
+            const float far = std::sqrt((body.at.x - was.x) * (body.at.x - was.x)
+                + (body.at.y - was.y) * (body.at.y - was.y) + (body.at.z - was.z) * (body.at.z - was.z));
+            did.seconds += dt;
+            did.far += far;
+            if (far > 0.0f)
+            {
+                did.walks += still > 1.2f;
+                still = 0.0f;
+            }
+            else
+                still += dt;
+        }
+    }
+
+    // Far from the player Guar's actors think only a few times a second
+    // (scene/actors.h). They can't do the same as OpenMW's then, but they
+    // should do as much: how often each kind sets off, how far it goes and how
+    // often it idles, OpenMW's at 60 steps a second and Guar's at their own.
+    // Idles come up to a thought late, each time one ends: fewer in all.
+    int compare_amounts(int places, float minutes, uint32_t first, float every)
+    {
+        const char* const kinds[] = { "walk on a grid", "walk without one", "swim", "fly" };
+        Did theirs[4], ours[4];
+        for (uint32_t i = 0; i < uint32_t(places); i++)
+        {
+            Place p = random_place(first + i);
+            if (p.package.distance == 0 || (p.outside && p.start.x < float(p.cell_x * 8192 - 7000)))
+                continue; // one that stays, or stands past the edge of what's loaded
+            const int kind = p.kind.flies ? 3 : p.swims ? 2 : p.guar.count > 1 ? 0 : 1;
+            make_set(p.idles);
+            s_prng.seed(p.seed);
+            Side omw(p);
+            std::vector<unsigned char> idles(p.package.idles, p.package.idles + 8);
+            std::unique_ptr<MWMechanics::AiPackage> package
+                = std::make_unique<MWMechanics::AiWander>(p.package.distance, p.package.hours, 0, idles, true);
+            MWMechanics::AiState state;
+            s_idles = 0;
+            watch(theirs[kind], omw.body, minutes * 60.0f, kFrame, [&] { step_openmw(omw, package, state); });
+            theirs[kind].idles += s_idles;
+            Ours guar(p);
+            watch(ours[kind], guar.body, minutes * 60.0f, every, [&] { ours[kind].idles += guar.step(every) != 0; });
+        }
+        int apart = 0;
+        printf("airef: OpenMW's actors, and Guar's thinking %.1f times a second (each a minute):\n", 1.0f / every);
+        for (int k = 0; k < 4; k++)
+        {
+            const Did &a = theirs[k], &b = ours[k];
+            const double pairs[3][2] = { { a.a_minute(a.walks), b.a_minute(b.walks) },
+                { a.a_minute(a.far), b.a_minute(b.far) }, { a.a_minute(a.idles), b.a_minute(b.idles) } };
+            const double least[3] = { 0.85, 0.9, 0.5 }, most[3] = { 1.15, 1.1, 1.1 };
+            bool ok = true;
+            for (int i = 0; i < 3; i++)
+                ok = ok && pairs[i][1] > pairs[i][0] * least[i] && pairs[i][1] < pairs[i][0] * most[i];
+            apart += !ok;
+            printf("  %s %-17s set off %5.2f and %5.2f times, went %5.0f and %5.0f units, idled %5.2f and %5.2f times "
+                   "(%.0f minutes)\n",
+                ok ? "ok  " : "DIFF", kinds[k], pairs[0][0], pairs[0][1], pairs[1][0], pairs[1][1], pairs[2][0],
+                pairs[2][1], a.seconds / 60.0);
+        }
+        return apart;
     }
 
     // Guar's grid from OpenMW's, as the converter writes it.
@@ -644,11 +761,12 @@ namespace
         if (whole(0, 3) == 0)
             p.water = real(-60.0f, 20.0f);
         p.yaw = real(-3.1f, 3.1f);
-        int kind = whole(0, 11);
+        int kind = whole(0, 13);
         p.kind.biped = kind < 7;
         p.kind.creature = kind >= 5;
-        p.kind.flies = kind == 10;
-        p.only_swims = p.swims = kind == 11;
+        p.kind.flies = kind == 10 || kind == 12;
+        p.swims = kind == 11 || kind == 13;
+        p.only_swims = kind == 11;
         p.kind.walk = p.kind.swim = p.kind.fly = whole(0, 5) ? real(60.0f, 260.0f) : real(5.0f, 700.0f);
         p.kind.stride = whole(0, 2) ? 1.0f : real(0.8f, 1.4f);
         p.half = { real(10.0f, 60.0f), real(10.0f, 60.0f), real(20.0f, 90.0f) };
@@ -732,6 +850,7 @@ int main(int argc, char** argv)
     float minutes = 3.0f;
     bool verbose = false;
     const char* cases = nullptr;
+    float every = 0.0f;
     uint32_t first = 1;
     for (int i = 1; i < argc; i++)
     {
@@ -743,14 +862,18 @@ int main(int argc, char** argv)
             first = uint32_t(atoi(argv[++i]));
         else if (!strcmp(argv[i], "--cases") && i + 1 < argc)
             cases = argv[++i];
+        else if (!strcmp(argv[i], "--every") && i + 1 < argc)
+            every = float(atof(argv[++i]));
         else if (!strcmp(argv[i], "-v"))
             verbose = true;
         else
         {
-            fprintf(stderr, "usage: airef [--places N] [--minutes M] [--seed S] [--cases FILE] [-v]\n");
+            fprintf(stderr, "usage: airef [--places N] [--minutes M] [--seed S] [--cases FILE] [--every SECONDS] [-v]\n");
             return 2;
         }
     }
+    if (every > 0.0f)
+        return compare_amounts(places, minutes, first, every) != 0;
     const int frames = int(minutes * 60.0f / kFrame);
     Totals t;
     if (cases)
@@ -768,8 +891,9 @@ int main(int argc, char** argv)
         }
     }
     printf("airef: %d of %d actors did the same as OpenMW's for %.0f minutes each: %d walks (%d without a grid), "
-           "%d ended, %d idles, %d times stuck, %d doors turned from; the longest way %d steps; at most %.4f off\n",
+           "%d ended, %d idles, %d times stuck, %d doors turned from; the longest way %d steps; the steepest look up "
+           "or down %.0f degrees; at most %.4f off\n",
         t.places - t.apart, t.places, minutes, t.walks, t.manual, t.arrivals, t.idles, t.evasions, t.doors, t.longest,
-        t.off);
+        osg::RadiansToDegrees(t.steepest), t.off);
     return t.apart != 0;
 }

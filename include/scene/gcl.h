@@ -67,7 +67,9 @@ struct GclActor {
     u32 packages;             /* its AI packages' offset in the file (GclPackage) */
     u32 reserved;
 };
-#define GCL_ACTOR_SETTLES 0x0001 /* traced down onto the ground (it neither flies nor swims) */
+/* Traced down onto the ground where it's placed: it neither flies nor swims
+ * there. The living move: that's worked out again (scene/actorsettle.c). */
+#define GCL_ACTOR_SETTLES 0x0001
 /* It starts dead: OpenMW turns a dead actor's collision off once its death
  * has played (Actors::update), and one that starts dead lies there already. */
 #define GCL_ACTOR_DEAD  0x0002

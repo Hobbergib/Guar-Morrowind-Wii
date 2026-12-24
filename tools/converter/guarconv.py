@@ -41,6 +41,7 @@ from pathlib import Path, PureWindowsPath
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import actors  # noqa: E402
+import actorstats  # noqa: E402
 import alphareport  # noqa: E402
 import anim  # noqa: E402
 import animset  # noqa: E402
@@ -1729,6 +1730,10 @@ def build_pack(resolved: Resolved, out: Path, models: list[str] | None, max_size
         f"{placed} placed objects and {lights} lights, in {cells_seconds:.0f} s; "
         f"{sum(c.skipped for c in cell_files)} more objects wait for their models to convert "
         "(NPCs, effects)"
+    )
+    print(
+        f"  levelled creatures: {sum(c.levelled for c in cell_files)} stand where the game places "
+        f"lists of them, picked for level {actorstats.PLAYER_LEVEL}"
     )
     snowy = sum(c.snowy for c in cell_files)
     print(

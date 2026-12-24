@@ -6,6 +6,7 @@
 #include "core/log.h"
 #include "physics/mover.h"
 #include "scene/actorsettle.h"
+#include "scene/actorworld.h"
 #include "scene/cell.h"
 #include "scene/gcl.h"
 #include "scene/groundray.h"
@@ -87,24 +88,27 @@ static bool neighbours_ready(const f32 lo[3], const f32 hi[3])
     return true;
 }
 
-/* World::adjustPosition for one creature of own's cell, from where it is
- * now; ground: the cell it stands in (its own, or a neighbour outside).
- * False to try again later: a cell round it is still loading. */
-static bool settle(const CellSlot *own, const CellSlot *ground, const GclActor *a,
-                   WorldPlacement *p)
+/* Whether World::adjustPosition puts it on what's below: not if it flies
+ * (one without a box counts as if it does), or swims where it is now. The
+ * dead don't move: the converter says. */
+static bool comes_down(const Cell *c, const GclActor *a, const WorldPlacement *p)
 {
-    /* Only the traced are moved. OpenMW lifts fliers, swimmers and actors
-     * without a box 20 too, each time their cell loads, then its physics
-     * and AI move them; Guar has neither yet, so the lift would pile up a
-     * visit at a time (docs/status.md). */
-    if (!(a->flags & GCL_ACTOR_SETTLES))
-        return true;
-    f32 z = p->pos[2];
-    f32 land;
-    if (!ground->interior && ground->terrain_ok &&
-        terrain_height(&ground->terrain, p->pos[0], p->pos[1], &land))
-        z = fmaxf(z, land);
-    z += SETTLE_LIFT;
+    if (a->flags & GCL_ACTOR_DEAD)
+        return (a->flags & GCL_ACTOR_SETTLES) != 0;
+    return !(a->flags & GCL_ACTOR_FLIES) && a->half[2] > 0.0f &&
+           !actorworld_swims(c, p->pos[2], actorworld_half_height(c, a, p->scale));
+}
+
+typedef enum Fall {
+    FALL_LATER, /* a cell round it is still loading */
+    FALL_NONE,  /* nothing below, or too much to be sure of its floor */
+    FALL_LANDED,
+} Fall;
+
+/* Its box down from z, then the line through its position: *land. */
+static Fall fall(const CellSlot *ground, const GclActor *a, const WorldPlacement *p, f32 z,
+                 f32 *land)
+{
     f32 h[3], o[3];
     cell_actor_box(a, p->rot[2], h, o);
     V3 half = { h[0], h[1], h[2] }, offset = { o[0], o[1], o[2] };
@@ -116,12 +120,12 @@ static bool settle(const CellSlot *own, const CellSlot *ground, const GclActor *
     }
     lo[2] -= SETTLE_DEPTH;
     if (!ground->interior && !neighbours_ready(lo, hi))
-        return false;
+        return FALL_LATER;
     V3 here = { origin[0], origin[1], origin[2] };
     PhysWorld below = { .actor_count = 0 };
     gather(lo, hi, here, &below.tris);
     if (below.tris.count >= MAX_TRIS)
-        return true; /* some left out: the floor might be one, so it stays put */
+        return FALL_NONE; /* some left out: the floor might be one */
     int rays = groundray_collect(origin[0], origin[1], origin[2], origin[2] - SETTLE_DEPTH, origin,
                                  s_ray, MAX_RAY_TRIS);
     const PhysTri *line = rays < 0 ? nearby_buffer() : s_ray; /* too many: the box's */
@@ -131,8 +135,30 @@ static bool settle(const CellSlot *own, const CellSlot *ground, const GclActor *
     bool on_slope;
     if (!mover_trace_down_box(half, offset, here, SETTLE_DEPTH, &below, line, rays, &landed,
                               &on_slope))
-        return true; /* nothing below: left where it is (not lifted again each visit) */
-    z = fminf(z, landed.z);
+        return FALL_NONE;
+    *land = landed.z;
+    return FALL_LANDED;
+}
+
+/* World::adjustPosition for one actor of own's cell, from where it is now;
+ * ground: the cell it stands in (its own, or a neighbour outside). False to
+ * try again later: a cell round it is still loading. */
+static bool settle(const CellSlot *own, const CellSlot *ground, const GclActor *a,
+                   WorldPlacement *p)
+{
+    f32 z = p->pos[2], land;
+    if (!ground->interior && ground->terrain_ok &&
+        terrain_height(&ground->terrain, p->pos[0], p->pos[1], &land))
+        z = fmaxf(z, land);
+    z += SETTLE_LIFT;
+    if (comes_down(&own->cell, a, p)) {
+        Fall f = fall(ground, a, p, z, &land);
+        if (f == FALL_LATER)
+            return false;
+        if (f == FALL_NONE)
+            return true; /* left where it is (not lifted again each visit) */
+        z = fminf(z, land);
+    } /* else it hangs there: its own movement takes it on */
     if (z == p->pos[2])
         return true;
     p->pos[2] = z;
@@ -164,11 +190,6 @@ static int settle_nearest(const guVector *player, u32 budget_us)
             f32 d2 = dx * dx + dy * dy + dz * dz;
             if (d2 > ACTORSETTLE_RANGE * ACTORSETTLE_RANGE)
                 continue;
-            if (!(a->flags & GCL_ACTOR_SETTLES)) { /* not moved (settle()): done at once */
-                c->actor_settled[n] = 1;
-                s_settled++;
-                continue;
-            }
             count = nearest_offer(waiting, count, MAX_WAITING, (Nearest){ (u16)i, (u16)n, d2 });
         }
     }

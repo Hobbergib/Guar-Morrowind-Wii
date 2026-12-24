@@ -51,8 +51,12 @@ all check survey:
 else
 all: $(EXE)
 
+# Step by step at 60 a second; then how much they do when Guar's think as
+# seldom as near ones and far ones do in the game.
 check: $(EXE)
 	@$(EXE) --places 400 --minutes 3
+	@$(EXE) --places 400 --minutes 6 --every 0.0666667
+	@$(EXE) --places 400 --minutes 6 --every 0.3333333
 
 survey: $(EXE)
 	@$(EXE) --places 4000 --minutes 10

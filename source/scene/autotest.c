@@ -37,7 +37,7 @@
 #define SHOT_FRAMES   1800 /* "shot" gives up on the picture being saved after this */
 #define PERF_FRAMES   7200 /* "wait perf" gives up after this (2 minutes) */
 #define PAD_FRAMES    600  /* "pad" gives up on the controller after this (10 s) */
-#define UNTIL_FRAMES  5400 /* "wait at" and "wait playing" give up after this (90 s) */
+#define UNTIL_FRAMES  5400 /* "wait at" and its like give up after this (90 s) */
 
 static char s_script[SCRIPT_MAX];
 static bool s_running, s_finished;
@@ -120,9 +120,17 @@ static const Cell *find_object(const char *id, u32 *ref)
     return NULL;
 }
 
+/* What "expect" and "wait" can say about an object. */
+static bool about_object(const char *what)
+{
+    return strncmp(what, "at ", 3) == 0 || strncmp(what, "height ", 7) == 0 ||
+           strncmp(what, "playing ", 8) == 0;
+}
+
 /* "at <x> <y> <z> <within> <id>": that object is that close to there now;
- * "playing <group> <id>": that creature or NPC plays that animation. What
- * it looked for and found goes to text. */
+ * "height <low> <high> <id>": it's between those; "playing <group> <id>":
+ * that creature or NPC plays that animation. What it looked for and found
+ * goes to text. */
 static bool object_does(const char *what, char *text, size_t size)
 {
     char group[24];
@@ -142,6 +150,15 @@ static bool object_does(const char *what, char *text, size_t size)
                  sqrtf(off));
         return c && off <= within * within;
     }
+    if (sscanf(what, "height %f %f %n", &want[0], &want[1], &at) == 2 && at) {
+        const Cell *c = find_object(what + at, &r);
+        WorldPlacement p = { 0 };
+        if (c)
+            cell_ref_placement(c, r, &p);
+        snprintf(text, size, "%.40s between %.0f and %.0f up (%sat %.1f)", what + at, want[0],
+                 want[1], c ? "" : "not found: ", p.pos[2]);
+        return c && p.pos[2] >= want[0] && p.pos[2] <= want[1];
+    }
     if (sscanf(what, "playing %23s %n", group, &at) == 1 && at) {
         const Cell *c = find_object(what + at, &r);
         const char *plays = c ? actors_playing(c, r) : "";
@@ -149,14 +166,17 @@ static bool object_does(const char *what, char *text, size_t size)
                  plays);
         return strcasecmp(plays, group) == 0;
     }
-    snprintf(text, size, "at <x> <y> <z> <within> <id>, or playing <group> <id> (\"%.60s\")", what);
+    snprintf(text, size,
+             "at <x> <y> <z> <within> <id>, height <low> <high> <id> or playing <group> <id> "
+             "(\"%.60s\")",
+             what);
     return false;
 }
 
 static void expect(char *what)
 {
     char text[320];
-    if (strncmp(what, "at ", 3) == 0 || strncmp(what, "playing ", 8) == 0) {
+    if (about_object(what)) {
         bool ok = object_does(what, text, sizeof text);
         result(ok, text);
     } else if (strcmp(what, "standing") == 0) {
@@ -513,7 +533,7 @@ static bool run_line(char *line)
         s_wait_perf = true;
         s_wait = PERF_FRAMES;
         return false;
-    } else if (strncmp(line, "wait at ", 8) == 0 || strncmp(line, "wait playing ", 13) == 0) {
+    } else if (strncmp(line, "wait ", 5) == 0 && about_object(line + 5)) {
         snprintf(s_until, sizeof s_until, "%s", line + 5);
         s_wait = UNTIL_FRAMES;
         return false;

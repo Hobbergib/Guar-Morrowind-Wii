@@ -71,12 +71,12 @@ static int gather_actors(const CellSlot *slot, int self, const f32 lo[3], const 
 }
 
 /* The step, among what's been gathered round it. */
-static void move(Mover *m, PhysWorld *world, PhysTri *tris, bool turns, f32 yaw, V3 velocity,
-                 f32 dt)
+static void move(Mover *m, PhysWorld *world, PhysTri *tris, bool turns, f32 yaw, V3 level,
+                 V3 steered, f32 dt)
 {
     if (!turns) {
-        mover_unstuck(m, velocity, world); /* PreStep */
-        mover_move(m, velocity, dt, world);
+        mover_unstuck(m, steered, world); /* PreStep */
+        mover_move(m, level, steered, dt, world);
         return;
     }
     const V3 feet = m->feet;
@@ -88,15 +88,16 @@ static void move(Mover *m, PhysWorld *world, PhysTri *tris, bool turns, f32 yaw,
         s_shapes[k].center = add(feet, seen(sub(s_shapes[k].center, feet), s, c, false));
     m->inertia = seen(m->inertia, s, c, false);
     m->last_stuck = add(feet, seen(sub(m->last_stuck, feet), s, c, false));
-    velocity = seen(velocity, s, c, false);
-    mover_unstuck(m, velocity, world);
-    mover_move(m, velocity, dt, world);
+    level = seen(level, s, c, false);
+    steered = seen(steered, s, c, false);
+    mover_unstuck(m, steered, world);
+    mover_move(m, level, steered, dt, world);
     m->feet = add(feet, seen(sub(m->feet, feet), s, c, true));
     m->inertia = seen(m->inertia, s, c, true);
     m->last_stuck = add(feet, seen(sub(m->last_stuck, feet), s, c, true));
 }
 
-void actorwalk_step(Mover *m, const CellSlot *slot, int i, f32 yaw, V3 velocity, f32 dt,
+void actorwalk_step(Mover *m, const CellSlot *slot, int i, f32 yaw, V3 level, V3 steered, f32 dt,
                     bool player)
 {
     u64 begin = gettime();
@@ -107,10 +108,10 @@ void actorwalk_step(Mover *m, const CellSlot *slot, int i, f32 yaw, V3 velocity,
      * steps, falls and rises. */
     f32 wide =
         turns ? sqrtf(m->half.x * m->half.x + m->half.y * m->half.y) : fmaxf(m->half.x, m->half.y);
-    f32 go = (sqrtf(velocity.x * velocity.x + velocity.y * velocity.y) +
+    f32 go = (sqrtf(level.x * level.x + level.y * level.y) +
               sqrtf(m->inertia.x * m->inertia.x + m->inertia.y * m->inertia.y)) *
              dt;
-    f32 fall = fabsf(m->inertia.z) * dt + MOVER_GRAVITY * dt * dt;
+    f32 fall = (fabsf(m->inertia.z) + fabsf(steered.z)) * dt + MOVER_GRAVITY * dt * dt;
     f32 reach = wide + go + MOVER_STEP_UP + GATHER_SLACK;
     f32 lo[3] = { feet.x - reach, feet.y - reach, feet.z - MOVER_STEP_DOWN - fall - GATHER_SLACK };
     f32 hi[3] = { feet.x + reach, feet.y + reach,
@@ -128,7 +129,7 @@ void actorwalk_step(Mover *m, const CellSlot *slot, int i, f32 yaw, V3 velocity,
     world.actors = s_actors;
     world.actor_count = gather_actors(slot, i, lo, hi, origin, turns ? yaw : 0.0f, player);
     u64 gathered = gettime();
-    move(m, &world, tris, turns, yaw, velocity, dt);
+    move(m, &world, tris, turns, yaw, level, steered, dt);
     s_cost.gather_us = (u32)ticks_to_microsecs(gathered - begin);
     s_cost.move_us = (u32)ticks_to_microsecs(gettime() - gathered);
 }

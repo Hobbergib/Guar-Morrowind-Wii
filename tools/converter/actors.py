@@ -22,8 +22,10 @@ model's "Bounding Box" node, else the record's own model's, else the box
 round the shape's collision triangles, standing on the creature's origin.
 When the creature first comes within the actors' processing range, OpenMW
 puts it on the ground (World::adjustPosition): 20 above where it is (or the
-land), then the box traced down onto what's below, unless it flies or swims.
-The Wii does that (scene/actorsettle.c) with the box the cell file gives.
+land), then the box traced down onto what's below, unless it flies or swims
+(but the dead whose record is flagged persistent lie on the bottom, in a
+death of the land's). The Wii does that (scene/actorsettle.c) with the box the
+cell file gives.
 """
 
 from __future__ import annotations
@@ -34,6 +36,7 @@ from dataclasses import dataclass
 import actorstats
 import anim
 from budget import model_pack_name
+from esm import FLAG_PERSISTENT
 
 XBASE_ANIM_KF = "meshes\\xbase_anim.kf"  # OpenMW's xbaseanimkf setting
 CREATURE_BIPEDAL = 0x01  # ESM::Creature::Bipedal, in FLAG's low byte
@@ -95,6 +98,7 @@ class Creature:
     flags: int  # FLAG's low byte
     dead: bool  # no health in its record
     sources: list[str]  # its .kf files, in OpenMW's order
+    persistent: bool = False  # its record is flagged so: dead, it's long dead
 
 
 class Creatures:
@@ -130,7 +134,8 @@ class Creatures:
                 files.append(XBASE_ANIM_KF)
             if animated:
                 files.append(model[:-4] + ".kf")
-            self.by_id[key[1]] = Creature(model, plain, scale, flags, dead, files)
+            lasting = bool(rec.flags & FLAG_PERSISTENT)
+            self.by_id[key[1]] = Creature(model, plain, scale, flags, dead, files, lasting)
         self._boxes: dict[tuple[str, str], tuple | None] = {}
         speeds = actorstats.settings(world)
         self.stats = {
@@ -158,13 +163,15 @@ class Creatures:
         return z + self.swim_scale * height < water
 
     def settles(self, obj: str, z: float, ref_scale: float, water: float | None) -> bool:
-        """Whether World::adjustPosition traces it down onto the ground: it
-        has a box, and it doesn't fly (the dead don't) or swim."""
+        """Whether World::adjustPosition traces it down onto the ground where
+        it's placed: it has a box, and it doesn't fly (the dead don't) or swim
+        (the long dead don't). The Wii works it out again for the living, who
+        may have moved."""
         c = self.by_id[obj]
         flies = bool(c.flags & CREATURE_FLIES) and not c.dead
-        return (
-            self.box(obj) is not None and not flies and not self.swimming(obj, z, ref_scale, water)
-        )
+        if self.box(obj) is None or flies:
+            return False
+        return (c.dead and c.persistent) or not self.swimming(obj, z, ref_scale, water)
 
     def pack_name(self, obj: str) -> str:
         return model_pack_name(self.by_id[obj].model)

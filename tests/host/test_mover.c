@@ -50,7 +50,7 @@ static const PhysWorld *around(void)
 
 static void move(Mover *m, V3 movement)
 {
-    mover_move(m, movement, 1.0f / 60.0f, around());
+    mover_move(m, movement, movement, 1.0f / 60.0f, around());
 }
 
 static void walk(Mover *m, float vx, float vy)
@@ -735,7 +735,7 @@ static void run_among(Mover *m, const PhysBox *box, float vx, float vy, float se
     PhysWorld world = { { s_tris, s_count, k_middle, NULL, 0 }, box, 1 };
     for (float t = 0.0f; t < seconds; t += 1.0f / 60.0f) {
         unstuck(m, p(vx, vy, 0));
-        mover_move(m, p(vx, vy, 0), 1.0f / 60.0f, &world);
+        mover_move(m, p(vx, vy, 0), p(vx, vy, 0), 1.0f / 60.0f, &world);
     }
 }
 
@@ -783,9 +783,138 @@ static void test_actors(void)
     CHECK(m.feet.y > 140.0f);
 }
 
+/* A second of steps, looking down by pitch. */
+static void steer(Mover *m, V3 movement, float yaw, float pitch, float seconds)
+{
+    V3 level = mover_steer(movement, yaw, 0.0f), steered = mover_steer(movement, yaw, pitch);
+    for (float t = 0.0f; t < seconds; t += 1.0f / 60.0f) {
+        unstuck(m, steered);
+        mover_move(m, level, steered, 1.0f / 60.0f, around());
+    }
+}
+
+static bool near_to(V3 a, V3 b, float within)
+{
+    return fabsf(a.x - b.x) < within && fabsf(a.y - b.y) < within && fabsf(a.z - b.z) < within;
+}
+
+static void test_steer(void)
+{
+    const float quarter = (float)M_PI / 2.0f, third = (float)M_PI / 3.0f;
+    CHECK(near_to(mover_steer(p(1, 2, 3), 0, 0), p(1, 2, 3), 1e-6f));
+    /* Clockwise: facing east, forward is +x and the right side -y. */
+    CHECK(near_to(mover_steer(p(1, 2, 3), quarter, 0), p(2, -1, 3), 1e-5f));
+    /* Down by pitch, whichever way it faces; to the side stays level. */
+    CHECK(near_to(mover_steer(p(0, 2, 0), 0, third), p(0, 1, -2 * sinf(third)), 1e-5f));
+    CHECK(near_to(mover_steer(p(0, 2, 0), quarter, -third), p(1, 0, 2 * sinf(third)), 1e-5f));
+    CHECK(near_to(mover_steer(p(5, 0, 0), 0, third), p(5, 0, 0), 1e-5f));
+}
+
+static void test_swims(void)
+{
+    s_count = 0;
+    floor_at(-500, -2000, 2000);
+    Mover m;
+    mover_init(&m, p(0, 0, -300), k_half);
+    CHECK(!mover_swims(&m)); /* dry until it's told */
+    mover_water(&m, 0.0f, k_half.z, 0.9f);
+    const float level = -2.0f * 66.5f * 0.9f; /* its feet, with 0.9 of it under */
+    CHECK(fabsf(m.swim_level - level) < 1e-3f && mover_swims(&m));
+
+    /* It neither sinks nor rises by itself. */
+    steer(&m, p(0, 0, 0), 0, 0, 1.0f);
+    CHECK(near_to(m.feet, p(0, 0, -300), 1e-3f) && !m.on_ground && m.inertia.z == 0.0f);
+    /* It goes where it looks. */
+    steer(&m, p(0, 200, 0), 0, 0.5f, 0.5f);
+    CHECK(near_to(m.feet, p(0, 100 * cosf(0.5f), -300 - 100 * sinf(0.5f)), 4.0f));
+    /* Up to the swim level, and along under it: not out into the air. */
+    float y = m.feet.y;
+    steer(&m, p(0, 200, 0), 0, -1.0f, 3.0f);
+    CHECK(m.feet.z < level && m.feet.z > level - 4.0f && m.feet.y > y + 200.0f);
+    CHECK(mover_swims(&m) && m.inertia.z == 0.0f);
+    /* Down to the bottom, and along over it. */
+    y = m.feet.y;
+    steer(&m, p(0, 200, 0), 0, 1.0f, 4.0f);
+    CHECK(m.feet.z > -500.0f && m.feet.z < -499.0f && m.feet.y > y + 300.0f);
+
+    /* From the air it falls in, and stops as it's under. */
+    mover_init(&m, p(0, 0, 400), k_half);
+    mover_water(&m, 0.0f, k_half.z, 0.9f);
+    steer(&m, p(0, 0, 0), 0, 0, 0.5f);
+    CHECK(m.inertia.z < -250.0f && !mover_swims(&m));
+    steer(&m, p(0, 0, 0), 0, 0, 2.0f);
+    CHECK(mover_swims(&m) && m.inertia.z == 0.0f && m.feet.z > level - 20.0f);
+}
+
+/* A ramp out of the water, and steps out of it: whoever can walk gets
+ * out; a fish doesn't. */
+static void test_swims_ashore(void)
+{
+    for (int kind = 0; kind < 4; kind++) {
+        const bool fish = (kind & 1) != 0, steps = (kind & 2) != 0;
+        s_count = 0;
+        floor_at(-200, -2000, 0);
+        if (steps) {
+            for (int i = 0; i < 20; i++) {
+                float x = 32.0f * (float)i, z = -200.0f + 16.0f * (float)i;
+                wall_x(x, z, z + 16);
+                floor_at(z + 16, x, x + 32);
+            }
+            floor_at(120, 640, 2000);
+        } else {
+            quad(p(0, -1000, -200), p(600, -1000, 100), p(600, 1000, 100), p(0, 1000, -200));
+            floor_at(100, 600, 2000);
+        }
+        const V3 half = fish ? p(20, 20, 15) : k_half;
+        Mover m;
+        mover_init(&m, p(-200, 0, -199), half);
+        mover_water(&m, 0.0f, half.z, 0.9f);
+        m.only_swims = fish;
+        steer(&m, p(0, 200, 0), (float)M_PI / 2.0f, 0, 6.0f);
+        if (fish) {
+            CHECK(mover_swims(&m) && m.feet.z + 2.0f * half.z < 1.0f && m.feet.x > 200.0f);
+        } else {
+            CHECK(m.on_ground && !mover_swims(&m) && m.feet.x > 700.0f);
+        }
+    }
+}
+
+static void test_flies(void)
+{
+    s_count = 0;
+    floor_at(0, -2000, 2000);
+    wall_x(500, 0, 200);
+    const float east = (float)M_PI / 2.0f;
+    Mover m;
+    mover_init(&m, p(0, 0, 100), k_half);
+    m.flies = true;
+    /* Nothing pulls it down, and it goes where it looks. */
+    steer(&m, p(0, 0, 0), 0, 0, 2.0f);
+    CHECK(near_to(m.feet, p(0, 0, 100), 1e-3f) && !m.on_ground);
+    steer(&m, p(0, 300, 0), east, 0, 1.0f);
+    CHECK(fabsf(m.feet.x - 300.0f) < 6.0f && fabsf(m.feet.z - 100.0f) < 1e-3f);
+    /* A wall stops it, until it looks up over it. */
+    steer(&m, p(0, 300, 0), east, 0, 2.0f);
+    CHECK(m.feet.x < 471.0f && fabsf(m.feet.z - 100.0f) < 1.0f);
+    steer(&m, p(0, 300, 0), east, -0.8f, 1.5f);
+    CHECK(m.feet.x > 540.0f && m.feet.z > 200.0f);
+    /* Over the floor it isn't put down on it, as one that walks is. */
+    m.feet = p(800, 0, 20);
+    steer(&m, p(0, 100, 0), east, 0, 1.0f);
+    CHECK(fabsf(m.feet.z - 20.0f) < 1e-3f);
+    /* Nor does the water stop it, either way. */
+    mover_water(&m, 300.0f, k_half.z, 0.9f);
+    steer(&m, p(0, 300, 0), 0, -1.2f, 3.0f);
+    CHECK(m.feet.z > 600.0f && m.inertia.z == 0.0f);
+}
+
 int main(void)
 {
     test_actors();
+    test_steer();
+    test_swims();
+    test_swims_ashore();
+    test_flies();
     test_box_trace();
     test_box_trace_tie();
     test_inside_many();

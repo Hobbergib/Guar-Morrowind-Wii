@@ -14,9 +14,9 @@
  *                                arrives (other cells may still be loading)
  *   wait perf                    until the perf command has finished (its
  *                                results are in the log)
- *   wait at ...                  until an object is somewhere, or an actor plays
- *   wait playing ...             an animation: as "expect at" and "expect
- *                                playing" say it, 90 seconds at most
+ *   wait at ...                  until an object is somewhere, so high, or plays
+ *   wait height ...              an animation: as "expect at", "expect height"
+ *   wait playing ...             and "expect playing" say it, 90 seconds at most
  *   view <yaw> <pitch>           look this way (degrees; yaw 0 is north, clockwise)
  *   stick <forward> <side> <frames>  hold the stick (-1 to 1) for frames
  *   stick <forward> <side>       leave the stick there while the next lines
@@ -74,6 +74,8 @@
  *                                its race's weight, weight, height)
  *   expect at <x> <y> <z> <within> <id>
  *                                an object is that close to there now
+ *   expect height <low> <high> <id>
+ *                                an object is between those heights now
  *   expect playing <group> <id>  a creature or NPC plays that animation
  *                                ("walkforward")
  *   expect console <text>        one of the console's last 8 lines has text

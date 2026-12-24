@@ -15,7 +15,13 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import actors  # noqa: E402
 import anim  # noqa: E402
 import cells  # noqa: E402
-from esm import ContentFile, Header, write_content_file, zstring  # noqa: E402
+from esm import (  # noqa: E402
+    FLAG_PERSISTENT,
+    ContentFile,
+    Header,
+    write_content_file,
+    zstring,
+)
 from loadorder import merge  # noqa: E402
 from nif import read_nif  # noqa: E402
 from test_anim import keyframes, node_with  # noqa: E402
@@ -165,13 +171,13 @@ def world(*records):
         return merge([ContentFile.load(path)])
 
 
-def creature(name, model, flags=8, scale=None, health=None):
+def creature(name, model, flags=8, scale=None, health=None, persistent=False):
     subs = [sub("MODL", zstring(model)), sub("FLAG", struct.pack("<I", flags))]
     if scale is not None:
         subs.append(sub("XSCL", struct.pack("<f", scale)))
     if health is not None:
         subs.append(sub("NPDT", bytes(40) + struct.pack("<i", health) + bytes(52)))
-    return named("CREA", name, *subs)
+    return named("CREA", name, *subs, flags=FLAG_PERSISTENT if persistent else 0)
 
 
 DEATH_KEYS = KEYS + [(5.0, "death1: start"), (6.0, "death1: stop")]
@@ -282,6 +288,7 @@ class SettlingTest(unittest.TestCase):
             creature("racer", "r\\guar.nif", flags=8 | actors.CREATURE_FLIES),
             creature("dead racer", "r\\guar.nif", flags=8 | actors.CREATURE_FLIES, health=0),
             creature("dead guar", "r\\guar.nif", health=0),
+            creature("old guar", "r\\guar.nif", health=0, persistent=True),
             creature("rock", "r\\rock.nif"),
         )
         self.vfs = Files(
@@ -304,6 +311,9 @@ class SettlingTest(unittest.TestCase):
         self.assertTrue(c.settles("guar", -89.0, 1.0, 0.0))
         self.assertTrue(c.settles("guar", -91.0, 1.0, None))  # no water in the cell
         self.assertFalse(c.settles("guar", -46.0, 0.5, 0.0))  # half as tall
+        # the dead float where they are, but the long dead lie on the bottom
+        self.assertFalse(c.settles("dead guar", -91.0, 1.0, 0.0))
+        self.assertTrue(c.settles("old guar", -91.0, 1.0, 0.0))
 
 
 class CellWaterTest(unittest.TestCase):
@@ -373,6 +383,64 @@ class PlacedCreatureTest(unittest.TestCase):
         self.assertNotEqual(dead[0]["ref"], live["ref"])
         # their meshes don't collide: an actor collides by its box
         self.assertTrue(all(f & cells.REF_ID_NO_COLLISION for _n, _f, f in back["ids"]))
+
+
+class LevelledCreaturesTest(unittest.TestCase):
+    """A placed list of levelled creatures is one of its creatures."""
+
+    def build(self, count=40):
+        def lev(name, chance, *items, flags=0):
+            subs = [sub("DATA", struct.pack("<i", flags)), sub("NNAM", bytes([chance]))]
+            subs.append(sub("INDX", struct.pack("<i", len(items))))
+            for item, level in items:
+                subs += [sub("CNAM", zstring(item)), sub("INTV", struct.pack("<H", level))]
+            return named("LEVC", name, *subs)
+
+        flag = sub("FLAG", struct.pack("<I", 0x48))
+        w = world(
+            named("CREA", "Rat", sub("MODL", zstring("r\\rat.nif")), flag),
+            named("CREA", "crab", sub("MODL", zstring("r\\crab.nif")), flag,
+                  sub("SCRI", zstring("CrabScript"))),
+            named("CREA", "ogrim", sub("MODL", zstring("r\\ogrim.nif")), flag),
+            lev("wild", 30, ("rat", 1), ("near water", 1), ("ogrim", 9)),
+            lev("near water", 0, ("crab", 1)),
+            lev("nobody", 100, ("rat", 1)),
+            lev("later", 0, ("ogrim", 9)),
+            interior_with_light(
+                "Cave",
+                0,
+                0,
+                *[placed(i + 1, "wild", pos=(100.0 * i, 0.0, 5.0)) for i in range(count)],
+                placed(98, "nobody"),
+                placed(99, "later"),
+            ),
+        )  # fmt: skip
+        nifs = {
+            f"meshes\\r\\{n}.nif": boxed((5, 5, 5), (0, 0, 5)) for n in ("rat", "crab", "ogrim")
+        }
+        bounds = {f"meshes/r/{n}.gmd": ((0.0, 0.0, 0.0), 10.0) for n in ("rat", "crab", "ogrim")}
+        [room] = cells.build_cells(w, bounds, creatures=actors.Creatures(w, Files(nifs)))
+        return room, cells.read_gcl(room.data)
+
+    def test_picked_as_openmw_does_at_level_1(self):
+        room, back = self.build()
+        rats, crabs = room.models["meshes/r/rat.gmd"], room.models["meshes/r/crab.gmd"]
+        self.assertEqual(sorted(room.models), ["meshes/r/crab.gmd", "meshes/r/rat.gmd"])
+        self.assertEqual(room.levelled, len(rats) + len(crabs))
+        self.assertTrue(18 <= room.levelled <= 38)  # 30 in 100 are nobody
+        self.assertTrue(len(rats) > 5 and len(crabs) > 5)
+        # where the list was, as itself: its ID (as the record spells it) and script
+        numbers = [number for number, _file, _flags in back["ids"]]
+        for a in back["actors"]:
+            number, x = numbers[a["ref"]], back["refs"][a["ref"]][3]
+            self.assertAlmostEqual(x, 100.0 * (number - 1))
+            self.assertIn(back["names"][a["ref"]][1], ("Rat", "crab"))
+        self.assertEqual(len(back["actors"]), room.levelled)
+        self.assertEqual(len(back["scripted"]), len(crabs))
+        self.assertEqual({s["object"] for s in back["scripted"]}, {"crab"})
+
+    def test_the_same_every_time(self):
+        self.assertEqual(self.build()[0].data, self.build()[0].data)
 
 
 if __name__ == "__main__":

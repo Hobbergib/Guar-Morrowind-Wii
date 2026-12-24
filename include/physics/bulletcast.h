@@ -14,8 +14,8 @@
  * about triangles its own test says could matter.
  *
  * Positions in the world, not relative to somewhere near: OpenMW's rounding
- * is the world's. No memory of its own; EPA (boxes already in deep) takes
- * about 40 KB of the stack.
+ * is the world's. Memory: 128 answers it remembers (bullet_cast_touching),
+ * .bss (27 KB); EPA (boxes already in deep) takes about 40 KB of the stack.
  *
  * The callable part is C, with no libogc dependency, so it's tested on a PC.
  */
@@ -41,6 +41,14 @@ typedef struct BulletHit {
  * are from its shape's middle, center (physics/sweep.h's PhysShape). */
 bool bullet_cast(V3 half, const double from[3], const double to[3], const double center[3],
                  const double tri[3][3], BulletHit *out);
+
+/* The same answer, for a box that touches the triangle where it starts, or
+ * nearly. A body in a tight corner, or put down half inside a slope, sweeps
+ * many ways from each place it tries, in one step. How deep it is there, and
+ * the way out, are most of the work (EPA's: some 40 us on the Wii), and the
+ * same whichever way it goes: asked once, and remembered. */
+bool bullet_cast_touching(V3 half, const double from[3], const double to[3], const double center[3],
+                          const double tri[3][3], BulletHit *out);
 
 /* Whether the box at at touches the triangle, as Bullet's contact test
  * sees it: also when it's a little way off (a fiftieth of the box's size, if

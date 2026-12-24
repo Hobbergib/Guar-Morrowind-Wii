@@ -14,6 +14,7 @@
 #define BELOW      1000.0f
 
 static PhysTri s_land[LAND_TRIS];
+static f32 s_swim_height = 0.9f; /* fSwimHeightScale; the pack's is read at start-up */
 
 /* How far along a line the land is, or max. */
 static f32 land_nearest(const Terrain *t, const f32 from[3], const f32 dir[3], f32 max)
@@ -197,7 +198,27 @@ void actorworld_answer(AiWorld *world, ActorWorld *ctx)
     world->wet = wet;
 }
 
-bool actorworld_swims(const Cell *c, f32 z, f32 half_height, f32 swim_height)
+void actorworld_set_swim_height(f32 scale)
 {
-    return c->has_water && z + swim_height * 2.0f * half_height < c->water;
+    s_swim_height = scale;
+}
+
+f32 actorworld_half_height(const Cell *c, const GclActor *a, f32 scale)
+{
+    const f32 own = a->scale, by = own != 0.0f ? scale / own : 1.0f;
+    const f32(*m)[4] = c->file_refs[a->ref].matrix;
+    f32 tall = 1.0f; /* its race's height: what its matrix has over its scale */
+    if ((a->flags & GCL_ACTOR_NPC) && own != 0.0f)
+        tall = sqrtf(m[0][2] * m[0][2] + m[1][2] * m[1][2] + m[2][2] * m[2][2]) / fabsf(own);
+    return a->half[2] * by * tall;
+}
+
+bool actorworld_swims(const Cell *c, f32 z, f32 half_height)
+{
+    return c->has_water && z + s_swim_height * 2.0f * half_height < c->water;
+}
+
+void actorworld_water(const Cell *c, f32 half_height, Mover *body)
+{
+    mover_water(body, c->has_water ? c->water : MOVER_DRY, half_height, s_swim_height);
 }

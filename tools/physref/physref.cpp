@@ -12,6 +12,7 @@
 
 #include <BulletCollision/CollisionShapes/btHeightfieldTerrainShape.h>
 #include <btBulletCollisionCommon.h>
+#include <osg/Quat>
 
 #include <algorithm>
 #include <cmath>
@@ -40,8 +41,9 @@ namespace
 
     struct Input
     {
-        V3 movement; // world units a second; z above 0 jumps
+        V3 movement; // units a second to the side, forward and up (above 0 jumps)
         int steps;
+        float pitch = 0.0f, yaw = 0.0f; // where it looks: down, and clockwise from +y (radians)
     };
 
     struct Scene
@@ -58,7 +60,11 @@ namespace
         // stores them (none: no land), and which cell it is.
         std::vector<int16_t> land;
         int land_x = 0, land_y = 0;
+        float water = MOVER_DRY; // its height
+        bool flies = false, only_swims = false;
     };
+
+    constexpr float kSwimHeightScale = 0.9f; // the game's fSwimHeightScale
 
     constexpr float kCellSize = 8192.0f;
     constexpr float kHeightUnit = 8.0f;
@@ -81,6 +87,16 @@ namespace
     V3 v3(float x, float y, float z)
     {
         return V3{ x, y, z };
+    }
+
+    // A movement as OpenMW's solver turns it: by the pitch, then the yaw.
+    V3 turned(const Input& in, const V3& movement, bool pitched)
+    {
+        osg::Quat q(in.yaw, osg::Vec3f(0, 0, -1));
+        if (pitched)
+            q = osg::Quat(in.pitch, osg::Vec3f(-1, 0, 0)) * q;
+        const osg::Vec3f v = q * osg::Vec3f(movement.x, movement.y, movement.z);
+        return v3(v.x(), v.y(), v.z());
     }
 
     void quad(Scene& s, V3 a, V3 b, V3 c, V3 d)
@@ -121,6 +137,9 @@ namespace
             , mWorld(&mDispatcher, &mBroadphase, &mConfig)
             , mBox(btVector3(scene.half.x, scene.half.y, scene.half.z))
             , mHalfZ(scene.half.z)
+            , mWater(scene.water)
+            , mFlies(scene.flies)
+            , mOnlySwims(scene.only_swims)
         {
             mWorld.setForceUpdateAllAabbs(false); // as PhysicsSystem
             for (const PhysTri& t : scene.tris)
@@ -205,7 +224,7 @@ namespace
 
         // One physics step (mtphysics.cpp: InitPosition, PreStep, Move,
         // UpdatePosition, Sync).
-        void step(const V3& movement)
+        void step(const Input& in, const V3& movement)
         {
             MWPhysics::ActorFrameData fd;
             fd.mPosition = mPosition;
@@ -214,10 +233,12 @@ namespace
             fd.mWasOnGround = mOnGround;
             fd.mIsOnSlope = mOnSlope;
             fd.mCollisionObject = &mActor;
-            fd.mSwimLevel = -1e30f; // no water
-            fd.mWaterlevel = -1e30f;
+            fd.mSwimLevel = mWater - (mHalfZ * 2 * kSwimHeightScale); // ActorFrameData's
+            fd.mWaterlevel = mWater;
+            fd.mFlying = mFlies;
+            fd.mIsAquatic = mOnlySwims;
             fd.mMovement = osg::Vec3f(movement.x, movement.y, movement.z);
-            fd.mRotation = osg::Vec2f(0, 0); // the movement is in world space already
+            fd.mRotation = osg::Vec2f(in.pitch, in.yaw);
             fd.mHalfExtentsZ = mHalfZ;
             fd.mStuckFrames = mStuckFrames;
             fd.mLastStuckPosition = mLastStuckPosition;
@@ -307,7 +328,8 @@ namespace
         btCollisionObject mActor;
         std::vector<std::unique_ptr<btBoxShape>> mOtherShapes;
         std::vector<std::unique_ptr<btCollisionObject>> mOthers;
-        float mHalfZ;
+        float mHalfZ, mWater;
+        bool mFlies, mOnlySwims;
         MWPhysics::WorldFrameData mWorldData;
         unsigned int mStuckFrames = 0;
         osg::Vec3f mLastStuckPosition;
@@ -347,6 +369,9 @@ namespace
         const PhysTris near = { tris.data(), int(tris.size()), v3(0, 0, 0), shapes, scene.land.empty() ? 1 : 2 };
         Mover guar;
         mover_init(&guar, scene.feet, scene.half);
+        mover_water(&guar, scene.water, scene.half.z, kSwimHeightScale);
+        guar.flies = scene.flies;
+        guar.only_swims = scene.only_swims;
         if (scene.placed)
         {
             PhysWorld below = { near, nullptr, 0 };
@@ -389,12 +414,25 @@ namespace
                 V3 movement = in.movement;
                 if (frame > 0)
                     movement.z = 0.0f; // a jump is one frame's upward movement
+                // Turned by OpenSceneGraph's own quaternions, so that both go
+                // the same way to the last bit; mover_steer's sines do too, but
+                // for how that rounds.
+                const V3 level = turned(in, movement, false), steered = turned(in, movement, true);
+                const V3 sines = mover_steer(movement, in.yaw, in.pitch);
+                const float off = std::max(std::abs(sines.x - steered.x),
+                    std::max(std::abs(sines.y - steered.y), std::abs(sines.z - steered.z)));
+                if (!(off < 0.001f))
+                {
+                    std::printf("DIFF %s: steered %.4f %.4f %.4f by OpenMW, %.4f %.4f %.4f by Guar\n",
+                        scene.name.c_str(), steered.x, steered.y, steered.z, sines.x, sines.y, sines.z);
+                    return false;
+                }
                 for (int k = 0; k < s_frame_steps; k++)
                 {
-                    omw.step(movement);
+                    omw.step(in, movement);
                     PhysWorld world = { near, scene.actors.data(), int(scene.actors.size()) };
-                    mover_unstuck(&guar, movement, &world);
-                    mover_move(&guar, movement, kStep, &world);
+                    mover_unstuck(&guar, steered, &world);
+                    mover_move(&guar, level, steered, kStep, &world);
                     step++;
                 }
                 compare("frame");
@@ -427,6 +465,8 @@ namespace
                     amplitude * (std::sin(x * 0.35f) * std::cos(y * 0.27f) + 0.5f * std::sin((x + y) * 0.9f))));
         return h;
     }
+
+    void add_water_and_wings(std::vector<Scene>& out);
 
     std::vector<Scene> scenes()
     {
@@ -652,7 +692,7 @@ namespace
             // a line between two rows of squares (step 42), where which of
             // the two triangles Bullet reports first is its rounding's call
             // (GJK's fractions differ in the last bits). The random land
-            // survey (--survey) counts how often that kind of thing shows.
+            // survey (--land) counts how often that kind of thing shows.
             s.feet = v3(w.cell_x * kCellSize + 4096 + 37, w.cell_y * kCellSize + 4096 + 11.01f, 600);
             s.inputs = { { w.direction, 240 }, { v3(0, 0, 0), 30 }, { v3(-w.direction.x, -w.direction.y, 0), 120 } };
             out.push_back(s);
@@ -666,7 +706,121 @@ namespace
             s.inputs = { { v3(0, 0, 0), 120 } };
             out.push_back(s);
         }
+        add_water_and_wings(out);
         return out;
+    }
+
+    // Steps 16 high and 32 deep up along +x from (x, z), and a floor beyond.
+    void stairs(Scene& s, float x, float z, int steps)
+    {
+        for (int i = 0; i < steps; i++, x += 32)
+        {
+            wall_x(s, x, -500, 500, z, z + 16);
+            z += 16;
+            floor_at(s, x, x + 32, -500, 500, z);
+        }
+        floor_at(s, x, x + 1000, -500, 500, z);
+    }
+
+    // Swimming (the water's at 0) and flying.
+    void add_water_and_wings(std::vector<Scene>& out)
+    {
+        const float east = float(M_PI) / 2.0f, west = -east;
+        const V3 swim = v3(0, 200, 0), fast = v3(0, 350, 0), still = v3(0, 0, 0);
+        auto add = [&](const char* name, bool flies, bool only_swims, V3 feet, std::vector<Input> inputs,
+                       const std::function<void(Scene&)>& build) {
+            Scene s{ name };
+            build(s);
+            s.water = 0;
+            s.flies = flies;
+            s.only_swims = only_swims;
+            s.feet = feet;
+            s.placed = false;
+            s.inputs = std::move(inputs);
+            out.push_back(s);
+        };
+        auto pool = [](Scene& s) { floor_at(s, -3000, 3000, -3000, 3000, -600); };
+        auto shore = [](Scene& s) {
+            floor_at(s, -3000, 0, -500, 500, -300);
+            ramp(s, 0, -300, 30, 900, -500, 500);
+        };
+        auto steps = [](Scene& s) {
+            floor_at(s, -3000, 0, -500, 500, -240);
+            stairs(s, 0, -240, 20);
+        };
+        auto room = [](Scene& s) {
+            floor_at(s, -3000, 3000, -3000, 3000, -600);
+            wall_x(s, 400, -3000, 3000, -600, 50);
+            quad(s, v3(-3000, 300, -600), v3(3000, 420, -600), v3(3000, 420, 50), v3(-3000, 300, 50));
+            floor_at(s, -3000, 3000, -3000, 3000, -100); // a ceiling
+        };
+        add("swim to the surface and down", false, false, v3(0, 0, -400),
+            { { swim, 240, -0.6f, 0.8f }, { fast, 300, 0.7f, 2.0f }, { still, 20 }, { swim, 60, -1.2f, 0.3f } }, pool);
+        add("swim ashore and back", false, false, v3(-400, 0, -290),
+            { { swim, 420, 0, east }, { still, 30 }, { swim, 300, 0, west } }, shore);
+        add("swim ashore, looking up", false, false, v3(-400, 0, -290),
+            { { fast, 300, -0.4f, 1.3f }, { fast, 200, 0.4f, -1.3f } }, shore);
+        add("fish at the shore", false, true, v3(-400, 0, -290),
+            { { swim, 420, 0, east }, { fast, 200, -0.5f, east }, { swim, 200, 0, west } }, shore);
+        add("swim up steps", false, false, v3(-300, 0, -239),
+            { { swim, 420, 0, east }, { swim, 300, 0.2f, west } }, steps);
+        add("fish at steps", false, true, v3(-300, 0, -239), { { swim, 420, 0, east }, { swim, 100, 0.3f, west } },
+            steps);
+        add("swim among walls", false, false, v3(0, 0, -400),
+            { { swim, 200, -0.2f, 1.2f }, { swim, 200, 0.4f, 0.3f }, { fast, 200, -0.9f, 0.9f } }, room);
+        add("fall into water", false, false, v3(0, 0, 500),
+            { { swim, 150, 0, 0.5f }, { still, 30 }, { fast, 200, 0.8f, 0.5f } }, pool);
+        add("fish out of water", false, true, v3(200, 0, 300), { { still, 60 }, { swim, 240, 0, west } }, shore);
+        add("swim into others", false, false, v3(0, 0, -300), { { swim, 240, 0, east }, { swim, 200, 0.1f, -0.7f } },
+            [&](Scene& s) {
+                pool(s);
+                s.actors = { { v3(300, 0, -250), v3(60, 60, 60) }, { v3(-100, 200, -290), v3(20, 20, 15) } };
+            });
+        add("fly over a wall", true, false, v3(0, 0, 100),
+            { { fast, 90, 0.1f, east }, { fast, 90, -0.8f, east }, { fast, 240, 0.9f, east }, { still, 20 },
+                { fast, 60, 0, 0.2f } },
+            [](Scene& s) {
+                floor_at(s, -3000, 3000, -3000, 3000, 0);
+                wall_x(s, 400, -3000, 3000, 0, 250);
+            });
+        add("fly low over steps", true, false, v3(-300, 0, -236),
+            { { fast, 240, 0, east }, { fast, 240, 0.3f, west } }, steps);
+        add("fly into the water and out", true, false, v3(0, 0, 200),
+            { { fast, 200, 0.7f, 2.4f }, { fast, 200, -0.7f, 2.4f } }, pool);
+        auto others = [](Scene& s) {
+            floor_at(s, -3000, 3000, -3000, 3000, 0);
+            s.actors = { { v3(200, 0, 30), v3(60, 60, 30) } };
+        };
+        add("fly onto another", true, false, v3(0, 0, 100), { { swim, 120, 0.2f, east }, { swim, 60, -0.3f, 0.4f } },
+            others);
+        // Down into the corner between the floor and another's side, where
+        // which of the two it meets first is rounding's call (Guar meets
+        // other actors' boxes with an exact test, not Bullet's): it jitters
+        // by the collision margin on both sides, not on the same steps.
+        add("fly into another, low", true, false, v3(0, 0, 62), { { swim, 120, 0.2f, east }, { swim, 120, 0.5f, east } },
+            others);
+        out.back().tolerance = 0.25f;
+        // On land, where a walker looks counts only for what it's stuck in.
+        add("walk up looking up", false, false, v3(0, 0, 500), { { still, 120 }, { swim, 240, -0.7f, east } },
+            [](Scene& s) {
+                s.name += " a slope";
+                floor_at(s, -3000, 100, -500, 500, 300);
+                ramp(s, 100, 300, 40, 800, -500, 500);
+            });
+        // A cell's land with water over its low parts, by a walker, a fish
+        // and a bird.
+        for (int kind = 0; kind < 3; kind++)
+        {
+            Scene s{ kind == 0 ? "land and lakes" : kind == 1 ? "land and lakes, a fish" : "land and lakes, a bird" };
+            s.land = rolling_land(18);
+            s.water = 60;
+            s.only_swims = kind == 1;
+            s.flies = kind == 2;
+            s.feet = v3(4096 + 37, 4096 + 11, 300);
+            s.placed = false;
+            s.inputs = { { still, 60 }, { swim, 400, 0.1f, 0.7f }, { fast, 300, 0.2f, -2.1f }, { fast, 200, -0.3f, 1.4f } };
+            out.push_back(s);
+        }
     }
 
     // The same numbers each time, from a seed.
@@ -731,7 +885,27 @@ namespace
         return rnd(0, 1) < 0.3f ? 1.5707963f * std::floor(a / 1.5707963f) : a;
     }
 
-    // Walks among random crates, planks, steps and tipped slabs on a floor.
+    // Random crates, planks, steps and tipped slabs on a floor, up to high.
+    void scatter(Scene& s, Random& rnd, int count, float high)
+    {
+        floor_at(s, -1500, 1500, -1500, 1500, 0);
+        for (int k = 0; k < count; k++)
+        {
+            bool neat = rnd(0, 1) < 0.5f; // lined up with the world, on whole units
+            V3 half = v3(rnd(8, 90), rnd(8, 90), rnd(2, 45));
+            V3 at = v3(rnd(-600, 600), rnd(-600, 600), rnd(-10, high));
+            float turn = rnd(0, 6.2831853f), tip = rnd(0, 1) < 0.3f ? rnd(-0.9f, 0.9f) : 0.0f;
+            if (neat)
+            {
+                half = v3(std::floor(half.x), std::floor(half.y), std::floor(half.z));
+                at = v3(8 * std::floor(at.x / 8), 8 * std::floor(at.y / 8), half.z + 8 * std::floor(rnd(0, 4)));
+                turn = tip = 0.0f;
+            }
+            crate(s, at, half, turn, tip);
+        }
+    }
+
+    // Walks among them.
     std::vector<Scene> clutter_survey(int count)
     {
         std::vector<Scene> out;
@@ -739,25 +913,46 @@ namespace
         for (int i = 0; i < count; i++)
         {
             Scene s{ "random clutter " + std::to_string(i) };
-            floor_at(s, -1500, 1500, -1500, 1500, 0);
-            for (int k = 0; k < 60; k++)
-            {
-                bool neat = rnd(0, 1) < 0.5f; // lined up with the world, on whole units
-                V3 half = v3(rnd(8, 90), rnd(8, 90), rnd(2, 45));
-                V3 at = v3(rnd(-600, 600), rnd(-600, 600), rnd(-10, 50));
-                float turn = rnd(0, 6.2831853f), tip = rnd(0, 1) < 0.3f ? rnd(-0.9f, 0.9f) : 0.0f;
-                if (neat)
-                {
-                    half = v3(std::floor(half.x), std::floor(half.y), std::floor(half.z));
-                    at = v3(8 * std::floor(at.x / 8), 8 * std::floor(at.y / 8), half.z + 8 * std::floor(rnd(0, 4)));
-                    turn = tip = 0.0f;
-                }
-                crate(s, at, half, turn, tip);
-            }
+            scatter(s, rnd, 60, 50);
             float a = neat_turn(rnd), speed = (i & 1) ? 300.0f : 150.0f;
             V3 d = v3(speed * std::cos(a), speed * std::sin(a), 0);
             s.feet = v3(std::floor(rnd(-300, 300)), std::floor(rnd(-300, 300)), 300);
             s.inputs = { { d, 150 }, { v3(-d.y, d.x, 0), 90 }, { v3(-d.x, -d.y, 0), 120 } };
+            out.push_back(s);
+        }
+        return out;
+    }
+
+    // Walkers, fish and birds of three sizes, looking any way, in and round
+    // water: over things scattered higher up, or random land.
+    std::vector<Scene> water_survey(int count)
+    {
+        std::vector<Scene> out;
+        Random rnd;
+        const V3 sizes[] = { { 29.0f, 29.0f, 66.5f }, { 20.0f, 20.0f, 15.0f }, { 45.0f, 60.0f, 40.0f } };
+        for (int i = 0; i < count; i++)
+        {
+            Scene s{ "random water " + std::to_string(i) };
+            const int kind = i % 3;
+            s.half = sizes[(i / 3) % 3];
+            s.flies = kind == 2;
+            s.only_swims = kind == 1;
+            s.placed = false;
+            if (i & 1)
+            {
+                s.land = rolling_land(i & 2 ? 22.0f : 12.0f);
+                s.water = rnd(-80, 160);
+                s.feet = v3(rnd(2048, 6144), rnd(2048, 6144), rnd(150, 450));
+            }
+            else
+            {
+                scatter(s, rnd, 80, 260);
+                s.water = rnd(60, 400);
+                s.feet = v3(std::floor(rnd(-300, 300)), std::floor(rnd(-300, 300)), 420);
+            }
+            s.inputs = { { v3(0, 0, 0), 30 } };
+            for (int k = 0; k < 4; k++)
+                s.inputs.push_back({ v3(0, rnd(100, 350), 0), 90, rnd(-1.0f, 1.2f), rnd(-3.1f, 3.1f) });
             out.push_back(s);
         }
         return out;
@@ -769,7 +964,7 @@ int main(int argc, char** argv)
     bool verbose = false;
     const char* only = nullptr;
     int surveyed = 0;
-    bool clutter = false;
+    const char* over = "land"; // what the random walks are over
     for (int i = 1; i < argc; i++)
     {
         if (!std::strcmp(argv[i], "-v"))
@@ -778,18 +973,20 @@ int main(int argc, char** argv)
             s_quiet = true;
         else if (!std::strcmp(argv[i], "--frames") && i + 1 < argc)
             s_frame_steps = std::atoi(argv[++i]);
-        else if (!std::strcmp(argv[i], "--survey") && i + 1 < argc)
-            surveyed = std::atoi(argv[++i]);
-        else if (!std::strcmp(argv[i], "--clutter") && i + 1 < argc)
+        else if (i + 1 < argc && (!std::strcmp(argv[i], "--land") || !std::strcmp(argv[i], "--clutter")
+                     || !std::strcmp(argv[i], "--water")))
         {
+            over = argv[i] + 2;
             surveyed = std::atoi(argv[++i]);
-            clutter = true;
         }
         else
             only = argv[i];
     }
     int failed = 0, count = 0;
-    for (const Scene& s : surveyed > 0 ? (clutter ? clutter_survey(surveyed) : land_survey(surveyed)) : scenes())
+    for (const Scene& s : surveyed <= 0 ? scenes()
+             : !std::strcmp(over, "water")   ? water_survey(surveyed)
+             : !std::strcmp(over, "clutter") ? clutter_survey(surveyed)
+                                             : land_survey(surveyed))
     {
         if (only && s.name.find(only) == std::string::npos)
             continue;
@@ -799,8 +996,7 @@ int main(int argc, char** argv)
     }
     if (surveyed > 0)
     {
-        std::printf("physref: %d of %d random walks over %s agree with OpenMW\n", count - failed, count,
-            clutter ? "clutter" : "land");
+        std::printf("physref: %d of %d random walks over %s agree with OpenMW\n", count - failed, count, over);
         return failed ? 1 : 0;
     }
     std::printf("physref: %d of %d scenes agree with OpenMW at %d fps\n", count - failed, count,
