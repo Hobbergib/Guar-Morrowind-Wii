@@ -11,13 +11,18 @@
 //                                  CompilerContext::isId), and its script
 //                                  ("-" for none)
 //   script <id> <bytes>            a script's text: the next <bytes> bytes
+//   result <key> <script> <bytes>  what a dialogue response does (INFO's BNAM):
+//                                  the next <bytes> bytes, for a speaker with
+//                                  this script ("-" for none)
 //
 // and the compiler is asked what OpenMW's CompilerContext asks the game:
 // whether a name is an ID, a global's type, and a member variable's type
 // (in a script by its name, or in the script of the object named; the
 // script's locals found by OpenMW's QuickFileParser, as ScriptManager::
 // getLocals does). Each script is compiled as ScriptManager::compile does,
-// with warnings on (OpenMW's default).
+// with warnings on (OpenMW's default), and each result as DialogueManager::
+// compile does: a script without "begin" and "end", whose variables are the
+// speaker's script's.
 //
 // Output, a line each, tab-separated: "ok <script> <instructions> <shorts>
 // <longs> <floats> <warnings>", or "failed <script> <errors>", after the
@@ -31,6 +36,7 @@
 // ignores them.
 //
 // Usage: scriptc INPUT [--out FILE] [SCRIPT...]   (only those scripts, if named)
+//        scriptc INPUT --results [--out FILE]     (the results, not the scripts)
 //
 // scriptc --functions lists the game's functions the compiler knows (its
 // extensions), a line each: "function" or "instruction", the keyword, the
@@ -59,6 +65,7 @@
 #include <components/compiler/locals.hpp>
 #include <components/compiler/quickfileparser.hpp>
 #include <components/compiler/scanner.hpp>
+#include <components/compiler/scriptparser.hpp>
 #include <components/compiler/streamerrorhandler.hpp>
 #include <components/debug/debuglog.hpp>
 #include <components/esm/refid.hpp>
@@ -68,12 +75,20 @@ namespace
 {
     using Misc::StringUtils::lowerCase;
 
+    struct Result
+    {
+        std::string key;
+        std::string script; // the speaker's, lowercase, or ""
+        std::string text;
+    };
+
     struct Game
     {
         std::map<std::string, char> globals; // by lowercase name
         std::map<std::string, std::string> objects; // lowercase ID -> lowercase script, or ""
         std::map<std::string, std::string> scriptText; // lowercase ID -> text
         std::vector<std::string> scriptOrder; // IDs as written, in file order
+        std::vector<Result> results;
     };
 
     bool readGame(std::istream& in, Game& game, std::string& error)
@@ -98,7 +113,7 @@ namespace
                 break;
             start = tab + 1;
         }
-        fields.resize(3);
+        fields.resize(4);
         const std::string& kind = fields[0];
         const std::string& name = fields[1];
             if (kind == "global")
@@ -121,6 +136,17 @@ namespace
                 game.scriptText[lowerCase(name)] = text;
                 game.scriptOrder.push_back(name);
             }
+            else if (kind == "result")
+            {
+                std::size_t bytes = std::strtoul(fields[3].c_str(), nullptr, 10);
+                std::string text(bytes, '\0');
+                if (!in.read(text.data(), static_cast<std::streamsize>(bytes)))
+                {
+                    error = "result " + name + " is cut short";
+                    return false;
+                }
+                game.results.push_back({ name, fields[2] == "-" ? std::string() : lowerCase(fields[2]), text });
+            }
             else
             {
                 error = "unknown line: " + line;
@@ -136,14 +162,17 @@ namespace
         Compiler::StreamErrorHandler& mErrorHandler;
         mutable std::map<std::string, Compiler::Locals> mLocals;
 
+        bool mResults = false; // MWScript::CompilerContext's Type_Dialogue, not Type_Full
+
     public:
-        GameContext(const Game& game, Compiler::StreamErrorHandler& errorHandler)
+        GameContext(const Game& game, Compiler::StreamErrorHandler& errorHandler, bool results)
             : mGame(game)
             , mErrorHandler(errorHandler)
+            , mResults(results)
         {
         }
 
-        bool canDeclareLocals() const override { return true; }
+        bool canDeclareLocals() const override { return !mResults; }
 
         char getGlobalType(const std::string& name) const override
         {
@@ -164,7 +193,9 @@ namespace
                 return locals;
             const Compiler::ContextOverride label(mErrorHandler, text->first + "[local variables]");
             std::istringstream stream(text->second);
-            Compiler::QuickFileParser parser(mErrorHandler, *this, locals);
+            GameContext scripts(mGame, mErrorHandler, false); // the script manager's own
+            scripts.setExtensions(getExtensions());
+            Compiler::QuickFileParser parser(mErrorHandler, scripts, locals);
             Compiler::Scanner scanner(mErrorHandler, stream, getExtensions());
             try
             {
@@ -343,7 +374,7 @@ int main(int argc, char** argv)
         return listFunctions();
     if (argc < 2)
     {
-        std::cerr << "usage: scriptc INPUT [--out FILE] [SCRIPT...], or scriptc --functions\n";
+        std::cerr << "usage: scriptc INPUT [--results] [--out FILE] [SCRIPT...], or scriptc --functions\n";
         return 2;
     }
     std::string outPath;
@@ -361,8 +392,14 @@ int main(int argc, char** argv)
         return 2;
     }
     std::set<std::string> only;
+    bool results = false;
     for (int i = 2; i < argc; i++)
     {
+        if (std::string(argv[i]) == "--results")
+        {
+            results = true;
+            continue;
+        }
         if (std::string(argv[i]) == "--out" && i + 1 < argc)
             outPath = argv[++i];
         else
@@ -375,14 +412,32 @@ int main(int argc, char** argv)
     Compiler::Extensions extensions;
     Compiler::registerExtensions(extensions);
     Compiler::StreamErrorHandler errorHandler;
-    GameContext context(game, errorHandler);
+    GameContext context(game, errorHandler, false);
     context.setExtensions(&extensions);
     Compiler::FileParser parser(errorHandler, context);
 
     int compiled = 0, failed = 0, warnings = 0, total = 0;
+    const auto done = [&](const std::string& name, const Interpreter::Program& program, const Compiler::Locals& locals) {
+        std::cout << "ok\t" << name << "\t" << program.mInstructions.size() << "\t" << locals.get('s').size()
+                  << "\t" << locals.get('l').size() << "\t" << locals.get('f').size() << "\t"
+                  << errorHandler.countWarnings() << "\n";
+        compiled++;
+        if (outPath.empty())
+            return;
+        std::string file = gsc(program, locals);
+        put16(bundle, static_cast<uint32_t>(name.size()));
+        bundle += name;
+        put32(bundle, static_cast<uint32_t>(file.size()));
+        bundle += file;
+        bundled++;
+    };
+    const auto notDone = [&](const std::string& name) {
+        std::cout << "failed\t" << name << "\t" << errorHandler.countErrors() << "\n";
+        failed++;
+    };
     for (const std::string& name : game.scriptOrder)
     {
-        if (!only.empty() && !only.count(lowerCase(name)))
+        if (results || (!only.empty() && !only.count(lowerCase(name))))
             continue;
         total++;
         parser.reset();
@@ -407,28 +462,48 @@ int main(int argc, char** argv)
         }
         warnings += errorHandler.countWarnings();
         if (ok)
-        {
-            const Compiler::Locals& locals = parser.getLocals();
-            std::cout << "ok\t" << name << "\t" << parser.getProgram().mInstructions.size() << "\t"
-                      << locals.get('s').size() << "\t" << locals.get('l').size() << "\t"
-                      << locals.get('f').size() << "\t" << errorHandler.countWarnings() << "\n";
-            compiled++;
-            if (!outPath.empty())
-            {
-                std::string file = gsc(parser.getProgram(), locals);
-                put16(bundle, static_cast<uint32_t>(name.size()));
-                bundle += name;
-                put32(bundle, static_cast<uint32_t>(file.size()));
-                bundle += file;
-                bundled++;
-            }
-        }
+            done(name, parser.getProgram(), parser.getLocals());
         else
-        {
-            std::cout << "failed\t" << name << "\t" << errorHandler.countErrors() << "\n";
-            failed++;
-        }
+            notDone(name);
     }
+
+    GameContext dialogue(game, errorHandler, true);
+    dialogue.setExtensions(&extensions);
+    for (const Result& result : game.results)
+    {
+        if (!results)
+            break;
+        total++;
+        Compiler::Locals locals;
+        if (!result.script.empty())
+            locals = dialogue.localsOf(result.script);
+        errorHandler.reset();
+        errorHandler.setContext(result.key);
+        Compiler::ScriptParser parser(errorHandler, dialogue, locals, false);
+        bool ok = true;
+        try
+        {
+            std::istringstream input(result.text + "\n");
+            Compiler::Scanner scanner(errorHandler, input, dialogue.getExtensions());
+            scanner.scan(parser);
+            ok = errorHandler.isGood();
+        }
+        catch (const Compiler::SourceException&)
+        {
+            ok = false; // already reported through the error handler
+        }
+        catch (const std::exception& e)
+        {
+            std::cout << "Error: " << result.key << ": an exception was thrown: " << e.what() << "\n";
+            ok = false;
+        }
+        warnings += errorHandler.countWarnings();
+        if (ok)
+            done(result.key, parser.getProgram(), Compiler::Locals()); // its variables are the speaker's
+        else
+            notDone(result.key);
+    }
+
     if (!outPath.empty())
     {
         std::string head = "GSCB";

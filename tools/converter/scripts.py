@@ -180,6 +180,36 @@ def compile_all(
     return parse_output(run.stdout.decode(ENCODING, errors="replace"))
 
 
+def compile_results(
+    world, scriptc: Path, results: list[tuple[str, bytes]]
+) -> tuple[list[bytes | None], list[str]]:
+    """What dialogue responses do (INFO's BNAM), as OpenMW's DialogueManager::
+    compile does: each a speaker's script ("" for none), whose variables it
+    can use, and its text. Returns each one's .gsc, None for those that don't
+    compile (OpenMW ignores them), and the compiler's lines about those."""
+    if not results:
+        return [], []
+    with tempfile.TemporaryDirectory() as tmp:
+        path, out = Path(tmp) / "scripts.txt", Path(tmp) / "results.gscb"
+        with open(path, "wb") as f:
+            f.write(scriptc_input(world))
+            for i, (script, text) in enumerate(results):
+                f.write(f"result\t{i}\t{script or '-'}\t{len(text)}\n".encode(ENCODING, "replace"))
+                f.write(text)
+        run = subprocess.run(
+            [str(scriptc), str(path), "--results", "--out", str(out)],
+            capture_output=True,
+            check=False,
+        )
+        if run.returncode != 0 or not out.is_file():
+            why = run.stderr.decode(errors="replace").strip()
+            raise RuntimeError(why or f"{scriptc} compiled no results: rebuild it")
+        compiled = read_bundle(out.read_bytes())
+    said, _ = parse_output(run.stdout.decode(ENCODING, errors="replace"))
+    messages = [line for r in said if not r.ok for line in r.messages]
+    return [compiled.get(str(i)) for i in range(len(results))], messages
+
+
 def read_bundle(data: bytes) -> dict[str, bytes]:
     """scriptc --out's file: name -> .gsc."""
     if data[:4] != b"GSCB":
