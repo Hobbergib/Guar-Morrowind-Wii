@@ -22,13 +22,14 @@ Guar is a homebrew engine that plays *The Elder Scrolls III: Morrowind* on the N
 | Works | Not yet |
 |---|---|
 | The whole map: a 3×3 of exterior cells streams around you, the cells ahead load early; interiors | Voices |
-| People and creatures, walking, swimming and flying about as OpenMW's do; those with somewhere to go go there, and who follows you comes along, through doors too; those you come up to turn to you (silently, so far); the dead lying dead | People and creatures fighting |
+| People and creatures, walking, swimming and flying about as OpenMW's do; those with somewhere to go go there, and who follows you comes along, through doors too; those you come up to turn to you; the dead lying dead | People and creatures fighting |
+| Talking to people: greetings, topics, choices, and what comes of them, every line chosen by OpenMW's rules | Quests from start to end; persuasion, trading and other services |
 | Models, land, lights, fog, the exploration music | Water, sky, weather, effects |
 | Models that move by themselves: banners in the wind, spouts, machinery | Sound effects |
 | Walking, jumping, stairs and slopes: OpenMW's movement code, ported | Items, combat, magic |
-| Doors: to other cells, swinging, locked | Dialogue, quests |
-| Scripts: every object's and the global ones run each frame, with OpenMW's compiler; the first of the game's functions (moving objects, message boxes, game time) | Most of the game's script functions |
-| A console that runs MWScript (`coc`, `coe`, ...), with an on-screen keyboard for controllers | Inventory, map and journal; saving |
+| Doors: to other cells, swinging, locked | Most of the game's script functions |
+| Scripts: every object's and the global ones run each frame, with OpenMW's compiler; the first of the game's functions (moving objects, message boxes, game time, what people do and say, quests) | Inventory, map and journal; saving |
+| A console that runs MWScript (`coc`, `coe`, ...), with an on-screen keyboard for controllers | |
 | 60 fps in Vivec and Raven Rock, an even 30 where it can't keep up | |
 | GameCube controller, Wii Remote and Nunchuk, Classic Controller | |
 | The game's own font; an Options menu with every setting | |

@@ -39,11 +39,11 @@ static uint32_t s_log_seen;
 static f32 s_line; /* the menus' line height they were laid out with: ui.font can change */
 static bool s_ready;
 static int s_topics[1024], s_topic_count; /* in the list's order */
-static int s_focus;                      /* a topic's place; s_topic_count: Goodbye */
-static int s_choice;                     /* the choice picked, or -1 */
-static f32 s_scroll;                     /* how far down what was said is */
-static f32 s_list_top;                   /* and the list */
-static int s_link = -1;                  /* a topic pointed at in what was said */
+static int s_focus;                       /* a topic's place; s_topic_count: Goodbye */
+static int s_choice;                      /* the choice picked, or -1 */
+static f32 s_scroll;                      /* how far down what was said is */
+static f32 s_list_top;                    /* and the list */
+static int s_link = -1;                   /* a topic pointed at in what was said */
 static char s_focus_text[160];
 
 static const char *goodbye_text(void)

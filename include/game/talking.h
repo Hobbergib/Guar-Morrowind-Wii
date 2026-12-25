@@ -16,7 +16,7 @@
  * Memory: MEM2, once: the topics and what anyone can say (dialogue/
  * common.gdl, 440 KB in the game), the quests (dialogue/quests.bin) and the
  * journal (game/journal.h), and a talk's own part: the speaker's lines, the
- * answer being said, and the log, some 170 KB.
+ * answer being said, and the log, some 140 KB.
  */
 #ifndef GUAR_GAME_TALKING_H
 #define GUAR_GAME_TALKING_H

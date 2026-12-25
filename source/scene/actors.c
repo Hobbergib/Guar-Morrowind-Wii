@@ -45,11 +45,11 @@ static const struct {
 #define PATIENCE     4.0f
 /* A standing actor's idle sways it: only once it has gone this far (units)
  * is it worth a step of physics. */
-#define SWAY       4.0f
+#define SWAY 4.0f
 /* No box reaches farther than this from its feet (units; the game's widest,
  * a kwama queen's, some 400). */
 #define REACH_ROUND 1024.0f
-#define CELL_OF(x) ((int)floorf((x) / 8192.0f)) /* the exterior cell a coordinate is in */
+#define CELL_OF(x)  ((int)floorf((x) / 8192.0f)) /* the exterior cell a coordinate is in */
 /* Its lights are looked at again this often (seconds). */
 #define RELIGHT 0.5f
 /* It has fallen this far, and there's nothing below for this much more: a
