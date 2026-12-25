@@ -211,7 +211,7 @@ class CellTest(unittest.TestCase):
         w = world(
             race("Dark Elf", weight=(0.8, 1.0)),
             *SKIN,
-            npc("one", extra=[wander]),
+            npc("one", extra=[wander, sub("AIDT", struct.pack("<H10x", 30))]),
             npc("two", extra=[wander]),
             npc("still"),
             grid("Room", [(0, 0, 0), (200, 0, -5), (900, 0, 0)], [[1], [0], []]),
@@ -233,6 +233,9 @@ class CellTest(unittest.TestCase):
         [package] = one["packages"]
         self.assertEqual((package.kind, package.distance, package.repeats), (A.WANDER, 128, True))
         self.assertEqual(still["packages"], [])
+        # Its Hello setting; nobody has anything to say in this world.
+        self.assertEqual((one["hello"], two["hello"]), (30, 0))
+        self.assertFalse(one["flags"] & cells.ACTOR_SPEAKS)
         self.assertAlmostEqual(one["stride"], 1.6, places=5)
         self.assertAlmostEqual(one["speeds"][0], people.stats["one"].walk, places=3)
         self.assertAlmostEqual(one["fall"], people.stats["one"].fall, places=5)

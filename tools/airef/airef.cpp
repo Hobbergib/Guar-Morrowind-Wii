@@ -16,7 +16,8 @@
 // someone to follow or lead who walks about and now and then isn't there,
 // others who follow them too, a cell next door with a path grid of its own,
 // doors that open, some of them into the actor, and scripts that give them
-// something else to do.
+// something else to do. In all of them the player walks about, and most
+// actors greet them.
 //
 // --every SECONDS: Guar's actors think only that often, as far ones do in the
 // game; then what's compared is how much each kind does.
@@ -55,6 +56,8 @@ namespace
     constexpr float kActivate = 192.0f; // iMaxActivateDist
     constexpr float kIdleChance = 0.75f; // fIdleChanceMultiplier
     constexpr float kTolerance = 0.02f; // units (a step is 2 or 3), or 100ths of a radian
+    // The game's iGreetDistanceMultiplier, iGreetDuration and fGreetDistanceReset.
+    constexpr float kGreetDistance = 6.0f, kGreetDuration = 4.0f, kGreetReset = 512.0f;
     // The settings' default actor pathfind half extents, for outside.
     const osg::Vec3f kOutsideAgent(29.27999496459961f, 28.479997634887695f, 66.5f);
 
@@ -155,6 +158,8 @@ namespace
         bool other_npc = true;
         float other_half = 0.0f;
         std::vector<std::pair<bool, float>> before, after; // who else follows them: a person, half its depth
+        Wanderer player;
+        int hello = 0; // its Hello setting: from how far it greets them
 
         float ground(float x, float) const { return start.z + slope * (x - start.x); }
         int square_at(float x) const { return two && x >= float((squares[0].x + 1) * 8192); }
@@ -329,6 +334,8 @@ struct Side
     MWMechanics::Movement movement;
     MWMechanics::CreatureStats stats;
     MWMechanics::AiSequence sequence;
+    MWMechanics::Actor actor;
+    float hello_timer = 0.0f; // Actors::mTimerUpdateHello
 
     explicit Side(const Place& p)
         : body(p)
@@ -336,6 +343,7 @@ struct Side
         ref.mSide = player.mSide = other.mSide = this;
         ref.mNpc = !p.kind.creature;
         ref.mHalf = p.half.y;
+        stats.mHello = p.hello;
         other.mNumber = 1;
         other.mNpc = p.other_npc;
         other.mHalf = p.other_half;
@@ -364,7 +372,8 @@ struct Side
     }
     void put()
     {
-        const V3 at = body.at, o = body.place->other.at;
+        const V3 at = body.at, o = body.place->other.at, u = body.place->player.at;
+        player.mPosition = ESM::Position{ { u.x, u.y, u.z }, {} };
         ref.mPosition = ESM::Position{ { at.x, at.y, at.z }, { body.pitch, 0.0f, body.yaw } };
         other.mEnabled = body.place->other.present;
         other.mPosition = ESM::Position{ { other.mEnabled ? o.x : 1e7f, o.y, o.z }, {} };
@@ -374,7 +383,7 @@ struct Side
 namespace
 {
     Side* s_side; // the one OpenMW's code runs for
-    long s_idles; // it asked for
+    long s_idles; // its packages asked for: greeting does every frame till it has one
     Misc::Rng::Generator s_prng;
 
     V3 v3(const osg::Vec3f& v)
@@ -439,8 +448,13 @@ namespace MWWorld
     }
     const ESM::GameSetting* ESMStore::Settings::find(std::string_view name) const
     {
-        static const ESM::GameSetting chance{ { kIdleChance } };
-        return name == "fIdleChanceMultiplier" ? &chance : nullptr;
+        static const std::map<std::string_view, ESM::GameSetting> settings{
+            { "fIdleChanceMultiplier", { { kIdleChance } } },
+            { "iGreetDistanceMultiplier", { { kGreetDistance } } },
+            { "iGreetDuration", { { kGreetDuration } } },
+            { "fGreetDistanceReset", { { kGreetReset } } },
+        };
+        return &settings.at(name);
     }
     Ptr WorldModel::getPtr(const ESM::RefNum& number) const
     {
@@ -468,6 +482,11 @@ namespace MWMechanics
     AiSequence& CreatureStats::getAiSequence()
     {
         return s_side->sequence;
+    }
+    bool Actors::playAnimationGroup(const MWWorld::Ptr& p, std::string_view group, int, uint32_t) const
+    {
+        return character_play_idle(
+            &p.mRef->mSide->body.character, &s_set, AnimGroupId(ANIM_IDLE2 + (group[4] - '0') - 2));
     }
     bool canActorMoveByZAxis(const MWWorld::Ptr& p)
     {
@@ -513,6 +532,10 @@ namespace MWBase
     {
         return pos.z() < s_side->body.place->water;
     }
+    bool World::isSwimming(const MWWorld::Ptr&) const
+    {
+        return s_side->body.place->swims;
+    }
     float World::getMaxActivationDistance() const
     {
         return kActivate;
@@ -534,6 +557,10 @@ namespace MWBase
         const Body& body = s_side->body;
         return !body.place->blocked(body.doors, v3(actor.getRefData().getPosition().asVec3()),
             v3(target.getRefData().getPosition().asVec3()), AI_RAY_DOORS);
+    }
+    MWMechanics::GreetingState MechanicsManager::getGreetingState(const MWWorld::Ptr&) const
+    {
+        return s_side->actor.getGreetingState();
     }
     // Those before the actor, itself, and those after.
     std::map<int, MWWorld::Ptr> MechanicsManager::getActorsFollowingByIndex(const MWWorld::Ptr&) const
@@ -647,8 +674,12 @@ namespace
         s_side = &side;
         side.put();
         MWMechanics::CharacterController controller;
+        if (side.hello_timer >= 0.25f) // as Actors::update does, for them all
+            side.hello_timer = 0.0f;
         side.sequence.execute(MWWorld::Ptr(&side.ref), controller, kFrame);
+        MWMechanics::Actors().updateGreetingState(MWWorld::Ptr(&side.ref), side.actor, side.hello_timer > 0);
         update_movement_speed(side);
+        side.hello_timer += kFrame;
         const CharacterAsk ask{ side.movement.mPosition[0], side.movement.mPosition[1], side.movement.mRotation[2],
             side.stats.mRun };
         const float tilt = side.movement.mRotation[0];
@@ -681,6 +712,9 @@ namespace
             world.idle_chance = kIdleChance;
             world.activate_distance = kActivate;
             world.hours_a_second = 30.0f / 3600.0f;
+            world.greets_within = float(p.hello) * kGreetDistance;
+            world.greets_for = kGreetDuration;
+            world.greets_again = kGreetReset;
             world.blocked = [](void* c, V3 a, V3 b, AiRay ray) {
                 const Ours* o = static_cast<Ours*>(c);
                 return o->body.place->blocked(o->body.doors, a, b, ray);
@@ -753,13 +787,14 @@ namespace
                 d->mOpen = true;
         }
 
-        // Returns the idle it starts, if it does.
+        // Returns the idle its package starts, if it does.
         int step(float dt = kFrame)
         {
             const Place& p = *body.place;
             const Square& here = p.squares[p.square_at(body.at.x)];
             world.cell = &here;
             world.grid = here.has_grid ? &here.guar : nullptr;
+            world.player = p.player.at;
             const osg::Vec3f agent = p.agent();
             AiBody b{};
             b.position = body.at;
@@ -777,6 +812,7 @@ namespace
             b.agent_reach = std::max(agent.x(), std::max(agent.y(), agent.z()));
             b.opens_doors = p.kind.biped;
             b.by_z = p.swims || p.kind.flies;
+            b.swims = p.swims;
             b.only_swims = p.only_swims;
             b.only_flies = p.kind.flies;
             b.idles = p.idles;
@@ -788,14 +824,14 @@ namespace
             if (orders.idle)
                 character_play_idle(&body.character, &s_set, AnimGroupId(ANIM_IDLE2 + orders.idle - 2));
             body.step({ orders.side, orders.forward, orders.turn, orders.run }, orders.tilt, dt);
-            return orders.idle;
+            return ai.greeting.state == GREETING_NOW ? 0 : orders.idle;
         }
     };
 
     struct Totals
     {
         int places = 0, apart = 0, walks = 0, arrivals = 0, idles = 0, evasions = 0, manual = 0, doors = 0;
-        int ended[5] = {}, given = 0, opened = 0, crossed = 0, slams = 0;
+        int ended[5] = {}, given = 0, opened = 0, crossed = 0, slams = 0, greetings = 0;
         long runs = 0, moving[5] = {}; // frames
         int longest = 0; // steps of a path
         float off = 0.0f; // the most either was off in a step
@@ -827,6 +863,8 @@ namespace
         for (int f = 0; f < frames; f++)
         {
             p.other.step();
+            p.player.step();
+            const bool greets = ours.ai.greeting.state == GREETING_NOW;
             if (const auto given = p.given.find(f); given != p.given.end())
             {
                 give_openmw(omw, given->second);
@@ -861,6 +899,7 @@ namespace
                 omw.body.shift(by);
                 ours.body.shift(by);
             }
+            t.greetings += !greets && ours.ai.greeting.state == GREETING_NOW;
             const Wander& w = ours.ai.wander;
             if (w.state != was && ours.ai.last == AI_WANDER)
             {
@@ -898,6 +937,7 @@ namespace
             ours.body.pitch = omw.body.pitch;
             const bool same = check == s_prng && int(omw.sequence.getLastRunTypeId()) == ours.ai.last
                 && omw.sequence.isPackageDone() == ours.ai.done
+                && int(omw.actor.getGreetingState()) == ours.ai.greeting.state
                 && open_doors(omw.body.doors) == open_doors(ours.body.doors);
             if (off > kTolerance || !same)
             {
@@ -968,6 +1008,8 @@ namespace
         for (uint32_t i = 0; i < uint32_t(places); i++)
         {
             Place p = random_place(first + i);
+            if (every > 0.25f)
+                p.hello = 0; // who thinks so seldom is too far off to greet them
             if (p.packages[0].distance == 0
                 || (p.outside && p.start.x < float(p.squares[0].x * 8192 - 7000)))
                 continue; // one that stays, or stands past the edge of what's loaded
@@ -978,10 +1020,20 @@ namespace
             s_side = &omw;
             omw.sequence.fill(record(p.packages));
             s_idles = 0;
-            watch(theirs[kind], omw.body, minutes * 60.0f, kFrame, [&] { step_openmw(omw); });
+            const Wanderer player = p.player;
+            watch(theirs[kind], omw.body, minutes * 60.0f, kFrame, [&] {
+                p.player.step();
+                step_openmw(omw);
+            });
             theirs[kind].idles += s_idles;
+            p.player = player;
             Ours guar(p);
-            watch(ours[kind], guar.body, minutes * 60.0f, every, [&] { ours[kind].idles += guar.step(every) != 0; });
+            float frames = 0.0f;
+            watch(ours[kind], guar.body, minutes * 60.0f, every, [&] {
+                for (frames += every; frames >= kFrame * 0.5f; frames -= kFrame)
+                    p.player.step();
+                ours[kind].idles += guar.step(every) != 0;
+            });
         }
         int apart = 0;
         printf("airef: OpenMW's actors, and Guar's thinking %.1f times a second (each a minute):\n", 1.0f / every);
@@ -1017,6 +1069,8 @@ namespace
         {
             Did a, b;
             Place p = random_errand(first + i);
+            if (every > 0.25f)
+                p.hello = 0; // who thinks so seldom is too far off to greet them
             const int kind = int(i % 3);
             AiPackage package = p.packages[0];
             const float x = p.start.x + float(int(i * 7919 % 3000)) - 1500.0f, y = p.start.y + 1200.0f;
@@ -1029,7 +1083,7 @@ namespace
             p.packages.assign(1, package);
             p.given.clear();
             p.other.stays = true;
-            const Wanderer other = p.other;
+            const Wanderer other = p.other, player = p.player;
             const auto off = [&](const Body& body) {
                 const V3 to = kind == 0 ? package.to : p.other.at;
                 return std::hypot(to.x - body.at.x, to.y - body.at.y);
@@ -1041,15 +1095,20 @@ namespace
             omw.sequence.fill(record(p.packages));
             watch(a, omw.body, minutes * 60.0f, kFrame, [&] {
                 p.other.step();
+                p.player.step();
                 step_openmw(omw);
                 a.off += off(omw.body) * kFrame;
             });
             p.other = other;
+            p.player = player;
             Ours guar(p);
             float frames = 0.0f;
             watch(b, guar.body, minutes * 60.0f, every, [&] {
                 for (frames += every; frames >= kFrame * 0.5f; frames -= kFrame)
+                {
                     p.other.step();
+                    p.player.step();
+                }
                 guar.step(every);
                 b.off += off(guar.body) * every;
             });
@@ -1157,6 +1216,22 @@ namespace
         finish_grid(q, p.outside);
     }
 
+    // The player walks about near where it began, and stands now and then.
+    void add_player(Place& p, uint32_t seed)
+    {
+        std::mt19937 g(seed + 77000000);
+        auto real = [&](float a, float b) { return std::uniform_real_distribution<float>(a, b)(g); };
+        const int hellos[] = { 0, 10, 30, 30, 60, 100 };
+        p.hello = hellos[std::uniform_int_distribution<int>(0, 5)(g)];
+        p.player.g.seed(seed + 78000000);
+        p.player.stays = true;
+        p.player.middle = p.start;
+        p.player.spread = real(100.0f, 900.0f);
+        p.player.slope = p.slope;
+        const float x = p.start.x + real(-600.0f, 600.0f);
+        p.player.at = p.player.to = { x, p.start.y + real(-600.0f, 600.0f), p.ground(x, 0.0f) };
+    }
+
     // Someone with nothing to do, as nearly everyone is.
     Place random_place(uint32_t seed)
     {
@@ -1225,6 +1300,7 @@ namespace
         for (int i = 2; i <= 9; i++)
             if (whole(0, 8))
                 p.idles |= uint16_t(1u << i);
+        add_player(p, seed);
         return p;
     }
 
@@ -1477,20 +1553,20 @@ int main(int argc, char** argv)
     if (places)
         printf(
             "airef: %d of %d actors did the same as OpenMW's for %.0f minutes each: %d walks (%d without a grid), "
-            "%d ended, %d idles, %d times stuck, %d doors turned from; the longest way %d steps; the steepest look up "
-            "or down %.0f degrees; at most %.4f off\n",
+            "%d ended, %d idles, %d times stuck, %d doors turned from, %d greetings; the longest way %d steps; the "
+            "steepest look up or down %.0f degrees; at most %.4f off\n",
             t.places - t.apart, t.places, minutes, t.walks, t.manual, t.arrivals, t.idles, t.evasions, t.doors,
-            t.longest, osg::RadiansToDegrees(t.steepest), t.off);
+            t.greetings, t.longest, osg::RadiansToDegrees(t.steepest), t.off);
     if (errands)
     {
         const auto of = [&](int kind) { return double(u.moving[kind]) / 3600.0; };
         printf(
             "airef: %d of %d with errands did: on their way %.0f minutes wandering, %.0f travelling, %.0f following, "
             "%.0f escorting, %.0f of them running; %d, %d, %d and %d packages ended, %d given by scripts; %d doors "
-            "opened, %d made way for; %d times into the next cell, %d stuck; at most %.4f off\n",
+            "opened, %d made way for, %d greetings; %d times into the next cell, %d stuck; at most %.4f off\n",
             u.places - u.apart, u.places, of(AI_WANDER), of(AI_TRAVEL), of(AI_FOLLOW), of(AI_ESCORT),
             double(u.runs) / 3600.0, u.ended[AI_WANDER], u.ended[AI_TRAVEL], u.ended[AI_FOLLOW], u.ended[AI_ESCORT],
-            u.given, u.opened, u.slams, u.crossed, u.evasions, u.off);
+            u.given, u.opened, u.slams, u.greetings, u.crossed, u.evasions, u.off);
     }
     return t.apart + u.apart != 0;
 }

@@ -425,10 +425,13 @@ MOVEMENT_GMSTS = {
     "fFatigueMult": 0.5,
 }
 # And those the AI uses (mwmechanics/aiwander.cpp, World::isSwimming,
-# World::getMaxActivationDistance).
+# World::getMaxActivationDistance, Actors::updateGreetingState).
 AI_GMSTS = {
+    "fGreetDistanceReset": 512.0,
     "fIdleChanceMultiplier": 0.75,
     "fSwimHeightScale": 0.9,
+    "iGreetDistanceMultiplier": 6.0,
+    "iGreetDuration": 4.0,
     "iMaxActivateDist": 192.0,
 }
 

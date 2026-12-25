@@ -1,0 +1,90 @@
+# People greeting the player (ai/greeting.c, scene/actorai.c), in Hello Room
+# (tests/game/make_world.py). OpenMW's own code decides all this beside
+# Guar's in tools/airef; here they do it by the game's records and settings.
+
+run coc "Hello Room"
+wait loaded
+view 0 0
+
+log he stands with his back to you till you're near: then he turns to you,
+log and bows, for four seconds
+wait 60
+run clear
+run "test_npc_host"->GetAngle z
+expect console 0.0000
+run player->SetPos x 100
+run player->SetPos y 400
+wait playing idle2 test_npc_host
+wait 60
+run clear
+run "test_npc_host"->GetAngle z
+expect console 135.0
+run clear
+run actors list
+expect console greets
+wait 300
+expect playing idle test_npc_host
+
+log not again till you've been away
+run player->SetPos x -100
+wait 120
+run clear
+run "test_npc_host"->GetAngle z
+expect console 135.0
+run player->SetPos y -100
+wait 30
+run player->SetPos y 400
+wait playing idle2 test_npc_host
+wait 60
+run clear
+run "test_npc_host"->GetAngle z
+expect console -135.0
+
+log someone on his way stops for you, then goes on
+run player->SetPos x 0
+run player->SetPos y -500
+wait playing walkforward test_npc_passer
+wait playing idle2 test_npc_passer
+wait 120
+expect at 0 -600 0 200 test_npc_passer
+wait playing walkforward test_npc_passer
+wait 60
+expect playing walkforward test_npc_passer
+
+log who has nothing to say doesn't
+run player->SetPos x -600
+run player->SetPos y 400
+wait 180
+run clear
+run "test_npc_mute"->GetAngle z
+expect console 0.0000
+
+log nor who's told not to, by a script: also once you've been elsewhere (he
+log looked south as you left)
+run player->SetPos y -300
+run player->SetPos x 100
+wait 30
+run "test_npc_host"->SetHello 0
+run player->SetPos y 400
+wait 180
+run clear
+run "test_npc_host"->GetAngle z
+expect console -179.9
+run coc "Test Room"
+wait loaded
+run coc "Hello Room"
+wait loaded
+run player->SetPos x 100
+run player->SetPos y 400
+wait 180
+run clear
+run "test_npc_host"->GetAngle z
+expect console -179.9
+log told to again, he does
+run "test_npc_host"->SetHello 30
+wait playing idle2 test_npc_host
+wait 60
+run clear
+run "test_npc_host"->GetAngle z
+expect console 135.0
+exit

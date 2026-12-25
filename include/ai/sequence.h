@@ -3,7 +3,8 @@
  * AiSequence (apps/openmw/mwmechanics/aisequence.cpp). The first is done
  * until it's over; then it goes to the back if it repeats, else it's gone. A
  * package a script gives takes the place of them all. Before any of them it
- * makes way for a door that swings into it (AiAvoidDoor).
+ * makes way for a door that swings into it (AiAvoidDoor); and it greets the
+ * player (ai/greeting.h).
  *
  * Plain C, tested on a PC (tests/host/test_sequence.c, and beside OpenMW's
  * own code in tools/airef). Memory: the tasks are the caller's, room for at
@@ -16,6 +17,7 @@
 #include <stdint.h>
 
 #include "ai/follow.h"
+#include "ai/greeting.h"
 #include "ai/package.h"
 #include "ai/pathwalk.h"
 #include "ai/wander.h"
@@ -38,6 +40,7 @@ typedef struct AiSequence {
     bool done;    /* its last step ended a package (isPackageDone) */
     int8_t keeps; /* which of wander and follow is in use: an AiKind */
     AiAvoid avoid;
+    Greeting greeting;
     PathWalk walk; /* the first one's way */
     Follow follow;
     Wander wander;
@@ -56,8 +59,8 @@ void ai_sequence_give(AiSequence *seq, const AiPackage *package, Dice *dice);
  * already. */
 void ai_sequence_avoid(AiSequence *seq, V3 door, const void *cell, uint32_t index);
 
-/* AiSequence::execute, and Actors::updateMovementSpeed. far: outside the AI's
- * range of the player, where only who travels goes on. */
+/* AiSequence::execute, Actors::updateGreetingState and updateMovementSpeed.
+ * far: outside the AI's range of the player, where only who travels goes on. */
 void ai_sequence_step(AiSequence *seq, const AiWorld *world, const AiBody *body, bool far, float dt,
                       AiOrders *orders);
 

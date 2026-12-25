@@ -148,6 +148,12 @@ five with land, up to 24, 20, far from everything else; the door there leads
 back. There, 300 from the border to the next cell, test_npc_shy follows the
 player but not through doors that lead inside (her script's stayoutside).
 
+Hello Room (coc only; tests/game/hello.txt) has people with a Hello setting
+of 30, who greet from 180 units: test_npc_host, 500 north of where you start
+with his back to you, who stands there, and test_npc_passer, who goes between
+-800 -600 and 800 -600. The voice topic Hello has one line, for those of the
+class Talker, as they are; test_npc_mute, at -700 500, isn't.
+
 Usage: python3 tests/game/make_world.py OUT_DIR
 """
 
@@ -161,8 +167,9 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tools" / "converter"))
 sys.path.insert(0, str(ROOT / "tools" / "converter" / "tests"))
 
+from actorstats import TRAVEL, WALKS, Package, Stats  # noqa: E402
 from cells import CellFile, Placed, write_gcl  # noqa: E402
-from esm import Header, write_content_file, zstring  # noqa: E402
+from esm import Header, Record, write_content_file, zstring  # noqa: E402
 from test_actorstats import grid as path_grid  # noqa: E402
 from test_cells import interior_with_light, placed  # noqa: E402
 from test_collision import string_extra  # noqa: E402
@@ -776,6 +783,26 @@ def follows(who, tag="AI_F", to=NOWHERE):
     return sub(tag, struct.pack("<3fh32sBx", *to, 0, who.encode(), 0))
 
 
+def says_hello(setting, cls="Talker"):
+    """Their class, and an AIDT with their Hello setting (HELLO_LINE)."""
+    return sub("CNAM", zstring(cls)), sub("AIDT", struct.pack("<H10x", setting))
+
+
+# INFO DATA: a voice's, no disposition, any rank, sex and player's rank
+HELLO_LINE = Record(
+    "INFO",
+    0,
+    [
+        sub("INAM", zstring("1")),
+        sub("PNAM", zstring("")),
+        sub("NNAM", zstring("")),
+        sub("DATA", struct.pack("<iibbbb", 1, 0, -1, -1, -1, 0)),
+        sub("CNAM", zstring("Talker")),
+        sub("NAME", b"Hello."),
+    ],
+)
+
+
 def walk_groups(at, stride):
     """Text keys and tracks for the groups who walks needs, from time at: a
     bow (idle2), a step stride units long (and a second), turning, a step two
@@ -882,22 +909,38 @@ def old_save() -> bytes:
     """A world saved with an older pack, for tests/game/oldsave.txt (docs/
     formats.md, ".gws"): Company Room's friend and pal are out in 20, 20. The
     friend's model isn't in this pack, and pal's part of the room's file is
-    one it can't read."""
+    one it can't read. Walk Room's walker is there too, 300 east of them, on
+    its way 400 north: its part is a .gcl of version 8, which can still be
+    read (who greets the player came with 9)."""
     here = [[1.0, 0.0, 0.0, ROW_X], [0.0, 1.0, 0.0, ROW_Y], [0.0, 0.0, 1.0, 0.0]]
     friend = Placed(
         here, (ROW_X, ROW_Y, 60.0), 80.0, (0, 532), "test_npc_friend", actor=True, npc=True,
         box=((29.0, 28.0, 66.0), (0.0, 0.0, 66.0), False),
     )  # fmt: skip
     looks = CellFile("", "", True, models={"meshes/npcs/nobody.gmd": [friend]})
-    parts = {532: write_gcl(exterior(20, 20), looks, None), 533: b"GCEL"}
+    x = ROW_X + 300.0
+    north = Package(TRAVEL, position=(x, ROW_Y + 400.0, 0.0))
+    walker = Placed(
+        [[1.0, 0.0, 0.0, x], *here[1:]], (x, ROW_Y, 80.0), 100.0, (0, 481), "test_walker",
+        actor=True, box=((40.0, 10.0, 80.0), (0.0, 0.0, 80.0), True), settles=True,
+        stats=Stats(150.0, 150.0, 75.0, 0.0, WALKS, (north,)),
+    )  # fmt: skip
+    walks = CellFile("", "", True, models={"meshes/r/xtest_walker.gmd": [walker]})
+    older = bytearray(write_gcl(exterior(20, 20), walks, None))
+    struct.pack_into(">H", older, 4, 8)  # the version
+    parts = {  # each one's own cell, where they are now, and their part of its file
+        532: (b"Company Room", ROW_X, write_gcl(exterior(20, 20), looks, None)),
+        533: (b"Company Room", ROW_X, b"GCEL"),
+        481: (b"Walk Room", x, bytes(older)),
+    }
     save = struct.pack(">4sHHI", b"GWST", 2, 0, len(parts))
-    for number in parts:  # moved (4), and to another cell (8)
-        save += struct.pack(">IHH10f", number, 0, 4 | 8, ROW_X, ROW_Y, 0, 0, 0, 0, 1, 0, 0, 0)
+    for number, (_, at, _) in parts.items():  # moved (4), and to another cell (8)
+        save += struct.pack(">IHH10f", number, 0, 4 | 8, at, ROW_Y, 0, 0, 0, 0, 1, 0, 0, 0)
     save += struct.pack(">4sHHI", b"GWSO", 1, 0, 0)
     save += struct.pack(">4sHHI", b"GWSA", 1, 0, len(parts))
-    for number, part in parts.items():
+    for number, (home, _, part) in parts.items():
         save += struct.pack(">IHH", number, 0, len(part))
-        save += struct.pack(">Hhh128s", 1, 0, 0, b"Company Room")
+        save += struct.pack(">Hhh128s", 1, 0, 0, home)
         save += struct.pack(">Hhh128s", 0, 20, 20, b"") + part
     return save
 
@@ -1259,6 +1302,17 @@ def main(out: Path) -> None:
         npc_record("test_npc_diver", 50, wanders(600)),
         npc_record("test_npc_traveller", 50, travels(-800, 800, 0), travels(-800, -800, 0)),
         npc_record("test_npc_doorman", 50, travels(700, 600, 0), travels(700, -600, 0)),
+        npc_record("test_npc_host", 50, *says_hello(30), wanders(0)),
+        npc_record(
+            "test_npc_passer",
+            50,
+            *says_hello(30),
+            travels(800, -600, 0),
+            travels(-800, -600, 0),
+        ),
+        npc_record("test_npc_mute", 50, *says_hello(30, "Mute"), wanders(0)),
+        named("DIAL", "Hello", sub("DATA", b"\1")),
+        HELLO_LINE,
         npc_record("test_npc_follower", 50, follows("player")),
         npc_record("test_npc_second", 50, follows("player")),
         npc_record("test_npc_guide", 50, follows("player", "AI_E", (-300, 800, 0))),
@@ -1408,6 +1462,15 @@ def main(out: Path) -> None:
                 [10, 12, 8],
                 [11],
             ],
+        ),
+        interior_with_light(
+            "Hello Room",
+            0x00404040,
+            0x00FFFFFF,
+            placed(550, "test_floor"),  # the first static: where coc puts you
+            placed(551, "test_npc_host", (0.0, 500.0, 0.0)),
+            placed(552, "test_npc_passer", (-800.0, -600.0, 0.0)),
+            placed(553, "test_npc_mute", (-700.0, 500.0, 0.0)),
         ),
         interior_with_light(
             "Company Room",

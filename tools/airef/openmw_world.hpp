@@ -111,6 +111,7 @@ namespace ESM
         {
             float mFloat = 0.f;
             float getFloat() const { return mFloat; }
+            int getInteger() const { return int(mFloat); }
         };
         Value mValue;
     };
@@ -493,8 +494,18 @@ namespace MWMechanics
         Nothing
     };
 
+    enum class AiSetting
+    {
+        Hello
+    };
+
     struct CreatureStats
     {
+        struct Setting
+        {
+            int mValue;
+            int getModified() const { return mValue; }
+        };
         enum Flag
         {
             Flag_ForceRun,
@@ -508,6 +519,9 @@ namespace MWMechanics
             float getCurrent() const { return 100.f; }
         };
         bool mRun = false;
+        int mHello = 0;
+        Setting getAiSetting(AiSetting) const { return { mHello }; }
+        bool isParalyzed() const { return false; }
         bool isDead() const { return false; }
         Health getHealth() const { return {}; }
         void setDrawState(DrawState) {}
@@ -518,7 +532,8 @@ namespace MWMechanics
         }
         bool getMovementFlag(Flag flag) const { return flag == Flag_Run && mRun; }
         void resetFriendlyHits() {}
-        AiSequence& getAiSequence(); // nobody's to stop fighting: never called
+        AiSequence& getAiSequence();
+        const AiSequence& getAiSequence() const { return const_cast<CreatureStats*>(this)->getAiSequence(); }
     };
 
     struct CharacterController
@@ -548,6 +563,7 @@ namespace MWWorld
         }
         MWMechanics::CreatureStats& getCreatureStats(const Ptr&) const;
         MWMechanics::Movement& getMovementSettings(const Ptr&) const;
+        bool isActor() const { return true; }
         bool isMobile(const Ptr&) const { return true; }
         bool isNpc() const { return mNpc; }
         bool isPureWaterCreature(const Ptr&) const;
@@ -692,6 +708,7 @@ namespace MWBase
         bool hasCollisionWithDoor(const MWWorld::Ptr& door, const osg::Vec3f& from, const osg::Vec3f& to) const;
         MWWorld::Ptr searchPtr(const ESM::RefId& id, bool) const;
         bool getLOS(const MWWorld::Ptr& actor, const MWWorld::Ptr& target) const;
+        bool isSwimming(const MWWorld::Ptr&) const;
         template <class Path>
         void updateActorPath(const MWWorld::Ptr&, const Path&, const DetourNavigator::AgentBounds&, const osg::Vec3f&,
             const osg::Vec3f&) const
@@ -703,10 +720,8 @@ namespace MWBase
 
     struct MechanicsManager
     {
-        MWMechanics::GreetingState getGreetingState(const MWWorld::Ptr&) const
-        {
-            return MWMechanics::GreetingState::None;
-        }
+        MWMechanics::GreetingState getGreetingState(const MWWorld::Ptr&) const;
+        bool awarenessCheck(const MWWorld::Ptr&, const MWWorld::Ptr&) const { return true; } // nobody sneaks
         bool playAnimationGroup(const MWWorld::Ptr&, std::string_view group, int mode, uint32_t number);
         bool checkAnimationPlaying(const MWWorld::Ptr&, std::string_view group) const;
         bool checkScriptedAnimationPlaying(const MWWorld::Ptr&) const { return false; }
@@ -714,6 +729,11 @@ namespace MWBase
         std::vector<MWWorld::Ptr> getActorsSidingWith(const MWWorld::Ptr&) const { return {}; }
         std::map<int, MWWorld::Ptr> getActorsFollowingByIndex(const MWWorld::Ptr&) const;
         void getActorsInRange(const osg::Vec3f&, float, std::vector<MWWorld::Ptr>& out) const;
+    };
+
+    struct DialogueManager
+    {
+        bool say(const MWWorld::Ptr&, const ESM::RefId&) const { return true; }
     };
 
     struct LuaManager
@@ -740,6 +760,11 @@ namespace MWBase
             return &mechanics;
         }
         const MWWorld::ESMStore* getESMStore() const { return &getWorld()->getStore(); }
+        const DialogueManager* getDialogueManager() const
+        {
+            static const DialogueManager dialogue;
+            return &dialogue;
+        }
         LuaManager* getLuaManager() const
         {
             static LuaManager lua;
@@ -752,6 +777,48 @@ namespace MWBase
         }
         float getFrameDuration() const;
     };
+}
+
+// For actors_greeting.cpp: of apps/openmw/mwmechanics' Actor and Actors what
+// greeting the player takes.
+namespace MWMechanics
+{
+    class Actor
+    {
+    public:
+        int getGreetingTimer() const { return mGreetingTimer; }
+        void setGreetingTimer(int timer) { mGreetingTimer = timer; }
+        float getAngleToPlayer() const { return mTargetAngleRadians; }
+        void setAngleToPlayer(float angle) { mTargetAngleRadians = angle; }
+        GreetingState getGreetingState() const { return mGreetingState; }
+        void setGreetingState(GreetingState state) { mGreetingState = state; }
+        bool isTurningToPlayer() const { return mIsTurningToPlayer; }
+        void setTurningToPlayer(bool turning) { mIsTurningToPlayer = turning; }
+
+    private:
+        int mGreetingTimer{ 0 };
+        float mTargetAngleRadians{ 0.f };
+        GreetingState mGreetingState{ GreetingState::None };
+        bool mIsTurningToPlayer{ false };
+    };
+
+    class Actors
+    {
+    public:
+        void updateGreetingState(const MWWorld::Ptr& actor, Actor& actorState, bool turnOnly);
+        void turnActorToFacePlayer(const MWWorld::Ptr& actor, Actor& actorState, const osg::Vec3f& dir) const;
+        bool playAnimationGroup(const MWWorld::Ptr& ptr, std::string_view group, int mode, uint32_t number) const;
+        bool checkAnimationPlaying(const MWWorld::Ptr& ptr, std::string_view group) const
+        {
+            return MWBase::Environment::get().getMechanicsManager()->checkAnimationPlaying(ptr, group);
+        }
+    };
+
+    inline bool isTargetMagicallyHidden(const MWWorld::Ptr&)
+    {
+        return false;
+    }
+    MWWorld::Ptr getPlayer();
 }
 
 #endif

@@ -19,6 +19,8 @@ bool travel_step(const AiStep *s)
     const AiBody *body = s->body;
     const V3 at = body->position, to = s->task->what.to;
     const float x = to.x - at.x, y = to.y - at.y, z = to.z - at.z;
+    if (s->greets)
+        return false;
     s->orders->run = false;
     if (!(x * x + y * y + z * z <= FARTHEST * FARTHEST))
         return false;

@@ -49,6 +49,7 @@ typedef struct Wander {
     bool along_grid;    /* it may use the grid */
     bool populate;      /* its allowed places aren't worked out yet */
     bool trim_current;  /* its last place was taken out of the allowed */
+    bool greeting;      /* it stands till it has greeted the player, and its idle2 is over */
     uint8_t idle;       /* the idle it chose: 2 to 9, or 0 */
     uint16_t bad_idles; /* chosen, and its animations haven't got them: bit n, idle n */
     uint16_t current;   /* the allowed place it's at, or goes to */

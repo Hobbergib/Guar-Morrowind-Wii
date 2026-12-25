@@ -60,6 +60,13 @@ int main(void)
     orders_tell(b, &again);
     CHECK(!strcmp(orders_find(b)->package.target, "caius cosades"));
 
+    printf("a Hello setting, kept through being told something\n");
+    CHECK(orders_set_hello(a, 30) && o->hello == 31 && !o->waiting);
+    CHECK(orders_tell(a, &wander) == o && o->hello == 31);
+    CHECK(orders_set_hello(c, -4) && orders_count() == 3);
+    CHECK(orders_find(c)->hello == 1 && orders_find(c)->waiting && !orders_find(c)->told);
+    CHECK(!orders_set_hello(d, 10) && !orders_find(d));
+
     printf("no room: refused, and nothing lost\n");
     CHECK(orders_tell(c, &follow) != NULL);
     CHECK(orders_tell(d, &follow) == NULL && !orders_progress(d, false, 1, 0, 0.0f, false, 1));
@@ -82,8 +89,14 @@ int main(void)
     CHECK(o && !strcmp(o->package.target, "caius cosades") && o->package.to.y == -2.0f &&
           o->package.to.z == AI_NOWHERE && !o->package.repeats && o->package.hours == 24.0f);
     CHECK(orders_find(c)->told && orders_find(c)->package.kind == AI_NONE);
+    CHECK(orders_find(a)->hello == 31 && orders_find(b)->hello == 0 && orders_find(c)->hello == 1);
+    orders_clear();
+    CHECK(orders_set_hello(d, 10) && orders_write(buf, size) == 12 + 148);
+    CHECK(orders_read(buf, 12 + 148) && orders_find(d)->waiting && orders_find(d)->hello == 11);
+    orders_progress(d, false, 0, 0, 0.0f, false, 0);
+    CHECK(!orders_find(d)->waiting && orders_find(d)->hello == 11);
     buf[0] = 'X';
-    CHECK(!orders_read(buf, size) && orders_count() == 3);
+    CHECK(!orders_read(buf, size) && orders_count() == 1);
     free(buf);
     printf(s_failures ? "test_orders: %d checks failed\n" : "test_orders: ok\n", s_failures);
     return s_failures != 0;

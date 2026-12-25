@@ -1,6 +1,7 @@
 # airef: OpenMW's own wandering, travelling, following and escorting actors
 # (third_party/openmw/apps/openmw/mwmechanics: AiSequence, AiWander, AiTravel,
-# AiFollow, AiEscort, AiPackage, PathFinder, PathgridGraph, ObstacleCheck)
+# AiFollow, AiEscort, AiPackage, PathFinder, PathgridGraph, ObstacleCheck, and
+# Actors' greeting)
 # beside Guar's (source/ai), in the same made-up places with the same random
 # numbers, compared step by step (airef.cpp).
 #
@@ -40,10 +41,10 @@ CXXFLAGS := -std=c++20 -O2 -w $(INCLUDES) -iquote $(GUAR)/include -iquote . \
             -include openmw_world.hpp
 CFLAGS   := -std=gnu11 -O2 -Wall -Wextra -iquote $(GUAR)/include
 OMW_AI   := aisequence.o aiwander.o aitravel.o aifollow.o aiescort.o aiactivate.o aiavoiddoor.o \
-            aipackage.o \
+            aipackage.o actors_greeting.o \
             pathfinding.o obstacle.o steering.o
 OMW_OBJ  := $(addprefix $(OUT)/,$(OMW_AI) pathgrid_omw.o rng_omw.o)
-GUAR_OBJ := $(addprefix $(OUT)/,sequence.o wander.o travel.o follow.o pathwalk.o pathgrid.o dice.o \
+GUAR_OBJ := $(addprefix $(OUT)/,sequence.o greeting.o wander.o travel.o follow.o pathwalk.o pathgrid.o dice.o \
             character.o animplay.o animset.o)
 HEADERS  := openmw_world.hpp openmw_combat.hpp Makefile $(wildcard $(GUAR)/include/ai/*.h $(GUAR)/include/scene/a*.h \
             $(GUAR)/include/scene/character.h $(GUAR)/include/core/dice.h \

@@ -114,6 +114,19 @@ static void ask(ScriptRuntime *rt, ScriptGetRef get, bool done)
         scriptvm_push_int(rt, actor ? (int32_t)actors_ai_kind(t.ref) : (int32_t)AI_NONE);
 }
 
+/* OpenMW changes the actor's record too, for others with the same ID: those
+ * the game's scripts say it of are one of a kind. */
+static void set_hello(ScriptRuntime *rt, ScriptGetRef get)
+{
+    ScriptTarget t;
+    if (!get(rt, &t, true))
+        return;
+    const int32_t hello = pop_int(rt);
+    if (rt->failed || !t.actor || t.is_player || actors_set_hello(t.ref, hello))
+        return;
+    scriptops_report(rt, "Too many actors have been told what to do: this one isn't");
+}
+
 #define IMPLICIT_AND_EXPLICIT(name, body)                             \
     static void op_##name(ScriptRuntime *rt, uint32_t arg)            \
     {                                                                 \
@@ -136,6 +149,7 @@ IMPLICIT_AND_EXPLICIT(escort, with_someone(rt, arg, get, AI_ESCORT, false))
 IMPLICIT_AND_EXPLICIT(escort_cell, with_someone(rt, arg, get, AI_ESCORT, true))
 IMPLICIT_AND_EXPLICIT(done, ask(rt, get, true))
 IMPLICIT_AND_EXPLICIT(kind, ask(rt, get, false))
+IMPLICIT_AND_EXPLICIT(hello, set_hello(rt, get))
 
 void scriptai_init(void)
 {
@@ -160,6 +174,8 @@ void scriptai_init(void)
         { 5, OP_GET_AI_PACKAGE_DONE_EXPLICIT, op_done_explicit },
         { 5, OP_GET_CURRENT_AI_PACKAGE, op_kind },
         { 5, OP_GET_CURRENT_AI_PACKAGE_EXPLICIT, op_kind_explicit },
+        { 5, OP_SET_HELLO, op_hello },
+        { 5, OP_SET_HELLO_EXPLICIT, op_hello_explicit },
     };
     for (size_t i = 0; i < sizeof k_ops / sizeof k_ops[0]; i++)
         if (!scriptvm_add(k_ops[i].segment, k_ops[i].opcode, k_ops[i].run))

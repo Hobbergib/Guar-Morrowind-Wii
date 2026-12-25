@@ -77,6 +77,8 @@
 #define OP3_AI_FOLLOW_CELL_EXPLICIT        0x20025
 #define OP_GET_AI_PACKAGE_DONE             0x200007c
 #define OP_GET_AI_PACKAGE_DONE_EXPLICIT    0x200007d
+#define OP_SET_HELLO                       0x200015c
+#define OP_SET_HELLO_EXPLICIT              0x200015d
 #define OP_GET_CURRENT_AI_PACKAGE          0x20001ef
 #define OP_GET_CURRENT_AI_PACKAGE_EXPLICIT 0x20001f0
 

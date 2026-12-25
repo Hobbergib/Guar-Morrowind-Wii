@@ -153,35 +153,55 @@ static bool destination(const AiSequence *seq, const AiWorld *world, V3 *to)
     }
 }
 
+/* AiSequence::execute. False: it made way for a door, or has nothing to do. */
+static bool execute(AiSequence *seq, const AiStep *s, bool far)
+{
+    if (seq->avoid.on) {
+        if (far)
+            return false;
+        if (avoid_step(&seq->avoid, s))
+            seq->avoid.on = false;
+        else
+            seq->done = false;
+        return false;
+    }
+    if (!s->task) {
+        seq->last = AI_NONE;
+        return false;
+    }
+    if (far && s->task->what.kind != AI_TRAVEL)
+        return false;
+    seq->last = s->task->what.kind;
+    seq->done = step(seq, s);
+    if (seq->done)
+        end(seq, s->world->dice);
+    return true;
+}
+
+/* Those who follow or lead someone, or run from a door, don't greet. */
+static bool may_greet(const AiSequence *seq)
+{
+    const int8_t kind = seq->count ? seq->tasks[0].what.kind : AI_NONE;
+    return !seq->avoid.on && (kind == AI_WANDER || kind == AI_TRAVEL || kind == AI_NONE);
+}
+
 void ai_sequence_step(AiSequence *seq, const AiWorld *world, const AiBody *body, bool far, float dt,
                       AiOrders *orders)
 {
     *orders = (AiOrders){ .run = body->runs };
-    AiTask *t = seq->count ? &seq->tasks[0] : NULL;
-    const AiStep s = {
-        .world = world, .body = body, .task = t, .walk = &seq->walk, .dt = dt, .orders = orders
-    };
-    if (seq->avoid.on) {
-        if (far)
-            return;
-        if (avoid_step(&seq->avoid, &s))
-            seq->avoid.on = false;
-        else
-            seq->done = false;
+    const AiStep s = { .world = world,
+                       .body = body,
+                       .task = seq->count ? &seq->tasks[0] : NULL,
+                       .walk = &seq->walk,
+                       .dt = dt,
+                       .orders = orders,
+                       .greets = seq->greeting.state == GREETING_NOW };
+    const bool did = execute(seq, &s, far);
+    if (far)
         return;
-    }
-    if (!t) {
-        seq->last = AI_NONE;
-        return;
-    }
-    if (far && t->what.kind != AI_TRAVEL)
-        return;
-    seq->last = t->what.kind;
-    seq->done = step(seq, &s);
-    if (seq->done)
-        end(seq, world->dice);
+    greeting_step(&seq->greeting, &s, may_greet(seq));
     V3 to;
-    if (!far && (orders->side != 0.0f || orders->forward != 0.0f) && destination(seq, world, &to))
+    if (did && (orders->side != 0.0f || orders->forward != 0.0f) && destination(seq, world, &to))
         ai_slow_near(body, to, orders);
 }
 

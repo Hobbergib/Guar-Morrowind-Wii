@@ -57,7 +57,7 @@ from pack import normalize
 from skin import SKIN_HEADER
 
 GCL_MAGIC = b"GCEL"
-GCL_VERSION = 8
+GCL_VERSION = 9
 # 128 bytes: the fields, the scripted objects', the names', the display
 # name's, the actors' and the path grid's offsets, the water's height, the
 # solid objects' tree's offset, then a reserved u32
@@ -75,15 +75,16 @@ GCL_REF_ID = struct.Struct(">IHH")
 GCL_REF_NAME = struct.Struct(">II")
 REF_ID_ACTOR = 0x0001  # turns about Z only (creatures, NPCs)
 REF_ID_NO_COLLISION = 0x0002  # its triangles don't collide (items; actors, whose box does)
-# The placed creatures and NPCs (actors.py): the placed object, flags, then
-# its collision box's half extents and its center's offset from the
-# creature's origin, scaled as placed but not turned, then the reference's own
-# scale (XSCL; its matrix is that times what drawing adds: a creature's
-# scale, an NPC's race proportions), its speeds (actorstats.py: walking,
-# running, swimming, flying), what its animations' movement is multiplied by,
-# its AI packages' offset, and what its speed is multiplied by in the air: 64
-# bytes. After a u32 count and a reserved u32.
-GCL_ACTOR = struct.Struct(">IHH3f3ff4ffIf")
+# The placed creatures and NPCs (actors.py): the placed object, flags, its
+# Hello setting (greetings.py), how many AI packages it has, then its collision
+# box's half extents and its center's offset from the creature's origin, scaled
+# as placed but not turned, then the reference's own scale (XSCL; its matrix is
+# that times what drawing adds: a creature's scale, an NPC's race proportions),
+# its speeds (actorstats.py: walking, running, swimming, flying), what its
+# animations' movement is multiplied by, its AI packages' offset, and what its
+# speed is multiplied by in the air: 64 bytes. After a u32 count and a reserved
+# u32.
+GCL_ACTOR = struct.Struct(">IHBB3f3ff4ffIf")
 ACTOR_SETTLES = 0x0001  # World::adjustPosition traces it down onto the ground
 ACTOR_DEAD = 0x0002  # starts dead: OpenMW turns its collision off once it lies there
 # What it can do (ESM::Creature's flags; an NPC walks and swims, on two legs)
@@ -93,6 +94,7 @@ ACTOR_SWIMS = 0x0010
 ACTOR_FLIES = 0x0020
 ACTOR_NPC = 0x0040  # not a creature: its walk's speed is its own animation's
 ACTOR_BOX_TURNS = 0x0080  # its collision box turns with it (RotatingBox)
+ACTOR_SPEAKS = 0x0100  # it always has something to say hello with (greetings.py)
 ACTOR_ABILITIES = (
     (actorstats.BIPEDAL, ACTOR_BIPED),
     (actorstats.WALKS, ACTOR_WALKS),
@@ -1048,6 +1050,7 @@ def write_gcl(
             flags_ |= (ACTOR_NPC if p.npc else 0) | (ACTOR_BOX_TURNS if turns else 0)
             for has, flag in ACTOR_ABILITIES:
                 flags_ |= flag if stats.flags & has else 0
+            flags_ |= ACTOR_SPEAKS if stats.speaks else 0
             first = 0
             if stats.packages:
                 if stats.packages not in lists:
@@ -1056,8 +1059,8 @@ def write_gcl(
             speeds = (stats.walk, stats.run, stats.swim, stats.fly)
             rows.append(
                 GCL_ACTOR.pack(
-                    i, flags_, len(stats.packages), *half, *offset, p.ref_scale, *speeds,
-                    p.stride, first, stats.fall,
+                    i, flags_, min(stats.hello, 255), len(stats.packages), *half, *offset,
+                    p.ref_scale, *speeds, p.stride, first, stats.fall,
                 )
             )  # fmt: skip
         every = [package for packages in lists for package in packages]
@@ -1215,13 +1218,14 @@ def read_gcl(data: bytes) -> dict:
                 {
                     "ref": a[0],
                     "flags": a[1],
-                    "half": a[3:6],
-                    "offset": a[6:9],
-                    "scale": a[9],
-                    "speeds": a[10:14],  # walking, running, swimming, flying
-                    "stride": a[14],
-                    "fall": a[16],
-                    "packages": [_package(data, a[15], k) for k in range(a[2])],
+                    "hello": a[2],
+                    "half": a[4:7],
+                    "offset": a[7:10],
+                    "scale": a[10],
+                    "speeds": a[11:15],  # walking, running, swimming, flying
+                    "stride": a[15],
+                    "fall": a[17],
+                    "packages": [_package(data, a[16], k) for k in range(a[3])],
                 }
             )
     names = []

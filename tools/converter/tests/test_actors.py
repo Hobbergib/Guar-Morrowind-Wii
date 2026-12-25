@@ -368,7 +368,7 @@ class PlacedCreatureTest(unittest.TestCase):
         guar, _dead = room.models["meshes/r/xguar.gmd"]
         self.assertAlmostEqual(guar.radius, 10.0 * 3.0)  # 2 (the reference) x 1.5 (the record)
         back = cells.read_gcl(room.data)
-        self.assertEqual(back["version"], 8)
+        self.assertEqual(back["version"], 9)
         boxes = {a["ref"]: a for a in back["actors"]}
         self.assertEqual(len(boxes), 2)
         live = [a for a in back["actors"] if a["half"][0] > 50][0]
