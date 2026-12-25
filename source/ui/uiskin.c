@@ -5,6 +5,7 @@
 #include "core/gamedata.h"
 #include "core/log.h"
 #include "core/mem2.h"
+#include "core/settings.h"
 #include "gfx/draw2d.h"
 #include "gfx/font.h"
 #include "gfx/texture.h"
@@ -64,8 +65,11 @@ static const char *const k_others[PIECE_COUNT - HB_MIDDLE] = {
     "divider",
 };
 
-/* OpenMW's [GUI] menu transparency (0.84) over its background colour. */
-static const GXColor k_background = { 0, 0, 0, 214 };
+/* How much of the world shows through the menus, in percent: OpenMW's menu
+ * transparency (its 0.84 is the rest). None unless Options says so: on a TV
+ * solid menus read better (the maintainer's choice). */
+static int s_transparency;
+
 static const GXColor k_white = { 255, 255, 255, 255 };
 
 typedef struct Piece {
@@ -87,6 +91,8 @@ static void piece_name(int i, char *out, size_t size)
 
 void uiskin_init(void)
 {
+    settings_add_int("ui.transparency", &s_transparency, 0, 100,
+                     "how much shows through the menus, in percent (0: nothing; OpenMW's is 16)");
     void *memory = mem2_take(SKIN_MEMORY, "window pieces");
     if (!memory)
         return;
@@ -142,9 +148,14 @@ static void frame(Frame f, f32 x, f32 y, f32 w, f32 h)
     tile(base + CORNER_BR, x + w - r, y + h - b, r, b);
 }
 
+GXColor uiskin_background(void)
+{
+    return (GXColor){ 0, 0, 0, (u8)((100 - s_transparency) * 255 / 100) };
+}
+
 void uiskin_window(f32 x, f32 y, f32 w, f32 h)
 {
-    draw2d_rect(x, y, w, h, s_ready ? k_background : uitext_color(UI_PANEL));
+    draw2d_rect(x, y, w, h, uiskin_background());
     if (s_ready)
         frame(FRAME_THICK, x, y, w, h);
     else

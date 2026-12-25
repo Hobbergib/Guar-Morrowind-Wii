@@ -17,8 +17,8 @@
 static GXColor s_colors[UI_COLOR_COUNT] = {
     [UI_NORMAL] = { 202, 165, 96, 255 },    [UI_OVER] = { 223, 201, 159, 255 },
     [UI_PRESSED] = { 243, 237, 221, 255 },  [UI_HEADER] = { 223, 201, 159, 255 },
-    [UI_DISABLED] = { 179, 168, 135, 255 }, [UI_PANEL] = { 0, 0, 0, 200 },
-    [UI_BORDER] = { 202, 165, 96, 255 },    [UI_FOCUS] = { 202, 165, 96, 48 },
+    [UI_DISABLED] = { 179, 168, 135, 255 }, [UI_BORDER] = { 202, 165, 96, 255 },
+    [UI_FOCUS] = { 202, 165, 96, 48 },
 };
 
 /* pack/fontcolors.txt's names (the converter's, color_ dropped). */

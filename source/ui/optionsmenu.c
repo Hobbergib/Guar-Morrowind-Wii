@@ -46,6 +46,7 @@ static const Placement k_places[] = {
     { "render.point_lights", TAB_GRAPHICS, "Light from lamps and fires" },
     { "render.max_point_lights", TAB_GRAPHICS, "Lights per object" },
     { "ui.font", TAB_GRAPHICS, "Menu font" },
+    { "ui.transparency", TAB_GRAPHICS, "Menu transparency" },
     { "input.always_run", TAB_GAMEPLAY, "Always run" },
     { "game.start", TAB_GAMEPLAY, "Start in" },
     { "camera.head_bobbing", TAB_GAMEPLAY, "Head bobbing" },

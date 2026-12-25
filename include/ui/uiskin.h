@@ -2,8 +2,8 @@
  * uiskin.h - windows, boxes and buttons drawn with the game's own window
  * textures, as OpenMW's MyGUI skins draw them (files/data/mygui):
  *
- * - a window (MW_Window): the background, see-through by OpenMW's menu
- *   transparency, inside the thick border;
+ * - a window (MW_Window): the background, see-through by ui.transparency
+ *   (OpenMW's menu transparency), inside the thick border;
  * - a caption (MW_Caption): the window's title with a head block either
  *   side of it;
  * - a box (MW_Box): the thin border, around a part of a window;
@@ -28,11 +28,14 @@
 #define UISKIN_CAPTION_H    20.0f /* the head blocks' height (HB_ALL) */
 #define UISKIN_BUTTON_FRAME 4.0f  /* the button frame */
 
-/* After gamedata_init(). */
+/* After gamedata_init(); registers ui.transparency. */
 void uiskin_init(void);
 
 /* Whether the pack had every piece. */
 bool uiskin_ready(void);
+
+/* What's behind the menus' text: black, letting ui.transparency through. */
+GXColor uiskin_background(void);
 
 void uiskin_window(f32 x, f32 y, f32 w, f32 h);
 

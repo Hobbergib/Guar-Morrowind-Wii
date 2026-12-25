@@ -17,7 +17,6 @@ typedef enum {
     UI_PRESSED,  /* color_normal_pressed */
     UI_HEADER,   /* color_header */
     UI_DISABLED, /* color_disabled */
-    UI_PANEL,    /* a menu's background */
     UI_BORDER,   /* its frame: color_normal */
     UI_FOCUS,    /* behind the focused item: color_normal, faint */
     UI_COLOR_COUNT
