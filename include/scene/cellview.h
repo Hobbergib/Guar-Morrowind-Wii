@@ -82,6 +82,11 @@ bool cellview_in_interior(void);
 /* The middle of the 3x3 of exterior cells round the player; false inside, or
  * before there is one. */
 bool cellview_center(int *x, int *y);
+/* The interior the player is in, once it's shown (NULL: outside, or not
+ * yet), and whether an exterior cell is in the 3x3 and shown (or there's
+ * nothing there to show). */
+struct CellSlot *cellview_shown_interior(void);
+bool cellview_shows_exterior(int x, int y);
 /* The player walks (and is walked into), rather than flies. */
 bool cellview_walking(void);
 /* The player's cell's name as OpenMW's World::getCellName gives it, for

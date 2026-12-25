@@ -1,7 +1,8 @@
 /*
  * opcodes.h - the game functions' opcodes, as OpenMW's compiler numbers
- * them (third_party/openmw/components/compiler/opcodes.hpp; all in
- * segment 5). tests/host/test_scriptvm.cpp checks each against it.
+ * them (third_party/openmw/components/compiler/opcodes.hpp; in segment 5,
+ * or in 3, OP3_, for those that take more arguments or fewer).
+ * tests/host/test_scriptvm.cpp checks each against it.
  */
 #ifndef GUAR_SCRIPT_OPCODES_H
 #define GUAR_SCRIPT_OPCODES_H
@@ -61,5 +62,22 @@
 #define OP_MOVE_WORLD_EXPLICIT         0x2000209
 #define OP_GET_DISTANCE                0x200031e
 #define OP_GET_DISTANCE_EXPLICIT       0x200031f
+
+#define OP3_AI_TRAVEL                      0x20000 /* Ai */
+#define OP3_AI_TRAVEL_EXPLICIT             0x20001
+#define OP3_AI_ESCORT                      0x20002
+#define OP3_AI_ESCORT_EXPLICIT             0x20003
+#define OP3_AI_WANDER                      0x20010
+#define OP3_AI_WANDER_EXPLICIT             0x20011
+#define OP3_AI_ESCORT_CELL                 0x20020
+#define OP3_AI_ESCORT_CELL_EXPLICIT        0x20021
+#define OP3_AI_FOLLOW                      0x20022
+#define OP3_AI_FOLLOW_EXPLICIT             0x20023
+#define OP3_AI_FOLLOW_CELL                 0x20024
+#define OP3_AI_FOLLOW_CELL_EXPLICIT        0x20025
+#define OP_GET_AI_PACKAGE_DONE             0x200007c
+#define OP_GET_AI_PACKAGE_DONE_EXPLICIT    0x200007d
+#define OP_GET_CURRENT_AI_PACKAGE          0x20001ef
+#define OP_GET_CURRENT_AI_PACKAGE_EXPLICIT 0x20001f0
 
 #endif

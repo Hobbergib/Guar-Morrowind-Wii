@@ -26,6 +26,7 @@
 #include "scene/headbob.h"
 #include "scene/model.h"
 #include "scene/player.h"
+#include "scene/strays.h"
 #include "scene/terrain.h"
 #include "scene/actors.h"
 #include "scene/actorsettle.h"
@@ -244,6 +245,7 @@ static void go_interior(const char *pack_name, const char *label)
     s_interior_queued = false;
     s_place_camera = true;
     s_cell_changed = true;
+    strays_put_away(true);
     cellslots_unload_all();
 }
 
@@ -252,6 +254,7 @@ static void go_exterior(int x, int y)
     begin_loading();
     s_have_dest = false;
     doors_clear();
+    strays_put_away(true);
     if (s_mode != MODE_EXTERIOR)
         cellslots_unload_all();
     s_mode = MODE_EXTERIOR;
@@ -459,15 +462,10 @@ static void cmd_cells(int argc, char **argv)
         console_printf("no interior's name contains \"%s\"", text);
 }
 
-/* The loaded interior, if it's shown. */
-static CellSlot *shown_interior(void)
+CellSlot *cellview_shown_interior(void)
 {
-    for (int i = 0; i < cellslots_count(); i++) {
-        CellSlot *s = cellslots_slot(i);
-        if (s->interior && s->state == SLOT_SHOWN)
-            return s;
-    }
-    return NULL;
+    CellSlot *s = cellslots_slot(CELLSLOTS_SLOTS);
+    return s_mode == MODE_INTERIOR && s->state == SLOT_SHOWN ? s : NULL;
 }
 
 /* How far a point is outside cell (cx, cy), along x or y, whichever is more. */
@@ -586,7 +584,7 @@ static void choose_ahead(int cx, int cy)
 static void make_room(int wanted)
 {
     int free_slots = 0; /* or free once the loader lets go */
-    for (int i = 0; i < cellslots_count(); i++) {
+    for (int i = 0; i < CELLSLOTS_CELLS; i++) {
         const CellSlot *s = cellslots_slot(i);
         free_slots +=
             !s->interior && (s->state == SLOT_FREE || (s->state == SLOT_LOADING && s->cancel));
@@ -594,7 +592,7 @@ static void make_room(int wanted)
     for (int need = wanted - free_slots; need > 0; need--) {
         CellSlot *farthest = NULL;
         f32 far_d = -1.0f;
-        for (int i = 0; i < cellslots_count(); i++) {
+        for (int i = 0; i < CELLSLOTS_CELLS; i++) {
             CellSlot *s = cellslots_slot(i);
             if (s->interior || s->state == SLOT_FREE || s->cancel || in_3x3(s) ||
                 in_ahead(s->x, s->y))
@@ -664,7 +662,7 @@ static void stream_exteriors(void)
     choose_ahead(cx, cy);
 
     /* Unload an interior and what's left the 5x5 around the camera. */
-    for (int i = 0; i < cellslots_count(); i++) {
+    for (int i = 0; i < CELLSLOTS_CELLS; i++) {
         CellSlot *s = cellslots_slot(i);
         if (s->state != SLOT_FREE && (s->interior || abs(s->x - cx) > 2 || abs(s->y - cy) > 2))
             cellslots_unload(s);
@@ -719,19 +717,17 @@ static void arrive(void)
 static bool grid_shown(void)
 {
     for (int dy = -1; dy <= 1; dy++)
-        for (int dx = -1; dx <= 1; dx++) {
-            const CellSlot *s = cellslots_find_exterior(s_center_x + dx, s_center_y + dy);
-            if (s ? s->state != SLOT_SHOWN : exterior_exists(s_center_x + dx, s_center_y + dy))
+        for (int dx = -1; dx <= 1; dx++)
+            if (!cellview_shows_exterior(s_center_x + dx, s_center_y + dy))
                 return false;
-        }
     return true;
 }
 
 static void place_camera(void)
 {
     if (s_mode == MODE_INTERIOR) {
-        CellSlot *in = shown_interior();
-        if (!in)
+        CellSlot *in = cellview_shown_interior();
+        if (!in || !strays_ready())
             return;
         if (s_have_dest) {
             s_yaw = s_dest_yaw;
@@ -746,7 +742,7 @@ static void place_camera(void)
         arrive();
         return;
     }
-    if (!s_center_known || !grid_shown())
+    if (!s_center_known || !grid_shown() || !strays_ready())
         return;
     /* The land under the feet: the eye is a few units from them, so near a
      * border it can be over the next cell. */
@@ -798,7 +794,7 @@ static void go_to(const char *pack_name, const char *label, const guVector *dest
         s_yaw = yaw;
         eye_over(dest);
         s_last_eye = s_eye;
-    } else if (s_mode == MODE_INTERIOR && strcmp(pack_name, s_interior) == 0 && shown_interior()) {
+    } else if (cellview_shown_interior() && strcmp(pack_name, s_interior) == 0) {
         /* Within the same cell: only moved. */
         s_yaw = yaw;
         s_pitch = 0.0f;
@@ -836,6 +832,7 @@ static void use_door(const Cell *c, const GclDoor *door)
             log_warn("door", "exterior %d, %d has no land or objects in the pack", x, y);
             return;
         }
+        strays_follow(NULL, &dest);
         go_to(NULL, NULL, &dest, yaw);
     } else {
         char pack_name[256], found[128];
@@ -845,6 +842,7 @@ static void use_door(const Cell *c, const GclDoor *door)
             log_warn("door", "%s isn't in pack/cells.txt", interior);
             return;
         }
+        strays_follow(found, &dest);
         go_to(pack_name, found, &dest, yaw);
     }
 }
@@ -1114,6 +1112,7 @@ void cellview_update(void)
         s_interior_queued = cellslots_queue_interior(s_interior, s_label);
     if (s_mode == MODE_EXTERIOR)
         stream_exteriors();
+    strays_update();
     hitch_mark("streaming");
     if (s_place_camera) {
         report_progress();
@@ -1248,7 +1247,7 @@ void cellview_draw_3d(void)
     /* Interiors: OpenMW's fog without distant land, from view distance x
      * (1 - the cell's fog density) to the view distance; no fog at density
      * 0. The background is the fog color, as in OpenMW. */
-    CellSlot *in = s_mode == MODE_INTERIOR ? shown_interior() : NULL;
+    CellSlot *in = cellview_shown_interior();
     GXColor fog = k_exterior_fog;
     f32 density;
     if (in && cell_fog(&in->cell, &fog, &density)) {
@@ -1359,6 +1358,15 @@ bool cellview_walking(void)
     return s_walking;
 }
 
+bool cellview_shows_exterior(int x, int y)
+{
+    if (s_mode != MODE_EXTERIOR || !s_center_known || abs(x - s_center_x) > 1 ||
+        abs(y - s_center_y) > 1)
+        return false;
+    const CellSlot *s = cellslots_find_exterior(x, y);
+    return s ? s->state == SLOT_SHOWN : !exterior_exists(x, y);
+}
+
 int cellview_active_cells(CellSlot **out, int max)
 {
     int n = 0;
@@ -1439,7 +1447,7 @@ const char *cellview_cell_name(void)
     if (!cellview_in_world())
         return NULL;
     if (s_mode == MODE_INTERIOR) {
-        CellSlot *in = shown_interior();
+        CellSlot *in = cellview_shown_interior();
         return in && in->cell_ok && in->cell.display_name[0] ? in->cell.display_name : s_label;
     }
     /* Outside: the exterior cell the player stands in, whose file has its
@@ -1484,7 +1492,7 @@ typedef struct Totals {
 static Totals totals(void)
 {
     Totals t = { 0 };
-    for (int i = 0; i < cellslots_count(); i++) {
+    for (int i = 0; i < CELLSLOTS_CELLS; i++) {
         CellSlot *s = cellslots_slot(i);
         if (s->state != SLOT_SHOWN)
             continue;
@@ -1658,7 +1666,7 @@ void cellview_draw_2d(f32 x, f32 y)
         snprintf(place[n++], sizeof place[0], "%s", s_label);
     Totals t = totals();
     int pending = cellslots_pending();
-    CellSlot *in = s_mode == MODE_INTERIOR ? shown_interior() : NULL;
+    CellSlot *in = cellview_shown_interior();
     if (s_mode == MODE_INTERIOR && !in) {
         place_colors[n] = k_text_dim;
         snprintf(place[n++], sizeof place[0], "Loading...");

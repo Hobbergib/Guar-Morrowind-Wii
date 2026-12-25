@@ -1,0 +1,82 @@
+# Followers leave their cell (scene/strays.c): through doors with the player,
+# as OpenMW's ActionTeleport takes them; and those a script sends elsewhere
+# (PositionCell). Company Room and the exterior its door leads to
+# (tests/game/make_world.py). Over borders: tests/game/farther.txt.
+
+run coc "Company Room"
+wait loaded
+view 0 0
+run set actors.think 0
+wait 2
+
+log out by the door: a friend and who follows them come too, not who is
+log farther than 800 behind
+expect facing Way Out
+expect at 0 350 0 5 test_npc_friend
+expect at 0 -900 0 5 test_npc_late
+press activate
+wait loaded
+expect cell Exterior 20, 20
+expect at 167936 167936 0 5 test_npc_friend
+expect at 167936 167936 0 5 test_npc_pal
+expect gone test_npc_late
+run clear
+run ws
+expect console 2 away from their cells
+
+log a friend's script runs there, and they walk: the friend, who began to
+log follow before shy, keeps 256 away, give or take 30, and pal 256 from there
+run set TestFriendRuns to 0
+run set actors.think 1
+wait 5
+expect global TestFriendRuns above 3
+run player->SetPos x 168936
+wait playing runforward test_npc_friend
+wait at 168936 167936 0 290 test_npc_friend
+wait at 168936 167936 0 580 test_npc_pal
+
+log shy only follows who has been near, and as the second keeps 448 away; back
+log in by the door, the friends are at home again, and shy stays outside
+run player->SetPos x 171432
+wait 60
+expect at 171432 167936 0 480 test_npc_shy
+run player->SetPos x 169936
+wait at 169936 167936 0 480 test_npc_shy
+run player->SetPos x 167936
+wait at 167936 167936 0 480 test_npc_shy
+wait at 167936 167936 0 290 test_npc_friend
+wait at 167936 167936 0 580 test_npc_pal
+run set actors.think 0
+expect facing Company Room
+press activate
+wait loaded
+expect cell Company Room
+expect at 0 0 0 5 test_npc_friend
+expect at 0 0 0 5 test_npc_pal
+expect at 0 -900 0 5 test_npc_late
+expect gone test_npc_shy
+run clear
+run ws
+expect console 0 away from their cells
+
+log a script sends someone to another cell, and back
+run set actors.think 0
+run "test_npc_late"->PositionCell 300 200 0 0 "Step Room"
+wait 2
+expect gone test_npc_late
+run coc "Step Room"
+wait loaded
+expect at 300 200 0 5 test_npc_late
+run "test_npc_late"->Position -300 200 0 0
+wait 2
+expect at -300 200 0 5 test_npc_late
+run "test_npc_late"->PositionCell 0 -500 0 0 "company room"
+wait 2
+expect gone test_npc_late
+run coc "Company Room"
+wait loaded
+expect at 0 -500 0 5 test_npc_late
+run clear
+run ws
+expect console 0 away from their cells
+exit

@@ -73,10 +73,18 @@ static bool actor_valid(const Cell *c, const GclActor *a)
 
 bool cell_load(Cell *c, const char *pack_name, Arena *arena)
 {
+    size_t size;
     memset(c, 0, sizeof *c);
-    c->file = gamedata_load(pack_name, arena, &c->file_size);
-    if (!c->file)
-        return fail(pack_name, "can't read it (missing, or too big for the arena)");
+    void *file = gamedata_load(pack_name, arena, &size);
+    return file ? cell_open(c, pack_name, file, size, arena)
+                : fail(pack_name, "can't read it (missing, or too big for the arena)");
+}
+
+bool cell_open(Cell *c, const char *pack_name, void *file, size_t size, Arena *arena)
+{
+    memset(c, 0, sizeof *c);
+    c->file = file;
+    c->file_size = size;
     const GclHeader *h = (const GclHeader *)c->file;
     if (c->file_size < sizeof *h || memcmp(h->magic, "GCEL", 4) != 0)
         return fail(pack_name, "not a .gcl file");
@@ -484,8 +492,15 @@ static f32 light_strength(const GclLight *l, const GclRef *ref)
     return falloff <= 1.0f ? brightness : brightness / falloff;
 }
 
-void cell_light(const Cell *c, GclRef *ref)
+/* Whose lights are on its objects: another cell's, for a stray's. */
+static const Cell *lights_of(const Cell *c)
 {
+    return c->lit_by ? c->lit_by : c;
+}
+
+void cell_light(const Cell *own, GclRef *ref)
+{
+    const Cell *c = lights_of(own);
     f32 best[POINT_SLOTS] = { 0.0f };
     for (int s = 0; s < POINT_SLOTS; s++)
         ref->lights[s] = NO_LIGHT;
@@ -533,8 +548,9 @@ static int pick_lights(const Cell *c, const GclRef *ref, int max, int slots[POIN
 
 /* Loads an object's lights into their GX slots (only those a slot doesn't
  * hold already) and turns them on. Returns how many. */
-static int use_lights(const Cell *c, const GclRef *ref, int max_lights, CellDrawStats *stats)
+static int use_lights(const Cell *own, const GclRef *ref, int max_lights, CellDrawStats *stats)
 {
+    const Cell *c = lights_of(own);
     u8 mask = 0;
     int slots[POINT_SLOTS];
     int lights = max_lights > 0 ? pick_lights(c, ref, max_lights, slots) : 0;

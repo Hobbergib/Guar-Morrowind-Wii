@@ -211,12 +211,18 @@ static void target_of_ref(const CellSlot *slot, u32 r, WorldRef ref, ScriptTarge
     out->interior = cell_is_interior(c);
 }
 
+/* Not in this cell any more: deleted, or moved to another one. */
+static bool gone(const Cell *c, const WorldChange *change)
+{
+    return change && (change->flags & (c->stray ? WS_DELETED : WS_GONE));
+}
+
 static void run_object(const CellSlot *slot, const GclScripted *s)
 {
     const Cell *c = &slot->cell;
     WorldRef ref = { s->number, s->file };
     const WorldChange *change = worldstate_find(ref);
-    if (change && (change->flags & (WS_DELETED | WS_ELSEWHERE)))
+    if (gone(c, change))
         return; /* OpenMW: no longer among the active cells' scripts */
     const char *name = cell_string(c, s->script);
     const LoadedScript *script = scriptstore_get(name);
@@ -243,6 +249,32 @@ static void run_object(const CellSlot *slot, const GclScripted *s)
         instance->flags |= SCRIPTLOCALS_INACTIVE;
         log_warn("script", "%s on %s: %s", name, target.object, error); /* on the console too */
     }
+}
+
+int localscripts_variable(const Cell *c, u32 ref, const char *name)
+{
+    for (u32 k = 0; k < c->scripted_count; k++) {
+        const GclScripted *s = &c->scripted[k];
+        if (s->ref != ref)
+            continue;
+        const char *id = cell_string(c, s->script);
+        const LoadedScript *script = scriptstore_get(id);
+        const ScriptInstance *instance =
+            script ? scriptlocals_get(s->number, s->file, id, script->locals) : NULL;
+        if (!instance)
+            return 0;
+        ScriptLocalsView own;
+        scriptlocals_view(instance, &own);
+        int i = scriptstore_local_index(script, 's', name);
+        if (i >= 0)
+            return own.shorts[i];
+        i = scriptstore_local_index(script, 'l', name);
+        if (i >= 0)
+            return own.longs[i];
+        i = scriptstore_local_index(script, 'f', name);
+        return i >= 0 ? (int)own.floats[i] : 0;
+    }
+    return 0;
 }
 
 static bool run_global(const char *name, ScriptTarget *target, void *user)
@@ -293,8 +325,8 @@ void localscripts_update(void)
     u64 start = gettime();
     s_last_objects = 0;
     if (s_ready) { /* else no memory for their variables: time still goes on */
-        CellSlot *cells[CELLSLOTS_SLOTS];
-        int n = cellview_active_cells(cells, CELLSLOTS_SLOTS);
+        CellSlot *cells[CELLSLOTS_ACTIVE];
+        int n = cellview_active_cells(cells, CELLSLOTS_ACTIVE);
         for (int i = 0; i < n; i++) {
             const Cell *c = &cells[i]->cell;
             for (u32 k = 0; k < c->scripted_count; k++)
@@ -313,26 +345,22 @@ void localscripts_update(void)
         s_peak_us = s_last_us;
 }
 
-/* Not in its cell any more: deleted, or moved to another cell. */
-static bool gone(WorldRef ref)
-{
-    const WorldChange *change = worldstate_find(ref);
-    return change && (change->flags & (WS_DELETED | WS_ELSEWHERE));
-}
-
 bool localscripts_find(const char *id, ScriptTarget *out)
 {
-    CellSlot *cells[CELLSLOTS_SLOTS];
-    int n = cellview_active_cells(cells, CELLSLOTS_SLOTS);
+    CellSlot *cells[CELLSLOTS_ACTIVE];
+    int n = cellview_active_cells(cells, CELLSLOTS_ACTIVE);
     for (int i = 0; i < n; i++) {
         const Cell *c = &cells[i]->cell;
         for (u32 k = 0; k < c->scripted_count; k++) {
             const GclScripted *s = &c->scripted[k];
             WorldRef ref = { s->number, s->file };
-            if (strcasecmp(cell_string(c, s->object), id) == 0 && !gone(ref)) {
-                target_of(cells[i], s, worldstate_find(ref), out);
-                return true;
-            }
+            if (strcasecmp(cell_string(c, s->object), id) != 0)
+                continue;
+            const WorldChange *change = worldstate_find(ref);
+            if (gone(c, change))
+                continue;
+            target_of(cells[i], s, change, out);
+            return true;
         }
     }
     u32 hash = scriptlocals_hash(id);
@@ -345,7 +373,7 @@ bool localscripts_find(const char *id, ScriptTarget *out)
                 strcasecmp(cell_string(c, c->ref_names[r].name), id) != 0)
                 continue;
             WorldRef ref = { c->ref_ids[r].number, c->ref_ids[r].file };
-            if (gone(ref))
+            if (gone(c, worldstate_find(ref)))
                 continue;
             target_of_ref(cells[i], r, ref, out);
             return true;
@@ -356,16 +384,17 @@ bool localscripts_find(const char *id, ScriptTarget *out)
 
 bool localscripts_find_ref(WorldRef ref, ScriptTarget *out)
 {
-    if (gone(ref)) /* not in its cell's slot any more, as localscripts_find */
-        return false;
-    CellSlot *cells[CELLSLOTS_SLOTS];
-    int n = cellview_active_cells(cells, CELLSLOTS_SLOTS);
+    const WorldChange *change = worldstate_find(ref);
+    CellSlot *cells[CELLSLOTS_ACTIVE];
+    int n = cellview_active_cells(cells, CELLSLOTS_ACTIVE);
     for (int i = 0; i < n; i++) {
         const Cell *c = &cells[i]->cell;
+        if (gone(c, change)) /* as localscripts_find */
+            continue;
         for (u32 k = 0; k < c->scripted_count; k++) {
             const GclScripted *s = &c->scripted[k];
             if (s->number == ref.number && s->file == ref.file) {
-                target_of(cells[i], s, worldstate_find(ref), out);
+                target_of(cells[i], s, change, out);
                 return true;
             }
         }

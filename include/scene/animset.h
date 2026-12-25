@@ -49,6 +49,7 @@ typedef enum AnimGroupId {
     ANIM_SWIM_BACK,
     ANIM_SWIM_LEFT,
     ANIM_SWIM_RIGHT,
+    ANIM_SWIM_RUN_FORWARD,
     ANIM_SWIM_TURN_LEFT,
     ANIM_SWIM_TURN_RIGHT,
     ANIM_DEATH1, /* the dead's: only their last pose */
@@ -116,7 +117,8 @@ void animset_rebase(AnimSet *set, const uint8_t *file);
 /* A group's name, as the .kf files have it ("walkforward"); "" for none. */
 const char *animset_name(AnimGroupId id);
 
-/* A group's times and speed, or NULL if the set hasn't got it. */
+/* A group's times and speed, or NULL if the set hasn't got it, or there's no
+ * set (NULL: an actor whose model couldn't be loaded). */
 const GanGroup *animset_group(const AnimSet *set, AnimGroupId id);
 
 /* Gives each of a model's bones that the set moves (map[i]: its bone in the

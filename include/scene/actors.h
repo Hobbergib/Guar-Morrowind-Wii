@@ -17,18 +17,23 @@
  *
  * Where an actor has walked to is its own until its cell unloads (or the
  * world is saved): then it's the world state's, with the place it wanders
- * from (world/worldstate.h).
+ * from (world/worldstate.h), and what it was at is its order's (world/
+ * orders.h).
  *
- * Memory: an Actor (about 700 bytes), its allowed places and its pose (48
- * bytes a matrix: 2.6 KB at the median, 20 KB at most) each, in its cell's
- * slot arena (world/cellslots.h); the triangles round the one that walks
- * are scene/nearby.h's.
+ * One that leaves its cell for good goes on as a cell of its own
+ * (scene/strays.h).
+ *
+ * Memory: an Actor (about 830 bytes), its packages (88 each), its allowed
+ * places and its pose (48 bytes a matrix: 2.6 KB at the median, 20 KB at
+ * most) each, in its cell's slot arena (world/cellslots.h); the triangles
+ * round the one that walks are scene/nearby.h's.
  */
 #ifndef GUAR_SCENE_ACTORS_H
 #define GUAR_SCENE_ACTORS_H
 
 #include <gccore.h>
 
+#include "ai/package.h"
 #include "scene/cell.h"
 #include "world/cellslots.h"
 
@@ -67,6 +72,52 @@ bool actors_placement(const Cell *cell, u32 ref, WorldPlacement *out);
  * more): true if it's alive and stays where it walks, as nobody else moved
  * it; if something did, it's put there. */
 bool actors_keep(Cell *cell, u32 i, const WorldChange *change);
+
+/* A script tells an actor what to do from now on, wherever it is (OpenMW's
+ * AiSequence::stack): remembered (world/orders.h), and done at once by one
+ * that's alive here. False: no room to remember it, and it isn't done. */
+bool actors_tell(WorldRef actor, const AiPackage *package);
+
+/* What scripts ask about it, once a frame: the kind of package it did last
+ * (GetCurrentAIPackage; AI_NONE too for one that isn't alive here), and
+ * whether one ended since they last asked (GetAIPackageDone; it stays so
+ * for one with nothing left to do). */
+AiKind actors_ai_kind(WorldRef actor);
+bool actors_ai_done(WorldRef actor);
+
+/* The living whose boxes reach into lo..hi, for doors that swing into them:
+ * where each box's middle is and half its size; at most max. */
+typedef struct ActorBox {
+    f32 center[3], half[3];
+    Actor *who;
+} ActorBox;
+int actors_in_box(const f32 lo[3], const f32 hi[3], ActorBox *out, int max);
+
+/* A door swings into one: it makes way (OpenMW's AiAvoidDoor), and so do
+ * those round it. */
+void actors_avoid_door(Actor *who, const CellSlot *slot, u32 door);
+
+/* The world state was replaced (loaded): everyone begins anew, where it has
+ * them and with what they're told there. */
+void actors_resume(void);
+
+/* One in a slot's cell: its place in the cell's table. */
+typedef struct ActorAt {
+    CellSlot *slot;
+    u32 index;
+} ActorAt;
+
+/* For scene/strays.h. Whether actor i of an outside cell has left it: it
+ * stands in another one (at out), and doesn't wander round a place here. */
+bool actors_left_cell(const CellSlot *slot, u32 i, WorldPlacement *out);
+
+/* Actor i isn't here any more: what it's at and where it is are stored, as
+ * when its cell goes. */
+void actors_stop(CellSlot *slot, u32 i);
+
+/* It goes on as it was then, in the middle of a step, as the only one of
+ * another slot's cell. */
+void actors_carry(const CellSlot *from, u32 i, CellSlot *to);
 
 /* For scripted runs: what a placed object's actor is playing ("idle",
  * "walkforward"; "" if it isn't alive). */

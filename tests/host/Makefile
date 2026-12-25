@@ -6,7 +6,7 @@ CFLAGS  := -std=gnu11 -O1 -g -Wall -Wextra -Werror -iquote ../../include
 ROOT    := ../..
 OUT     := build
 
-TESTS   := test_swing test_pointer test_framepace test_framegraph test_pngwrite test_yuvrows test_console test_log test_pack test_ima test_checksum test_blockalloc test_worldstate test_mover test_landgrid test_movement test_headbob test_coltree test_eyepoint test_fontlayout test_focus test_mwscript test_scriptvm test_scriptlocals test_globalscripts test_scriptnames test_gametime test_consolecompile test_padkeys test_farrefs test_msgbox test_skinpose test_animkeys test_fixedstep test_hitch test_scriptstage test_nearest test_normalmtx test_fpu test_animset test_character test_dice test_pathgrid test_wander
+TESTS   := test_swing test_pointer test_framepace test_framegraph test_pngwrite test_yuvrows test_console test_log test_pack test_ima test_checksum test_blockalloc test_worldstate test_mover test_landgrid test_movement test_headbob test_coltree test_eyepoint test_fontlayout test_focus test_mwscript test_scriptvm test_scriptlocals test_globalscripts test_scriptnames test_gametime test_consolecompile test_padkeys test_farrefs test_msgbox test_skinpose test_animkeys test_fixedstep test_hitch test_scriptstage test_nearest test_normalmtx test_fpu test_animset test_character test_dice test_pathgrid test_wander test_sequence test_orders test_away
 
 # The PC's own Bullet with double precision, when it's installed (Debian and
 # Ubuntu: libbullet-dev): Guar's use of Bullet's code is compared with it.
@@ -172,11 +172,25 @@ $(OUT)/test_pathgrid: test_pathgrid.c gridmaker.h $(ROOT)/source/ai/pathgrid.c $
 	@mkdir -p $(OUT)
 	$(CC) $(CFLAGS) -o $@ test_pathgrid.c $(ROOT)/source/ai/pathgrid.c -lm
 
-WANDER := $(addprefix $(ROOT)/source/,ai/wander.c ai/pathwalk.c ai/pathgrid.c core/dice.c)
-$(OUT)/test_wander: test_wander.c gridmaker.h $(WANDER) $(ROOT)/include/ai/wander.h \
-		$(ROOT)/include/ai/pathwalk.h $(ROOT)/include/ai/pathgrid.h
+AI := $(addprefix $(ROOT)/source/,ai/sequence.c ai/wander.c ai/travel.c ai/follow.c \
+	ai/pathwalk.c ai/pathgrid.c core/dice.c)
+$(OUT)/test_wander: test_wander.c gridmaker.h $(AI) $(wildcard $(ROOT)/include/ai/*.h)
 	@mkdir -p $(OUT)
-	$(CC) $(CFLAGS) -o $@ test_wander.c $(WANDER) -lm
+	$(CC) $(CFLAGS) -o $@ test_wander.c $(AI) -lm
+
+$(OUT)/test_orders: test_orders.c $(ROOT)/source/world/orders.c $(ROOT)/include/world/orders.h \
+		$(ROOT)/include/ai/package.h
+	@mkdir -p $(OUT)
+	$(CC) $(CFLAGS) -o $@ test_orders.c $(ROOT)/source/world/orders.c
+
+$(OUT)/test_away: test_away.c $(ROOT)/source/world/away.c $(ROOT)/include/world/away.h \
+		$(ROOT)/include/world/worldstate.h
+	@mkdir -p $(OUT)
+	$(CC) $(CFLAGS) -o $@ test_away.c $(ROOT)/source/world/away.c
+
+$(OUT)/test_sequence: test_sequence.c $(AI) $(wildcard $(ROOT)/include/ai/*.h)
+	@mkdir -p $(OUT)
+	$(CC) $(CFLAGS) -o $@ test_sequence.c $(AI) -lm
 
 $(OUT)/test_fontlayout: test_fontlayout.c $(ROOT)/source/gfx/fontlayout.c $(ROOT)/include/gfx/fontlayout.h
 	@mkdir -p $(OUT)
@@ -190,10 +204,11 @@ $(OUT)/test_padkeys: test_padkeys.c $(ROOT)/source/ui/padkeys.c $(ROOT)/source/c
 		$(ROOT)/source/core/settings.c $(ROOT)/source/core/log.c -lm
 
 $(OUT)/test_farrefs: test_farrefs.c $(ROOT)/source/script/farrefs.c $(ROOT)/source/script/scriptlocals.c \
-		$(ROOT)/source/world/worldstate.c $(ROOT)/include/script/farrefs.h
+		$(ROOT)/source/world/worldstate.c $(ROOT)/source/world/away.c $(ROOT)/include/script/farrefs.h \
+		$(ROOT)/include/world/away.h
 	@mkdir -p $(OUT)
 	$(CC) $(CFLAGS) -o $@ test_farrefs.c $(ROOT)/source/script/farrefs.c \
-		$(ROOT)/source/script/scriptlocals.c $(ROOT)/source/world/worldstate.c
+		$(ROOT)/source/script/scriptlocals.c $(ROOT)/source/world/worldstate.c $(ROOT)/source/world/away.c
 
 $(OUT)/test_msgbox: test_msgbox.c $(ROOT)/source/ui/msgbox.c $(ROOT)/source/core/log.c \
 		$(ROOT)/source/core/console.c $(ROOT)/source/core/settings.c $(ROOT)/include/ui/msgbox.h

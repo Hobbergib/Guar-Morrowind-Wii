@@ -11,12 +11,13 @@
 #include "core/pack.h"
 #include "scene/actors.h"
 #include "scene/gcl.h"
+#include "scene/strays.h"
 #include "script/scriptlocals.h"
 #include "script/scriptstore.h"
 #include "world/cellslots.h"
 
 #define INTERIOR   CELLSLOTS_SLOTS /* the last slot: the whole region */
-#define SLOT_TOTAL (CELLSLOTS_SLOTS + 1)
+#define SLOT_TOTAL CELLSLOTS_CELLS
 
 /* Below the asset loader (32), the music's reader (40) and the main loop
  * (64): loading waits for all of them, and runs while the main loop waits
@@ -26,7 +27,8 @@
 #define LOADER_IDLE_US  10000
 #define ASSETS_WAIT_US  5000
 
-static CellSlot s_slots[SLOT_TOTAL];
+static CellSlot s_slots[SLOT_TOTAL + CELLSLOTS_STRAYS]; /* cells, then strays */
+static int s_strays;                                    /* one more than the last in use */
 static u8 *s_region;
 static Arena s_summary;
 static mutex_t s_lock = LWP_MUTEX_NULL;
@@ -206,6 +208,10 @@ void cellslots_init(void)
     arena_init(&s_slots[INTERIOR].arena, "interior", s_region, size);
     s_slots[INTERIOR].interior = true;
     s_summary.size = size;
+    u8 *strays = mem2_take(CELLSLOTS_STRAYS * CELLSLOTS_STRAY_SIZE, "strays");
+    for (int i = 0; i < CELLSLOTS_STRAYS; i++)
+        arena_init(&s_slots[SLOT_TOTAL + i].arena, "stray",
+                   strays ? strays + (u32)i * CELLSLOTS_STRAY_SIZE : NULL, CELLSLOTS_STRAY_SIZE);
     if (LWP_CreateThread(&s_loader, loader_main, NULL, s_loader_stack, sizeof s_loader_stack,
                          LOADER_PRIORITY) != 0) {
         log_error("cell", "couldn't start the cell loader");
@@ -290,8 +296,10 @@ bool cellslots_queue_interior(const char *pack_name, const char *label)
 
 void cellslots_unload(CellSlot *s)
 {
-    if (s->state == SLOT_SHOWN)
-        actors_leave(s); /* where they've walked to */
+    if (s->state == SLOT_SHOWN) {
+        strays_leave(s); /* those who have left it */
+        actors_leave(s); /* where the others have walked to */
+    }
     lock();
     bool was_shown = s->state == SLOT_SHOWN;
     if (s->state == SLOT_LOADING) {
@@ -380,12 +388,37 @@ f32 cellslots_load_ms(void)
 
 int cellslots_count(void)
 {
-    return s_region ? SLOT_TOTAL : 0;
+    return s_region ? SLOT_TOTAL + s_strays : 0;
 }
 
 CellSlot *cellslots_slot(int index)
 {
     return &s_slots[index];
+}
+
+CellSlot *cellslots_take(void)
+{
+    for (int i = 0; i < CELLSLOTS_STRAYS; i++) {
+        CellSlot *s = &s_slots[SLOT_TOTAL + i];
+        if (s->state != SLOT_FREE || !s->arena.base)
+            continue;
+        arena_reset(&s->arena);
+        memset(&s->cell, 0, sizeof s->cell);
+        s->cell_ok = s->terrain_ok = false;
+        s->state = SLOT_LOADING;
+        if (i >= s_strays)
+            s_strays = i + 1;
+        return s;
+    }
+    return NULL;
+}
+
+void cellslots_give_back(CellSlot *s)
+{
+    s->state = SLOT_FREE;
+    s->cell_ok = false;
+    while (s_strays && s_slots[SLOT_TOTAL + s_strays - 1].state == SLOT_FREE)
+        s_strays--;
 }
 
 const Arena *cellslots_summary(void)

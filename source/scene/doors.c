@@ -2,6 +2,7 @@
 
 #include "core/log.h"
 #include "physics/sweep.h"
+#include "scene/actors.h"
 #include "scene/doors.h"
 #include "scene/gcl.h"
 #include "scene/player.h"
@@ -11,8 +12,9 @@
 #define QUARTER    1.5707963f /* 90 degrees */
 #define DOOR_SPEED QUARTER    /* radians a second */
 #define TOUCH_TRIS 256
-/* Pushing into the player by less than this doesn't stop a door. */
+/* Pushing into someone by less than this doesn't stop a door. */
 #define PUSH_SLACK 0.01f
+#define MAX_NEAR   8 /* people at a door */
 
 typedef struct Moving {
     CellSlot *slot;
@@ -23,7 +25,7 @@ typedef struct Moving {
 
 static Moving s_moving[MAX_MOVING];
 static int s_count;
-static PhysTri s_tris[TOUCH_TRIS]; /* the door's triangles round the player, 9 KB */
+static PhysTri s_tris[TOUCH_TRIS]; /* the door's triangles round someone, 9 KB */
 
 static WorldRef id_of(const Cell *c, u32 ref)
 {
@@ -41,16 +43,35 @@ static bool still_there(const Moving *m)
     return w.number == m->id.number && w.file == m->id.file;
 }
 
-/* How deep the door, as placed now, is into the player's box (0: apart). */
-static f32 player_depth(CellSlot *slot, u32 ref)
+/* Who a door may swing into: those round it, and the player. */
+static int gather(const Moving *m, bool player, ActorBox near[MAX_NEAR + 1])
 {
-    guVector center, half;
-    player_box(&center, &half);
-    f32 at[3] = { center.x, center.y, center.z };
-    f32 lo[3] = { at[0] - half.x - 1.0f, at[1] - half.y - 1.0f, at[2] - half.z - 1.0f };
-    f32 hi[3] = { at[0] + half.x + 1.0f, at[1] + half.y + 1.0f, at[2] + half.z + 1.0f };
-    int n = cell_ref_collision(&slot->cell, ref, lo, hi, at, s_tris, TOUCH_TRIS);
-    V3 h = { half.x, half.y, half.z };
+    const GclRef *door = &m->slot->cell.refs[m->ref];
+    f32 lo[3], hi[3];
+    for (int k = 0; k < 3; k++) {
+        lo[k] = door->center[k] - door->radius * 2.0f; /* turned, it's to its hinge's other side */
+        hi[k] = door->center[k] + door->radius * 2.0f;
+    }
+    int n = actors_in_box(lo, hi, near, MAX_NEAR);
+    if (player) {
+        guVector center, half;
+        player_box(&center, &half);
+        near[n++] =
+            (ActorBox){ { center.x, center.y, center.z }, { half.x, half.y, half.z }, NULL };
+    }
+    return n;
+}
+
+/* How deep the door, as placed now, is into someone's box (0: apart). */
+static f32 depth_in(const CellSlot *slot, u32 ref, const ActorBox *who)
+{
+    f32 lo[3], hi[3];
+    for (int k = 0; k < 3; k++) {
+        lo[k] = who->center[k] - who->half[k] - 1.0f;
+        hi[k] = who->center[k] + who->half[k] + 1.0f;
+    }
+    int n = cell_ref_collision(&slot->cell, ref, lo, hi, who->center, s_tris, TOUCH_TRIS);
+    V3 h = { who->half[0], who->half[1], who->half[2] };
     f32 deepest = 0.0f;
     for (int i = 0; i < n; i++)
         deepest = fmaxf(deepest, box_triangle_depth(h, &s_tris[i]));
@@ -90,6 +111,14 @@ void doors_use(CellSlot *slot, u32 ref)
     s_moving[s_count++] = (Moving){ slot, ref, id, now.rot[2] == shut.rot[2] };
 }
 
+bool doors_moving(const CellSlot *slot, u32 ref)
+{
+    for (int i = 0; i < s_count; i++)
+        if (s_moving[i].slot == slot && s_moving[i].ref == ref)
+            return true;
+    return false;
+}
+
 void doors_update(f32 dt, bool walking)
 {
     for (int i = 0; i < s_count;) {
@@ -105,10 +134,22 @@ void doors_update(f32 dt, bool walking)
             bool reached = (z == hi && m->opening) || z == lo;
             const WorldChange *was = worldstate_find(m->id);
             bool moved_before = was && (was->flags & WS_MOVED);
-            f32 depth_before = walking ? player_depth(m->slot, m->ref) : 0.0f;
+            ActorBox near[MAX_NEAR + 1];
+            f32 before[MAX_NEAR + 1];
+            int count = gather(m, walking, near);
+            for (int k = 0; k < count; k++)
+                before[k] = depth_in(m->slot, m->ref, &near[k]);
             keep = turn(m, &now, z);
-            if (keep && walking && player_depth(m->slot, m->ref) > depth_before + PUSH_SLACK) {
-                /* Into the player (deeper than it was, so a door already
+            bool hit = false;
+            for (int k = 0; keep && k < count; k++) {
+                if (depth_in(m->slot, m->ref, &near[k]) <= before[k] + PUSH_SLACK)
+                    continue;
+                hit = true;
+                if (near[k].who)
+                    actors_avoid_door(near[k].who, m->slot, m->ref);
+            }
+            if (hit) {
+                /* Into someone (deeper than it was, so a door already
                  * touching them can still turn away, as in OpenMW): back,
                  * and try again next frame. */
                 if (moved_before) {

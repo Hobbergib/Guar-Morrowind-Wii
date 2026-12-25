@@ -266,7 +266,7 @@ HOSTCC ?= cc
 physref:
 	@$(MAKE) --no-print-directory -C tools/physref check CXX=$(HOSTCXX) CC=$(HOSTCC)
 
-# OpenMW's own wandering actors beside Guar's (tools/airef), when the PC has
+# OpenMW's own actors beside Guar's (tools/airef), when the PC has
 # OpenSceneGraph; else it says so and skips.
 airef:
 	@$(MAKE) --no-print-directory -C tools/airef check CXX=$(HOSTCXX) CC=$(HOSTCC)

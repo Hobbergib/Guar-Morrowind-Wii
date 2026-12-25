@@ -114,6 +114,7 @@ GCL_DOOR = struct.Struct(">I3f3fHHIII")
 DOOR_EXTERIOR = 0x0001  # leads outside: the cell is the one the position is in
 DOOR_LOCKED = 0x0002  # locked (a lock level, or a key): it won't open
 DOOR_SWINGS = 0x0004  # leads nowhere: it swings open (OpenMW turns it 90 degrees)
+DOOR_TRAPPED = 0x0008  # actors leave it alone
 
 # A placed object whose record has a script (its local script, OpenMW's
 # LocalScripts): its identity (number, file), flags, its index in the drawn
@@ -257,6 +258,7 @@ class Door:
     lock: int  # 0: not locked
     name: str  # the door's name (FNAM)
     label: str  # the destination's name, as OpenMW shows it ("to ...")
+    trapped: bool = False
 
 
 @dataclass
@@ -421,16 +423,18 @@ def door_of(world, ref, obj: str) -> Door:
     key_id = next((s.zstring() for s in ref.subrecords if s.tag == "KNAM"), "")
     # OpenMW: a key with no lock level is a lock only the key opens.
     lock = min(level, 0xFFFF) if level > 0 else (0xFFFF if key_id else 0)
+    trapped = any(s.tag == "TNAM" and s.zstring() for s in ref.subrecords)  # its spell
     rec = world.get("DOOR", obj)
     name = (rec.string("FNAM") if rec is not None else None) or ""
     dest = _door_destination(ref)
     if dest is None:
-        return Door(False, "", (0.0, 0.0, 0.0), (0.0, 0.0, 0.0), lock, name, "")
+        return Door(False, "", (0.0, 0.0, 0.0), (0.0, 0.0, 0.0), lock, name, "", trapped)
     key, pos, _yaw = dest
     dodt = next(s for s in ref.subrecords if s.tag == "DODT")
     rot = struct.unpack_from("<6f", dodt.data)[3:6]
     interior = next((s.zstring() for s in ref.subrecords if s.tag == "DNAM"), "")
-    return Door(True, interior, pos, rot, lock, name, cell_display_name(world, key, interior))
+    label = cell_display_name(world, key, interior)
+    return Door(True, interior, pos, rot, lock, name, label, trapped)
 
 
 # Record types that can be placed in a cell (references name them by ID).
@@ -969,6 +973,7 @@ def write_gcl(
             else:
                 door_flags = DOOR_SWINGS
             door_flags |= DOOR_LOCKED if d.lock else 0
+            door_flags |= DOOR_TRAPPED if d.trapped else 0
             body += GCL_DOOR.pack(
                 index,
                 *d.position,

@@ -8,6 +8,7 @@
 #include "scene/actorsettle.h"
 #include "scene/actorworld.h"
 #include "scene/cell.h"
+#include "scene/cellview.h"
 #include "scene/gcl.h"
 #include "scene/groundray.h"
 #include "scene/nearby.h"
@@ -39,13 +40,20 @@ u32 actorsettle_count(void)
     return s_settled;
 }
 
-/* The slot an exterior point is in, shown with its objects' models all in. */
-static const CellSlot *ground_slot(f32 x, f32 y)
+/* The slot of the cell an actor of own's stands in, shown with its objects'
+ * models all in: own itself in an interior, or outside where there's nothing
+ * but sea. NULL: not yet. */
+static const CellSlot *ground_slot(const CellSlot *own, f32 x, f32 y)
 {
-    CellSlot *s = cellslots_find_exterior((int)floorf(x / CELL_SIZE), (int)floorf(y / CELL_SIZE));
-    if (!s || s->state != SLOT_SHOWN || !s->cell_ok || !cell_assets_complete(&s->cell))
+    if (own->interior)
+        return own;
+    const int cx = (int)floorf(x / CELL_SIZE), cy = (int)floorf(y / CELL_SIZE);
+    if (!cellview_shows_exterior(cx, cy))
         return NULL;
-    return s;
+    const CellSlot *s = cellslots_find_exterior(cx, cy);
+    if (!s)
+        return own;
+    return !s->cell_ok || cell_assets_complete(&s->cell) ? s : NULL; /* or only land */
 }
 
 /* The collision triangles (land and objects) in lo..hi, relative to
@@ -204,7 +212,7 @@ static int settle_nearest(const guVector *player, u32 budget_us)
         const GclActor *a = &c->actors[waiting[k].index];
         WorldPlacement p;
         cell_ref_placement(c, a->ref, &p);
-        const CellSlot *ground = s->interior ? s : ground_slot(p.pos[0], p.pos[1]);
+        const CellSlot *ground = ground_slot(s, p.pos[0], p.pos[1]);
         if (!ground)
             continue; /* what it stands on is still loading */
         if (!settle(s, ground, a, &p))

@@ -51,7 +51,8 @@ SLOT_SIZE = 1024 * 1024
 SLOT_LAND_MESH = 192 * 1024
 SLOT_TABLES = 16 * 1024
 SLOT_MOVED = 80 + 4
-SLOT_ACTOR = 768
+SLOT_ACTOR = 832
+SLOT_TASK = 88
 SLOT_ENVELOPE = 48
 CACHE_SIZE = 18 * 1024 * 1024
 
@@ -150,6 +151,7 @@ def actors_room(gcl: bytes, models: dict[str, ModelCost]) -> int:
     if not cell["actors"]:
         return 0
     room = len(cell["refs"]) * SLOT_MOVED + len(cell["actors"]) * SLOT_ACTOR
+    room += sum(max(1, len(a["packages"])) * SLOT_TASK for a in cell["actors"])
     for name, first, count in cell["models"]:
         here = sum(first <= a["ref"] < first + count for a in cell["actors"])
         room += here * SLOT_ENVELOPE * (models[name].envelopes if name in models else 0)

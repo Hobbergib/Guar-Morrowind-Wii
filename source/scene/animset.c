@@ -12,11 +12,12 @@ _Static_assert(sizeof(GanTurn) == 10, "a .gan rotation key is 10 bytes");
 _Static_assert(sizeof(GanVector) == 16, "a .gan vector key is 16 bytes");
 
 static const char *const k_names[ANIM_GROUPS] = {
-    "idle",          "idle2",        "idle3",           "idle4",        "idle5",
-    "idle6",         "idle7",        "idle8",           "idle9",        "walkforward",
-    "walkback",      "walkleft",     "walkright",       "turnleft",     "turnright",
-    "runforward",    "idleswim",     "swimwalkforward", "swimwalkback", "swimwalkleft",
-    "swimwalkright", "swimturnleft", "swimturnright",   "death1",       "swimdeath",
+    "idle",          "idle2",          "idle3",           "idle4",         "idle5",
+    "idle6",         "idle7",          "idle8",           "idle9",         "walkforward",
+    "walkback",      "walkleft",       "walkright",       "turnleft",      "turnright",
+    "runforward",    "idleswim",       "swimwalkforward", "swimwalkback",  "swimwalkleft",
+    "swimwalkright", "swimrunforward", "swimturnleft",    "swimturnright", "death1",
+    "swimdeath",
 };
 
 static bool inside(uint32_t size, uint32_t offset, uint64_t count, uint32_t item)
@@ -107,7 +108,7 @@ const char *animset_name(AnimGroupId id)
 
 const GanGroup *animset_group(const AnimSet *set, AnimGroupId id)
 {
-    if (!set->header || id >= ANIM_GROUPS || set->group[id] < 0)
+    if (!set || !set->header || id >= ANIM_GROUPS || set->group[id] < 0)
         return NULL;
     return &set->groups[set->group[id]];
 }

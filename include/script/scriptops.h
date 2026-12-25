@@ -19,7 +19,8 @@
  * Disable): the player, or an object in the active cells
  * (localscripts_find).
  *
- * Moving, turning and scaling them: script/scriptmove.h.
+ * Moving, turning and scaling them: script/scriptmove.h. Telling actors
+ * what to do: script/scriptai.h.
  *
  * Memory: none of its own.
  */

@@ -55,6 +55,11 @@ bool localscripts_find(const char *id, ScriptTarget *out);
 /* Where the object is now, if it's in the active cells. */
 bool localscripts_find_ref(WorldRef ref, ScriptTarget *out);
 
+/* A variable of the script on one of a cell's objects, by name, as OpenMW's
+ * Locals::getIntVar: 0 if it has none. */
+struct Cell;
+int localscripts_variable(const struct Cell *cell, uint32_t ref, const char *name);
+
 /* Starts a global script (StartScript, the start scripts), on target
  * (NULL: none). False, saying why in error, if the pack has no such
  * script or there's no room. One that can't load while a script runs (the

@@ -127,6 +127,27 @@ picks a place in water to go to: she hangs where she is, 20 higher each time
 the room loads, as OpenMW's do. test_beast_dead, 100 up, floats there in its
 SwimDeath's last pose, its upper half folded the other way.
 
+Errand Room (coc only; tests/game/errands.txt) has people with somewhere to
+go. On the left test_npc_traveller goes between -800 800 and -800 -800 (AI_T,
+twice, repeating), past -800 0. On the right a wall runs along y 0 from 300
+on, with a gap from 645 to 755 and door_errand in it, whose hinge is on the
+left and which opens to the south; test_npc_doorman, south of it at 700 -600,
+goes to 700 600 and back, so the first time it opens on him. In the middle
+test_npc_follower (at 0 250) and test_npc_second (at 150 400) follow the
+player (AI_F), and test_npc_guide (at -300 -500) leads them to -300 800, once
+(AI_E), along the path grid's points at x -300. NPCs walk 140 units a second
+and run 259. test_npc_orderly, at 450 300, does what her script says, a step
+at a time (ORDERLY_SCRIPT; tests/game/orders.txt).
+
+Company Room (coc only; tests/game/company.txt) has test_npc_friend, 350
+north of where you start, who follows the player, and test_npc_pal, at 200
+450, who follows test_npc_friend; test_npc_late, 900 south, follows the
+player too. Friend's script counts its runs in TestFriendRuns. The door 150
+north leads to exterior 20, 20 (the middle of it), the first of a row of
+five with land, up to 24, 20, far from everything else; the door there leads
+back. There, 300 from the border to the next cell, test_npc_shy follows the
+player but not through doors that lead inside (her script's stayoutside).
+
 Usage: python3 tests/game/make_world.py OUT_DIR
 """
 
@@ -140,6 +161,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tools" / "converter"))
 sys.path.insert(0, str(ROOT / "tools" / "converter" / "tests"))
 
+from cells import CellFile, Placed, write_gcl  # noqa: E402
 from esm import Header, write_content_file, zstring  # noqa: E402
 from test_actorstats import grid as path_grid  # noqa: E402
 from test_cells import interior_with_light, placed  # noqa: E402
@@ -169,6 +191,7 @@ from test_terrain import land, ltex  # noqa: E402
 from test_texture import dds  # noqa: E402
 
 X0, Y0 = -12288.0, -69632.0  # the middle of exterior -2, -9
+ROW_X, ROW_Y = 20.5 * 8192.0, 20.5 * 8192.0  # and of 20, 20
 IDENTITY = (1, 0, 0, 0, 1, 0, 0, 0, 1)
 
 
@@ -740,19 +763,35 @@ def wanders(distance, *idles):
     return sub("AI_W", struct.pack("<hhB", distance, 5, 0) + chances + b"\1")
 
 
+def travels(x, y, z):
+    """An AI_T that repeats."""
+    return sub("AI_T", struct.pack("<3fB3x", x, y, z, 1))
+
+
+NOWHERE = (3.4028234663852886e38,) * 3  # FLT_MAX: a package without a place
+
+
+def follows(who, tag="AI_F", to=NOWHERE):
+    """An AI_F (or an AI_E: leads), for as long as it takes, once."""
+    return sub(tag, struct.pack("<3fh32sBx", *to, 0, who.encode(), 0))
+
+
 def walk_groups(at, stride):
     """Text keys and tracks for the groups who walks needs, from time at: a
-    bow (idle2), a step stride units long (and a second), and turning. Returns
-    (keys, Bip01's translations, the lower bone's turns)."""
-    names = ("Idle2", "WalkForward", "TurnLeft", "TurnRight")
+    bow (idle2), a step stride units long (and a second), turning, a step two
+    and a half times as long, running, and another bow (idle3): 12 seconds.
+    Returns (keys, Bip01's translations, the lower bone's turns)."""
+    names = ("Idle2", "WalkForward", "TurnLeft", "TurnRight", "RunForward", "Idle3")
     keys = [
         (at + 2.0 * i + end, f"{name}: {what}")
         for i, name in enumerate(names)
         for end, what in ((0.0, "Start"), (1.0, "Stop"))
     ]
     moves = [(at, 0, 0, 0), (at + 2, 0, 0, 0), (at + 3, 0, stride, 0), (at + 3.5, 0, 0, 0)]
+    moves += [(at + 8, 0, 0, 0), (at + 9, 0, 2.5 * stride, 0), (at + 9.5, 0, 0, 0)]
     turns = [(at, 0), (at + 0.5, 50), (at + 1, 0), (at + 2, -25), (at + 2.5, 25), (at + 3, -25)]
-    return keys, moves, turns + [(at + 4, 0)]
+    turns += [(at + 4, 0), (at + 8, -40), (at + 8.5, 40), (at + 9, -40), (at + 10, 0)]
+    return keys, moves, turns + [(at + 10.5, -50), (at + 11, 0)]
 
 
 def npc_record(obj, health, *extra):
@@ -785,6 +824,82 @@ def splash_picture() -> bytes:
             for x in range(64)
         ],
     )
+
+
+# As the game's scripts tell people what to do: each step begins once the last
+# is done, which GetAIPackageDone says for one frame. She counts how often it
+# does, and says what she's at.
+ORDERLY_SCRIPT = """begin OrderlyScript
+short step
+
+set TestOrdersKind to GetCurrentAIPackage
+if ( GetAIPackageDone == 1 )
+    set TestOrdersDone to TestOrdersDone + 1
+endif
+
+if ( step == 0 )
+    if ( TestOrdersDone == -1 )
+        AITravel 450 700 0
+        set TestOrdersDone to 0
+        set step to 1
+    endif
+elseif ( step == 1 )
+    if ( TestOrdersDone == 1 )
+        AITravel 450 300 0
+        set step to 2
+    endif
+elseif ( step == 2 )
+    if ( TestOrdersDone == 2 )
+        AIWander 0 0 0 0 100 0 0 0 0 0 0 0
+        set step to 3
+    endif
+endif
+end
+"""
+
+
+# Told from another cell: Walk Room's stander.
+FAR_ORDER = """begin FarOrder
+"test_npc_stander"->AITravel 300 700 0
+StopScript FarOrder
+end
+"""
+
+
+FRIEND_SCRIPT = """begin FriendScript
+set TestFriendRuns to TestFriendRuns + 1
+end
+"""
+
+SHY_SCRIPT = """begin ShyScript
+short stayoutside
+set stayoutside to 1
+end
+"""
+
+
+def old_save() -> bytes:
+    """A world saved with an older pack, for tests/game/oldsave.txt (docs/
+    formats.md, ".gws"): Company Room's friend and pal are out in 20, 20. The
+    friend's model isn't in this pack, and pal's part of the room's file is
+    one it can't read."""
+    here = [[1.0, 0.0, 0.0, ROW_X], [0.0, 1.0, 0.0, ROW_Y], [0.0, 0.0, 1.0, 0.0]]
+    friend = Placed(
+        here, (ROW_X, ROW_Y, 60.0), 80.0, (0, 532), "test_npc_friend", actor=True, npc=True,
+        box=((29.0, 28.0, 66.0), (0.0, 0.0, 66.0), False),
+    )  # fmt: skip
+    looks = CellFile("", "", True, models={"meshes/npcs/nobody.gmd": [friend]})
+    parts = {532: write_gcl(exterior(20, 20), looks, None), 533: b"GCEL"}
+    save = struct.pack(">4sHHI", b"GWST", 2, 0, len(parts))
+    for number in parts:  # moved (4), and to another cell (8)
+        save += struct.pack(">IHH10f", number, 0, 4 | 8, ROW_X, ROW_Y, 0, 0, 0, 0, 1, 0, 0, 0)
+    save += struct.pack(">4sHHI", b"GWSO", 1, 0, 0)
+    save += struct.pack(">4sHHI", b"GWSA", 1, 0, len(parts))
+    for number, part in parts.items():
+        save += struct.pack(">IHH", number, 0, len(part))
+        save += struct.pack(">Hhh128s", 1, 0, 0, b"Company Room")
+        save += struct.pack(">Hhh128s", 0, 20, 20, b"") + part
+    return save
 
 
 def main(out: Path) -> None:
@@ -832,6 +947,9 @@ def main(out: Path) -> None:
         # Step Room's, placed at its middle (tests/game/physics.txt)
         "step30": box("Step30", (-60, 150, 0), (60, 450, 30), texture="tx_slab.tga"),
         "step50": box("Step50", (150, -60, 0), (450, 60, 50), texture="tx_nc.tga"),
+        # Errand Room's wall, as placed there
+        "wall_left": box("WallLeft", (300, -8, 0), (645, 8, 300), texture="tx_slab.tga"),
+        "wall_right": box("WallRight", (755, -8, 0), (1024, 8, 300), texture="tx_slab.tga"),
         "ramp30": ramp(
             "Ramp30", (0, -150), (0, -450), 60, 300 * math.tan(math.radians(30)), "tx_dense.tga"
         ),
@@ -889,7 +1007,7 @@ def main(out: Path) -> None:
     biped_keys = [(0.0, "Idle: Start"), (2.0, "Idle: Stop")]
     biped_keys += [(3.0, "Death1: Start"), (4.0, "Death1: Stop"), *walk_keys]
     (out / "meshes" / "xbase_anim.kf").write_bytes(
-        kf_nif(biped_keys, [("Bip01", biped_root), ("Bone Low", biped_swing)], stop=12.0)
+        kf_nif(biped_keys, [("Bip01", biped_root), ("Bone Low", biped_swing)], stop=17.0)
     )
 
     # Walk Room's creature (the docstring): as test_beast, with a walk
@@ -907,7 +1025,7 @@ def main(out: Path) -> None:
                 ("Bip01", keyframe_data(translations=[(0, 0, 0, 0), *walk_moves])),
                 ("Bone Low", keyframe_data(rotations=[(t,) + y_turn(a) for t, a in walk_turns])),
             ],
-            stop=9.0,
+            stop=14.0,
         )
     )
 
@@ -945,6 +1063,10 @@ def main(out: Path) -> None:
         script("EnableScript", ENABLE_SCRIPT),
         script("FormatScript", FORMAT_SCRIPT),
         script("LongScript", LONG_SCRIPT),
+        script("OrderlyScript", ORDERLY_SCRIPT),
+        script("FarOrder", FAR_ORDER),
+        script("FriendScript", FRIEND_SCRIPT),
+        script("ShyScript", SHY_SCRIPT),
         *[
             global_record(name, kind, 0.0)
             for name, kind in (
@@ -975,6 +1097,7 @@ def main(out: Path) -> None:
                 ("TestMoverBackAngle", "f"),
                 ("TestMoverRotated", "f"),
                 ("TestFilled", "s"),
+                ("TestFriendRuns", "l"),
                 ("TestFarZ", "f"),
                 ("TestFarDist", "f"),
                 ("TestReports", "s"),
@@ -985,6 +1108,8 @@ def main(out: Path) -> None:
                 ("TestButtonWait", "f"),
                 ("TestButtonMoved", "f"),
                 ("TestButtonFell", "f"),
+                ("TestOrdersDone", "s"),
+                ("TestOrdersKind", "s"),
             )
         ],
         # The calendar, as Morrowind.esm starts it: 9 in the morning,
@@ -1132,11 +1257,24 @@ def main(out: Path) -> None:
         npc_record("test_npc_walker", 50, wanders(3000)),
         npc_record("test_npc_stander", 50, wanders(0, 100)),
         npc_record("test_npc_diver", 50, wanders(600)),
+        npc_record("test_npc_traveller", 50, travels(-800, 800, 0), travels(-800, -800, 0)),
+        npc_record("test_npc_doorman", 50, travels(700, 600, 0), travels(700, -600, 0)),
+        npc_record("test_npc_follower", 50, follows("player")),
+        npc_record("test_npc_second", 50, follows("player")),
+        npc_record("test_npc_guide", 50, follows("player", "AI_E", (-300, 800, 0))),
+        npc_record("test_npc_orderly", 50, wanders(0), sub("SCRI", zstring("OrderlyScript"))),
+        npc_record("test_npc_friend", 50, follows("player"), sub("SCRI", zstring("FriendScript"))),
+        npc_record("test_npc_pal", 50, follows("test_npc_friend")),
+        npc_record("test_npc_late", 50, follows("player")),
+        npc_record("test_npc_shy", 50, follows("player"), sub("SCRI", zstring("ShyScript"))),
         door_record("door_in", "t\\door.nif", "Front Door"),
         door_record("door_out", "t\\door.nif", "Way Out"),
         door_record("door_locked", "t\\door.nif", "Locked Door"),
         door_record("door_nowhere", "t\\door.nif", "Door to Nowhere"),
         door_record("door_swing", "t\\slab.nif", "Swinging Door"),
+        door_record("door_errand", "t\\slab.nif", "Errand Door"),
+        named("STAT", "wall_left", sub("MODL", zstring("t\\wall_left.nif"))),
+        named("STAT", "wall_right", sub("MODL", zstring("t\\wall_right.nif"))),
         door_record("door_nc", "t\\nc_door.nif", "No Collision Door"),
         door_record("door_dense", "t\\door.nif", "Dense Door"),
         door_record("door_border", "t\\door.nif", "Border Door"),
@@ -1232,6 +1370,55 @@ def main(out: Path) -> None:
             ],
             [[1], [0, 2], [1], [4], [3], [6], [5]],
         ),
+        interior_with_light(
+            "Errand Room",
+            0x00404040,
+            0x00FFFFFF,
+            placed(510, "test_floor"),  # the first static: where coc puts you
+            placed(511, "wall_left"),
+            placed(512, "wall_right"),
+            placed(513, "door_errand", (647.0, 0.0, 0.0), scale=1.55),
+            placed(514, "test_npc_traveller", (-800.0, 0.0, 0.0)),
+            placed(515, "test_npc_doorman", (700.0, -600.0, 0.0)),
+            placed(516, "test_npc_follower", (0.0, 250.0, 0.0), rot=(0.0, 0.0, math.pi)),
+            placed(517, "test_npc_second", (150.0, 400.0, 0.0), rot=(0.0, 0.0, math.pi)),
+            placed(518, "test_npc_guide", (-300.0, -500.0, 0.0)),
+            placed(519, "test_npc_orderly", (450.0, 300.0, 0.0)),
+        ),
+        path_grid(
+            "Errand Room",
+            [
+                *((-800, 800, 0), (-800, 0, 0), (-800, -800, 0)),
+                *((700, -600, 0), (700, -150, 0), (700, 150, 0), (700, 600, 0)),
+                *((-300, -600, 0), (-300, 0, 0), (-300, 800, 0)),
+                *((200, -600, 0), (200, 0, 0), (200, 800, 0)),
+            ],
+            [
+                [1],
+                [0, 2],
+                [1],
+                [4],
+                [3, 5],
+                [4, 6],
+                [5],
+                [8],
+                [7, 9, 11],
+                [8],
+                [11],
+                [10, 12, 8],
+                [11],
+            ],
+        ),
+        interior_with_light(
+            "Company Room",
+            0x00404040,
+            0x00FFFFFF,
+            placed(530, "test_floor"),  # the first static: where coc puts you
+            door_to("door_out", 531, (0.0, 150.0, 0.0), None, (ROW_X, ROW_Y, 0.0), 0.0),
+            placed(532, "test_npc_friend", (0.0, 350.0, 0.0), rot=(0.0, 0.0, math.pi)),
+            placed(533, "test_npc_pal", (200.0, 450.0, 0.0), rot=(0.0, 0.0, math.pi)),
+            placed(534, "test_npc_late", (0.0, -900.0, 0.0)),
+        ),
         # DATA's 0x02: it has water, at WHGT's height
         named(
             "CELL",
@@ -1306,6 +1493,14 @@ def main(out: Path) -> None:
     for x, y in ((33, 32), (32, 33)):
         heights[y * 65 + x], heights[y * 65 + x + 1] = 6, -6
     records.append(land(4, -9, deltas=heights, vtex=[1] * 256))
+    # The row of cells Company Room's door leads to (the docstring).
+    company = [
+        door_to("door_in", 540, (ROW_X, ROW_Y + 150.0, 0.0), "Company Room", (0, 0, 0), 0.0),
+        placed(541, "test_npc_shy", (21 * 8192.0 - 300.0, ROW_Y, 0.0)),
+    ]
+    for cx in range(20, 25):
+        records.append(land(cx, 20, vtex=[1] * 256))
+        records.append(exterior(cx, 20, *(company if cx == 20 else [])))
     ridge_x, ridge_y = 4.5 * 8192.0, -8.5 * 8192.0
     records.append(
         exterior(
@@ -1336,6 +1531,7 @@ def main(out: Path) -> None:
     # The loading screen's splash picture: a colour in each quarter.
     (out / "Splash").mkdir(exist_ok=True)
     (out / "Splash" / "Splash_Test.tga").write_bytes(splash_picture())
+    (out.parent / "oldsave.gws").write_bytes(old_save())
     print(f"wrote a test game to {out}")
 
 

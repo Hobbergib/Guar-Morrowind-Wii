@@ -120,7 +120,7 @@ class BudgetTest(unittest.TestCase):
             reader.find("cells/ext/9,9.gcl").size
             + budget.SLOT_TABLES
             + 3 * budget.SLOT_MOVED
-            + 2 * (budget.SLOT_ACTOR + budget.SLOT_ENVELOPE),
+            + 2 * (budget.SLOT_ACTOR + budget.SLOT_TASK + budget.SLOT_ENVELOPE),
         )
 
     def test_command(self):

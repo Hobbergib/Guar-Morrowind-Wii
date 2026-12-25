@@ -273,6 +273,16 @@ f32 cell_nearest(const Cell *c, const f32 from[3], const f32 dir[3], f32 max, bo
     return max;
 }
 
+f32 cell_ref_nearest(const Cell *c, u32 r, const f32 from[3], const f32 dir[3], f32 max)
+{
+    int i = c->header && r < c->ref_count ? cell_ref_model(c, r) : -1;
+    const Model *model = i >= 0 ? assets_model(c->model_ids[i]) : NULL;
+    ModelCollision mc;
+    if (!model || !model_collision(model, &mc))
+        return max;
+    return solid_ray(c->refs[r].matrix, &mc, from, dir, max);
+}
+
 int cell_ref_collision(const Cell *c, u32 r, const f32 lo[3], const f32 hi[3], const f32 origin[3],
                        PhysTri *out, int max)
 {

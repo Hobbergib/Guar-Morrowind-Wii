@@ -5,20 +5,25 @@
 
 #define TURN_HOLD       0.05f /* mTurnAnimationThreshold, seconds */
 #define MAX_CYCLE_SPEED 10.0f /* "Vanilla caps the played animation speed" */
-#define NPC_WALK_SPEED \
-    154.064f /* the walk's, for a cycle that doesn't move (refreshMovementAnims) */
+/* A cycle's that doesn't move, walking and running (refreshMovementAnims). */
+#define NPC_WALK_SPEED 154.064f
+#define NPC_RUN_SPEED  222.857f
 #define STRAFE_SPEED   0.75f
 #define MAX_TURN_SPEED 1.5f
 
-/* Each CharacterMove's group, on land and in water. */
-static const uint8_t k_groups[][2] = {
-    [CHARACTER_STILL] = { ANIM_GROUPS, ANIM_GROUPS },
-    [CHARACTER_FORWARD] = { ANIM_WALK_FORWARD, ANIM_SWIM_FORWARD },
-    [CHARACTER_BACK] = { ANIM_WALK_BACK, ANIM_SWIM_BACK },
-    [CHARACTER_LEFT] = { ANIM_WALK_LEFT, ANIM_SWIM_LEFT },
-    [CHARACTER_RIGHT] = { ANIM_WALK_RIGHT, ANIM_SWIM_RIGHT },
-    [CHARACTER_TURN_LEFT] = { ANIM_TURN_LEFT, ANIM_SWIM_TURN_LEFT },
-    [CHARACTER_TURN_RIGHT] = { ANIM_TURN_RIGHT, ANIM_SWIM_TURN_RIGHT },
+/* Each CharacterMove's group: on land and in water, then running. The AI
+ * runs forward only, so the sets have no other runs. */
+static const uint8_t k_groups[][4] = {
+    [CHARACTER_STILL] = { ANIM_GROUPS, ANIM_GROUPS, ANIM_GROUPS, ANIM_GROUPS },
+    [CHARACTER_FORWARD] = { ANIM_WALK_FORWARD, ANIM_SWIM_FORWARD, ANIM_RUN_FORWARD,
+                            ANIM_SWIM_RUN_FORWARD },
+    [CHARACTER_BACK] = { ANIM_WALK_BACK, ANIM_SWIM_BACK, ANIM_WALK_BACK, ANIM_SWIM_BACK },
+    [CHARACTER_LEFT] = { ANIM_WALK_LEFT, ANIM_SWIM_LEFT, ANIM_WALK_LEFT, ANIM_SWIM_LEFT },
+    [CHARACTER_RIGHT] = { ANIM_WALK_RIGHT, ANIM_SWIM_RIGHT, ANIM_WALK_RIGHT, ANIM_SWIM_RIGHT },
+    [CHARACTER_TURN_LEFT] = { ANIM_TURN_LEFT, ANIM_SWIM_TURN_LEFT, ANIM_TURN_LEFT,
+                              ANIM_SWIM_TURN_LEFT },
+    [CHARACTER_TURN_RIGHT] = { ANIM_TURN_RIGHT, ANIM_SWIM_TURN_RIGHT, ANIM_TURN_RIGHT,
+                               ANIM_SWIM_TURN_RIGHT },
 };
 
 static bool turning(CharacterMove move)
@@ -26,14 +31,20 @@ static bool turning(CharacterMove move)
     return move == CHARACTER_TURN_LEFT || move == CHARACTER_TURN_RIGHT;
 }
 
-float character_max_speed(const CharacterKind *k, bool in_water)
+float character_max_speed(const Character *c, const CharacterKind *k, bool run, bool in_water,
+                          bool on_ground)
 {
-    return k->flies ? k->fly : in_water ? k->swim : k->walk;
+    if (k->flies)
+        return k->fly;
+    bool running = run && (c->runs || (!on_ground && !in_water)); /* isRunning */
+    if (!in_water)
+        return running ? k->run : k->walk;
+    return running && k->walk > 0.0f ? k->swim * (k->run / k->walk) : k->swim;
 }
 
-float character_speed(const Character *c, const CharacterKind *k, bool in_water)
+float character_effort(const Character *c)
 {
-    return character_max_speed(k, in_water) * c->speed_factor * (c->strafes ? STRAFE_SPEED : 1.0f);
+    return c->speed_factor * (c->strafes ? STRAFE_SPEED : 1.0f);
 }
 
 /* refreshIdleAnims: the idle that shows: in water the swimming one (else
@@ -65,18 +76,6 @@ void character_init(Character *c, const AnimSet *set)
     show_idle(c, set);
 }
 
-bool character_play_idle(Character *c, const AnimSet *set, AnimGroupId idle)
-{
-    const GanGroup *g = animset_group(set, idle);
-    if (!g)
-        return false;
-    c->idle = (uint8_t)idle;
-    c->idle_left = g->length;
-    if (c->move == CHARACTER_STILL && !c->swims)
-        animplay_start(&c->play, set, idle, 0.0f, 0);
-    return true;
-}
-
 /* The random idle hasn't got to its end: as it shows, or out of sight (a
  * swimmer's) by the time it has left. */
 static bool random_idle_goes_on(const Character *c)
@@ -91,19 +90,48 @@ bool character_idles(const Character *c, AnimGroupId idle)
     return c->idle == idle && random_idle_goes_on(c);
 }
 
+static void start_idle(Character *c, const AnimSet *set, AnimGroupId idle)
+{
+    c->idle = (uint8_t)idle;
+    c->idle_left = animset_group(set, idle)->length;
+    if (c->move == CHARACTER_STILL && !c->swims)
+        animplay_start(&c->play, set, idle, 0.0f, 0);
+}
+
+bool character_play_idle(Character *c, const AnimSet *set, AnimGroupId idle)
+{
+    const GanGroup *g = animset_group(set, idle);
+    if (!g)
+        return false;
+    if (random_idle_goes_on(c)) {
+        const float time = c->play.group == c->idle ? c->play.time : g->length - c->idle_left;
+        const bool same = c->idle == idle && time < g->loop_stop;
+        c->idle_next = same ? ANIM_IDLE : (uint8_t)idle;
+    } else {
+        start_idle(c, set, idle);
+    }
+    return true;
+}
+
 /* refreshMovementAnims, for a state other than the one it's in. */
 static void start_moving(Character *c, const AnimSet *set, const CharacterKind *k,
-                         CharacterMove move, bool swims)
+                         CharacterMove move, bool swims, bool runs)
 {
-    AnimGroupId group = (AnimGroupId)k_groups[move][swims];
-    AnimGroupId walk = group; /* a creature's cycle's speed: no fallback for it */
-    if (group != ANIM_GROUPS && !animset_group(set, group))
-        group = (AnimGroupId)k_groups[move][0];
+    /* Its own group, else the one on land, else walking. */
+    const uint8_t *groups = k_groups[move];
+    AnimGroupId group = (AnimGroupId)groups[2 * runs + swims];
+    if (!animset_group(set, group))
+        group = (AnimGroupId)groups[2 * runs];
+    if (!animset_group(set, group))
+        group = (AnimGroupId)groups[0];
+    /* A creature's cycle's speed is its walk's: no fallback for it. */
+    const AnimGroupId walk = (AnimGroupId)groups[swims];
     const GanGroup *g = animset_group(set, group);
     bool moved = c->move != CHARACTER_STILL;
     if (!g) {
         /* Nothing to move with: it stands, its idle from the start if it moved. */
         c->move = CHARACTER_STILL;
+        c->runs = false;
         if (moved)
             c->play.group = ANIM_GROUPS;
         return;
@@ -112,6 +140,7 @@ static void start_moving(Character *c, const AnimSet *set, const CharacterKind *
     float from = moved && c->play.group == group ? animplay_completion(&c->play, set) : 0.0f;
     animplay_start(&c->play, set, group, from, ANIMPLAY_FOREVER);
     c->move = (uint8_t)move;
+    c->runs = runs;
     c->cycle_moves = c->adjusts = true;
     if (k->creature && !k->flies) {
         const GanGroup *w = animset_group(set, walk);
@@ -123,7 +152,7 @@ static void start_moving(Character *c, const AnimSet *set, const CharacterKind *
     } else {
         c->cycle_speed = g->velocity;
         if (!(c->cycle_speed > 1.0f)) {
-            c->cycle_speed = NPC_WALK_SPEED;
+            c->cycle_speed = runs ? NPC_RUN_SPEED : NPC_WALK_SPEED;
             c->cycle_moves = false;
         }
     }
@@ -141,7 +170,8 @@ void character_step(Character *c, const AnimSet *set, const CharacterKind *k,
         y /= length;
     }
     c->strafes = fabsf(x) > fabsf(y) * 2.0f;
-    float speed = character_speed(c, k, in_water);
+    c->run = ask->run;
+    float speed = character_max_speed(c, k, c->run, in_water, on_ground) * character_effort(c);
     x *= speed;
     y *= speed;
 
@@ -169,18 +199,24 @@ void character_step(Character *c, const AnimSet *set, const CharacterKind *k,
     }
 
     /* Moving puts a random idle out; one that has played makes way. */
-    if (move != CHARACTER_STILL || !random_idle_goes_on(c))
-        c->idle = ANIM_IDLE;
+    if (move != CHARACTER_STILL || !random_idle_goes_on(c)) {
+        const AnimGroupId next = move == CHARACTER_STILL ? (AnimGroupId)c->idle_next : ANIM_IDLE;
+        c->idle = c->idle_next = ANIM_IDLE;
+        if (next != ANIM_IDLE)
+            start_idle(c, set, next);
+    }
 
     bool changed_water = in_water != c->swims;
+    const bool runs = c->run && !k->flies && !turning(move);
     c->swims = in_water;
     if (move == CHARACTER_STILL) {
+        c->runs = false;
         if (c->move != CHARACTER_STILL) {
             c->move = CHARACTER_STILL;
             c->play.group = ANIM_GROUPS; /* the idle from its start */
         }
-    } else if (move != c->move || changed_water) {
-        start_moving(c, set, k, move, in_water);
+    } else if (move != c->move || runs != c->runs || changed_water) {
+        start_moving(c, set, k, move, in_water, runs);
     }
     if (c->move == CHARACTER_STILL)
         show_idle(c, set);

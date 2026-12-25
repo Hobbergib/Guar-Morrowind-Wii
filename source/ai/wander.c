@@ -1,6 +1,6 @@
 /* A port of OpenMW's AiWander, as the header says. The comments are
  * OpenMW's where they explain a step. Left out until there's something to
- * need them: greeting the player, and going on after another package. */
+ * need them: greeting the player, and going on where a fight interrupted. */
 #include <float.h>
 #include <math.h>
 #include <stddef.h>
@@ -28,8 +28,9 @@ static void set_state(Wander *w, WanderState state, bool manual)
     w->manual = manual;
 }
 
-V3 wander_place(const Wander *w, const WanderPackage *p, const PathGrid *grid, uint16_t place)
+V3 wander_place(const Wander *w, uint16_t place)
 {
+    const PathGrid *grid = w->grid;
     if (place == WANDER_START || !grid)
         return w->start;
     if (!(place & WANDER_PARTWAY))
@@ -39,7 +40,7 @@ V3 wander_place(const Wander *w, const WanderPackage *p, const PathGrid *grid, u
     V3 to = pathgrid_point(grid, grid->links[grid->points[w->only].first + (place & 0x7FFF)]);
     V3 d = { to.x - from.x, to.y - from.y, to.z - from.z };
     float length = sqrtf(d.x * d.x + d.y * d.y + d.z * d.z);
-    int half = p->distance / 2;
+    int half = w->distance / 2;
     int far = half > MINIMUM_DISTANCE ? half : MINIMUM_DISTANCE;
     /* must not travel longer than distance between waypoints or NPC goes
      * past waypoint */
@@ -52,14 +53,13 @@ V3 wander_place(const Wander *w, const WanderPackage *p, const PathGrid *grid, u
 
 /* The grid points within the package's distance of where it began that can
  * be reached from the nearest one: how many, into places if there's room. */
-static int grid_places(const PathGrid *g, const WanderPackage *p, V3 start, uint16_t *places,
-                       int max)
+static int grid_places(const PathGrid *g, int distance, V3 start, uint16_t *places, int max)
 {
-    if (!g || g->count < 2 || p->distance <= 0)
+    if (!g || g->count < 2 || distance <= 0)
         return 0;
     int part = g->points[pathgrid_closest(g, start)].part;
     float x = start.x - (float)g->corner[0], y = start.y - (float)g->corner[1];
-    float reach2 = (float)((uint32_t)p->distance * (uint32_t)p->distance);
+    float reach2 = (float)((uint32_t)distance * (uint32_t)distance);
     int count = 0;
     for (int i = 0; i < g->count; i++) {
         const int32_t *at = g->points[i].pos;
@@ -73,10 +73,11 @@ static int grid_places(const PathGrid *g, const WanderPackage *p, V3 start, uint
     return count;
 }
 
-int wander_places(const PathGrid *g, const WanderPackage *p, V3 start)
+/* How many allowed places there are, an only point's own among them. */
+static int all_places(const PathGrid *g, int distance, V3 start)
 {
     uint16_t only;
-    int count = grid_places(g, p, start, &only, 1);
+    int count = grid_places(g, distance, start, &only, 1);
     return count == 1 ? 2 + g->points[only].links : count;
 }
 
@@ -88,18 +89,30 @@ static void forget_place(Wander *w, int i)
 }
 
 /* fillAllowedPositions. */
-static void populate(Wander *w, const WanderPackage *p, const AiWorld *world, const AiBody *body)
+static void populate(Wander *w, const AiStep *s)
 {
-    const PathGrid *g = world->grid;
+    const PathGrid *g = s->world->grid;
+    const AiPackage *p = &s->task->what;
     w->populate = false;
     w->allowed_count = 0;
+    w->grid = g;
+    w->start = s->task->home;
+    w->distance = p->distance;
     /* If there is no path this actor doesn't go anywhere. In order to
      * wander, need at least two points. */
     if (!g || g->count < 2)
         w->along_grid = false;
-    if (p->distance <= 0 || !w->along_grid || body->only_swims)
+    if (p->distance <= 0 || !w->along_grid || s->body->only_swims)
         return; /* path grids don't usually include water, so swimmers ignore them */
-    int count = grid_places(g, p, w->start, w->allowed, w->allowed_max);
+    int count = all_places(g, p->distance, w->start);
+    if (count > w->allowed_max) {
+        uint16_t *room = s->world->room(s->world->ctx, count);
+        if (room) {
+            w->allowed = room;
+            w->allowed_max = (uint16_t)count;
+        }
+    }
+    count = grid_places(g, p->distance, w->start, w->allowed, w->allowed_max);
     if (count > w->allowed_max)
         count = w->allowed_max;
     if (count == 1) {
@@ -117,7 +130,7 @@ static void populate(Wander *w, const WanderPackage *p, const AiWorld *world, co
     float least = FLT_MAX;
     int at = 0;
     for (int i = 0; i < count; i++) {
-        float d = distance2(w->start, wander_place(w, p, g, w->allowed[i]));
+        float d = distance2(w->start, wander_place(w, w->allowed[i]));
         if (d < least) {
             least = d;
             at = i;
@@ -127,43 +140,52 @@ static void populate(Wander *w, const WanderPackage *p, const AiWorld *world, co
     forget_place(w, at);
 }
 
-void wander_init(Wander *w, const WanderPackage *p, V3 start, uint16_t *room, int allowed_max,
-                 Dice *dice)
+void wander_init(Wander *w, Dice *dice)
 {
-    memset(w, 0, sizeof *w);
-    pathwalk_init(&w->walk, dice);
-    ai_reaction_start(&w->reaction, dice);
-    w->start = start;
+    *w = (Wander){ .destination = w->destination,
+                   .has_destination = w->has_destination,
+                   .by_grid = w->by_grid,
+                   .along_grid = true,
+                   .populate = true,
+                   .allowed = w->allowed,
+                   .allowed_max = w->allowed_max,
+                   .reaction = ai_reaction_start(dice) };
+}
+
+void wander_forget(Wander *w, const PathGrid *grid)
+{
+    if (w->grid != grid)
+        return;
+    w->grid = NULL;
+    w->allowed_count = 0;
     w->along_grid = w->populate = true;
-    w->allowed = room;
-    w->allowed_max = (uint16_t)allowed_max;
-    w->hours_left = (float)p->hours;
 }
 
-static void stop_walking(Wander *w, AiOrders *orders)
+static void stop_walking(const AiStep *s)
 {
-    pathwalk_clear(&w->walk);
+    pathwalk_clear(s->walk);
+    s->orders->side = s->orders->forward = 0.0f;
+}
+
+static void complete_manual(Wander *w, const AiStep *s)
+{
+    stop_walking(s);
     w->has_destination = false;
-    orders->side = orders->forward = 0.0f;
-}
-
-static void complete_manual(Wander *w, AiOrders *orders)
-{
-    stop_walking(w, orders);
-    pathwalk_calm(&w->walk);
+    pathwalk_calm(s->walk);
     set_state(w, WANDER_IDLE, false);
 }
 
 /* getRandomIdle: 2 to 9, or 0. */
-static int random_idle(const WanderPackage *p, const AiWorld *world)
+static int random_idle(const AiStep *s)
 {
-    if (dice_unit(world->dice) > world->idle_chance)
+    Dice *dice = s->world->dice;
+    if (dice_unit(dice) > s->world->idle_chance)
         return 0;
     int idle = 0;
     float most = 0.0f;
     for (int i = 0; i < 8; i++) {
-        float roll = dice_unit(world->dice) * 100.0f;
-        if (roll <= (float)p->idles[i] && roll > most) {
+        float roll = dice_unit(dice) * 100.0f;
+        if (roll <= (float)s->task->what.idles[i] && roll > most) {
             idle = 2 + i;
             most = roll;
         }
@@ -172,64 +194,64 @@ static int random_idle(const WanderPackage *p, const AiWorld *world)
 }
 
 /* onIdleStatePerFrameActions. */
-static void idle_on(Wander *w, const WanderPackage *p, const AiWorld *world, const AiBody *body,
-                    float dt, const AiOrders *orders)
+static void idle_on(Wander *w, const AiStep *s)
 {
+    const AiWorld *world = s->world;
+    const AiBody *body = s->body;
     /* Check if an idle actor is too far from all allowed positions or too
      * close to a door - if so start walking. */
-    w->idle_place += dt;
-    if (w->idle_place >= IDLE_PLACE_SECONDS && p->distance > 0) {
+    w->idle_place += s->dt;
+    if (w->idle_place >= IDLE_PLACE_SECONDS && s->task->what.distance > 0) {
         w->idle_place = 0.0f;
         float reach = world->activate_distance * DOOR_REACH;
         bool near = false;
         for (int i = 0; i < w->allowed_count && !near; i++)
-            near = distance2(body->position, wander_place(w, p, world->grid, w->allowed[i])) <
-                   reach * reach;
+            near = distance2(body->position, wander_place(w, w->allowed[i])) < reach * reach;
         if (!near || world->door(world->ctx, body->position, body->yaw, reach)) {
             set_state(w, WANDER_MOVE, false);
             w->trim_current = false;
             return;
         }
     }
-    /* Check if idle animation finished */
-    if (w->idle && (body->idle == w->idle || orders->idle == w->idle))
+    /* Check if idle animation finished (one just asked for only begins if no
+     * other is playing) */
+    if (w->idle && (body->idle == w->idle || (s->orders->idle == w->idle && !body->idle)))
         return;
-    if (pathwalk_going(&w->walk))
+    if (pathwalk_going(s->walk))
         set_state(w, WANDER_WALK, !w->by_grid);
     else
         set_state(w, WANDER_CHOOSE, false);
 }
 
 /* onChooseActionStatePerFrameActions. */
-static void choose(Wander *w, const WanderPackage *p, const AiWorld *world, const AiBody *body,
-                   AiOrders *orders)
+static void choose(Wander *w, const AiStep *s)
 {
-    if (body->speed > 0.0f)
+    if (ai_speed(s) > 0.0f)
         return; /* wait until fully stopped */
-    int idle = random_idle(p, world);
+    int idle = random_idle(s);
     w->idle = (uint8_t)idle;
-    if (!idle && p->distance > 0) {
+    if (!idle && s->task->what.distance > 0) {
         set_state(w, WANDER_MOVE, false);
         return;
     }
     uint16_t bit = (uint16_t)(1u << idle);
     if (idle && !(w->bad_idles & bit)) {
-        if (!(body->idles & bit)) {
+        if (!(s->body->idles & bit)) {
             w->bad_idles |= bit;
             return; /* another choice */
         }
-        orders->idle = (uint8_t)idle;
+        s->orders->idle = (uint8_t)idle;
     }
     set_state(w, WANDER_IDLE, false);
 }
 
 /* trimAllowedPositions: the places on the way beyond its next step. */
-static void trim_places(Wander *w, const WanderPackage *p, const PathGrid *grid)
+static void trim_places(Wander *w, const PathWalk *walk)
 {
-    for (int s = w->walk.count - 1; s > w->walk.next; s--) {
-        V3 point = pathwalk_step(&w->walk, grid, s);
+    for (int k = walk->count - 1; k > walk->next; k--) {
+        V3 point = pathwalk_step(walk, k);
         for (int i = 0; i < w->allowed_count; i++) {
-            V3 place = wander_place(w, p, grid, w->allowed[i]);
+            V3 place = wander_place(w, w->allowed[i]);
             if (fabsf(place.x - point.x) <= 0.5f && fabsf(place.y - point.y) <= 0.5f) {
                 forget_place(w, i);
                 break;
@@ -239,56 +261,59 @@ static void trim_places(Wander *w, const WanderPackage *p, const PathGrid *grid)
 }
 
 /* evadeObstacles. */
-static void evade(Wander *w, const WanderPackage *p, const AiWorld *world, const AiBody *body,
-                  float dt, AiOrders *orders)
+static void evade(Wander *w, const AiStep *s)
 {
-    if (pathwalk_evading(&w->walk)) {
+    const AiWorld *world = s->world;
+    const AiBody *body = s->body;
+    if (pathwalk_evading(s->walk)) {
         /* first check if we're walking into a door */
         if (world->door(world->ctx, body->position, body->yaw, world->activate_distance)) {
             /* remove allowed points then select another random destination */
             w->trim_current = true;
-            trim_places(w, p, world->grid);
-            pathwalk_calm(&w->walk);
-            stop_walking(w, orders);
+            trim_places(w, s->walk);
+            pathwalk_calm(s->walk);
+            stop_walking(s);
+            w->has_destination = false;
             set_state(w, WANDER_MOVE, false);
         }
-        w->stuck += dt * FRAMES_A_SECOND;
+        w->stuck += s->dt * FRAMES_A_SECOND;
     }
     /* if stuck for sufficiently long, act like current location was the
      * destination */
     if (w->stuck >= (body->only_swims || body->only_flies ? 1.0f : STUCK_FRAMES)) {
-        pathwalk_calm(&w->walk);
-        stop_walking(w, orders);
+        pathwalk_calm(s->walk);
+        stop_walking(s);
+        w->has_destination = false;
         set_state(w, WANDER_CHOOSE, false);
         w->stuck = 0.0f;
     }
 }
 
 /* doPerFrameActionsForState. */
-static void act(Wander *w, const WanderPackage *p, const AiWorld *world, const AiBody *body,
-                float dt, AiOrders *orders)
+static void act(Wander *w, const AiStep *s)
 {
     /* Attempt to fast forward to the next state instead of remaining in an
      * intermediate state for a frame */
     for (int i = 0; i < 2; i++) {
         switch ((WanderState)w->state) {
         case WANDER_IDLE:
-            idle_on(w, p, world, body, dt, orders);
+            idle_on(w, s);
             if (w->state != WANDER_CHOOSE)
                 return;
             break;
         case WANDER_CHOOSE:
-            choose(w, p, world, body, orders);
+            choose(w, s);
             if (w->state != WANDER_IDLE)
                 return;
             break;
         case WANDER_WALK:
-            if (!pathwalk_going(&w->walk) ||
-                pathwalk_go(&w->walk, world, body, DESTINATION_TOLERANCE, dt, orders)) {
-                stop_walking(w, orders);
+            if (!pathwalk_going(s->walk) ||
+                pathwalk_go(s, pathwalk_end(s->walk), DESTINATION_TOLERANCE)) {
+                stop_walking(s);
+                w->has_destination = false;
                 set_state(w, WANDER_CHOOSE, false);
             } else {
-                evade(w, p, world, body, dt, orders);
+                evade(w, s);
             }
             return;
         case WANDER_MOVE: return; /* it decides where at its next reaction */
@@ -297,8 +322,10 @@ static void act(Wander *w, const WanderPackage *p, const AiWorld *world, const A
 }
 
 /* isDestinationHidden, or isAreaOccupiedByOtherActor. */
-static bool place_taken(const AiWorld *world, const AiBody *body, V3 place)
+static bool place_taken(const AiStep *s, V3 place)
 {
+    const AiWorld *world = s->world;
+    const AiBody *body = s->body;
     const V3 at = body->position;
     V3 d = { place.x - at.x, place.y - at.y, place.z - at.z }, to = place;
     float length = sqrtf(d.x * d.x + d.y * d.y + d.z * d.z), reach = body->agent_reach;
@@ -314,56 +341,55 @@ static bool place_taken(const AiWorld *world, const AiBody *body, V3 place)
 
 /* getRandomPointAround: a place this far from where it began, any way; the
  * sums are OpenSceneGraph's (a quaternion's matrix), to round as OpenMW's. */
-static V3 random_place(const Wander *w, const AiWorld *world, float far)
+static V3 random_place(V3 home, Dice *dice, float far)
 {
-    double half = 0.5 * (double)(dice_unit(world->dice) * 2.0f * (float)M_PI);
+    double half = 0.5 * (double)(dice_unit(dice) * 2.0f * (float)M_PI);
     double s = sin(half), c = cos(half), length2 = s * s + c * c;
     double s2 = (length2 != 1.0 ? 2.0 / length2 : 2.0) * s;
     float east = (float)(1.0 - s * s2), north = (float)(c * s2);
-    return (V3){ w->start.x + east * far, w->start.y + north * far, w->start.z };
+    return (V3){ home.x + east * far, home.y + north * far, home.z };
 }
 
 /* wanderNearStart, without a navigation mesh. */
-static void wander_near_start(Wander *w, const WanderPackage *p, const AiWorld *world,
-                              const AiBody *body)
+static void wander_near_start(Wander *w, const AiStep *s)
 {
+    const AiWorld *world = s->world;
     for (int i = 0; i < MANUAL_ATTEMPTS; i++) {
         /* Determine a random location within radius of original position */
-        float radius = (0.2f + dice_unit(world->dice) * 0.8f) * (float)p->distance;
-        V3 to = random_place(w, world, radius);
+        float radius = (0.2f + dice_unit(world->dice) * 0.8f) * (float)s->task->what.distance;
+        V3 to = random_place(s->task->home, world->dice, radius);
         /* Check if land creature will walk onto water */
-        if (!body->only_swims && world->wet(world->ctx, to))
+        if (!s->body->only_swims && world->wet(world->ctx, to))
             continue;
-        if (place_taken(world, body, to))
+        if (place_taken(s, to))
             continue;
         w->destination = to;
         w->has_destination = true;
         w->by_grid = false;
-        pathwalk_straight(&w->walk, to);
+        pathwalk_straight(s->walk, to);
         set_state(w, WANDER_WALK, true);
         return;
     }
 }
 
 /* setPathToAnAllowedPosition. */
-static void go_somewhere(Wander *w, const WanderPackage *p, const AiWorld *world,
-                         const AiBody *body)
+static void go_somewhere(Wander *w, const AiStep *s)
 {
-    const PathGrid *g = world->grid;
-    int i = (int)dice_roll(world->dice, w->allowed_count);
+    const V3 at = s->body->position;
+    const PathGrid *g = s->world->grid;
+    int i = (int)dice_roll(s->world->dice, w->allowed_count);
     if (!g || g->count < 2) {
         w->allowed_count = 0;
         return;
     }
     uint16_t place = w->allowed[i];
-    V3 to = wander_place(w, p, g, place);
+    V3 to = wander_place(w, place);
     forget_place(w, i);
     /* Choose a different position and delete this one from possible
      * positions because it is unreachable */
-    if (g->points[pathgrid_closest(g, body->position)].part !=
-        g->points[pathgrid_closest(g, to)].part)
+    if (g->points[pathgrid_closest(g, at)].part != g->points[pathgrid_closest(g, to)].part)
         return;
-    pathwalk_build(&w->walk, world, body->position, to);
+    pathwalk_build(s->walk, s->world, at, to);
     w->destination = to;
     w->has_destination = true;
     w->by_grid = true;
@@ -378,27 +404,33 @@ static void go_somewhere(Wander *w, const WanderPackage *p, const AiWorld *world
 }
 
 /* reactionTimeActions. True when its hours are over. */
-static bool react(Wander *w, const WanderPackage *p, const AiWorld *world, const AiBody *body,
-                  AiOrders *orders)
+static bool react(Wander *w, const AiStep *s)
 {
-    if (p->hours && w->hours_left <= 0.0f) {
-        stop_walking(w, orders);
-        w->hours_left = (float)p->hours; /* so it can be used again */
+    const AiPackage *p = &s->task->what;
+    const AiWorld *world = s->world;
+    if (p->hours > 0.0f && s->task->hours_left <= 0.0f) {
+        stop_walking(s);
+        w->has_destination = false;
+        s->task->hours_left = p->hours; /* so it can be used again */
         return true;
     }
+    if (!s->task->has_home) {
+        s->task->home = s->body->position;
+        s->task->has_home = true;
+    }
     if (w->populate)
-        populate(w, p, world, body);
+        populate(w, s);
 
-    if (body->by_z && p->distance > 0) {
+    if (s->body->by_z && p->distance > 0) {
         /* Typically want to idle for a short time before the next wander */
         if (dice_roll(world->dice, 100) >= 92 && w->state != WANDER_WALK)
-            wander_near_start(w, p, world, body);
+            wander_near_start(w, s);
         w->along_grid = false;
     } else if (!w->allowed_count && p->distance > 0 && !w->manual) {
         /* The package has a wander distance but no path grid is available:
          * randomly idle or wander near spawn point */
         if (dice_roll(world->dice, 100) >= 96)
-            wander_near_start(w, p, world, body);
+            wander_near_start(w, s);
         else
             set_state(w, WANDER_IDLE, false);
     } else if (!w->allowed_count && !w->manual) {
@@ -406,38 +438,29 @@ static bool react(Wander *w, const WanderPackage *p, const AiWorld *world, const
     }
 
     /* If Wandering manually and hit an obstacle, stop */
-    if (w->manual && pathwalk_evading(&w->walk))
-        complete_manual(w, orders);
+    if (w->manual && pathwalk_evading(s->walk))
+        complete_manual(w, s);
 
     if (w->state == WANDER_MOVE && w->along_grid) {
         /* Construct a new path if there isn't one */
-        if (!pathwalk_going(&w->walk) && w->allowed_count)
-            go_somewhere(w, p, world, body);
-    } else if (w->manual && w->walk.constructed && w->walk.next >= w->walk.count) {
-        complete_manual(w, orders);
+        if (!pathwalk_going(s->walk) && w->allowed_count)
+            go_somewhere(w, s);
+    } else if (w->manual && s->walk->constructed && s->walk->next >= s->walk->count) {
+        complete_manual(w, s);
     }
     if (w->manual && w->state == WANDER_WALK &&
-        (!pathwalk_going(&w->walk) ||
-         place_taken(world, body, pathwalk_step(&w->walk, world->grid, w->walk.count - 1))))
-        complete_manual(w, orders);
+        (!pathwalk_going(s->walk) || place_taken(s, pathwalk_end(s->walk))))
+        complete_manual(w, s);
     return false;
 }
 
-bool wander_step(Wander *w, const WanderPackage *p, const AiWorld *world, const AiBody *body,
-                 float dt, AiOrders *orders)
+bool wander_step(Wander *w, const AiStep *s)
 {
-    *orders = (AiOrders){ 0 };
-    w->hours_left -= dt * world->hours_a_second;
-    act(w, p, world, body, dt, orders);
+    s->task->hours_left -= s->dt * s->world->hours_a_second;
+    s->orders->run = false;
+    act(w, s);
     bool over = false;
-    for (int due = ai_reactions(&w->reaction, dt, world->dice); due > 0 && !over; due--)
-        over = react(w, p, world, body, orders);
-    if (w->has_destination)
-        ai_slow_near(body, w->destination, orders);
+    for (int due = ai_reactions(&w->reaction, s->dt, s->world->dice); due > 0 && !over; due--)
+        over = react(w, s);
     return over;
-}
-
-void wander_again(Wander *w, Dice *dice)
-{
-    pathwalk_init(&w->walk, dice);
 }

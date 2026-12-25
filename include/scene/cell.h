@@ -89,6 +89,10 @@ typedef struct Cell {
     GXLightObj *light_objs; /* rebuilt each frame in view space */
     u32 checksum;           /* of the file, when it loaded (cell_intact) */
     f32 max_radius;         /* the biggest placed object's bounding sphere */
+    /* Not a cell but someone away from theirs (scene/strays.h): what the
+     * world state says has gone to another cell is what's here. */
+    bool stray;
+    const struct Cell *lit_by; /* the cell whose lights are on it, drawn before it; NULL: its own */
 } Cell;
 
 /* What the camera can see: a perspective view, in view space. */
@@ -131,6 +135,9 @@ void cell_count_clipped(CellDrawStats *stats, u32 planes, u32 triangles);
  * thread calls it. Draw it once cell_assets_complete(); models that failed
  * are logged and left out. */
 bool cell_load(Cell *cell, const char *pack_name, Arena *arena);
+
+/* The same with a file that's in memory already, and stays there. */
+bool cell_open(Cell *cell, const char *name, void *file, size_t size, Arena *arena);
 bool cell_assets_complete(const Cell *cell);
 
 /* Counts the models that failed and the textures missing, once complete. */
@@ -187,9 +194,10 @@ void cell_draw(const Cell *cell, Mtx view, const Frustum *frustum, CellDrawStats
  * (world/worldstate.h), if it changed since the last call: disabled and
  * deleted objects aren't drawn, moved ones are drawn where they are now
  * (the first move copies the placed objects into the cell's arena: 80
- * bytes each); those moved to another cell (WS_ELSEWHERE) aren't drawn.
- * Moved objects keep their cell and their lights for now (actors get the
- * nearest: scene/actors.c).
+ * bytes each); those moved to another cell (WS_ELSEWHERE) aren't drawn (a
+ * creature or NPC is in a cell of its own there: scene/strays.h).
+ * Other moved objects keep their cell and their lights for now (actors get
+ * the nearest: scene/actors.c).
  * Main loop, before drawing; scene/cellstate.c. */
 void cell_apply_world_state(Cell *cell, Arena *arena);
 
@@ -259,6 +267,9 @@ void cell_ray(const Cell *cell, const f32 from[3], const f32 dir[3], f32 max, Ce
  * is, or max: for an actor's AI (scene/actorworld.h). Doors count only if
  * asked for, and only by their collision. scene/cellcollide.c. */
 f32 cell_nearest(const Cell *cell, const f32 from[3], const f32 dir[3], f32 max, bool doors);
+
+/* The same of one placed object alone, as it's placed now. */
+f32 cell_ref_nearest(const Cell *cell, u32 index, const f32 from[3], const f32 dir[3], f32 max);
 
 /* For finding why something can't be faced: logs each of the cell's
  * placed objects whose sphere the line crosses within max, with its model,

@@ -3,6 +3,7 @@
 
 #include "script/farrefs.h"
 #include "script/scriptlocals.h"
+#include "world/away.h"
 #include "world/worldstate.h"
 
 #define HEADER        16
@@ -92,15 +93,16 @@ bool farrefs_find(const char *id, ScriptTarget *out)
             continue;
         WorldRef ref = { be32(e + 4), be16(e + 8) };
         const WorldChange *change = worldstate_find(ref);
-        if (change && (change->flags & (WS_DELETED | WS_ELSEWHERE)))
-            continue; /* not in its cell any more */
+        const AwayActor *away = change && (change->flags & WS_ELSEWHERE) ? away_find(ref) : NULL;
+        if (change && (change->flags & WS_GONE) && (!away || (change->flags & WS_DELETED)))
+            continue; /* not in its cell any more, and nobody knows where */
         uint16_t flags = be16(e + 10);
         memset(out, 0, sizeof *out);
         out->has_ref = true;
         out->ref = ref;
         out->actor = flags & FLAG_ACTOR;
-        out->interior = flags & FLAG_INTERIOR;
-        out->cell = name_at(be32(e + 40));
+        out->interior = away ? away->at.inside : (flags & FLAG_INTERIOR) != 0;
+        out->cell = away && away->at.inside ? away->at.name : name_at(be32(e + 40));
         size_t n = strlen(object);
         if (n >= sizeof out->object)
             n = sizeof out->object - 1;

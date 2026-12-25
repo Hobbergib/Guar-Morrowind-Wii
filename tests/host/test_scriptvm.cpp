@@ -96,6 +96,22 @@ static_assert(OP_MOVE_WORLD == Compiler::Transformation::opcodeMoveWorld);
 static_assert(OP_MOVE_WORLD_EXPLICIT == Compiler::Transformation::opcodeMoveWorldExplicit);
 static_assert(OP_GET_DISTANCE == Compiler::Transformation::opcodeGetDistance);
 static_assert(OP_GET_DISTANCE_EXPLICIT == Compiler::Transformation::opcodeGetDistanceExplicit);
+static_assert(OP3_AI_TRAVEL == Compiler::Ai::opcodeAiTravel);
+static_assert(OP3_AI_TRAVEL_EXPLICIT == Compiler::Ai::opcodeAiTravelExplicit);
+static_assert(OP3_AI_ESCORT == Compiler::Ai::opcodeAiEscort);
+static_assert(OP3_AI_ESCORT_EXPLICIT == Compiler::Ai::opcodeAiEscortExplicit);
+static_assert(OP3_AI_WANDER == Compiler::Ai::opcodeAiWander);
+static_assert(OP3_AI_WANDER_EXPLICIT == Compiler::Ai::opcodeAiWanderExplicit);
+static_assert(OP3_AI_ESCORT_CELL == Compiler::Ai::opcodeAiEscortCell);
+static_assert(OP3_AI_ESCORT_CELL_EXPLICIT == Compiler::Ai::opcodeAiEscortCellExplicit);
+static_assert(OP3_AI_FOLLOW == Compiler::Ai::opcodeAiFollow);
+static_assert(OP3_AI_FOLLOW_EXPLICIT == Compiler::Ai::opcodeAiFollowExplicit);
+static_assert(OP3_AI_FOLLOW_CELL == Compiler::Ai::opcodeAiFollowCell);
+static_assert(OP3_AI_FOLLOW_CELL_EXPLICIT == Compiler::Ai::opcodeAiFollowCellExplicit);
+static_assert(OP_GET_AI_PACKAGE_DONE == Compiler::Ai::opcodeGetAiPackageDone);
+static_assert(OP_GET_AI_PACKAGE_DONE_EXPLICIT == Compiler::Ai::opcodeGetAiPackageDoneExplicit);
+static_assert(OP_GET_CURRENT_AI_PACKAGE == Compiler::Ai::opcodeGetCurrentAiPackage);
+static_assert(OP_GET_CURRENT_AI_PACKAGE_EXPLICIT == Compiler::Ai::opcodeGetCurrentAiPackageExplicit);
 
 namespace
 {

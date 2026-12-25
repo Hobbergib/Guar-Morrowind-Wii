@@ -1,0 +1,25 @@
+# A world saved with an older pack (make_world.py's old_save): who was away
+# from their own cell, and can't be shown any more as they were saved, is home
+# again (scene/strays.c).
+
+log neither is out there: nobody in this pack looks like the friend, and pal's
+log part of their cell's file can't be read
+run coe 20 20
+wait loaded
+run ws load
+wait 10
+expect gone test_npc_friend
+expect gone test_npc_pal
+run clear
+run ws
+expect console 0 away from their cells
+
+log but at home, where their cell has them, and alive
+run set actors.think 0
+run coc "Company Room"
+wait loaded
+expect at 0 350 0 5 test_npc_friend
+expect at 200 450 0 5 test_npc_pal
+wait playing idle test_npc_friend
+wait playing idle test_npc_pal
+exit
