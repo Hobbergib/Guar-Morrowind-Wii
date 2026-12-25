@@ -38,13 +38,14 @@ typedef enum WanderState {
 #define WANDER_PARTWAY 0x8000 /* part of the way along the only point's link: its number below */
 
 /* AiWanderStorage: what one wandering package leaves to the next, if no
- * other kind that keeps something comes between them. */
+ * other kind that keeps something comes between them; and where the package
+ * whose turn it is goes. */
 typedef struct Wander {
     V3 destination; /* when it has one */
     bool has_destination;
+    bool by_grid; /* its path there is the grid's */
     uint8_t state;
     bool manual;        /* it walks straight, without the grid */
-    bool by_grid;       /* its path is the grid's */
     bool along_grid;    /* it may use the grid */
     bool populate;      /* its allowed places aren't worked out yet */
     bool trim_current;  /* its last place was taken out of the allowed */
@@ -63,7 +64,8 @@ typedef struct Wander {
     float stuck;      /* 60ths of a second it has been evading */
 } Wander;
 
-/* Choosing, nowhere worked out; it keeps its room (all 0 the first time). */
+/* Choosing, nowhere worked out; it keeps its room and where it goes (all 0
+ * the first time). */
 void wander_init(Wander *wander, Dice *dice);
 
 /* The grid its places are points of is going: it finds others when it can. */

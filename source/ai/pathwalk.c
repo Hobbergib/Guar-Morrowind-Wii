@@ -216,8 +216,7 @@ void pathwalk_straight(PathWalk *w, V3 goal)
     w->steps[0] = PATHWALK_GOAL;
     w->next = 0;
     w->count = 1;
-    w->constructed = true;
-    w->planned = false;
+    w->constructed = true; /* planned or not as the way before was, unless that was cleared */
     w->grid = NULL;
 }
 
@@ -356,6 +355,7 @@ static void look_round(const AiStep *s, V3 goal)
     bool was = w->shortcut;
     w->shortcut = body->by_z && !world->blocked(world->ctx, body->position, goal, AI_RAY_DOORS);
     if (w->shortcut) {
+        pathwalk_clear(w);
         pathwalk_straight(w, goal);
         return;
     }

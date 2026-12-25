@@ -384,6 +384,7 @@ namespace MWWorld
         int mNumber = 0; // its RefNum
         bool mOpen = false, mEnabled = true;
         bool mLocked = false, mTeleport = false; // a door
+        int mTurning = 0; // frames it still does
         bool mNpc = false; // someone else, and half the depth of their box
         float mHalf = 0.f;
         bool isDeleted() const { return false; }
@@ -404,6 +405,7 @@ namespace MWWorld
             mEnabled = o.mEnabled;
             mLocked = o.mLocked;
             mTeleport = o.mTeleport;
+            mTurning = o.mTurning;
             mNpc = o.mNpc;
             mHalf = o.mHalf;
             return *this;
@@ -559,7 +561,10 @@ namespace MWWorld
         float getWalkSpeed(const Ptr& ptr) const { return getMaxSpeed(ptr); }
         float getRunSpeed(const Ptr& ptr) const { return getMaxSpeed(ptr); }
         float getSwimSpeed(const Ptr& ptr) const { return getMaxSpeed(ptr); }
-        DoorState getDoorState(const Ptr&) const { return DoorState::Idle; }
+        DoorState getDoorState(const Ptr& door) const
+        {
+            return door.mRef->mTurning ? DoorState::Opening : DoorState::Idle;
+        }
         ContainerStore& getContainerStore(const Ptr&) const;
         std::string_view getName(const Ptr&) const { return "actor"; }
         void adjustPosition(const Ptr&, bool) const {}
@@ -708,6 +713,7 @@ namespace MWBase
         bool isAnyActorInRange(const osg::Vec3f&, float) const { return false; }
         std::vector<MWWorld::Ptr> getActorsSidingWith(const MWWorld::Ptr&) const { return {}; }
         std::map<int, MWWorld::Ptr> getActorsFollowingByIndex(const MWWorld::Ptr&) const;
+        void getActorsInRange(const osg::Vec3f&, float, std::vector<MWWorld::Ptr>& out) const;
     };
 
     struct LuaManager

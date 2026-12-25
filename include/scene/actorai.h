@@ -36,6 +36,9 @@ bool actorai_keep(const Actor *actor, const Cell *cell);
  * up or down (actor->pitch). far: out of the AI's range of the player. */
 void actorai_think(Actor *actor, CellSlot *slot, bool far, f32 dt, Dice *dice, CharacterAsk *ask);
 
+/* It makes way for a door of slot's that swings into it. */
+void actorai_avoid(Actor *actor, const CellSlot *slot, u32 door);
+
 /* Whether it's on its way somewhere, which it is however far the player. */
 bool actorai_travels(const Actor *actor);
 

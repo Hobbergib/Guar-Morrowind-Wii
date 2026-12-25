@@ -15,7 +15,8 @@
 // has. The others (errands) have up to four of any kind one after another,
 // someone to follow or lead who walks about and now and then isn't there,
 // others who follow them too, a cell next door with a path grid of its own,
-// doors that open, and scripts that give them something else to do.
+// doors that open, some of them into the actor, and scripts that give them
+// something else to do.
 //
 // --every SECONDS: Guar's actors think only that often, as far ones do in the
 // game; then what's compared is how much each kind does.
@@ -35,6 +36,7 @@
 #include <map>
 #include <random>
 
+#include "apps/openmw/mwmechanics/aiavoiddoor.hpp"
 #include "apps/openmw/mwmechanics/aiescort.hpp"
 #include "apps/openmw/mwmechanics/aifollow.hpp"
 #include "apps/openmw/mwmechanics/aisequence.hpp"
@@ -146,6 +148,7 @@ namespace
         bool only_swims = false;
         std::vector<AiPackage> packages;
         std::map<int, AiPackage> given; // by a script, at a frame
+        std::map<int, int> slams; // at a frame, a door of its cell's hits it and turns for so many
         uint32_t seed = 1;
         uint16_t idles = 0; // what its animations have
         Wanderer other;
@@ -289,6 +292,23 @@ namespace
                 at.y = y;
                 at.z = by_z ? at.z - v[1] * std::sin(tilted) * dt : place->ground(x, y);
             }
+        }
+        // A door starts turning, into the actor; the frames it still does.
+        int slam(int frame)
+        {
+            const auto found = place->slams.find(frame);
+            const int square = place->square_at(at.x);
+            if (found == place->slams.end() || doors[square].empty())
+                return -1;
+            const size_t door = size_t(frame) % doors[square].size();
+            doors[square][door].mTurning = found->second;
+            return int(door);
+        }
+        void turn_doors()
+        {
+            for (auto& square : doors)
+                for (Door& d : square)
+                    d.mTurning -= d.mTurning > 0;
         }
         // Something moved it up or down: it has to look for its way back.
         void shift(float by)
@@ -501,6 +521,10 @@ namespace MWBase
     {
         return Place::door_between(*static_cast<Door*>(door.mRef), v3(from), v3(to));
     }
+    void MechanicsManager::getActorsInRange(const osg::Vec3f&, float, std::vector<MWWorld::Ptr>& out) const
+    {
+        out.assign({ MWWorld::Ptr(&s_side->player), MWWorld::Ptr(&s_side->ref) });
+    }
     MWWorld::Ptr World::searchPtr(const ESM::RefId& id, bool) const
     {
         return id == kOther ? MWWorld::Ptr(&s_side->other) : MWWorld::Ptr();
@@ -665,6 +689,9 @@ namespace
                 return static_cast<Ours*>(c)->door(at, yaw, reach) != nullptr;
             };
             world.open = [](void* c, V3 at, float yaw, V3 next) { static_cast<Ours*>(c)->open(at, yaw, next); };
+            world.turns = [](void*, const void* square, uint32_t door) {
+                return (*static_cast<const std::vector<Door>*>(square))[door].mTurning > 0;
+            };
             world.edge = [](void* c, V3 at) {
                 const Place& q = *static_cast<Ours*>(c)->body.place;
                 return q.outside && ai_near_edge(at, q.squares[0].x, q.squares[0].y);
@@ -712,7 +739,7 @@ namespace
         Door* door(V3 at, float yaw, float reach)
         {
             for (Door& d : body.doors[body.place->square_at(at.x)])
-                if (d.mPosition.rot[2] == d.mPlaced.rot[2]
+                if (d.mPosition.rot[2] == d.mPlaced.rot[2] && !d.mTurning
                     && ai_faces_door(at, yaw, { d.mPosition.pos[0], d.mPosition.pos[1], 0.0f }, reach))
                     return &d;
             return nullptr;
@@ -768,7 +795,7 @@ namespace
     struct Totals
     {
         int places = 0, apart = 0, walks = 0, arrivals = 0, idles = 0, evasions = 0, manual = 0, doors = 0;
-        int ended[5] = {}, given = 0, opened = 0, crossed = 0;
+        int ended[5] = {}, given = 0, opened = 0, crossed = 0, slams = 0;
         long runs = 0, moving[5] = {}; // frames
         int longest = 0; // steps of a path
         float off = 0.0f; // the most either was off in a step
@@ -806,8 +833,26 @@ namespace
                 ai_sequence_give(&ours.ai, &given->second, &ours.dice);
                 t.given++;
             }
+            if (const int d = omw.body.slam(f); d >= 0)
+            {
+                std::vector<Door>& theirs = omw.body.doors[p.square_at(omw.body.at.x)];
+                std::vector<Door>& own = ours.body.doors[p.square_at(ours.body.at.x)];
+                ours.body.slam(f);
+                s_side = &omw;
+                if (omw.sequence.getTypeId() != MWMechanics::AiPackageTypeId::AvoidDoor) // rotateDoor
+                {
+                    omw.sequence.stack(
+                        MWMechanics::AiAvoidDoor(MWWorld::Ptr(&theirs[size_t(d)])), MWWorld::Ptr(&omw.ref));
+                    ai_reaction_start(&ours.dice); // a timer every package has, which this one never looks at
+                }
+                const float* at = own[size_t(d)].mPosition.pos;
+                ai_sequence_avoid(&ours.ai, { at[0], at[1], at[2] }, &own, uint32_t(d));
+                t.slams++;
+            }
             step_openmw(omw);
             ours.step();
+            omw.body.turn_doors();
+            ours.body.turn_doors();
             t.frames++;
             // Now and then something moves it up or down.
             if (f % 900 == 450)
@@ -1287,6 +1332,8 @@ namespace
             p.given[whole(60, 9000)] = given;
         }
         p.packages = packages;
+        for (int i = whole(0, 4); i > 0; i--)
+            p.slams[whole(60, 9000)] = whole(5, 300);
 
         p.other.g.seed(seed);
         p.other.middle = p.other.to = p.start;
@@ -1440,10 +1487,10 @@ int main(int argc, char** argv)
         printf(
             "airef: %d of %d with errands did: on their way %.0f minutes wandering, %.0f travelling, %.0f following, "
             "%.0f escorting, %.0f of them running; %d, %d, %d and %d packages ended, %d given by scripts; %d doors "
-            "opened, %d times into the next cell, %d stuck; at most %.4f off\n",
+            "opened, %d made way for; %d times into the next cell, %d stuck; at most %.4f off\n",
             u.places - u.apart, u.places, of(AI_WANDER), of(AI_TRAVEL), of(AI_FOLLOW), of(AI_ESCORT),
             double(u.runs) / 3600.0, u.ended[AI_WANDER], u.ended[AI_TRAVEL], u.ended[AI_FOLLOW], u.ended[AI_ESCORT],
-            u.given, u.opened, u.crossed, u.evasions, u.off);
+            u.given, u.opened, u.slams, u.crossed, u.evasions, u.off);
     }
     return t.apart + u.apart != 0;
 }

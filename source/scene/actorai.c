@@ -5,12 +5,14 @@
 #include "scene/actorai.h"
 #include "scene/actorworld.h"
 #include "scene/cellview.h"
+#include "scene/doors.h"
 #include "scene/player.h"
 #include "world/gametime.h"
 #include "world/globals.h"
 #include "world/orders.h"
 
 #define EYES 0.9f /* of half its box above its middle (PhysicsSystem::getLineOfSight) */
+#define DOOR_CROWD 100.0f /* those this near one that makes way for a door do too */
 /* getPathfindingAgentBounds: outside, one size for all (OpenMW's "default
  * actor pathfind half extents"). */
 #define AGENT_OUTSIDE ((V3){ 29.28f, 28.48f, 66.5f })
@@ -171,6 +173,12 @@ static bool in_square(void *ctx, f32 x, f32 y)
            floorf(y / 8192.0f) == floorf(at.y / 8192.0f);
 }
 
+static bool door_turns(void *ctx, const void *cell, u32 door)
+{
+    (void)ctx;
+    return doors_moving(cell, door);
+}
+
 static u16 *room(void *ctx, int places)
 {
     return arena_alloc(&((const Asking *)ctx)->world.slot->arena, sizeof(u16) * (size_t)places, 4);
@@ -263,6 +271,25 @@ bool actorai_keep(const Actor *a, const Cell *c)
                            now && now->spotted);
 }
 
+void actorai_avoid(Actor *a, const CellSlot *slot, u32 door)
+{
+    const f32(*m)[4] = slot->cell.refs[door].matrix;
+    ai_sequence_avoid(&a->ai, (V3){ m[0][3], m[1][3], m[2][3] }, slot, door);
+}
+
+/* AiAvoidDoor::execute: "make all nearby actors also avoid the door". */
+static bool crowd_avoids(Actor *a, const Cell *c, void *ctx)
+{
+    const Actor *first = ctx;
+    const V3 at = a->body.feet, by = first->body.feet;
+    const f32 x = at.x - by.x, y = at.y - by.y, z = at.z - by.z;
+    if (a->alive && a->thinks && !c->ref_hidden[a->entry->ref] &&
+        x * x + y * y + z * z <= DOOR_CROWD * DOOR_CROWD)
+        ai_sequence_avoid(&a->ai, first->ai.avoid.door, first->ai.avoid.cell,
+                          first->ai.avoid.index);
+    return false;
+}
+
 void actorai_think(Actor *a, CellSlot *slot, bool far, f32 dt, Dice *dice, CharacterAsk *ask)
 {
     Cell *cell = &slot->cell;
@@ -278,6 +305,7 @@ void actorai_think(Actor *a, CellSlot *slot, bool far, f32 dt, Dice *dice, Chara
                       .sees = sees,
                       .in_cell = in_cell,
                       .in_square = in_square,
+                      .turns = door_turns,
                       .room = room };
     actorworld_answer(&world, &ctx.world);
     const bool stands = a->body.on_ground;
@@ -310,6 +338,8 @@ void actorai_think(Actor *a, CellSlot *slot, bool far, f32 dt, Dice *dice, Chara
     }
     AiOrders orders;
     ai_sequence_step(&a->ai, &world, &body, far, dt, &orders);
+    if (a->ai.avoid.on)
+        any_live(crowd_avoids, a);
     if (orders.idle)
         character_play_idle(&a->character, set, (AnimGroupId)(ANIM_IDLE2 + orders.idle - 2));
     *ask = (CharacterAsk){ orders.side, orders.forward, orders.turn, orders.run };
@@ -326,9 +356,14 @@ void actorai_leave(const CellSlot *slot)
 {
     for (int k = 0; k < cellslots_count(); k++) {
         const CellSlot *s = cellslots_slot(k);
-        for (u32 i = 0; s->state == SLOT_SHOWN && s->cell.live && i < s->cell.actor_count; i++)
-            if (s->cell.live[i].thinks)
-                ai_sequence_forget(&s->cell.live[i].ai, &slot->cell.grid);
+        for (u32 i = 0; s->state == SLOT_SHOWN && s->cell.live && i < s->cell.actor_count; i++) {
+            Actor *a = &s->cell.live[i];
+            if (!a->thinks)
+                continue;
+            ai_sequence_forget(&a->ai, &slot->cell.grid);
+            if (a->ai.avoid.cell == slot)
+                a->ai.avoid.on = false;
+        }
     }
 }
 

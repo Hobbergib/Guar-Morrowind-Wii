@@ -682,6 +682,37 @@ bool actors_ai_done(WorldRef ref)
            (!a->ai.count || s_frame - a->done_at <= 1);
 }
 
+int actors_in_box(const f32 lo[3], const f32 hi[3], ActorBox *out, int max)
+{
+    CellSlot *cells[CELLSLOTS_SLOTS];
+    int n = cellview_active_cells(cells, CELLSLOTS_SLOTS), found = 0;
+    for (int k = 0; k < n; k++) {
+        const Cell *c = &cells[k]->cell;
+        for (u32 i = 0; c->live && i < c->actor_count && found < max; i++) {
+            Actor *a = &c->live[i];
+            if (!a->started || !a->alive || a->stays || c->ref_hidden[a->entry->ref])
+                continue;
+            ActorBox *b = &out[found];
+            const f32 feet[3] = { a->body.feet.x, a->body.feet.y, a->body.feet.z };
+            bool in = true;
+            cell_actor_box(a->entry, a->yaw, b->half, b->center);
+            for (int j = 0; j < 3; j++) {
+                b->center[j] += feet[j];
+                in = in && b->center[j] + b->half[j] >= lo[j] && b->center[j] - b->half[j] <= hi[j];
+            }
+            b->who = a;
+            found += in;
+        }
+    }
+    return found;
+}
+
+void actors_avoid_door(Actor *who, const CellSlot *slot, u32 door)
+{
+    if (who->thinks)
+        actorai_avoid(who, slot, door);
+}
+
 void actors_resume(void)
 {
     for (int k = 0; k < cellslots_count(); k++) {

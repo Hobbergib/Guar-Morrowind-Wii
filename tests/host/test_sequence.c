@@ -37,6 +37,7 @@ static struct {
 static bool s_wall;        /* nobody sees past x = 500 */
 static float s_door;       /* a shut door across x here; 0: none */
 static bool s_locked;
+static bool s_turns;       /* the door that hit it still does */
 static const char *s_cell; /* the interior; NULL: outside */
 
 static bool blocked(void *ctx, V3 from, V3 to, AiRay ray)
@@ -67,6 +68,12 @@ static bool occupied(void *ctx, V3 at, float radius)
 {
     (void)ctx, (void)at, (void)radius;
     return false;
+}
+
+static bool turns(void *ctx, const void *cell, uint32_t index)
+{
+    (void)ctx, (void)cell;
+    return s_turns && index == 7;
 }
 
 static bool find(void *ctx, AiTask *task, AiOther *other)
@@ -141,6 +148,7 @@ static void begin(Walker *w, const AiPackage *packages, int count, V3 at)
                           .occupied = occupied,
                           .wet = nowhere,
                           .open = open_door,
+                          .turns = turns,
                           .find = find,
                           .sees = sees,
                           .in_cell = in_cell,
@@ -432,8 +440,47 @@ static void test_sequence(void)
     CHECK(o.forward == 0.0f && !w.ai.done, "a follower goes on");
 }
 
+static void test_door(void)
+{
+    printf("a door swings into it: it runs from it, then goes on\n");
+    reset();
+    Walker w;
+    const AiPackage go = { .kind = AI_TRAVEL, .to = { 1000.0f, 0.0f, 0.0f } };
+    begin(&w, &go, 1, (V3){ 0 });
+    live(&w, 2.0f, 0.0f);
+    const float was = w.body.position.x;
+    s_turns = true;
+    ai_sequence_avoid(&w.ai, (V3){ was + 50.0f, 0.0f, 0.0f }, NULL, 7);
+    live(&w, 0.9f, 0.0f);
+    CHECK(w.body.position.x < was - 100.0f && w.ran > 0.4f, "from %f to %f, ran %f s", was,
+          w.body.position.x, w.ran);
+    CHECK(w.ai.avoid.on && w.ai.last == AI_TRAVEL && !w.ai.done, "it stopped too soon");
+    live(&w, 1.0f, 0.0f);
+    CHECK(!w.ai.avoid.on, "a second later it still runs");
+    live(&w, 12.0f, 0.0f);
+    CHECK(w.ended == 1 && off(&w, go.to) < 64.0f, "then it's %f off", off(&w, go.to));
+
+    printf("  not once the door's still; another way if that one gets it nowhere\n");
+    begin(&w, &go, 1, (V3){ 0 });
+    ai_sequence_avoid(&w.ai, (V3){ 50.0f, 0.0f, 0.0f }, NULL, 7);
+    s_turns = false;
+    live(&w, STEP, 0.0f);
+    CHECK(!w.ai.avoid.on, "it runs from a door that's still");
+    s_turns = true;
+    begin(&w, &go, 1, (V3){ 0 });
+    ai_sequence_avoid(&w.ai, (V3){ 50.0f, 0.0f, 0.0f }, NULL, 7);
+    int ways = 0;
+    for (int i = 0; i < 20 * 15; i++) { /* held where it is */
+        live(&w, STEP * 0.5f, 0.0f);
+        w.body.position = (V3){ 0 };
+        ways |= 1 << w.ai.avoid.way;
+    }
+    CHECK(w.ai.avoid.on && ways == 15, "ways tried: %x", ways);
+}
+
 int main(void)
 {
+    test_door();
     test_travel();
     test_follow();
     test_escort();

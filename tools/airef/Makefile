@@ -23,8 +23,7 @@ EMPTY := $(addprefix $(STAND)/apps/openmw/, \
            mwbase/luamanager.hpp mwbase/mechanicsmanager.hpp mwbase/world.hpp \
            mwphysics/raycasting.hpp mwworld/cellstore.hpp mwworld/class.hpp \
            mwworld/containerstore.hpp mwworld/datetimemanager.hpp mwworld/ptr.hpp \
-           mwworld/worldmodel.hpp mwmechanics/actorutil.hpp mwmechanics/character.hpp \
-           mwmechanics/creaturestats.hpp) \
+           mwworld/worldmodel.hpp mwmechanics/actorutil.hpp mwmechanics/character.hpp) \
          $(addprefix $(STAND)/components/, \
            detournavigator/agentbounds.hpp detournavigator/areatype.hpp detournavigator/debug.hpp \
            detournavigator/navigator.hpp detournavigator/navigatorutils.hpp esm/esmbridge.hpp \
@@ -33,13 +32,15 @@ EMPTY := $(addprefix $(STAND)/apps/openmw/, \
            esm3/loadpgrd.hpp esm4/loadcell.hpp misc/algorithm.hpp misc/math.hpp misc/mathutil.hpp \
            sceneutil/positionattitudetransform.hpp settings/values.hpp)
 
+STATS  := $(STAND)/apps/openmw/mwmechanics/creaturestats.hpp
 COMBAT := $(addprefix $(STAND)/apps/openmw/mwmechanics/,aicombat.hpp aicombataction.hpp aipursue.hpp)
 
 INCLUDES := -I $(OPENMW) -I $(OPENMW)/apps/openmw -I $(STAND) -I $(STAND)/apps/openmw/mwmechanics
 CXXFLAGS := -std=c++20 -O2 -w $(INCLUDES) -iquote $(GUAR)/include -iquote . \
             -include openmw_world.hpp
 CFLAGS   := -std=gnu11 -O2 -Wall -Wextra -iquote $(GUAR)/include
-OMW_AI   := aisequence.o aiwander.o aitravel.o aifollow.o aiescort.o aiactivate.o aipackage.o \
+OMW_AI   := aisequence.o aiwander.o aitravel.o aifollow.o aiescort.o aiactivate.o aiavoiddoor.o \
+            aipackage.o \
             pathfinding.o obstacle.o steering.o
 OMW_OBJ  := $(addprefix $(OUT)/,$(OMW_AI) pathgrid_omw.o rng_omw.o)
 GUAR_OBJ := $(addprefix $(OUT)/,sequence.o wander.o travel.o follow.o pathwalk.o pathgrid.o dice.o \
@@ -81,17 +82,21 @@ $(COMBAT): openmw_combat.hpp
 	@mkdir -p $(dir $@)
 	@printf '#include "openmw_combat.hpp"\n' > $@
 
-$(OUT)/airef.o: airef.cpp ../../tests/host/setmaker.h $(HEADERS) | $(EMPTY) $(COMBAT)
+$(STATS): Makefile
+	@mkdir -p $(dir $@)
+	@printf '#include "apps/openmw/mwmechanics/aisequence.hpp"\n' > $@
+
+$(OUT)/airef.o: airef.cpp ../../tests/host/setmaker.h $(HEADERS) | $(EMPTY) $(COMBAT) $(STATS)
 	$(CXX) $(CXXFLAGS) -iquote $(GUAR)/tests/host -c -o $@ $<
 
-$(OUT)/pathgrid_omw.o: $(OPENMW)/apps/openmw/mwmechanics/pathgrid.cpp $(HEADERS) | $(EMPTY) $(COMBAT)
+$(OUT)/pathgrid_omw.o: $(OPENMW)/apps/openmw/mwmechanics/pathgrid.cpp $(HEADERS) | $(EMPTY) $(COMBAT) $(STATS)
 	$(CXX) $(CXXFLAGS) -c -o $@ $<
 
 $(OUT)/rng_omw.o: $(OPENMW)/components/misc/rng.cpp $(HEADERS) | $(EMPTY)
 	$(CXX) $(CXXFLAGS) -c -o $@ $<
 
 $(addprefix $(OUT)/,$(OMW_AI)): $(OUT)/%.o: \
-		$(OPENMW)/apps/openmw/mwmechanics/%.cpp $(HEADERS) | $(EMPTY) $(COMBAT)
+		$(OPENMW)/apps/openmw/mwmechanics/%.cpp $(HEADERS) | $(EMPTY) $(COMBAT) $(STATS)
 	$(CXX) $(CXXFLAGS) -c -o $@ $<
 
 # Guar's own.

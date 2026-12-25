@@ -82,6 +82,18 @@ bool actors_tell(WorldRef actor, const AiPackage *package);
 AiKind actors_ai_kind(WorldRef actor);
 bool actors_ai_done(WorldRef actor);
 
+/* The living whose boxes reach into lo..hi, for doors that swing into them:
+ * where each box's middle is and half its size; at most max. */
+typedef struct ActorBox {
+    f32 center[3], half[3];
+    Actor *who;
+} ActorBox;
+int actors_in_box(const f32 lo[3], const f32 hi[3], ActorBox *out, int max);
+
+/* A door swings into one: it makes way (OpenMW's AiAvoidDoor), and so do
+ * those round it. */
+void actors_avoid_door(Actor *who, const CellSlot *slot, u32 door);
+
 /* The world state was replaced (loaded): those alive take up what they're
  * told there. */
 void actors_resume(void);

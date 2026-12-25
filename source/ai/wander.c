@@ -142,7 +142,10 @@ static void populate(Wander *w, const AiStep *s)
 
 void wander_init(Wander *w, Dice *dice)
 {
-    *w = (Wander){ .along_grid = true,
+    *w = (Wander){ .destination = w->destination,
+                   .has_destination = w->has_destination,
+                   .by_grid = w->by_grid,
+                   .along_grid = true,
                    .populate = true,
                    .allowed = w->allowed,
                    .allowed_max = w->allowed_max,

@@ -95,6 +95,8 @@ typedef struct AiWorld {
     /* It opens the door near in front of it that's in its way to next, if it
      * can (openDoors). */
     void (*open)(void *ctx, V3 at, float yaw, V3 next);
+    /* A door it makes way for (ai/sequence.h's AiAvoid) still turns. */
+    bool (*turns)(void *ctx, const void *door, uint32_t index);
     /* Finds whom a task is about (getTarget): false if they aren't here. */
     bool (*find)(void *ctx, AiTask *task, AiOther *other);
     /* Nothing is between their eyes (getLOS). */
