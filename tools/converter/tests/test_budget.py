@@ -15,6 +15,7 @@ import guarconv  # noqa: E402
 from esm import ContentFile, Header, write_content_file, zstring  # noqa: E402
 from loadorder import merge  # noqa: E402
 from pack import PackReader  # noqa: E402
+from test_actors import beast, beast_kf  # noqa: E402
 from test_loadorder import exterior, interior, named, ref, sub  # noqa: E402
 from test_nif import barrel  # noqa: E402
 from test_skin import two_bone_model  # noqa: E402
@@ -33,6 +34,8 @@ class BudgetTest(unittest.TestCase):
         (self.data / "meshes" / "r").mkdir()
         rat = two_bone_model([(0, 1.0), (1, 1.0)], [(2, 1.0), (3, 1.0)])
         (self.data / "meshes" / "r" / "rat.nif").write_bytes(rat)
+        (self.data / "meshes" / "r" / "xguar.nif").write_bytes(beast())
+        (self.data / "meshes" / "r" / "xguar.kf").write_bytes(beast_kf())
         pixels = bytes([0, 0, 255, 255]) * 64
         (self.data / "textures" / "tx_barrel_01.dds").write_bytes(dds(8, 8, None, [pixels]))
         (self.data / "textures" / "tx_ground.dds").write_bytes(dds(8, 8, None, [pixels]))
@@ -43,11 +46,21 @@ class BudgetTest(unittest.TestCase):
             named(
                 "CREA", "rat", sub("MODL", zstring("r\\rat.nif"))
             ),  # skinned: waits for animation
-            named("LEVC", "random_rat"),  # no model
+            named("CREA", "guar", sub("MODL", zstring("r\\guar.nif"))),  # placed, animated
+            named(  # one of a levelled list, or nobody
+                "LEVC",
+                "random_rat",
+                *(sub("NNAM", b"\0"), sub("CNAM", zstring("Rat")), sub("INTV", b"\1\0")),
+            ),
+            named("LEVC", "nobody"),
+            named("LIGH", "glow"),  # no model
             interior("Seyda Neen, Shop", ref(1, "barrel_01"), ref(2, "barrel_01"), ref(3, "rat")),
-            exterior(0, 0, ref(4, "barrel_01"), ref(5, "random_rat")),
+            exterior(
+                *(0, 0, ref(4, "barrel_01"), ref(5, "random_rat"), ref(7, "nobody"), ref(8, "glow"))
+            ),
             exterior(1, 0, ref(6, "barrel_01")),
             exterior(5, 5),
+            exterior(9, 9, ref(9, "guar"), ref(10, "barrel_01"), ref(11, "guar")),
         ]
         write_content_file(self.data / "Morrowind.esm", Header(), records)
         self.pack = tmp / "guar.pak"
@@ -75,7 +88,7 @@ class BudgetTest(unittest.TestCase):
         self.assertEqual(shop.memory, model + texture)  # shared, so counted once
 
         here = cells[("CELL", "ext", 0, 0)]
-        self.assertEqual(here.no_model, 1)
+        self.assertEqual((here.refs, here.no_model, here.not_converted), (3, 1, 1))
         self.assertEqual(here.memory, model + texture)
         self.assertEqual(here.draw_calls_3x3, 2)  # its barrel and its neighbor's
         cell_file = reader.find("cells/ext/0,0.gcl").size
@@ -99,6 +112,17 @@ class BudgetTest(unittest.TestCase):
         far = cells[("CELL", "ext", 5, 5)]
         self.assertEqual((far.memory, far.memory_3x3), (0, 0))
 
+        # Someone lives there: a copy of the three objects, and each one's
+        # state and pose (a matrix for its one bone with something on it).
+        lived_in = cells[("CELL", "ext", 9, 9)]
+        self.assertEqual(
+            lived_in.memory_slot,
+            reader.find("cells/ext/9,9.gcl").size
+            + budget.SLOT_TABLES
+            + 3 * budget.SLOT_MOVED
+            + 2 * (budget.SLOT_ACTOR + budget.SLOT_ENVELOPE),
+        )
+
     def test_command(self):
         report = io.StringIO()
         with contextlib.redirect_stdout(report), contextlib.redirect_stderr(io.StringIO()):
@@ -107,7 +131,7 @@ class BudgetTest(unittest.TestCase):
             )
         text = report.getvalue()
         self.assertEqual(status, 0)
-        self.assertIn("4 cells (1 interiors, 3 exteriors), 6 placed objects: 4 drawn", text)
+        self.assertIn("5 cells (1 interiors, 4 exteriors), 10 placed objects: 7 drawn", text)
         self.assertIn('coc "Seyda Neen, Shop"', text)
         self.assertIn("Over 1.0 MB: 0 cells", text)
         self.assertIn("Exterior cells over the Wii's 1 MB slot: 0", text)

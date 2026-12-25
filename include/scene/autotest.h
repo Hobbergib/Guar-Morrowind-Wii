@@ -14,6 +14,9 @@
  *                                arrives (other cells may still be loading)
  *   wait perf                    until the perf command has finished (its
  *                                results are in the log)
+ *   wait at ...                  until an object is somewhere, so high, or plays
+ *   wait height ...              an animation: as "expect at", "expect height"
+ *   wait playing ...             and "expect playing" say it, 90 seconds at most
  *   view <yaw> <pitch>           look this way (degrees; yaw 0 is north, clockwise)
  *   stick <forward> <side> <frames>  hold the stick (-1 to 1) for frames
  *   stick <forward> <side>       leave the stick there while the next lines
@@ -26,6 +29,16 @@
  *   hold <action>                keep an action's button down while the next
  *                                lines run (hold none lets go): hold activate
  *                                with tcl flies fast
+ *   pad <controller> press <button>    work one of Dolphin's controllers, and
+ *   pad <controller> release <button>  wait until the game sees it change (tap:
+ *   pad <controller> tap <button>      press, then release): tools/autotest.py
+ *   pad <controller> stick <x> <y>     does it (its PADS has the names; "pad
+ *                                plug press nunchuk" plugs one in). From the
+ *                                first pad line on, the real controllers count
+ *                                whenever the script isn't pressing or pushing
+ *                                anything itself
+ *   pad wiimote point <x> <y>    point the Wii Remote (-1 to 1 each way from
+ *                                the middle); it takes some frames to get there
  *   expect standing              the player is on the ground
  *   expect airborne              the player is in the air (jumping, falling)
  *   expect cell <text>           the cell's name contains text
@@ -59,12 +72,22 @@
  *                                how much an object's matrix scales its model
  *                                along the model's axes (an NPC: its scale by
  *                                its race's weight, weight, height)
+ *   expect at <x> <y> <z> <within> <id>
+ *                                an object is that close to there now
+ *   expect height <low> <high> <id>
+ *                                an object is between those heights now
+ *   expect playing <group> <id>  a creature or NPC plays that animation
+ *                                ("walkforward")
  *   expect console <text>        one of the console's last 8 lines has text
  *   expect said <n> <text>       n of the console's kept lines have text
  *   expect scrolled <n>          the console scrolled back at least n lines (0: not)
  *   expect input <text>          the console's command line is text
  *   expect pad <label>           the console's on-screen keyboard is on that key
  *   expect pad closed            ...isn't open
+ *   expect held <action>         an action's button is down (hold's names;
+ *                                "expect held nothing": none is)
+ *   expect button <action> <name>  prompts call that action's button this, on
+ *                                the controller last used (no name: it has none)
  *   expect msgbox <label>        a message box with buttons is open, on that button
  *   expect msgbox closed         ...isn't open
  *   expect missing <function> <n>  a function Guar doesn't have stopped n
@@ -72,6 +95,8 @@
  *   shot <label>                 a screenshot (gfx/screenshot.h), labeled; waits
  *                                until it's saved
  *   log <text>                   a line in the log, to find a place in it
+ *   print <n>                    the console's last n lines in the log ("run
+ *                                clear" first for just what follows)
  *   exit                         end the run (it ends after the last line too)
  * The log gets "autotest: ok ..." or "autotest: FAILED ...", and at the end
  * "autotest: done: N passed, M failed".

@@ -1,0 +1,62 @@
+# Swimming and flying (scene/actors.c, physics/mover.c), in Pool Room
+# (tests/game/make_world.py): water up to 800. As each comes in range it's
+# lifted 20, as OpenMW's World::adjustPosition does, and then moves by
+# itself; what they do step by step is compared with OpenMW's own code on the
+# PC (tools/physref, tools/airef).
+
+run coc "Pool Room"
+wait loaded
+view 0 0
+
+log they hang where they are, 20 up, until they set off
+expect height 319 321 test_fish
+expect height 2019 2021 test_bird
+expect at 500 -300 20 1 test_npc_diver
+log the dead one floats too, in its swimming death
+expect at -500 -300 120 1 test_beast_dead
+expect playing swimdeath test_beast_dead
+wait playing walkforward test_fish
+wait playing walkforward test_bird
+wait 60
+expect height 319 321 test_fish
+expect height 2019 2021 test_bird
+
+log put higher and lower, the fish looks up and down for its way back
+run "test_fish"->SetPos z 600
+wait height 300 400 test_fish
+run "test_fish"->SetPos z 20
+wait height 240 340 test_fish
+expect at 0 500 320 700 test_fish
+
+log out of the water it falls, and stays in: with its feet under 656
+run "test_fish"->SetPos z 1500
+wait 5
+expect height 1300 1500 test_fish
+wait 180
+expect height 0 656 test_fish
+wait height 300 400 test_fish
+
+log the bird doesn't fall, and finds its way back up
+run "test_bird"->SetPos z 1500
+wait 30
+expect height 1499 1800 test_bird
+wait height 1940 2040 test_bird
+expect at 0 -400 2020 700 test_bird
+
+log an NPC in the water has nowhere to go: she hangs there, and is lifted
+log again each time the room loads
+expect at 500 -300 20 1 test_npc_diver
+run coc "Test Room"
+wait loaded
+run coc "Pool Room"
+wait loaded
+expect at 500 -300 40 1 test_npc_diver
+log the fish and the bird still live where they did
+wait height 300 400 test_fish
+wait height 1940 2060 test_bird
+
+log everyone's kept their distance from the surface and the floor
+run clear
+run actors
+expect console 4 actors (1 dead)
+exit

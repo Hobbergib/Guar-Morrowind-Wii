@@ -1,0 +1,50 @@
+# What's solid stops the player where it is now, not where its cell placed it
+# (scene/celltree.c: the cell file's tree has the placed ones, a list those
+# that moved since). In Step Room, step50 is a slab across the way east, from
+# 150 to 450 and 50 high: too high to step onto. The player's box reaches 29.
+
+run coc "Step Room"
+wait loaded
+view 90 0
+log running into it, where it was placed
+stick 1 0 60
+expect in 119 -2 0 123 2 3
+
+log a script moves it aside: nothing where it was
+run "step50"->SetPos y 600
+stick 1 0 60
+expect in 230 -2 0 600 2 3
+
+log and put across the way again, 100 farther: stopped there
+run player->SetPos x 0
+run player->SetPos y 0
+run "step50"->SetPos x 100
+run "step50"->SetPos y 0
+wait 2
+stick 1 0 90
+expect in 219 -2 0 223 2 3
+
+log turned half round, it lies to the west: the way east is open
+run player->SetPos x 0
+run player->SetPos y 0
+run "step50"->SetPos x 0
+run "step50"->SetAngle z 180
+wait 2
+stick 1 0 60
+expect in 150 -2 0 600 2 3
+
+log back as it was but disabled, it isn't there; enabled, it is
+run player->SetPos x 0
+run player->SetPos y 0
+run "step50"->SetAngle z 0
+run "step50"->Disable
+wait 2
+stick 1 0 60
+expect in 230 -2 0 600 2 3
+run player->SetPos x 0
+run player->SetPos y 0
+run "step50"->Enable
+wait 2
+stick 1 0 60
+expect in 119 -2 0 123 2 3
+exit

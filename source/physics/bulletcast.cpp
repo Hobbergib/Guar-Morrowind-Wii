@@ -72,6 +72,93 @@ extern "C" bool bullet_cast(V3 half, const double from[3], const double to[3],
     return true;
 }
 
+/* Bullet's answer where a sweep starts (btContinuousConvexCollision::
+ * computeClosestPoints), and what was asked. */
+struct Start
+{
+    double from[3], center[3], tri[3][3];
+    V3 half;
+    bool found;
+    btScalar distance;
+    btVector3 normal, point;
+};
+
+#define STARTS 128 /* a power of two */
+static Start s_starts[STARTS];
+
+static bool same(const Start &s, V3 half, const double from[3], const double center[3],
+                 const double tri[3][3])
+{
+    return memcmp(s.from, from, sizeof s.from) == 0 && memcmp(s.tri, tri, sizeof s.tri) == 0 &&
+           memcmp(s.center, center, sizeof s.center) == 0 &&
+           memcmp(&s.half, &half, sizeof half) == 0;
+}
+
+static const Start &start_of(V3 half, const double from[3], const double center[3],
+                             const double tri[3][3])
+{
+    unsigned hash = 0, words[8];
+    memcpy(words, from, 6 * sizeof(unsigned));
+    memcpy(words + 6, &tri[0][0], sizeof(unsigned));
+    memcpy(words + 7, &tri[1][1], sizeof(unsigned));
+    for (unsigned w : words)
+        hash = (hash ^ w) * 0x9E3779B1u;
+    for (int k = 1; k < 3; k++) { /* the triangles of a square of land share corners */
+        memcpy(words, tri[k], 2 * sizeof(unsigned));
+        hash = (hash ^ words[0] ^ words[1]) * 0x9E3779B1u;
+    }
+    Start &s = s_starts[(hash >> 20) & (STARTS - 1)];
+    if (same(s, half, from, center, tri))
+        return s;
+    memcpy(s.from, from, sizeof s.from);
+    memcpy(s.center, center, sizeof s.center);
+    memcpy(s.tri, tri, sizeof s.tri);
+    s.half = half;
+    const btConvexShape box(btVector3(half.x, half.y, half.z), k_margin);
+    const btConvexShape triangle(vector(tri[0]), vector(tri[1]), vector(tri[2]));
+    btVoronoiSimplexSolver simplex;
+    btGjkEpaPenetrationDepthSolver depth;
+    btGjkPairDetector gjk(&box, &triangle, box.getShapeType(), triangle.getShapeType(),
+                          box.getMargin(), triangle.getMargin(), &simplex, &depth);
+    btGjkPairDetector::ClosestPointInput input;
+    input.m_transformA = placed(from);
+    input.m_transformB = placed(center);
+    btPointCollector nearest;
+    gjk.getClosestPoints(input, nearest, 0);
+    s.found = nearest.m_hasResult;
+    s.distance = nearest.m_distance;
+    s.normal = nearest.m_normalOnBInWorld;
+    s.point = nearest.m_pointInWorld;
+    return s;
+}
+
+/* btContinuousConvexCollision::calcTimeOfImpact, for a box and a triangle
+ * that don't turn, as far as the first answer decides it. */
+extern "C" bool bullet_cast_touching(V3 half, const double from[3], const double to[3],
+                                     const double center[3], const double tri[3][3], BulletHit *out)
+{
+    const Start &s = start_of(half, from, center, tri);
+    if (!s.found)
+        return false;
+    const btTransform still = placed(center);
+    btVector3 way, other, turn;
+    btTransformUtil::calculateVelocity(placed(from), placed(to), btScalar(1.), way, turn);
+    btTransformUtil::calculateVelocity(still, still, btScalar(1.), other, turn);
+    const btVector3 closing = other - way;
+    if (closing.length() == btScalar(0.) || closing.dot(s.normal) <= SIMD_EPSILON)
+        return false;
+    if (s.distance > btScalar(0.001f)) /* near, and coming nearer */
+        return bullet_cast(half, from, to, center, tri, out);
+    btVector3 normal = s.normal;
+    if (normal.length2() <= btScalar(0.0001))
+        return false;
+    normal.normalize();
+    out->fraction = 0.0;
+    copy(normal, out->normal);
+    copy(s.point, out->point);
+    return true;
+}
+
 /* Whether the triangle is all to one side of the box, further than
  * threshold: btConvexTriangleCallback::processTriangle's early way out. */
 static bool aside(const btConvexShape &box, const btVector3 &at, const btVector3 &normal,

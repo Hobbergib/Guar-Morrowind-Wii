@@ -11,6 +11,7 @@
 #include "core/log.h"
 #include "core/mem2.h"
 #include "gfx/video.h"
+#include "scene/actors.h"
 #include "scene/cellview.h"
 #include "scene/gcl.h"
 #include "script/farrefs.h"
@@ -177,6 +178,12 @@ static void target_of(const CellSlot *slot, const GclScripted *s, const WorldCha
     memcpy(out->pos, moved ? change->placement.pos : s->pos, sizeof out->pos);
     memcpy(out->rot, moved ? change->placement.rot : s->rot, sizeof out->rot);
     out->scale = moved ? change->placement.scale : s->scale;
+    WorldPlacement now; /* a creature or NPC, where it has walked to */
+    if (s->ref != GCL_NO_REF && actors_placement(c, s->ref, &now)) {
+        memcpy(out->pos, now.pos, sizeof out->pos);
+        memcpy(out->rot, now.rot, sizeof out->rot);
+        out->scale = now.scale;
+    }
     out->actor = s->flags & GCL_REF_ACTOR;
     out->interior = cell_is_interior(c);
 }

@@ -3,28 +3,34 @@
  * box around the player. */
 #include <math.h>
 
+#include "core/fpu.h"
 #include "core/log.h"
 #include "physics/mover.h"
+#include "physics/ray.h"
 #include "scene/assets.h"
 #include "scene/cell.h"
+#include "scene/celltree.h"
 #include "scene/gcl.h"
 
-/* The triangles of one placed copy of a model inside the box lo..hi. */
-static int collect_ref(const GclRef *ref, const ModelCollision *mc, const f32 lo[3],
-                       const f32 hi[3], const f32 origin[3], PhysTri *out, int max)
+/* A placed object's collision, if it has any now: not hidden (disabled or
+ * deleted: world/worldstate.h), not an item (OpenMW gives them none), and
+ * its model loaded. */
+static bool solid(const Cell *c, const CellSolid *at, ModelCollision *out)
 {
-    return coltree_collect(mc, ref->matrix, lo, hi, origin, out, max);
+    if (c->ref_hidden[at->ref] || (c->ref_ids[at->ref].flags & GCL_REF_NO_COLLISION))
+        return false;
+    const Model *model = assets_model(c->model_ids[at->model]);
+    return model && model_collision(model, out);
 }
 
-/* The box round the line from from along dir, between at and at + length. */
-static void segment_box(const f32 from[3], const f32 dir[3], f32 at, f32 length, f32 lo[3],
-                        f32 hi[3])
+/* The middle of a placed object's collision's sphere, in the world; returns
+ * its radius. */
+static f32 solid_sphere(const f32 m[3][4], const ModelCollision *mc, f32 center[3])
 {
-    for (int k = 0; k < 3; k++) {
-        f32 a = from[k] + dir[k] * at, b = from[k] + dir[k] * (at + length);
-        lo[k] = fminf(a, b) - 1.0f;
-        hi[k] = fmaxf(a, b) + 1.0f;
-    }
+    const f32 *sc = mc->sphere_center;
+    for (int k = 0; k < 3; k++)
+        center[k] = m[k][0] * sc[0] + m[k][1] * sc[1] + m[k][2] * sc[2] + m[k][3];
+    return mc->sphere_radius * fpu_sqrtf(m[0][0] * m[0][0] + m[1][0] * m[1][0] + m[2][0] * m[2][0]);
 }
 
 int cell_collect_collision(const Cell *c, const f32 lo[3], const f32 hi[3], const f32 origin[3],
@@ -32,64 +38,75 @@ int cell_collect_collision(const Cell *c, const f32 lo[3], const f32 hi[3], cons
 {
     if (!c->header)
         return 0;
-    int n = 0;
-    for (int i = 0; i < c->model_count && n < max; i++) {
-        const Model *model = assets_model(c->model_ids[i]);
+    const CellSolid *near;
+    int n = 0, count = celltree_near(c, lo, hi, &near);
+    for (int i = 0; i < count && n < max; i++) {
         ModelCollision mc;
-        if (!model || !model_collision(model, &mc))
+        if (!solid(c, &near[i], &mc))
             continue;
-        const GclModel *gm = &c->model_table[i];
-        for (u32 r = gm->first_ref; r < gm->first_ref + gm->ref_count && n < max; r++) {
-            if (c->ref_hidden[r])
-                continue; /* disabled or deleted (world/worldstate.h) */
-            if (c->ref_ids[r].flags & GCL_REF_NO_COLLISION)
-                continue; /* an item: OpenMW gives them no collision */
-            const GclRef *ref = &c->refs[r];
-            const f32(*m)[4] = ref->matrix;
-            f32 s = sqrtf(m[0][0] * m[0][0] + m[1][0] * m[1][0] + m[2][0] * m[2][0]);
-            const f32 *sc = mc.sphere_center;
-            f32 dist2 = 0.0f;
-            for (int k = 0; k < 3; k++) {
-                f32 w = m[k][0] * sc[0] + m[k][1] * sc[1] + m[k][2] * sc[2] + m[k][3];
-                /* The distance from the sphere's center to the box, per axis. */
-                f32 out_k = w < lo[k] ? lo[k] - w : w > hi[k] ? w - hi[k] : 0.0f;
-                dist2 += out_k * out_k;
-            }
-            f32 reach = mc.sphere_radius * s;
-            if (dist2 > reach * reach)
-                continue;
-            n += collect_ref(ref, &mc, lo, hi, origin, out + n, max - n);
+        const f32(*m)[4] = c->refs[near[i].ref].matrix;
+        f32 at[3], reach = solid_sphere(m, &mc, at), dist2 = 0.0f;
+        for (int k = 0; k < 3; k++) {
+            /* The distance from the sphere's center to the box, per axis. */
+            f32 off = at[k] < lo[k] ? lo[k] - at[k] : at[k] > hi[k] ? at[k] - hi[k] : 0.0f;
+            dist2 += off * off;
         }
+        if (dist2 <= reach * reach)
+            n += coltree_collect(&mc, m, lo, hi, origin, out + n, max - n);
     }
     return n;
 }
 
+void cell_actor_box(const GclActor *a, f32 yaw, f32 half[3], f32 offset[3])
+{
+    for (int k = 0; k < 3; k++) {
+        half[k] = a->half[k];
+        offset[k] = a->offset[k];
+    }
+    if (!(a->flags & GCL_ACTOR_BOX_TURNS))
+        return;
+    f32 s = sinf(yaw), c = cosf(yaw);
+    half[0] = fabsf(c) * a->half[0] + fabsf(s) * a->half[1];
+    half[1] = fabsf(s) * a->half[0] + fabsf(c) * a->half[1];
+    offset[0] = c * a->offset[0] + s * a->offset[1];
+    offset[1] = c * a->offset[1] - s * a->offset[0];
+}
+
 int cell_collect_actors(const Cell *c, const f32 lo[3], const f32 hi[3], const f32 origin[3],
-                        PhysBox *out, int max)
+                        f32 yaw, int except, PhysBox *out, int max)
 {
     if (!c->header)
         return 0;
     int n = 0;
     for (u32 i = 0; i < c->actor_count && n < max; i++) {
         const GclActor *a = &c->actors[i];
-        if (c->ref_hidden[a->ref])
+        if (c->ref_hidden[a->ref] || (int)i == except)
             continue; /* disabled, deleted, or moved away */
         if (a->flags & GCL_ACTOR_DEAD)
             continue; /* OpenMW turns the dead's collision off */
         if (a->half[0] <= 0.0f || a->half[1] <= 0.0f || a->half[2] <= 0.0f)
             continue; /* no box: OpenMW gives it no collision */
-        /* Where it is now: the drawn matrix follows moves (and settling). */
+        /* Where it is now: the drawn matrix follows moves (and settling),
+         * and walking (scene/actors.c). */
         const f32(*m)[4] = c->refs[a->ref].matrix;
-        f32 center[3];
+        f32 half[3], offset[3];
+        cell_actor_box(a, atan2f(m[0][1], m[0][0]), half, offset);
         bool near = true;
         for (int k = 0; k < 3; k++) {
-            center[k] = m[k][3] + a->offset[k];
-            near = near && center[k] + a->half[k] >= lo[k] && center[k] - a->half[k] <= hi[k];
+            f32 at = m[k][3] + offset[k];
+            near = near && at + half[k] >= lo[k] && at - half[k] <= hi[k];
         }
         if (!near)
             continue;
-        out[n].center = (V3){ center[0] - origin[0], center[1] - origin[1], center[2] - origin[2] };
-        out[n].half = (V3){ a->half[0], a->half[1], a->half[2] };
+        V3 at = { m[0][3] + offset[0] - origin[0], m[1][3] + offset[1] - origin[1],
+                  m[2][3] + offset[2] - origin[2] };
+        if (yaw != 0.0f) {
+            f32 s = sinf(yaw), co = cosf(yaw);
+            at = (V3){ co * at.x - s * at.y, s * at.x + co * at.y, at.z };
+            cell_actor_box(a, atan2f(m[0][1], m[0][0]) - yaw, half, offset);
+        }
+        out[n].center = at;
+        out[n].half = (V3){ half[0], half[1], half[2] };
         n++;
     }
     return n;
@@ -111,7 +128,7 @@ static bool height_over(const PhysTri *t, f32 x, f32 y, f32 *z, f32 *up)
     *z = u * a.z + v * b.z + w * c.z;
     V3 e1 = { b.x - a.x, b.y - a.y, b.z - a.z }, e2 = { c.x - a.x, c.y - a.y, c.z - a.z };
     V3 n = { e1.y * e2.z - e1.z * e2.y, e1.z * e2.x - e1.x * e2.z, e1.x * e2.y - e1.y * e2.x };
-    f32 len = sqrtf(n.x * n.x + n.y * n.y + n.z * n.z);
+    f32 len = fpu_sqrtf(n.x * n.x + n.y * n.y + n.z * n.z);
     *up = len > 0.0f ? fabsf(n.z) / len : 0.0f;
     return true;
 }
@@ -140,7 +157,7 @@ int cell_log_below(const Cell *c, f32 x, f32 y, f32 z)
             for (f32 top = z + 16.0f; top > z - 2048.0f; top -= slice) {
                 f32 lo[3] = { x - 1.0f, y - 1.0f, top - slice },
                     hi[3] = { x + 1.0f, y + 1.0f, top };
-                int n = collect_ref(&c->refs[r], &mc, lo, hi, origin, tris, 256);
+                int n = coltree_collect(&mc, c->refs[r].matrix, lo, hi, origin, tris, 256);
                 for (int t = 0; t < n; t++) {
                     f32 h, up;
                     if (!height_over(&tris[t], x, y, &h, &up) || h > top || h <= top - slice ||
@@ -171,131 +188,113 @@ static bool ray_sphere(const f32 from[3], const f32 dir[3], const f32 center[3],
     f32 miss2 = d2 - along * along;
     if (miss2 > radius * radius)
         return false;
-    f32 enter = along - sqrtf(radius * radius - miss2);
-    if (enter + 2.0f * sqrtf(radius * radius - miss2) < 0.0f)
+    f32 enter = along - fpu_sqrtf(radius * radius - miss2);
+    if (enter + 2.0f * fpu_sqrtf(radius * radius - miss2) < 0.0f)
         return false; /* behind */
-    *distance = fmaxf(enter, 0.0f);
+    *distance = fpu_max(enter, 0.0f);
     return true;
+}
+
+/* How far along the line from from along dir (a unit vector) it meets a
+ * placed object's collision, or limit if it doesn't before. */
+static f32 solid_ray(const f32 m[3][4], const ModelCollision *mc, const f32 from[3],
+                     const f32 dir[3], f32 limit)
+{
+    f32 at[3], reach = solid_sphere(m, mc, at), along = 0.0f, miss2 = 0.0f;
+    for (int k = 0; k < 3; k++) {
+        at[k] -= from[k];
+        along += at[k] * dir[k];
+    }
+    along = fpu_max(0.0f, fpu_min(along, limit));
+    for (int k = 0; k < 3; k++) {
+        f32 off = at[k] - dir[k] * along;
+        miss2 += off * off;
+    }
+    return miss2 <= reach * reach ? coltree_ray(mc, m, from, dir, limit) : limit;
+}
+
+/* How near something must be to count before what was met at distance: of
+ * two as near, the first in the cell does, whichever was looked at first. */
+static f32 to_beat(f32 distance, bool met, u32 met_ref, u32 ref)
+{
+    return met && ref < met_ref ? nextafterf(distance, INFINITY) : distance;
 }
 
 void cell_ray(const Cell *c, const f32 from[3], const f32 dir[3], f32 max, CellRayHits *out)
 {
-    /* Along the line a slice at a time, each slice's box down the tree. */
-    static PhysTri tris[256];
-    const f32 slice = 32.0f;
     out->hit = out->door_hit = false;
     out->distance = out->door_distance = max;
     if (!c->header)
         return;
-    V3 ray = { dir[0], dir[1], dir[2] };
-    for (int i = 0; i < c->model_count; i++) {
-        const Model *model = assets_model(c->model_ids[i]);
+    CellLine line;
+    celltree_line(&line, c, from, dir, max);
+    /* The nearest door may be set back behind something, never before the
+     * nearest hit, as a door is one too: so the line goes on to it. */
+    for (const CellSolid *s; (s = celltree_next(&line, &out->door_distance));) {
+        const GclRef *ref = &c->refs[s->ref];
+        bool door = cell_door(c, s->ref) != NULL;
+        f32 near = to_beat(out->distance, out->hit, out->ref, s->ref);
+        f32 near_door = to_beat(out->door_distance, out->door_hit, out->door_ref, s->ref);
+        f32 limit = door ? near_door : near, d = limit;
         ModelCollision mc;
-        if (!model)
-            continue;
-        const GclModel *gm = &c->model_table[i];
-        if (!model_collision(model, &mc)) {
+        if (solid(c, s, &mc)) {
+            d = solid_ray(ref->matrix, &mc, from, dir, limit);
+        } else if (door && !c->ref_hidden[s->ref] && assets_model(c->model_ids[s->model])) {
             /* A door without collision: faced by its sphere. */
-            for (u32 r = gm->first_ref; r < gm->first_ref + gm->ref_count && c->ref_door; r++) {
-                const GclRef *ref = &c->refs[r];
-                V3 to = { ref->center[0] - from[0], ref->center[1] - from[1],
-                          ref->center[2] - from[2] };
-                f32 d;
-                if (c->ref_hidden[r] || !cell_door(c, r) ||
-                    !ray_hits_sphere(ray, to, ref->radius, &d) || d >= out->door_distance)
-                    continue;
-                out->door_hit = true;
-                out->door_ref = r;
-                out->door_distance = d;
-                if (d < out->distance) {
-                    out->hit = true;
-                    out->ref = r;
-                    out->distance = d;
-                }
-            }
-            continue;
+            V3 to = { ref->center[0] - from[0], ref->center[1] - from[1],
+                      ref->center[2] - from[2] };
+            if (!ray_hits_sphere((V3){ dir[0], dir[1], dir[2] }, to, ref->radius, &d))
+                d = limit;
         }
-        for (u32 r = gm->first_ref; r < gm->first_ref + gm->ref_count; r++) {
-            if (c->ref_hidden[r] || (c->ref_ids[r].flags & GCL_REF_NO_COLLISION))
-                continue;
-            bool door = cell_door(c, r) != NULL;
-            /* Past the nearest hit only a door can still count (the nearest
-             * door, which may be set back behind something). */
-            f32 limit = door ? out->door_distance : out->distance;
-            const GclRef *ref = &c->refs[r];
-            const f32(*m)[4] = ref->matrix;
-            f32 s = sqrtf(m[0][0] * m[0][0] + m[1][0] * m[1][0] + m[2][0] * m[2][0]);
-            const f32 *sc = mc.sphere_center;
-            f32 to[3], along = 0.0f;
-            for (int k = 0; k < 3; k++) {
-                to[k] = m[k][0] * sc[0] + m[k][1] * sc[1] + m[k][2] * sc[2] + m[k][3] - from[k];
-                along += to[k] * dir[k];
-            }
-            along = fmaxf(0.0f, fminf(along, limit));
-            f32 miss2 = 0.0f;
-            for (int k = 0; k < 3; k++) {
-                f32 off = to[k] - dir[k] * along;
-                miss2 += off * off;
-            }
-            f32 reach = mc.sphere_radius * s;
-            if (miss2 > reach * reach)
-                continue;
-            for (f32 at = 0.0f; at < limit; at += slice) {
-                f32 lo[3], hi[3];
-                segment_box(from, dir, at, slice, lo, hi);
-                int n = collect_ref(ref, &mc, lo, hi, from, tris, 256);
-                for (int t = 0; t < n; t++) {
-                    f32 d;
-                    if (!ray_hits_triangle(ray, &tris[t], &d))
-                        continue;
-                    if (d < out->distance) {
-                        out->hit = true;
-                        out->ref = r;
-                        out->distance = d;
-                    }
-                    if (door && d < out->door_distance) {
-                        out->door_hit = true;
-                        out->door_ref = r;
-                        out->door_distance = d;
-                    }
-                }
-            }
+        if (d < near) {
+            out->hit = true;
+            out->ref = s->ref;
+            out->distance = d;
+        }
+        if (door && d < near_door) {
+            out->door_hit = true;
+            out->door_ref = s->ref;
+            out->door_distance = d;
         }
     }
+}
+
+f32 cell_nearest(const Cell *c, const f32 from[3], const f32 dir[3], f32 max, bool doors)
+{
+    if (!c->header)
+        return max;
+    CellLine line;
+    celltree_line(&line, c, from, dir, max);
+    for (const CellSolid *s; (s = celltree_next(&line, &max));) {
+        ModelCollision mc;
+        if (solid(c, s, &mc) && (doors || !cell_door(c, s->ref)))
+            max = solid_ray(c->refs[s->ref].matrix, &mc, from, dir, max);
+    }
+    return max;
 }
 
 int cell_ref_collision(const Cell *c, u32 r, const f32 lo[3], const f32 hi[3], const f32 origin[3],
                        PhysTri *out, int max)
 {
-    if (!c->header || r >= c->ref_count)
+    int i = c->header && r < c->ref_count ? cell_ref_model(c, r) : -1;
+    const Model *model = i >= 0 ? assets_model(c->model_ids[i]) : NULL;
+    ModelCollision mc;
+    if (!model || !model_collision(model, &mc))
         return 0;
-    for (int i = 0; i < c->model_count; i++) {
-        const GclModel *gm = &c->model_table[i];
-        if (r < gm->first_ref || r - gm->first_ref >= gm->ref_count)
-            continue;
-        const Model *model = assets_model(c->model_ids[i]);
-        ModelCollision mc;
-        if (!model || !model_collision(model, &mc))
-            return 0;
-        return collect_ref(&c->refs[r], &mc, lo, hi, origin, out, max);
-    }
-    return 0;
+    return coltree_collect(&mc, c->refs[r].matrix, lo, hi, origin, out, max);
 }
 
 int cell_log_ray(const Cell *c, const f32 from[3], const f32 dir[3], f32 max)
 {
-    static PhysTri tris[256];
-    const f32 slice = 32.0f;
     if (!c->header)
         return 0;
     int found = 0;
-    V3 ray = { dir[0], dir[1], dir[2] };
     for (int i = 0; i < c->model_count; i++) {
         const GclModel *gm = &c->model_table[i];
         const char *name = (const char *)c->file + gm->name_offset;
         const Model *model = assets_model(c->model_ids[i]);
         ModelCollision mc;
-        bool solid = model && model_collision(model, &mc);
+        bool collides = model && model_collision(model, &mc);
         for (u32 r = gm->first_ref; r < gm->first_ref + gm->ref_count; r++) {
             const GclRef *ref = &c->refs[r];
             f32 enter;
@@ -308,27 +307,14 @@ int cell_log_ray(const Cell *c, const f32 from[3], const f32 dir[3], f32 max)
                                : (door->flags & GCL_DOOR_LOCKED) ? ", a locked door"
                                                                  : ", a door";
             f32 best = max;
-            bool hit = false;
-            if (solid && !(c->ref_ids[r].flags & GCL_REF_NO_COLLISION)) {
-                for (f32 at = 0.0f; at < max; at += slice) {
-                    f32 lo[3], hi[3];
-                    segment_box(from, dir, at, slice, lo, hi);
-                    int n = collect_ref(ref, &mc, lo, hi, from, tris, 256);
-                    for (int t = 0; t < n; t++) {
-                        f32 d;
-                        if (ray_hits_triangle(ray, &tris[t], &d) && d < best) {
-                            best = d;
-                            hit = true;
-                        }
-                    }
-                }
-            }
-            if (hit)
+            if (collides && !(c->ref_ids[r].flags & GCL_REF_NO_COLLISION))
+                best = coltree_ray(&mc, ref->matrix, from, dir, max);
+            if (best < max)
                 log_info("face", "  %s (object %u%s): hit at %.0f", name, (unsigned)r, what, best);
             else
                 log_info("face", "  %s (object %u%s): its sphere from %.0f, %s", name, (unsigned)r,
                          what, enter,
-                         !solid                                         ? "no collision"
+                         !collides                                      ? "no collision"
                          : (c->ref_ids[r].flags & GCL_REF_NO_COLLISION) ? "an item: no collision"
                                                                         : "its triangles missed");
             found++;

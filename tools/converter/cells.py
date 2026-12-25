@@ -24,9 +24,19 @@ lights their slots don't already hold. Negative lights (which darken) and
 lights that start off aren't converted; flicker and pulse are recorded for
 later.
 
-Not converted yet: terrain, actors with skinned models (creatures and NPCs
-wait for animation; skinned placed objects such as banners are drawn), and
-moved references (MVRF), which stay in their original cell.
+Creatures and NPCs also get what they move by: their collision box, speeds
+and AI packages (actors.py, npcs.py, actorstats.py), and the cell its path
+grid (pathgrids.py) and the height of its water.
+
+A placed list of levelled creatures (LEVC: most of what lives in the wild)
+becomes one of its creatures (or people: a few lists name some), standing
+there. OpenMW picks it when the cell first loads, by the player's level
+(CreatureLevList::insertObjectRendering); until Guar's player has one, the
+converter does, for a new game's level 1, by dice that fall the same way
+for the same place at every build.
+
+Not converted yet: moved references (MVRF), which stay in their original
+cell.
 """
 
 from __future__ import annotations
@@ -36,17 +46,22 @@ import struct
 from dataclasses import dataclass, field
 
 import actors
+import actorstats
 import anim
+import pathgrids
+import solids as solidtree
 from budget import model_pack_name
 from esm import ENCODING, cell_key
 from mesh import GMD_FLAG_SKIN, GMD_HEADER, GMD_VERSION_ANIMATED, GMD_VERSION_SKINNED
 from pack import normalize
+from skin import SKIN_HEADER
 
 GCL_MAGIC = b"GCEL"
-GCL_VERSION = 7
+GCL_VERSION = 8
 # 128 bytes: the fields, the scripted objects', the names', the display
-# name's and the actors' offsets, then 4 reserved u32
-GCL_HEADER = struct.Struct(">4sHHIIII4B4B4Bf3f3f3ffIIIIIIII16x")
+# name's, the actors' and the path grid's offsets, the water's height, the
+# solid objects' tree's offset, then a reserved u32
+GCL_HEADER = struct.Struct(">4sHHIIII4B4B4Bf3f3f3ffIIIIIIIIIfI4x")
 GCL_MODEL = struct.Struct(">IIII")  # name offset, first ref, ref count, reserved
 # 3x4 matrix, sphere center and radius, then the light in each of the 8 slots: 80 bytes
 GCL_REF = struct.Struct(">12f3ff8H")
@@ -62,13 +77,34 @@ REF_ID_ACTOR = 0x0001  # turns about Z only (creatures, NPCs)
 REF_ID_NO_COLLISION = 0x0002  # its triangles don't collide (items; actors, whose box does)
 # The placed creatures and NPCs (actors.py): the placed object, flags, then
 # its collision box's half extents and its center's offset from the
-# creature's origin, scaled and turned as placed, then the reference's own
+# creature's origin, scaled as placed but not turned, then the reference's own
 # scale (XSCL; its matrix is that times what drawing adds: a creature's
-# scale, an NPC's race proportions): 36 bytes. After a u32 count and a
-# reserved u32.
-GCL_ACTOR = struct.Struct(">IHH3f3ff")
+# scale, an NPC's race proportions), its speeds (actorstats.py: walking,
+# running, swimming, flying), what its animations' movement is multiplied by,
+# its AI packages' offset, and what its speed is multiplied by in the air: 64
+# bytes. After a u32 count and a reserved u32.
+GCL_ACTOR = struct.Struct(">IHH3f3ff4ffIf")
 ACTOR_SETTLES = 0x0001  # World::adjustPosition traces it down onto the ground
 ACTOR_DEAD = 0x0002  # starts dead: OpenMW turns its collision off once it lies there
+# What it can do (ESM::Creature's flags; an NPC walks and swims, on two legs)
+ACTOR_BIPED = 0x0004
+ACTOR_WALKS = 0x0008
+ACTOR_SWIMS = 0x0010
+ACTOR_FLIES = 0x0020
+ACTOR_NPC = 0x0040  # not a creature: its walk's speed is its own animation's
+ACTOR_BOX_TURNS = 0x0080  # its collision box turns with it (RotatingBox)
+ACTOR_ABILITIES = (
+    (actorstats.BIPEDAL, ACTOR_BIPED),
+    (actorstats.WALKS, ACTOR_WALKS),
+    (actorstats.SWIMS, ACTOR_SWIMS),
+    (actorstats.FLIES, ACTOR_FLIES),
+)
+# An AI package (actorstats.Package): its kind, whether it repeats, the
+# chances of idle2 to idle9, its hours, how far it wanders, the hour it was
+# meant for, where it goes, and offsets of two strings in the file: whom it
+# follows or what it uses, and the interior that's in: 36 bytes. An actor's
+# are in a row; actors with the same share them.
+GCL_PACKAGE = struct.Struct(">BB8BHHH3fII")
 NO_LIGHT = 0xFFFF
 # A door that leads somewhere: its reference (an index into the refs), where
 # it puts the player (position, rotation as DODT has it), flags, lock level,
@@ -129,6 +165,7 @@ GCL_FLAG_INTERIOR = 0x0001
 GCL_FLAG_HAS_ENTRANCE = 0x0002  # the start is where OpenMW puts the player (interior_position)
 GCL_FLAG_HAS_LIGHTING = 0x0004  # the cell has its own ambient and sunlight (AMBI)
 GCL_FLAG_SNOWY = 0x0008  # an exterior whose region's weather has snow or blizzards
+GCL_FLAG_WATER = 0x0010  # it has water, at the header's height
 
 ACTOR_TYPES = {"CREA", "NPC_"}
 # Objects that can be picked up: OpenMW gives them no collision (their
@@ -186,12 +223,16 @@ class Placed:
     ref_id: tuple[int, int] = (0, 0)  # (load order index of its creating file, number in it)
     obj: str = ""  # its object's ID, as the cell spells it
     actor: bool = False
+    npc: bool = False  # an actor, not a creature
     item: bool = False  # can be picked up: no collision (ITEM_TYPES)
-    box: tuple | None = None  # an actor's: (half extents, center offset), world-aligned
+    box: tuple | None = None  # an actor's: (half extents, center offset, whether it turns)
     settles: bool = False  # an actor traced down onto the ground (World::adjustPosition)
     dead: bool = False  # an actor that starts dead (no health in its record)
     ref_scale: float = 1.0  # an actor's own scale (XSCL), without what drawing adds
+    stats: actorstats.Stats | None = None  # an actor's speeds and AI packages
+    stride: float = 1.0  # what an actor's animations' movement is multiplied by
     door: Door | None = None  # a door that leads somewhere
+    solid: tuple | None = None  # the box round its collision: lowest and highest corners
     lights: list[int] = field(default_factory=list)  # indices into the cell's lights
     slots: tuple[int, ...] = (NO_LIGHT,) * 8  # the light in each GX slot
 
@@ -238,6 +279,7 @@ class CellFile:
     models: dict[str, list[Placed]] = field(default_factory=dict)
     lights: list[Light] = field(default_factory=list)
     skipped: int = 0  # placed objects whose models aren't in the pack
+    levelled: int = 0  # creatures and people picked from levelled lists
     scripted: list[Scripted] = field(default_factory=list)  # in OpenMW's order
     start_found: str = ""  # how an interior's start was found (interior_position)
     data: bytes = b""
@@ -270,23 +312,19 @@ def rotation_matrix(rot: tuple[float, float, float], actor: bool) -> list[list[f
 
 def actor_box_placed(box, matrix) -> tuple:
     """A creature's collision box as placed: its half extents and its
-    center's offset from the creature's origin, scaled and turned by its
-    matrix (MWPhysics::Actor: getScaledMeshTranslation). OpenMW turns a box
-    that isn't square and centered with the creature (RotatingBox); Guar's
-    sweep keeps boxes aligned with the world, so such a box is the one
-    round the turned box (docs/status.md). No box: zeros, and not traced."""
+    center's offset from the creature's origin, scaled as its matrix is but
+    not turned (the Wii turns it as the creature turns:
+    MWPhysics::Actor::getScaledMeshTranslation), and whether it turns at
+    all: OpenMW keeps a box that's square and centered with the creature
+    aligned with the world. No box: zeros, and not traced."""
     if box is None:
-        return (0.0, 0.0, 0.0), (0.0, 0.0, 0.0)
-    (hx, hy, hz), (cx, cy, cz) = box
-    m = [row[:3] for row in matrix]
-    offset = tuple(m[i][0] * cx + m[i][1] * cy + m[i][2] * cz for i in range(3))
-    scale = math.sqrt(sum(m[i][0] ** 2 for i in range(3)))
+        return (0.0, 0.0, 0.0), (0.0, 0.0, 0.0), False
+    (hx, hy, hz), center = box
+    scale = math.sqrt(sum(matrix[i][0] ** 2 for i in range(3)))
     ratio = hx / hy if hy else 0.0
-    if cx == 0.0 and cy == 0.0 and 1.0 / 1.1 <= ratio <= 1.1:  # OpenMW's default: Aabb
-        half = (hx * scale, hy * scale, hz * scale)
-    else:
-        half = tuple(abs(m[i][0]) * hx + abs(m[i][1]) * hy + abs(m[i][2]) * hz for i in range(3))
-    return half, offset
+    square = center[0] == 0.0 and center[1] == 0.0 and 1.0 / 1.1 <= ratio <= 1.1
+    half = (hx * scale, hy * scale, hz * scale)
+    return half, tuple(c * scale for c in center), not square
 
 
 def race_proportions(placed: Placed, proportions, center, radius: float) -> None:
@@ -530,7 +568,7 @@ def model_bounds(gmd: bytes) -> tuple[tuple[float, float, float], float]:
 
 def model_skinned(gmd: bytes) -> bool:
     """Whether a .gmd file has shapes skinned in the NIF: a skin section
-    (version 3), or an animated one's flag (version 4: shapes moved by an
+    (version 3), or an animated one's flag (version 5: shapes moved by an
     animation have a skin section too, but aren't skinned in the NIF)."""
     fields = GMD_HEADER.unpack_from(gmd)
     return fields[1] == GMD_VERSION_SKINNED or (
@@ -538,14 +576,21 @@ def model_skinned(gmd: bytes) -> bool:
     )
 
 
-def model_plays_group(gmd: bytes) -> bool:
-    """Whether a .gmd file's animation is an actor's: its animation section
-    has a group (anim.py), so an actor drawn with it stands in its idle."""
+def model_envelopes(gmd: bytes) -> int:
+    """How many matrices a pose of a .gmd file's skeleton has (skin.py)."""
+    fields = GMD_HEADER.unpack_from(gmd)
+    return SKIN_HEADER.unpack_from(gmd, fields[20])[2] if fields[21] else 0
+
+
+def model_set(gmd: bytes) -> str:
+    """The pack name of the animation set (animset.py) an actor's .gmd file
+    moves by, or "" for a model without one."""
     fields = GMD_HEADER.unpack_from(gmd)
     anim_at, anim_size = fields[22], fields[23]
     if fields[1] != GMD_VERSION_ANIMATED or anim_size < anim.ANIM_HEADER.size:
-        return False
-    return bool(anim.ANIM_HEADER.unpack_from(gmd, anim_at)[1] & anim.ANIM_HAS_GROUP)
+        return ""
+    found = anim.unpack_set_ref(gmd[anim_at : anim_at + anim_size], 0)
+    return found[0] if found is not None else ""
 
 
 def light_attenuation(fallback: dict, radius: float, exterior: bool) -> tuple[float, float, float]:
@@ -676,8 +721,9 @@ def build_cells(
     models_for: dict[tuple[str, object], str] | None = None,
     skinned: set[str] | None = None,
     creatures=None,
-    idling: set[str] | None = None,
+    animated: set[str] | None = None,
     npcs=None,
+    solids: dict[str, tuple] | None = None,
 ) -> list[CellFile]:
     """bounds: model pack name -> its bounding sphere, for every model in
     the pack. attach_points: model pack name -> its AttachLight node, for
@@ -686,19 +732,21 @@ def build_cells(
     reference) -> a model to draw that one placed object with instead of
     its own (canvas.py's). skinned: the pack's skinned models; actors
     using one are left out (drawn, they'd stand frozen in their bind
-    pose), unless it's in idling: models converted with an actor's
-    animation (actors.py). creatures: actors.Creatures, what each creature
-    is drawn with (its corrected model, or a dead one's copy in its last
-    pose), its record's scale (which multiplies its reference's) and its
-    collision box. npcs: npcs.Npcs, each NPC's look (a model of its own,
-    pack build's), race proportions and collision box; dead ones are left
-    out for now."""
+    pose), unless it's in animated: models with an animation set
+    (animset.py). creatures: actors.Creatures, what each creature is drawn
+    with, its record's scale (which multiplies its reference's), its
+    collision box, speeds and AI. npcs: npcs.Npcs, each NPC's look (a model
+    of its own, pack build's), race proportions, and the same. solids: model
+    pack name -> the box round its collision (solids.model_box), for those
+    that have any."""
     from ini_keys import DEFAULTS
 
     attach_points = attach_points or {}
     models_for = models_for or {}
     skinned = skinned or set()
-    idling = idling or set()
+    animated = animated or set()
+    solids = solids or {}
+    grids = pathgrids.grids(world)
     fallback = fallback if fallback is not None else DEFAULTS
     objects = object_models(world)
     scripts_of = object_scripts(world)
@@ -724,6 +772,16 @@ def build_cells(
                 continue
             spelled_obj = next((s.zstring() for s in subs if s.tag == "NAME"), "")
             obj = spelled_obj.lower()
+            picked = actorstats.placed_creature(world, ref_id, obj)
+            if picked != obj:
+                known = (("CREA", creatures), ("NPC_", npcs))
+                rec = next(
+                    (world.get(k, picked) for k, v in known if v and picked in v.by_id), None
+                )
+                if rec is None:
+                    continue  # nobody this time
+                obj, spelled_obj = picked, rec.string("NAME") or picked
+                cf.levelled += 1
             if obj in scripts_of:
                 data = next((s.data for s in subs if s.tag == "DATA" and len(s.data) >= 24), None)
                 if data is not None:
@@ -774,18 +832,16 @@ def build_cells(
                         )
                     )
             if npc is not None:
-                group = npcs.group(obj, pos_rot[2], ref_scale, water)
-                model, kind = npc.look.pack_name(group), "NPC_"
+                model, kind = npc.look.pack_name(), "NPC_"
             elif obj not in objects:
                 continue  # a light without a model
             else:
                 model, kind = objects[obj]
             if creature:
-                group = creatures.group(obj, pos_rot[2], ref_scale, water)
-                model = creatures.pack_name(obj, group)
+                model = creatures.pack_name(obj)
             model = models_for.get((cf.label, ref_id), model)
             actor = kind in ACTOR_TYPES
-            if model not in bounds or (actor and model in skinned and model not in idling):
+            if model not in bounds or (actor and model in skinned and model not in animated):
                 cf.skipped += 1
                 continue
             center, radius = bounds[model]
@@ -797,17 +853,24 @@ def build_cells(
             placed.ref_scale = ref_scale
             if kind == "DOOR":
                 placed.door = door_of(world, ref, obj)
+            if not actor and not placed.item:
+                if model in solids:
+                    placed.solid = solidtree.placed_box(placed.matrix, solids[model])
+                elif placed.door is not None:
+                    placed.solid = solidtree.sphere_box(placed.center, placed.radius)
             if creature:
                 placed.box = actor_box_placed(creatures.box(obj), placed.matrix)
                 placed.settles = creatures.settles(obj, pos_rot[2], ref_scale, water)
                 placed.dead = creatures.by_id[obj].dead
+                placed.stats = creatures.stats[obj]
+                placed.stride = ref_scale  # not the record's scale: CharacterController::update
             if npc is not None:
-                box = npcs.box(obj)
-                placed.box = actor_box_placed(box, placed.matrix)
-                placed.settles = box is not None and not npcs.swimming(
-                    obj, pos_rot[2], ref_scale, water
-                )
+                placed.npc = True
+                placed.box = actor_box_placed(npcs.box(obj), placed.matrix)
+                placed.settles = npcs.settles(obj, pos_rot[2], ref_scale, water)
                 placed.dead = npc.dead
+                placed.stats = npcs.stats[obj]
+                placed.stride = ref_scale * npc.scale[0]  # and the race's weight
                 race_proportions(placed, npc.scale, center, radius * scale)
             cf.models.setdefault(model, []).append(placed)
         # OpenMW's order: by type, then as the cell lists them (stable sort)
@@ -817,13 +880,26 @@ def build_cells(
         cf.snowy = not interior and region in snowy
         entrance = interior_position(world, name, kinds) if interior else None
         cf.start_found = entrance[2] if entrance else ""
-        cf.data = write_gcl(cell.header, cf, entrance[:2] if entrance else None, snowy=cf.snowy)
+        cf.data = write_gcl(
+            cell.header,
+            cf,
+            entrance[:2] if entrance else None,
+            snowy=cf.snowy,
+            water=water,
+            grid=grids.get(key[1:]),
+        )
         out.append(cf)
     return out
 
 
-def write_gcl(header, cf: CellFile, entrance, snowy: bool = False) -> bytes:
+def write_gcl(
+    header, cf: CellFile, entrance, snowy: bool = False, water: float | None = None, grid=None
+) -> bytes:
+    """The cell's file. water: its height, or None; grid: its path grid
+    (pathgrids.PathGrid), or None."""
     flags = GCL_FLAG_INTERIOR if cf.interior else 0
+    if water is not None:
+        flags |= GCL_FLAG_WATER
     if snowy:
         flags |= GCL_FLAG_SNOWY
     ambient = sunlight = fog = (0, 0, 0, 255)
@@ -951,17 +1027,73 @@ def write_gcl(header, cf: CellFile, entrance, snowy: bool = False) -> bytes:
             body += GCL_REF_NAME.pack(name_hash(p.obj), seen[p.obj])
         body += strings
 
-    # The placed creatures: their boxes, for putting them on the ground.
+    # The placed creatures and NPCs, then their AI packages and those' strings.
     actors_offset = 0
     placed_actors = [(i, p) for i, p in enumerate(refs) if p.box is not None]
     if placed_actors:
         body += bytes(-(GCL_HEADER.size + len(body)) % 4)
         actors_offset = GCL_HEADER.size + len(body)
-        body += struct.pack(">II", len(placed_actors), 0)
+        packages_at = actors_offset + 8 + GCL_ACTOR.size * len(placed_actors)
+        lists: dict[tuple, int] = {}  # each different list of packages -> its first
+        rows = []
         for i, p in placed_actors:
-            half, offset = p.box
-            flags = (ACTOR_SETTLES if p.settles else 0) | (ACTOR_DEAD if p.dead else 0)
-            body += GCL_ACTOR.pack(i, flags, 0, *half, *offset, p.ref_scale)
+            half, offset, turns = p.box
+            stats = p.stats or actorstats.Stats(0.0, 0.0, 0.0, 0.0, 0, ())
+            flags_ = (ACTOR_SETTLES if p.settles else 0) | (ACTOR_DEAD if p.dead else 0)
+            flags_ |= (ACTOR_NPC if p.npc else 0) | (ACTOR_BOX_TURNS if turns else 0)
+            for has, flag in ACTOR_ABILITIES:
+                flags_ |= flag if stats.flags & has else 0
+            first = 0
+            if stats.packages:
+                if stats.packages not in lists:
+                    lists[stats.packages] = sum(len(k) for k in lists)
+                first = packages_at + GCL_PACKAGE.size * lists[stats.packages]
+            speeds = (stats.walk, stats.run, stats.swim, stats.fly)
+            rows.append(
+                GCL_ACTOR.pack(
+                    i, flags_, len(stats.packages), *half, *offset, p.ref_scale, *speeds,
+                    p.stride, first, stats.fall,
+                )
+            )  # fmt: skip
+        every = [package for packages in lists for package in packages]
+        strings_at = packages_at + GCL_PACKAGE.size * len(every)
+        strings = bytearray()
+        seen = {}
+
+        def text(value: str) -> int:
+            if value not in seen:
+                seen[value] = strings_at + len(strings)
+                strings.extend(value.encode(ENCODING, "replace") + b"\0")
+            return seen[value]
+
+        body += struct.pack(">II", len(placed_actors), 0) + b"".join(rows)
+        for a in every:
+            body += GCL_PACKAGE.pack(
+                a.kind, a.repeats, *a.idles, a.duration, a.distance, a.time, *a.position,
+                text(a.target) if a.target else 0, text(a.cell) if a.cell else 0,
+            )  # fmt: skip
+        body += strings
+
+    # The path grid they walk along.
+    grid_offset = 0
+    if grid is not None and placed_actors:
+        body += bytes(-(GCL_HEADER.size + len(body)) % 4)
+        grid_offset = GCL_HEADER.size + len(body)
+        body += pathgrids.pack_grid(grid)
+
+    # The tree of its solid objects.
+    body += bytes(-(GCL_HEADER.size + len(body)) % 32)
+    solids_offset = GCL_HEADER.size + len(body)
+    in_models = [m for m, placed in enumerate(cf.models.values()) for _ in placed]
+    tree = solidtree.pack_tree(
+        [
+            solidtree.Solid(i, in_models[i], *p.solid)
+            for i, p in enumerate(refs)
+            if p.solid is not None
+        ],
+        solids_offset,
+    )
+    body += tree
 
     # The cell's name for scripts (GetPCCell), NUL-terminated.
     display_name_offset = GCL_HEADER.size + len(body)
@@ -991,8 +1123,23 @@ def write_gcl(header, cf: CellFile, entrance, snowy: bool = False) -> bytes:
         names_offset,
         display_name_offset,
         actors_offset,
+        grid_offset,
+        water if water is not None else 0.0,
+        solids_offset if tree else 0,
     )
     return head + bytes(body)
+
+
+def _package(data: bytes, first: int, k: int) -> actorstats.Package:
+    p = GCL_PACKAGE.unpack_from(data, first + GCL_PACKAGE.size * k)
+
+    def text(at: int) -> str:
+        return data[at : data.index(b"\0", at)].decode(ENCODING) if at else ""
+
+    return actorstats.Package(
+        kind=p[0], repeats=bool(p[1]), idles=p[2:10], duration=p[10], distance=p[11], time=p[12],
+        position=p[13:16], target=text(p[16]), cell=text(p[17]),
+    )  # fmt: skip
 
 
 def read_gcl(data: bytes) -> dict:
@@ -1060,7 +1207,17 @@ def read_gcl(data: bytes) -> dict:
         for i in range(count):
             a = GCL_ACTOR.unpack_from(data, f[37] + 8 + GCL_ACTOR.size * i)
             actors.append(
-                {"ref": a[0], "flags": a[1], "half": a[3:6], "offset": a[6:9], "scale": a[9]}
+                {
+                    "ref": a[0],
+                    "flags": a[1],
+                    "half": a[3:6],
+                    "offset": a[6:9],
+                    "scale": a[9],
+                    "speeds": a[10:14],  # walking, running, swimming, flying
+                    "stride": a[14],
+                    "fall": a[16],
+                    "packages": [_package(data, a[15], k) for k in range(a[2])],
+                }
             )
     names = []
     if f[35]:
@@ -1083,7 +1240,10 @@ def read_gcl(data: bytes) -> dict:
         "ids": ids,  # (number, file, flags) for each of refs
         "doors": doors,
         "scripted": scripted,  # objects with local scripts, in OpenMW's order
-        "actors": actors,  # placed creatures' boxes
+        "actors": actors,  # placed creatures and NPCs
+        "grid": pathgrids.unpack_grid(data, f[38]) if f[38] else None,
+        "water": f[39] if f[2] & GCL_FLAG_WATER else None,
+        "solids": solidtree.unpack_tree(data, f[40]) if f[40] else None,
         "names": names,  # (hash, object ID) for each of refs
         "display_name": (
             data[f[36] : data.index(b"\0", f[36])].decode(ENCODING) if f[36] else ""

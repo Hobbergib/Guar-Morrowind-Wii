@@ -6,7 +6,7 @@ CFLAGS  := -std=gnu11 -O1 -g -Wall -Wextra -Werror -iquote ../../include
 ROOT    := ../..
 OUT     := build
 
-TESTS   := test_swing test_pointer test_framepace test_framegraph test_pngwrite test_yuvrows test_console test_log test_pack test_ima test_checksum test_blockalloc test_worldstate test_mover test_landgrid test_movement test_headbob test_coltree test_eyepoint test_fontlayout test_focus test_mwscript test_scriptvm test_scriptlocals test_globalscripts test_scriptnames test_gametime test_consolecompile test_padkeys test_farrefs test_msgbox test_skinpose test_animkeys test_fixedstep test_hitch test_scriptstage test_nearest test_normalmtx
+TESTS   := test_swing test_pointer test_framepace test_framegraph test_pngwrite test_yuvrows test_console test_log test_pack test_ima test_checksum test_blockalloc test_worldstate test_mover test_landgrid test_movement test_headbob test_coltree test_eyepoint test_fontlayout test_focus test_mwscript test_scriptvm test_scriptlocals test_globalscripts test_scriptnames test_gametime test_consolecompile test_padkeys test_farrefs test_msgbox test_skinpose test_animkeys test_fixedstep test_hitch test_scriptstage test_nearest test_normalmtx test_fpu test_animset test_character test_dice test_pathgrid test_wander
 
 # The PC's own Bullet with double precision, when it's installed (Debian and
 # Ubuntu: libbullet-dev): Guar's use of Bullet's code is compared with it.
@@ -105,13 +105,12 @@ $(BULLETCAST): $(ROOT)/source/physics/bulletcast.cpp $(ROOT)/include/physics/bul
 	@mkdir -p $(OUT)
 	$(CXX) -std=c++20 -O2 -Wall -Wextra -Werror -iquote ../../include -isystem $(BULLET) -c -o $@ $<
 
-$(OUT)/test_mover: test_mover.c $(ROOT)/source/physics/sweep.c $(ROOT)/source/physics/mover.c \
-		$(ROOT)/source/physics/actorsweep.c $(ROOT)/include/physics/sweep.h \
-		$(ROOT)/include/physics/mover.h $(ROOT)/include/physics/actorsweep.h $(BULLETCAST)
+MOVER := $(addprefix $(ROOT)/source/physics/,sweep.c mover.c actorsweep.c ray.c)
+$(OUT)/test_mover: test_mover.c $(MOVER) $(ROOT)/include/core/fpu.h $(ROOT)/include/physics/sweep.h \
+		$(ROOT)/include/physics/mover.h $(ROOT)/include/physics/actorsweep.h \
+		$(ROOT)/include/physics/ray.h $(BULLETCAST)
 	@mkdir -p $(OUT)
-	$(CC) $(CFLAGS) -o $@ test_mover.c $(ROOT)/source/physics/sweep.c $(ROOT)/source/physics/mover.c \
-		$(ROOT)/source/physics/actorsweep.c $(BULLETCAST) -lm -lstdc++ \
-		-Wl,--wrap=bullet_cast
+	$(CC) $(CFLAGS) -o $@ test_mover.c $(MOVER) $(BULLETCAST) -lm -lstdc++ -Wl,--wrap=bullet_cast
 
 # The same code beside the PC's own Bullet, bit for bit.
 $(OUT)/test_bulletcast: test_bulletcast.cpp $(BULLETCAST)
@@ -142,10 +141,42 @@ $(OUT)/test_eyepoint: test_eyepoint.c $(ROOT)/source/scene/eyepoint.c $(ROOT)/in
 	@mkdir -p $(OUT)
 	$(CC) $(CFLAGS) -o $@ test_eyepoint.c $(ROOT)/source/scene/eyepoint.c -lm
 
-$(OUT)/test_coltree: test_coltree.c $(ROOT)/source/physics/coltree.c \
-		$(ROOT)/include/physics/coltree.h $(ROOT)/include/physics/sweep.h
+COLTREE := $(addprefix $(ROOT)/source/physics/,coltree.c boxtree.c ray.c)
+$(OUT)/test_coltree: test_coltree.c $(COLTREE) $(ROOT)/include/core/fpu.h \
+		$(ROOT)/include/physics/coltree.h $(ROOT)/include/physics/boxtree.h \
+		$(ROOT)/include/physics/ray.h $(ROOT)/include/physics/sweep.h
 	@mkdir -p $(OUT)
-	$(CC) $(CFLAGS) -o $@ test_coltree.c $(ROOT)/source/physics/coltree.c -lm
+	$(CC) $(CFLAGS) -o $@ test_coltree.c $(COLTREE) -lm
+
+# Optimized: it goes through every float.
+$(OUT)/test_fpu: test_fpu.c $(ROOT)/include/core/fpu.h
+	@mkdir -p $(OUT)
+	$(CC) $(CFLAGS) -O2 -o $@ test_fpu.c -lm
+
+ANIMSET := $(addprefix $(ROOT)/source/scene/,animset.c animplay.c)
+$(OUT)/test_animset: test_animset.c setmaker.h $(ANIMSET) $(ROOT)/include/scene/animset.h \
+		$(ROOT)/include/scene/animplay.h
+	@mkdir -p $(OUT)
+	$(CC) $(CFLAGS) -o $@ test_animset.c $(ANIMSET) -lm
+
+$(OUT)/test_character: test_character.c setmaker.h $(ANIMSET) $(ROOT)/source/scene/character.c \
+		$(ROOT)/include/scene/character.h $(ROOT)/include/scene/animset.h
+	@mkdir -p $(OUT)
+	$(CC) $(CFLAGS) -o $@ test_character.c $(ROOT)/source/scene/character.c $(ANIMSET) -lm
+
+$(OUT)/test_dice: test_dice.c $(ROOT)/source/core/dice.c $(ROOT)/include/core/dice.h
+	@mkdir -p $(OUT)
+	$(CC) $(CFLAGS) -o $@ test_dice.c $(ROOT)/source/core/dice.c -lm
+
+$(OUT)/test_pathgrid: test_pathgrid.c gridmaker.h $(ROOT)/source/ai/pathgrid.c $(ROOT)/include/ai/pathgrid.h
+	@mkdir -p $(OUT)
+	$(CC) $(CFLAGS) -o $@ test_pathgrid.c $(ROOT)/source/ai/pathgrid.c -lm
+
+WANDER := $(addprefix $(ROOT)/source/,ai/wander.c ai/pathwalk.c ai/pathgrid.c core/dice.c)
+$(OUT)/test_wander: test_wander.c gridmaker.h $(WANDER) $(ROOT)/include/ai/wander.h \
+		$(ROOT)/include/ai/pathwalk.h $(ROOT)/include/ai/pathgrid.h
+	@mkdir -p $(OUT)
+	$(CC) $(CFLAGS) -o $@ test_wander.c $(WANDER) -lm
 
 $(OUT)/test_fontlayout: test_fontlayout.c $(ROOT)/source/gfx/fontlayout.c $(ROOT)/include/gfx/fontlayout.h
 	@mkdir -p $(OUT)

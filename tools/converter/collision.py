@@ -424,16 +424,25 @@ MOVEMENT_GMSTS = {
     "fFatigueBase": 1.25,
     "fFatigueMult": 0.5,
 }
+# And those the AI uses (mwmechanics/aiwander.cpp, World::isSwimming,
+# World::getMaxActivationDistance).
+AI_GMSTS = {
+    "fIdleChanceMultiplier": 0.75,
+    "fSwimHeightScale": 0.9,
+    "iMaxActivateDist": 192.0,
+}
 
 
 def movement_gmsts(world) -> dict[str, float]:
-    """MOVEMENT_GMSTS as the load order has them (a float's FLTV)."""
-    out = dict(MOVEMENT_GMSTS)
+    """MOVEMENT_GMSTS and AI_GMSTS as the load order has them (a float's
+    FLTV, a whole number's INTV)."""
+    out = MOVEMENT_GMSTS | AI_GMSTS
     for name in out:
         rec = world.get("GMST", name) if world is not None else None
-        sub = rec.first("FLTV") if rec is not None else None
-        if sub is not None and len(sub.data) >= 4:
-            out[name] = struct.unpack_from("<f", sub.data)[0]
+        for tag, fmt in (("FLTV", "<f"), ("INTV", "<i")):
+            sub = rec.first(tag) if rec is not None else None
+            if sub is not None and len(sub.data) >= 4:
+                out[name] = float(struct.unpack_from(fmt, sub.data)[0])
     return out
 
 

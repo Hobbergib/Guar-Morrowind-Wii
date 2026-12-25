@@ -56,6 +56,7 @@
 #include "gfx/video.h"
 #include "input/input.h"
 #include "input/keyboard.h"
+#include "scene/actors.h"
 #include "scene/assets.h"
 #include "scene/autotest.h"
 #include "scene/cellview.h"
@@ -344,6 +345,16 @@ static void open_menu(Page current)
     menu_open();
 }
 
+/* While the GPU draws the frame: what creatures and people do next
+ * (scene/actors.h), leaving some of the frame for the rest. */
+#define FRAME_SPARE_MS 1.5f
+
+static void while_drawing(void)
+{
+    actors_think(frametime_so_far(), video_frame_seconds() * 1000.0f - FRAME_SPARE_MS);
+    hitch_mark("thinking");
+}
+
 int main(int argc, char **argv)
 {
     (void)argc;
@@ -378,6 +389,8 @@ int main(int argc, char **argv)
     assets_init();
     modelviewer_init();
     cellview_init();
+    actors_init();
+    video_set_meanwhile_hook(while_drawing);
     perfprobe_init();
     screenshot_init();
     music_init();

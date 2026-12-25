@@ -20,6 +20,7 @@
 
 #include <gccore.h>
 
+#include "ai/pathgrid.h"
 #include "core/arena.h"
 #include "physics/actorsweep.h"
 #include "physics/sweep.h"
@@ -35,6 +36,15 @@ typedef struct GclDoor GclDoor;
 typedef struct GclScripted GclScripted;
 typedef struct GclRefName GclRefName;
 typedef struct GclActor GclActor;
+typedef struct GclPackage GclPackage;
+typedef struct GclTree GclTree;
+typedef struct Actor Actor; /* scene/actors.h */
+
+/* One of a cell's solid objects (scene/celltree.h), as its file has them:
+ * its index in the placed objects, and its model's in the cell's models. */
+typedef struct CellSolid {
+    u16 ref, model;
+} CellSolid;
 
 typedef struct Cell {
     u8 *file;
@@ -48,8 +58,12 @@ typedef struct Cell {
     const GclRefName *ref_names; /* per ref: its object's ID (NULL: none) */
     const char *display_name;    /* its name for scripts, as OpenMW's getCellName ("": none) */
     u8 *ref_hidden;              /* per ref: 1 if disabled or deleted (world state) */
-    u32 world_generation;        /* the world state's generation last applied (0: never) */
-    AssetId *model_ids;          /* one per model_table entry (ASSET_NONE: damaged) */
+    const GclTree *tree;         /* its solid objects', where the file has them; NULL: none */
+    CellSolid *moved_solids;     /* those that aren't there any more: as many as the cell has
+                                  * objects, with moved_refs */
+    int moved_count;
+    u32 world_generation; /* the world state's generation last applied (0: never) */
+    AssetId *model_ids;   /* one per model_table entry (ASSET_NONE: damaged) */
     int model_count;
     int models_failed; /* these two: cell_count_failures() */
     int missing_textures;
@@ -61,9 +75,17 @@ typedef struct Cell {
     u16 *ref_door;               /* per ref: its door's index + 1, or 0; NULL without doors */
     const GclScripted *scripted; /* the objects with local scripts (script/localscripts.c) */
     u32 scripted_count;
-    const GclActor *actors; /* the placed creatures (scene/actorsettle.c) */
+    const GclActor *actors; /* the placed creatures and NPCs */
     u32 actor_count;
-    u8 *actor_settled;      /* per actor: 1 once put on the ground since the cell loaded */
+    u8 *actor_settled;   /* per actor: 1 once put on the ground since the cell loaded
+                          * (scene/actorsettle.c) */
+    Actor *live;         /* per actor: what it's doing, once shown (scene/actors.c); NULL: none */
+    bool actors_refused; /* no room for live: they stand still */
+    u16 *ref_actor;      /* per ref: its actor's index + 1, or 0; NULL without actors */
+    PathGrid grid;       /* what they walk along */
+    bool has_grid;
+    bool has_water; /* at this height */
+    f32 water;
     GXLightObj *light_objs; /* rebuilt each frame in view space */
     u32 checksum;           /* of the file, when it loaded (cell_intact) */
     f32 max_radius;         /* the biggest placed object's bounding sphere */
@@ -148,6 +170,11 @@ bool cell_fog(const Cell *cell, GXColor *color, f32 *density);
  * (cell_draw() loads a light into a slot only when the slot holds another). */
 void cell_begin_frame(void);
 
+/* Picks the lights of the cell's that light an object where ref has it now:
+ * in each of GX's slots the strongest that reaches it (the converter picks
+ * them for what stays where it was placed). */
+void cell_light(const Cell *cell, GclRef *ref);
+
 /* Draws the visible objects' solid batches, adding to stats (which the
  * caller clears), and queues those with blended batches. Call for every
  * shown cell, then cell_draw_blended() once, so that glass and other
@@ -161,16 +188,22 @@ void cell_draw(const Cell *cell, Mtx view, const Frustum *frustum, CellDrawStats
  * deleted objects aren't drawn, moved ones are drawn where they are now
  * (the first move copies the placed objects into the cell's arena: 80
  * bytes each); those moved to another cell (WS_ELSEWHERE) aren't drawn.
- * Moved objects keep their cell and their lights for now.
+ * Moved objects keep their cell and their lights for now (actors get the
+ * nearest: scene/actors.c).
  * Main loop, before drawing; scene/cellstate.c. */
 void cell_apply_world_state(Cell *cell, Arena *arena);
+
+/* The placed objects as they are now, to write to: a copy of the file's,
+ * made in the cell's arena the first time. NULL if there's no room. */
+GclRef *cell_moved_refs(Cell *cell, Arena *arena);
 
 /* A placed object's identity, model pack name, and sphere (as drawn), or
  * NULL if there's no such object. */
 const char *cell_ref_info(const Cell *cell, u32 index, WorldRef *ref, f32 center[3], f32 *radius);
 
-/* Where a placed object is now: its world-state placement if moved, else
- * the cell's, worked back from its matrix. */
+/* Where a placed object is now: where a creature or NPC has walked to, else
+ * its world-state placement if moved, else the cell's, worked back from its
+ * matrix. */
 void cell_ref_placement(const Cell *cell, u32 index, WorldPlacement *out);
 
 /* OpenMW's rotation for a placed object, as a matrix (world = m x local):
@@ -196,6 +229,13 @@ bool cell_pick(const Cell *cell, const guVector *eye, const guVector *dir, f32 *
 /* The door placed object ref is, if it leads somewhere; else NULL. */
 const GclDoor *cell_door(const Cell *cell, u32 ref);
 
+/* The creature or NPC placed object ref is: its index in cell->actors, or
+ * -1. */
+int cell_actor(const Cell *cell, u32 ref);
+
+/* Which model draws a placed object: an index into model_ids, or -1. */
+int cell_ref_model(const Cell *cell, u32 ref);
+
 /* A string in the cell's file (a door's names). */
 const char *cell_string(const Cell *cell, u32 offset);
 
@@ -212,23 +252,33 @@ typedef struct CellRayHits {
 /* The nearest of the cell's placed objects whose collision the line from
  * from along dir (a unit vector) meets within max units, and the nearest
  * door, in one pass. A door whose model has no collision counts where the
- * line goes into its sphere (ray_hits_sphere). Memory: 256 triangles at a
- * time, .bss (9 KB). scene/cellcollide.c. */
+ * line goes into its sphere (ray_hits_sphere). scene/cellcollide.c. */
 void cell_ray(const Cell *cell, const f32 from[3], const f32 dir[3], f32 max, CellRayHits *out);
+
+/* How far along the line the nearest of the cell's placed objects' collision
+ * is, or max: for an actor's AI (scene/actorworld.h). Doors count only if
+ * asked for, and only by their collision. scene/cellcollide.c. */
+f32 cell_nearest(const Cell *cell, const f32 from[3], const f32 dir[3], f32 max, bool doors);
 
 /* For finding why something can't be faced: logs each of the cell's
  * placed objects whose sphere the line crosses within max, with its model,
  * whether it's a door, and where the line hits its collision (or why not).
- * Returns how many. Memory: 256 triangles at a time, .bss (9 KB).
- * scene/cellcollide.c. */
+ * Returns how many. scene/cellcollide.c. */
 int cell_log_ray(const Cell *cell, const f32 from[3], const f32 dir[3], f32 max);
+
+/* A creature's collision box turned by yaw (radians, clockwise): half its
+ * size, and its center from the creature's origin. One that turns with it
+ * is the box round it turned (docs/status.md). scene/cellcollide.c. */
+void cell_actor_box(const GclActor *actor, f32 yaw, f32 half[3], f32 offset[3]);
 
 /* The cell's creatures' collision boxes (physics/actorsweep.h) reaching
  * into the box lo..hi, relative to origin: at most max into out; returns
- * how many. Hidden ones, the dead and those without a box are left out.
+ * how many. Hidden ones, the dead, those without a box and the one at index
+ * except (-1: none) are left out. yaw: they're wanted as a body turned so
+ * far sees them (0: as the world has them): turned back by it round origin.
  * scene/cellcollide.c. */
 int cell_collect_actors(const Cell *cell, const f32 lo[3], const f32 hi[3], const f32 origin[3],
-                        PhysBox *out, int max);
+                        f32 yaw, int except, PhysBox *out, int max);
 
 /* The cell's placed objects' collision triangles inside the box lo..hi
  * (world units), relative to origin, for walking (physics/sweep.h): at most

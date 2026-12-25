@@ -2,6 +2,7 @@
 #include <math.h>
 #include <string.h>
 
+#include "core/fpu.h"
 #include "physics/bulletcast.h"
 #include "physics/sweep.h"
 
@@ -44,8 +45,9 @@ static V3 cross(V3 a, V3 b)
 /* Whether the box (half sizes h, center at the origin) moving by v overlaps
  * triangle a b c at any time from 0 to latest (1: the whole move), by the
  * separating axis test: along each axis the box's center must lie within the
- * triangle's span widened by the box's reach. */
-static bool could_touch(V3 h, V3 a, V3 b, V3 c, V3 v, float latest)
+ * triangle's span widened by the box's reach. *first: from when (0: from the
+ * start). */
+static bool could_touch(V3 h, V3 a, V3 b, V3 c, V3 v, float latest, float *first)
 {
     V3 edges[3] = { sub(b, a), sub(c, b), sub(a, c) };
     V3 axes[13];
@@ -64,7 +66,7 @@ static bool could_touch(V3 h, V3 a, V3 b, V3 c, V3 v, float latest)
         V3 L = axes[k]; /* any length: every number below has it alike */
         float p0 = dot(a, L), p1 = dot(b, L), p2 = dot(c, L);
         float r = h.x * fabsf(L.x) + h.y * fabsf(L.y) + h.z * fabsf(L.z);
-        float lo = fminf(p0, fminf(p1, p2)) - r, hi = fmaxf(p0, fmaxf(p1, p2)) + r;
+        float lo = fpu_min(p0, fpu_min(p1, p2)) - r, hi = fpu_max(p0, fpu_max(p1, p2)) + r;
         float speed = dot(v, L);
         if (speed == 0.0f) {
             if (0.0f < lo || 0.0f > hi)
@@ -77,11 +79,12 @@ static bool could_touch(V3 h, V3 a, V3 b, V3 c, V3 v, float latest)
             t0 = t1;
             t1 = t;
         }
-        enter = fmaxf(enter, t0);
-        leave = fminf(leave, t1);
+        enter = fpu_max(enter, t0);
+        leave = fpu_min(leave, t1);
         if (enter > leave)
             return false;
     }
+    *first = enter;
     return true;
 }
 
@@ -109,12 +112,12 @@ static void as_shape(const PhysTris *tris, int i, int *shape, double center[3], 
 static bool apart(const PhysTri *t, V3 lo, V3 hi)
 {
     const V3 *p = t->v;
-    return fmaxf(p[0].x, fmaxf(p[1].x, p[2].x)) < lo.x ||
-           fminf(p[0].x, fminf(p[1].x, p[2].x)) > hi.x ||
-           fmaxf(p[0].y, fmaxf(p[1].y, p[2].y)) < lo.y ||
-           fminf(p[0].y, fminf(p[1].y, p[2].y)) > hi.y ||
-           fmaxf(p[0].z, fmaxf(p[1].z, p[2].z)) < lo.z ||
-           fminf(p[0].z, fminf(p[1].z, p[2].z)) > hi.z;
+    return fpu_max(p[0].x, fpu_max(p[1].x, p[2].x)) < lo.x ||
+           fpu_min(p[0].x, fpu_min(p[1].x, p[2].x)) > hi.x ||
+           fpu_max(p[0].y, fpu_max(p[1].y, p[2].y)) < lo.y ||
+           fpu_min(p[0].y, fpu_min(p[1].y, p[2].y)) > hi.y ||
+           fpu_max(p[0].z, fpu_max(p[1].z, p[2].z)) < lo.z ||
+           fpu_min(p[0].z, fpu_min(p[1].z, p[2].z)) > hi.z;
 }
 
 /* btCollisionWorld::convexSweepTest with ActorConvexCallback, among
@@ -131,23 +134,26 @@ static bool cast(V3 half, const double from[3], const double to[3], const PhysTr
         v3((float)(from[0] - origin.x), (float)(from[1] - origin.y), (float)(from[2] - origin.z));
     V3 v = v3((float)-motion[0], (float)-motion[1], (float)-motion[2]);
     V3 h = v3(half.x + FILTER_SLACK, half.y + FILTER_SLACK, half.z + FILTER_SLACK);
-    V3 lo = v3(start.x + fminf(v.x, 0.0f) - h.x, start.y + fminf(v.y, 0.0f) - h.y,
-               start.z + fminf(v.z, 0.0f) - h.z);
-    V3 hi = v3(start.x + fmaxf(v.x, 0.0f) + h.x, start.y + fmaxf(v.y, 0.0f) + h.y,
-               start.z + fmaxf(v.z, 0.0f) + h.z);
+    V3 lo = v3(start.x + fpu_min(v.x, 0.0f) - h.x, start.y + fpu_min(v.y, 0.0f) - h.y,
+               start.z + fpu_min(v.z, 0.0f) - h.z);
+    V3 hi = v3(start.x + fpu_max(v.x, 0.0f) + h.x, start.y + fpu_max(v.y, 0.0f) + h.y,
+               start.z + fpu_max(v.z, 0.0f) + h.z);
     bool any = false;
     best->fraction = 1.0;
     int shape = tris->shape_count;
     for (int i = tris->count - 1; i >= 0 && best->fraction > 0.0; i--) {
         const V3 *p = tris->list[i].v;
+        float first;
         if (apart(&tris->list[i], lo, hi) ||
             !could_touch(h, sub(p[0], start), sub(p[1], start), sub(p[2], start), v,
-                         (float)best->fraction))
+                         (float)best->fraction, &first))
             continue;
         double center[3], corners[3][3];
         as_shape(tris, i, &shape, center, corners);
         BulletHit hit;
-        if (!bullet_cast(half, from, to, center, corners, &hit) || hit.fraction >= best->fraction)
+        bool met = first <= 0.0f ? bullet_cast_touching(half, from, to, center, corners, &hit)
+                                 : bullet_cast(half, from, to, center, corners, &hit);
+        if (!met || hit.fraction >= best->fraction)
             continue;
         if (motion[0] * hit.normal[0] + motion[1] * hit.normal[1] + motion[2] * hit.normal[2] <=
             0.0)
@@ -177,7 +183,7 @@ void sweep_box(V3 half, V3 start, V3 end, bool short_first, const PhysTris *tris
                 double got[3] = { near[0] - from[0], near[1] - from[1], near[2] - from[2] };
                 out->fraction = (float)hit.fraction;
                 out->fraction *= (float)(sqrt(got[0] * got[0] + got[1] * got[1] + got[2] * got[2]) /
-                                         sqrtf(dot(way, way)));
+                                         fpu_sqrtf(dot(way, way)));
                 out->hit = true;
             }
         }
@@ -196,30 +202,6 @@ void sweep_box(V3 half, V3 start, V3 end, bool short_first, const PhysTris *tris
     out->end = add(scale(way, out->fraction), start);
     out->normal = v3((float)hit.normal[0], (float)hit.normal[1], (float)hit.normal[2]);
     out->point = v3((float)hit.point[0], (float)hit.point[1], (float)hit.point[2]);
-}
-
-bool ray_hits_triangle(V3 dir, const PhysTri *t, float *distance)
-{
-    V3 a = t->v[0];
-    V3 e1 = sub(t->v[1], a), e2 = sub(t->v[2], a);
-    V3 p = cross(dir, e2);
-    float det = dot(e1, p);
-    if (fabsf(det) < 1e-8f)
-        return false; /* along the triangle */
-    float inv = 1.0f / det;
-    V3 s = scale(a, -1.0f);
-    float u = dot(s, p) * inv;
-    if (u < 0.0f || u > 1.0f)
-        return false;
-    V3 q = cross(s, e1);
-    float v = dot(dir, q) * inv;
-    if (v < 0.0f || u + v > 1.0f)
-        return false;
-    float d = dot(e2, q) * inv;
-    if (d < 0.0f)
-        return false;
-    *distance = d;
-    return true;
 }
 
 /* The least move that frees a box (half sizes h) at the origin from
@@ -245,12 +227,12 @@ static float box_triangle_out(V3 h, const PhysTri *t, V3 *normal)
         float l2 = dot(axes[k], axes[k]);
         if (l2 < 1e-12f)
             continue;
-        V3 L = scale(axes[k], 1.0f / sqrtf(l2));
+        V3 L = scale(axes[k], 1.0f / fpu_sqrtf(l2));
         float p0 = dot(a, L), p1 = dot(b, L), p2 = dot(c, L);
         float r = h.x * fabsf(L.x) + h.y * fabsf(L.y) + h.z * fabsf(L.z);
         /* How far the box must move along L to come out either way. */
-        float back = r - fminf(p0, fminf(p1, p2)), ahead = fmaxf(p0, fmaxf(p1, p2)) + r;
-        float out = fminf(back, ahead);
+        float back = r - fpu_min(p0, fpu_min(p1, p2)), ahead = fpu_max(p0, fpu_max(p1, p2)) + r;
+        float out = fpu_min(back, ahead);
         if (out <= 0.0f)
             return 0.0f; /* apart (or only touching) along this axis */
         if (out < least) {
@@ -292,22 +274,4 @@ void box_contacts(V3 half, V3 center, V3 velocity, const PhysTris *tris, BoxCont
         }
         out->distance = fmin(out->distance, distance);
     }
-}
-
-bool ray_hits_sphere(V3 dir, V3 center, float radius, float *distance)
-{
-    float along = dot(center, dir);
-    float d2 = dot(center, center);
-    float miss2 = d2 - along * along;
-    if (along <= 0.0f || miss2 > radius * radius)
-        return false; /* behind, or passing it by */
-    if (d2 > radius * radius) {
-        *distance = along - sqrtf(radius * radius - miss2); /* where it goes in */
-        return true;
-    }
-    /* From inside, only looking at its middle (any way counts otherwise). */
-    if (miss2 > radius * radius * 0.25f)
-        return false;
-    *distance = 0.0f;
-    return true;
 }

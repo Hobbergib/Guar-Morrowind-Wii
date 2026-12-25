@@ -190,10 +190,24 @@ void worldstate_unmove(WorldRef ref)
     if (s_index[i] == EMPTY || !(s_changes[s_index[i]].flags & WS_MOVED))
         return;
     WorldChange *c = &s_changes[s_index[i]];
-    c->flags &= (uint16_t)~WS_MOVED;
+    c->flags &= (uint16_t) ~(WS_MOVED | WS_HOME);
     memset(&c->placement, 0, sizeof c->placement);
+    memset(c->home, 0, sizeof c->home);
     remove_if_unchanged(ref);
     changed(ref);
+}
+
+WorldResult worldstate_set_home(WorldRef ref, const float home[3])
+{
+    WorldChange *c = find_or_add(ref);
+    if (!c)
+        return WS_FULL;
+    if ((c->flags & WS_HOME) && memcmp(c->home, home, sizeof c->home) == 0)
+        return WS_OK;
+    c->flags |= WS_HOME;
+    memcpy(c->home, home, sizeof c->home);
+    changed(ref);
+    return WS_OK;
 }
 
 uint32_t worldstate_count(void)
@@ -311,6 +325,7 @@ size_t worldstate_write(void *buf, size_t size)
         for (int k = 0; k < 3; k++) {
             put_float(p + 8 + 4 * k, c->placement.pos[k]);
             put_float(p + 20 + 4 * k, c->placement.rot[k]);
+            put_float(p + 36 + 4 * k, c->home[k]);
         }
         put_float(p + 32, c->placement.scale);
     }
@@ -340,6 +355,7 @@ bool worldstate_read(const void *buf, size_t size)
         for (int k = 0; k < 3; k++) {
             pl->pos[k] = get_float(p + 8 + 4 * k);
             pl->rot[k] = get_float(p + 20 + 4 * k);
+            c->home[k] = get_float(p + 36 + 4 * k);
         }
         pl->scale = get_float(p + 32);
     }

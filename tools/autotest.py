@@ -3,7 +3,8 @@
 Each script (scene/autotest.h: run, wait, view, stick, press, expect) goes
 onto Dolphin's emulated SD card as guar/autotest.txt with a pack, the game
 runs headless with no video, and its log (sent to Dolphin's output) is
-read: every "expect" line logs ok or FAILED, and the run ends at "done".
+read: every "expect" line logs ok or FAILED, and the run ends at "done". A
+script's "pad" lines press the buttons of Dolphin's controllers (PADS).
 A read or write Dolphin reports as invalid (the Wii would crash) fails it.
 With --shots, Dolphin draws the game (Vulkan), and each "shot" line's
 picture becomes a PNG named after its label.
@@ -41,8 +42,10 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent / "converter"))
 import shots  # noqa: E402  (tools/converter/shots.py)
 
+# As fast as it goes, not at a Wii's speed: the game sees the same time pass.
 DOLPHIN_INI = """[Core]
 GFXBackend = {video}
+EmulationSpeed = 0.0
 WiiSDCard = True
 WiiSDCardEnableFolderSync = True
 CPUThread = True
@@ -70,6 +73,80 @@ WriteToConsole = True
 WriteToFile = False
 """
 
+# The controllers a script's "pad" lines work, each through a named pipe
+# (Dolphin's Pipes input): where its settings are, its buttons, and its
+# sticks, each as one of the pipe's. "plug" is what's in the Wii Remote.
+PADS = {
+    "gamecube": (
+        "",
+        {"A": "A", "B": "B", "X": "X", "Y": "Y", "Z": "Z", "Start": "START"},
+        {"Main Stick": "MAIN", "C-Stick": "C"},
+    ),
+    "wiimote": (
+        "",
+        {"A": "A", "B": "B", "1": "X", "2": "Y", "+": "START", "Home": "Z"},
+        {"IR": "MAIN"},  # where it points
+    ),
+    "nunchuk": ("Nunchuk/", {"C": "A", "Z": "B"}, {"Stick": "MAIN"}),
+    "classic": (
+        "Classic/",
+        {"A": "A", "B": "B", "X": "X", "Y": "Y", "ZL": "L", "ZR": "R", "+": "START", "Home": "Z"},
+        {"Left Stick": "MAIN", "Right Stick": "C"},
+    ),
+    "plug": ("", {"nunchuk": "A", "classic": "B"}, {}),
+}
+D_PAD = {"Up": "D_UP", "Down": "D_DOWN", "Left": "D_LEFT", "Right": "D_RIGHT"}
+PAD_LINE = re.compile(r"autotest: pad (\w+) (press|release|stick|point) (.+?) \(line \d+\)")
+
+
+def pad_settings(*names: str) -> str:
+    """Dolphin's settings for these controllers: which input is which."""
+    lines = []
+    for name in names:
+        prefix, buttons, sticks = PADS[name]
+        for button, pipe in buttons.items():
+            lines.append(f"{prefix}Buttons/{button} = `Pipe/0/{name}:Button {pipe}`")
+        if name != "nunchuk":
+            for way, pipe in D_PAD.items():
+                lines.append(f"{prefix}D-Pad/{way} = `Pipe/0/{name}:Button {pipe}`")
+        for stick, pipe in sticks.items():
+            for way, axis in {"Up": "Y +", "Down": "Y -", "Left": "X -", "Right": "X +"}.items():
+                lines.append(f"{prefix}{stick}/{way} = `Pipe/0/{name}:Axis {pipe} {axis}`")
+    return "\n".join(lines) + "\n"
+
+
+class Pads:
+    """Dolphin's controllers, worked as a script's "pad" lines say."""
+
+    def __init__(self, user: Path):
+        self.folder = user / "Pipes"
+        self.pipes: dict[str, int] = {}
+
+    def follow(self, text: str) -> None:
+        """Does what a line of the game's log asks for, if it's a "pad"."""
+        asked = PAD_LINE.search(text)
+        if not asked:
+            return
+        name, what, rest = asked.groups()
+        if name not in PADS:
+            raise SystemExit(f"no controller {name!r} in PADS: {text}")
+        _prefix, buttons, sticks = PADS[name]
+        if what in ("stick", "point"):
+            x, y = (float(v) / 2.0 + 0.5 for v in rest.split())
+            command = f"SET {next(iter(sticks.values()))} {x} {y}"
+        else:
+            named = {**buttons, **D_PAD, **({"L": "L", "R": "R"} if name == "gamecube" else {})}
+            if rest not in named:
+                raise SystemExit(f"no button {rest!r} on the {name}: {text}")
+            command = f"{what.upper()} {named[rest]}"
+        if name not in self.pipes:
+            self.pipes[name] = os.open(self.folder / name, os.O_WRONLY | os.O_NONBLOCK)
+        os.write(self.pipes[name], (command + "\n").encode())
+
+    def close(self) -> None:
+        for pipe in self.pipes.values():
+            os.close(pipe)
+
 
 def prepare(user: Path, pack: Path, script: Path, video: str) -> Path:
     """Dolphin's settings and its SD card; returns the card's guar folder."""
@@ -77,6 +154,20 @@ def prepare(user: Path, pack: Path, script: Path, video: str) -> Path:
     (user / "Config" / "Dolphin.ini").write_text(DOLPHIN_INI.format(video=video))
     (user / "Config" / "GFX.ini").write_text(GFX_INI)
     (user / "Config" / "Logger.ini").write_text(LOGGER_INI)
+    (user / "Config" / "GCPadNew.ini").write_text(
+        "[GCPad1]\nDevice = Pipe/0/gamecube\n"  # plugged in only with a device
+        + pad_settings("gamecube")
+        + "Triggers/L = `Pipe/0/gamecube:Button L`\nTriggers/R = `Pipe/0/gamecube:Button R`\n"
+    )
+    (user / "Config" / "WiimoteNew.ini").write_text(
+        "[Wiimote1]\nSource = 1\nDevice = Pipe/0/wiimote\n"
+        + pad_settings("wiimote", "nunchuk", "classic")
+        + "Extension = `Pipe/0/plug:Button A` + 2 * `Pipe/0/plug:Button B`\n"
+    )
+    (user / "Pipes").mkdir(exist_ok=True)
+    for name in PADS:
+        if not (user / "Pipes" / name).exists():
+            os.mkfifo(user / "Pipes" / name)
     sd = user / "Load" / "WiiSDSync" / "guar"
     if sd.exists():
         shutil.rmtree(sd)
@@ -101,7 +192,8 @@ def save_shots(guar: Path, out: Path) -> list[Path]:
 
 
 def run(dolphin: str, user: Path, dol: Path, timeout: float) -> tuple[list[str], bool]:
-    """The game's autotest lines (and warnings), and whether it got to "done"."""
+    """The game's autotest lines, warnings, and what "print" put in the log,
+    and whether it got to "done"."""
     proc = subprocess.Popen(
         [dolphin, "-u", str(user), "-p", "headless", "-e", str(dol)],
         stdout=subprocess.PIPE,
@@ -117,6 +209,7 @@ def run(dolphin: str, user: Path, dol: Path, timeout: float) -> tuple[list[str],
         out.put(None)
 
     threading.Thread(target=reader, daemon=True).start()
+    pads = Pads(user)
     lines, done = [], False
     deadline = time.monotonic() + timeout
     try:
@@ -135,10 +228,12 @@ def run(dolphin: str, user: Path, dol: Path, timeout: float) -> tuple[list[str],
             if "OSREPORT" not in line:
                 continue
             text = line.split(": ", 1)[-1].strip()  # after Dolphin's prefix
-            if "autotest:" in text or " warn " in text:
+            if "autotest:" in text or " warn " in text or " info  console:" in text:
                 lines.append(text)
+            pads.follow(text)
             done = "autotest: done:" in text
     finally:
+        pads.close()
         # Stopped as a person would, so Dolphin writes its SD card back to
         # the folder (the screenshots); killed if it doesn't stop.
         proc.send_signal(signal.SIGTERM)

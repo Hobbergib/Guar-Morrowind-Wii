@@ -27,6 +27,7 @@
 #include "scene/model.h"
 #include "scene/player.h"
 #include "scene/terrain.h"
+#include "scene/actors.h"
 #include "scene/actorsettle.h"
 #include "script/scriptvm.h"
 #include "ui/loadscreen.h"
@@ -706,6 +707,7 @@ static void arrive(void)
     guVector feet = feet_under_eye();
     actorsettle_arrive(&feet);
     s_place_camera = false;
+    actors_update(&feet, 0.0f); /* alive before they're first seen */
     s_have_dest = false;
     loadscreen_end();
     place_player(true);
@@ -1128,8 +1130,13 @@ void cellview_update(void)
     if (!window && s_mode != MODE_NONE && !s_place_camera) {
         guVector player = feet_under_eye();
         actorsettle_update(&player); /* creatures onto the ground, as OpenMW's Actors::update */
+        hitch_mark("settling");
+        /* All stand still for perf, and while the console is open, as game
+         * time does (OpenMW's DateTimeManager::updateIsPaused). */
+        bool still = s_hold_camera || console_is_open();
+        actors_update(&player, still ? 0.0f : fminf(dt, 0.2f));
     }
-    hitch_mark("settling");
+    hitch_mark("actors");
     s_facing_door = false;
     update_short_view(dt);
     if (s_mode == MODE_NONE || s_hold_camera || window)
@@ -1262,6 +1269,9 @@ void cellview_draw_3d(void)
     else
         model_reset_lighting();
     memset(&s_stats, 0, sizeof s_stats);
+    if (s_draw_objects)
+        actors_pose(view, &frustum);
+    hitch_mark("posing");
     const GXRModeObj *mode = video_mode();
     if (s_viewport < 1.0f)
         GX_SetViewport(0, 0, mode->fbWidth * s_viewport, mode->efbHeight * s_viewport, 0, 1);
@@ -1335,6 +1345,18 @@ bool cellview_in_world(void)
 bool cellview_in_interior(void)
 {
     return s_mode == MODE_INTERIOR;
+}
+
+bool cellview_center(int *x, int *y)
+{
+    *x = s_center_x;
+    *y = s_center_y;
+    return s_mode == MODE_EXTERIOR && s_center_known;
+}
+
+bool cellview_walking(void)
+{
+    return s_walking;
 }
 
 int cellview_active_cells(CellSlot **out, int max)

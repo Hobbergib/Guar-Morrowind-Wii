@@ -41,8 +41,10 @@ from pathlib import Path, PureWindowsPath
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import actors  # noqa: E402
+import actorstats  # noqa: E402
 import alphareport  # noqa: E402
 import anim  # noqa: E402
+import animset  # noqa: E402
 import attach  # noqa: E402
 import budget  # noqa: E402
 import canvas  # noqa: E402
@@ -55,7 +57,9 @@ import music  # noqa: E402
 import npccheck  # noqa: E402
 import npcs  # noqa: E402
 import optin  # noqa: E402
+import pathgrids  # noqa: E402
 import scripts  # noqa: E402
+import solids  # noqa: E402
 import splash  # noqa: E402
 import terrain  # noqa: E402
 import uiskin  # noqa: E402
@@ -86,6 +90,7 @@ from mesh import (  # noqa: E402
     build_model,
     flatten_model,
     gmd_vertices_sent,
+    local_transform,
     node_position,
     read_gmd,
     rename_gmd_texture,
@@ -1245,30 +1250,49 @@ def cmd_mesh_preview(args: argparse.Namespace) -> int:
 # ---- pack ------------------------------------------------------------------------
 
 
-def _pack_model_worker(job: tuple[str, list[str], str, bool]) -> dict:
+# A worker's animation sets, built once for the models that use each.
+_worker_sets: dict[tuple, animset.AnimSet | None] = {}
+
+
+def _animation_set(skeleton: str, sources) -> animset.AnimSet | None:
+    """The set for a skeleton (or a creature's model) and its .kf files,
+    with where its bones go, for the models' bounds."""
+    assert _worker_vfs is not None
+    key = (skeleton, tuple(sources))
+    if key not in _worker_sets:
+        nif = read_nif(_worker_vfs.read(skeleton), skeleton)
+        kfs = [anim.read_kf(read_nif(_worker_vfs.read(k), k)) for k in sources]
+        found = animset.build(nif, [kf for kf in kfs if kf is not None]) if kfs else None
+        if found is not None:
+            found.name = animset.pack_name(skeleton, sources)
+            found.paths = animset.node_paths(nif, found, local_transform)
+        _worker_sets[key] = found
+    return _worker_sets[key]
+
+
+def _pack_set_worker(job: tuple[str, tuple[str, ...]]) -> dict:
+    """Converts one animation set for the pack."""
+    try:
+        found = _animation_set(*job)
+        return {"name": animset.pack_name(*job), "gan": animset.pack_set(found) if found else None}
+    except (OSError, KeyError, ValueError, NifError) as e:
+        return {"name": animset.pack_name(*job), "error": str(e)}
+
+
+def _pack_model_worker(job: tuple[str, list[str], bool]) -> dict:
     """Converts one model for the pack: its .gmd bytes and the textures it
     names (output path -> game file), or what went wrong. job: the model's
     game path, the .kf files of the creature drawn with it (actors.py), in
-    OpenMW's order, if any, and the group converted with it: the idle, or a
-    death's last pose (a copy of the model named after it), and whether a
-    creature is drawn with it: then it gets no collision triangles (OpenMW's
-    actors collide by their box)."""
-    name, kf_names, group, actor_model = job
+    OpenMW's order, if any, and whether a creature is drawn with it: then it
+    gets no collision triangles (OpenMW's actors collide by their box)."""
+    name, kf_names, actor_model = job
     assert _worker_vfs is not None
     missing: list[str] = []
     sources: dict[str, str] = {}
     try:
         nif = read_nif(_worker_vfs.read(name), name)
         attach = node_position(nif, "AttachLight")  # where a light hangs, if it's a lamp
-        kfs = [anim.read_kf(read_nif(_worker_vfs.read(k), k)) for k in kf_names]
-        actor = (
-            anim.actor_animation(
-                nif, [kf for kf in kfs if kf is not None], group, last_pose=group != actors.IDLE
-            )
-            if kfs
-            else None
-        )
-        flat = flatten_model(nif, actor)
+        flat = flatten_model(nif, _animation_set(name, kf_names) if kf_names else None)
         if not flat.shapes:
             return {"name": name, "empty": True, "attach": attach}
         model = build_model(
@@ -1281,16 +1305,13 @@ def _pack_model_worker(job: tuple[str, list[str], str, bool]) -> dict:
             collision = {"none": "an actor (its box collides)", "triangles": 0, "bytes": 0}
         else:
             collision = attach_collision(model, nif)
-    except (NifError, MeshError) as e:
+    except (NifError, MeshError, ValueError) as e:
         return {"name": name, "error": str(e)}
-    rel = gtx_path(name)[: -len(".gtx")] + ".gmd"
-    if group != actors.IDLE:
-        rel = rel[: -len(".gmd")] + f".{group}.gmd"
     return {
         "name": name,
-        "rel": rel,
+        "rel": gtx_path(name)[: -len(".gtx")] + ".gmd",
         "gmd": write_gmd(model),
-        "idles": model.group is not None,
+        "set": (name, tuple(kf_names)) if model.set_name else None,
         "collision": collision,
         "textures": model.textures,
         "sources": sources,
@@ -1316,20 +1337,15 @@ def _part_file(name: str) -> attach.PartFile | None:
     return _worker_parts[name]
 
 
-def _pack_npc_worker(job: tuple[str, tuple[npcs.Look, str]]) -> dict:
+def _pack_npc_worker(job: tuple[str, npcs.Look]) -> dict:
     """Converts one NPC look for the pack: its skeleton wearing its parts
-    (attach.py), playing its idle (a dead one: lying in its death's last
-    pose), as _pack_model_worker's result."""
-    rel, (look, group) = job
+    (attach.py), as _pack_model_worker's result."""
+    rel, look = job
     assert _worker_vfs is not None
     missing: list[str] = []
     sources: dict[str, str] = {}
     try:
         skeleton = read_nif(_worker_vfs.read(look.skeleton), look.skeleton)
-        kfs = [anim.read_kf(read_nif(_worker_vfs.read(k), k)) for k in look.sources]
-        actor = anim.actor_animation(
-            skeleton, [kf for kf in kfs if kf is not None], group, last_pose=group != actors.IDLE
-        )
         parts = []
         for part in look.parts:
             found = _part_file(part.model)
@@ -1337,7 +1353,7 @@ def _pack_npc_worker(job: tuple[str, tuple[npcs.Look, str]]) -> dict:
                 missing.append(part.model)
             else:
                 parts.append((found, part.bone, part.filter))
-        flat = attach.dress(skeleton, actor, parts)
+        flat = attach.dress(skeleton, _animation_set(look.skeleton, look.sources), parts)
         if not flat.shapes:
             return {"name": rel, "empty": True}
         model = build_model(
@@ -1346,13 +1362,13 @@ def _pack_npc_worker(job: tuple[str, tuple[npcs.Look, str]]) -> dict:
                 _output_texture_path, vfs=_worker_vfs, missing=missing, sources=sources
             ),
         )
-    except (OSError, KeyError, NifError, MeshError) as e:
+    except (OSError, KeyError, NifError, MeshError, ValueError) as e:
         return {"name": rel, "error": str(e)}
     return {
         "name": rel,
         "rel": rel,
         "gmd": write_gmd(model),
-        "idles": model.group is not None,
+        "set": (look.skeleton, look.sources) if model.set_name else None,
         "collision": {"none": "an actor (its box collides)", "triangles": 0, "bytes": 0},
         "textures": model.textures,
         "sources": sources,
@@ -1374,7 +1390,13 @@ def _pack_texture_worker(job: tuple[str, str, int]) -> dict:
 
 
 def _paint_canvas(
-    writer, world, model_textures: dict, bounds: dict, attach_points: dict, max_size: int
+    writer,
+    world,
+    model_textures: dict,
+    bounds: dict,
+    attach_points: dict,
+    solid_boxes: dict,
+    max_size: int,
 ) -> dict:
     """canvas.py's picture on one placed painting: a copy of its model with
     the canvas's texture renamed to the picture. Returns build_cells'
@@ -1388,8 +1410,9 @@ def _paint_canvas(
     writer.add(model, rename_gmd_texture(writer.files[spot.model], spot.texture, texture))
     writer.add(texture, canvas.texture(writer.files.get(normalize(spot.texture)), max_size))
     bounds[normalize(model)] = bounds[spot.model]
-    if spot.model in attach_points:
-        attach_points[normalize(model)] = attach_points[spot.model]
+    for of_model in (attach_points, solid_boxes):
+        if spot.model in of_model:
+            of_model[normalize(model)] = of_model[spot.model]
     if os.environ.get("GUAR_CANVAS"):
         x, y, z = spot.pos
         print(
@@ -1448,6 +1471,7 @@ def build_pack(resolved: Resolved, out: Path, models: list[str] | None, max_size
     bounds: dict[str, tuple] = {}  # model pack name -> bounding sphere, for the cells
     skinned: set[str] = set()  # model pack names of skinned models (actors using them wait)
     attach_points: dict[str, tuple] = {}  # model pack name -> its AttachLight node
+    solid_boxes: dict[str, tuple] = {}  # model pack name -> the box round its collision
     textures: dict[str, str] = {}  # output .gtx path -> game file
     missing: dict[str, str] = {}  # texture name -> a model that names it
     not_dds: dict[str, str] = {}
@@ -1458,20 +1482,16 @@ def build_pack(resolved: Resolved, out: Path, models: list[str] | None, max_size
     gmds: dict[str, bytes] = {}  # model pack name -> .gmd, added once textures are known
     model_textures: dict[str, list[str]] = {}  # model pack name -> its textures (for canvas)
     cutouts: set[str] = set()  # textures that became 1-bit cut-outs
-    idling: set[str] = set()  # model pack names converted with an actor's idle
+    animated: set[str] = set()  # model pack names of actors' models, with an animation set
+    sets: set[tuple[str, tuple[str, ...]]] = set()  # those sets: (skeleton, its .kf files)
 
     content_files = [ContentFile.load(p) for p in resolved.content]
     world = merge(content_files)
-    # Creatures: the model OpenMW draws each with, converted with each group
-    # its creatures play (the idle; a dead one's last pose).
+    # Creatures: the model OpenMW draws each with, and what it's animated by.
     creatures = actors.Creatures(world, vfs)
-    actor_jobs = creatures.jobs(world)
+    kfs_of = creatures.sources()
     creature_models = {c.model for c in creatures.by_id.values()}
-    jobs = [
-        (n, kfs, group, n in creature_models)
-        for n in names
-        for group, kfs in (actor_jobs.get(n) or [(actors.IDLE, [])])
-    ]
+    jobs = [(n, kfs_of.get(n, []), n in creature_models) for n in names]
 
     # NPCs: each look a placed NPC has, a model of its own (npcs.py).
     people = npcs.Npcs(world, vfs)
@@ -1508,10 +1528,13 @@ def build_pack(resolved: Resolved, out: Path, models: list[str] | None, max_size
                 collision_triangles += col["triangles"]
                 collision_bytes += col["bytes"]
             bounds[normalize(rel)] = cells.model_bounds(r["gmd"])
+            if (box := solids.model_box(r["gmd"])) is not None:
+                solid_boxes[normalize(rel)] = box
             if cells.model_skinned(r["gmd"]):
                 skinned.add(normalize(rel))
-            if r["idles"]:
-                idling.add(normalize(rel))
+            if r["set"]:
+                animated.add(normalize(rel))
+                sets.add(r["set"])
             for tex in r["missing"]:
                 missing.setdefault(tex, r["name"])
             for out_name, source in r["sources"].items():
@@ -1520,6 +1543,15 @@ def build_pack(resolved: Resolved, out: Path, models: list[str] | None, max_size
                 else:
                     textures.setdefault(out_name, source)
                     model_textures.setdefault(normalize(rel), []).append(out_name)
+
+        # What the actors play, once for all the models that share it.
+        set_bytes = 0
+        for r in pool.map(_pack_set_worker, sorted(sets), chunksize=1):
+            if "error" in r:
+                errors.append(r)
+            else:
+                writer.add(r["name"], r["gan"])
+                set_bytes += len(r["gan"])
 
         # Terrain: every exterior cell's land, and its ground textures.
         terrain_start = time.time()
@@ -1575,11 +1607,22 @@ def build_pack(resolved: Resolved, out: Path, models: list[str] | None, max_size
     # Cells: the placed objects whose models are in the pack.
     cells_start = time.time()
     fallback, _ini_path, _from_ini = ini.load(resolved.base)
-    models_for = _paint_canvas(writer, world, model_textures, bounds, attach_points, max_size)
+    models_for = _paint_canvas(
+        writer, world, model_textures, bounds, attach_points, solid_boxes, max_size
+    )
     cell_files = [
         c
         for c in cells.build_cells(
-            world, bounds, attach_points, fallback, models_for, skinned, creatures, idling, people
+            world,
+            bounds,
+            attach_points,
+            fallback,
+            models_for,
+            skinned,
+            creatures,
+            animated,
+            people,
+            solid_boxes,
         )
         if c.models or c.scripted
     ]
@@ -1688,6 +1731,10 @@ def build_pack(resolved: Resolved, out: Path, models: list[str] | None, max_size
         f"{sum(c.skipped for c in cell_files)} more objects wait for their models to convert "
         "(NPCs, effects)"
     )
+    print(
+        f"  levelled creatures: {sum(c.levelled for c in cell_files)} stand where the game places "
+        f"lists of them, picked for level {actorstats.PLAYER_LEVEL}"
+    )
     snowy = sum(c.snowy for c in cell_files)
     print(
         f"  snowy: {snowy} exteriors in regions with snow or blizzards "
@@ -1701,6 +1748,10 @@ def build_pack(resolved: Resolved, out: Path, models: list[str] | None, max_size
         f"  collision: {collision_models} models, {collision_triangles} triangles, "
         f"{human_size(collision_bytes)}; without: "
         + (", ".join(f"{n} {why}" for why, n in sorted(no_collision.items())) or "none")
+    )
+    print(
+        f"  animations: {len(sets)} sets for {len(animated)} actors' models, "
+        f"{human_size(set_bytes)}; path grids: {len(pathgrids.grids(world))} cells"
     )
     if player_box is not None:
         print(
@@ -2186,7 +2237,7 @@ def cmd_budget(args: argparse.Namespace) -> int:
         lambda c: human_size(c.memory_3x3),
     )
     table(
-        "Heaviest exteriors (one cell's slot on the Wii: its cell and land):",
+        "Heaviest exteriors (one cell's slot on the Wii: its cell, land and actors):",
         sorted(exteriors, key=lambda c: -c.memory_slot),
         lambda c: human_size(c.memory_slot),
     )

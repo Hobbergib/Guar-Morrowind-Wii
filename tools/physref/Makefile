@@ -3,8 +3,9 @@
 # through the same shapes and compared step by step (physref.cpp).
 #
 #   make -C tools/physref check    (make test runs it: the scenes, and 60
-#                                   random walks each over land and clutter)
-#   make -C tools/physref survey   (300 of each: about 20 s)
+#                                   random walks each over land, over clutter
+#                                   and in water)
+#   make -C tools/physref survey   (300 of each: about 30 s)
 #
 # Needs Bullet built with double precision, as OpenMW uses it (Debian and
 # Ubuntu: libbullet-dev, whose -float64 libraries are that build; elsewhere
@@ -39,7 +40,7 @@ OMW_SRC  := $(addprefix $(OPENMW)/apps/openmw/mwphysics/,movementsolver.cpp step
             actorconvexcallback.cpp contacttestwrapper.cpp)
 OMW_OBJ  := $(patsubst $(OPENMW)/apps/openmw/mwphysics/%.cpp,$(OUT)/obj/%.o,$(OMW_SRC))
 GUAR_OBJ := $(OUT)/obj/mover.o $(OUT)/obj/sweep.o $(OUT)/obj/actorsweep.o $(OUT)/obj/landgrid.o \
-            $(OUT)/obj/bulletcast.o
+            $(OUT)/obj/ray.o $(OUT)/obj/bulletcast.o
 HEADERS  := $(wildcard $(OPENMW)/apps/openmw/*/*.hpp $(OPENMW)/apps/openmw/*/*.h \
             $(OPENMW)/components/misc/*.hpp $(OPENMW)/components/esm3/*.hpp \
             $(OPENMW)/components/bullethelpers/*.hpp $(GUAR)/include/physics/*.h)
@@ -55,15 +56,16 @@ else
 all: $(EXE)
 
 # The scenes at 60 frames a second (a physics step each) and 30 (two), then
-# random walks over rolling land and among crates, planks and tipped slabs:
-# what differs, and the summaries.
+# random walks over rolling land and among crates, planks and tipped slabs,
+# and swims and flights in and round water: what differs, and the summaries.
 WALKS   = 60
 survey: WALKS = 300
 check survey: $(EXE)
 	@$(EXE) --frames 1 --quiet
 	@$(EXE) --frames 2 --quiet
-	@$(EXE) --survey $(WALKS) --quiet
+	@$(EXE) --land $(WALKS) --quiet
 	@$(EXE) --clutter $(WALKS) --quiet
+	@$(EXE) --water $(WALKS) --quiet
 
 $(EXE): $(OUT)/obj/physref.o $(OMW_OBJ) $(GUAR_OBJ)
 	$(CXX) -o $@ $^ $(BULLET_LIBS) -losg

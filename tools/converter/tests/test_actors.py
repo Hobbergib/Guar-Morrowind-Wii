@@ -1,7 +1,6 @@
-"""Tests for creatures' idles (actors.py, anim.py's .kf side, and the cells
-that place them), checked against OpenMW's Animation::reset,
-runAnimation, handleTextKey, addAnimSource and ResetAccumRootCallback, and
-correctActorModelPath and CreatureAnimation."""
+"""Tests for creatures (actors.py, anim.py's .kf side, and the cells that
+place them), checked against OpenMW's Animation::reset and handleTextKey,
+and correctActorModelPath and CreatureAnimation."""
 
 import math
 import struct
@@ -16,10 +15,14 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import actors  # noqa: E402
 import anim  # noqa: E402
 import cells  # noqa: E402
-import skin  # noqa: E402
-from esm import ContentFile, Header, write_content_file, zstring  # noqa: E402
+from esm import (  # noqa: E402
+    FLAG_PERSISTENT,
+    ContentFile,
+    Header,
+    write_content_file,
+    zstring,
+)
 from loadorder import merge  # noqa: E402
-from mesh import build_model, flatten_model, read_gmd, write_gmd  # noqa: E402
 from nif import read_nif  # noqa: E402
 from test_anim import keyframes, node_with  # noqa: E402
 from test_cells import interior_with_light, placed  # noqa: E402
@@ -118,19 +121,6 @@ class GroupTimesTest(unittest.TestCase):
         self.assertEqual(anim.group_times(keys, "idle"), anim.Group(0.0, 2.0, 0.0, 1.0))
 
 
-class GroupTimeTest(unittest.TestCase):
-    def test_on_to_the_loop_then_round_it(self):
-        g = anim.Group(2.0, 4.5, 2.5, 4.0)
-        self.assertEqual(anim.group_time(g, 0.0), 2.0)
-        self.assertEqual(anim.group_time(g, 1.5), 3.5)
-        self.assertEqual(anim.group_time(g, 2.0), 2.5)  # at the loop stop: back to its start
-        self.assertAlmostEqual(anim.group_time(g, 2.75), 3.25)
-        self.assertAlmostEqual(anim.group_time(g, 2.0 + 1.5 * 2400 + 0.75), 3.25)  # an hour on
-
-    def test_a_loop_without_length_holds(self):
-        self.assertEqual(anim.group_time(anim.Group(0.0, 2.0, 1.0, 1.0), 5.0), 1.0)
-
-
 class ReadKfTest(unittest.TestCase):
     def test_text_keys_and_controllers(self):
         keys = [(1.0, "Idle: Stop"), (0.0, " Idle: Start\r\nWalk: Start ")]
@@ -143,108 +133,6 @@ class ReadKfTest(unittest.TestCase):
     def test_without_text_keys_or_controllers_there_is_none(self):
         self.assertIsNone(anim.read_kf(read_nif(kf_nif([], [("Bip01", keyframes())]))))
         self.assertIsNone(anim.read_kf(read_nif(kf_nif([(0.0, "Idle: Start")], []))))
-
-
-class ActorAnimationTest(unittest.TestCase):
-    def setUp(self):
-        self.model = read_nif(beast())
-        self.kf = anim.read_kf(read_nif(beast_kf()))
-
-    def test_the_group_drives_the_named_nodes(self):
-        tracks, group = anim.actor_animation(self.model, [self.kf])
-        self.assertEqual(sorted(tracks), [1, 2])
-        self.assertTrue(all(t.group_timed for t in tracks.values()))
-        self.assertEqual(group, anim.Group(2.0, 4.5, 2.5, 4.0, accum=1))
-        # the node's own transform stays for channels without keys
-        self.assertEqual(tracks[2].rest_translation, (0.0, 0.0, -20.0))
-
-    def test_names_match_in_any_case_and_missing_ones_are_skipped(self):
-        kf = anim.read_kf(read_nif(beast_kf(root_name="Tail")))
-        tracks, group = anim.actor_animation(self.model, [kf])
-        self.assertEqual(sorted(tracks), [2])
-        self.assertEqual(group.accum, -1)  # Bip01 isn't moved by the group's file
-
-    def test_the_root_is_not_animated(self):
-        tracks, _ = anim.actor_animation(read_nif(beast(root="Bip01")), [self.kf])
-        self.assertEqual(sorted(tracks), [2])
-
-    def test_the_last_source_with_the_group_plays(self):
-        base = anim.read_kf(
-            read_nif(
-                kf_nif([(0.0, "Idle: Start"), (2.0, "Idle: Stop")], [("Bone Low", keyframes())])
-            )
-        )
-        tracks, group = anim.actor_animation(self.model, [base, self.kf])
-        self.assertEqual(group.start, 2.0)  # the creature's own
-        tracks, group = anim.actor_animation(self.model, [self.kf, base])
-        self.assertEqual(group.start, 0.0)
-        self.assertEqual(group.accum, -1)  # the base file doesn't move Bip01
-
-    def test_no_source_with_the_group(self):
-        self.assertIsNone(anim.actor_animation(self.model, [self.kf], "jump"))
-
-    def test_only_the_groups_keys_are_kept(self):
-        tracks, group = anim.actor_animation(self.model, [self.kf])
-        kept = [k[0] for k in tracks[1].translation.keys]
-        self.assertEqual(kept, [1.0, 2.0, 3.0, 4.5])  # one either side of 2..4
-        whole = anim.actor_animation(self.model, [anim.read_kf(read_nif(beast_kf()))])
-        full = anim._track(*self.kf.controllers["bip01"], self.model.records[1])
-        full.group_timed = True
-        for clock in (0.0, 0.3, 1.0, 1.7, 2.6, 9.9):
-            self.assertEqual(
-                anim.local_matrix(whole[0][1], clock, group), anim.local_matrix(full, clock, group)
-            )
-
-
-class PoseTest(unittest.TestCase):
-    def test_the_movement_root_keeps_only_its_height(self):
-        model = read_nif(beast())
-        kf = anim.read_kf(read_nif(beast_kf()))
-        built = build_model(flatten_model(model, anim.actor_animation(model, [kf])))
-        back = read_gmd(write_gmd(built), "beast.gmd")
-        self.assertEqual(back.group, built.group)
-        self.assertEqual(back.group.accum, 1)  # Bip01's bone
-        self.assertTrue(all(t.group_timed for _b, t in back.animation))
-        locals_ = anim.bone_locals(back.skin, back.animation, 1.0, back.group)  # idle at 3.0
-        self.assertEqual((locals_[1][3], locals_[1][7], locals_[1][11]), (0.0, 0.0, 20.0))
-        # Bone Low: 90 degrees at 2.5, none at 4: 60 at 3.0 (row 1: sin, cos)
-        self.assertAlmostEqual(locals_[2][4], math.sin(math.radians(60)), places=5)
-        self.assertAlmostEqual(locals_[2][5], math.cos(math.radians(60)), places=5)
-
-    def test_the_bounds_hold_the_idle(self):
-        model = read_nif(beast())
-        kf = anim.read_kf(read_nif(beast_kf()))
-        built = read_gmd(
-            write_gmd(build_model(flatten_model(model, anim.actor_animation(model, [kf])))), "b"
-        )
-        corners = [
-            skin.apply(m, p)
-            for clock in [i * 0.05 for i in range(60)]
-            for m in skin.envelope_matrices(
-                built.skin, anim.bone_locals(built.skin, built.animation, clock, built.group)
-            )
-            for p in QUAD
-        ]
-        reach = max(math.dist(c, built.center) for c in corners)
-        self.assertLessEqual(reach, built.radius + 1e-3)
-
-
-class SectionTest(unittest.TestCase):
-    def test_a_group_round_trips(self):
-        t = anim.Track(
-            1.0, 0.0, 0.0, 4.5, anim.MODE_CYCLE, (1, 0, 0, 0, 1, 0, 0, 0, 1), (0, 0, 0), 1.0
-        )
-        t.translation = anim.Channel(anim.LINEAR, [(2.0, 1.0, 2.0, 3.0), (3.0, 4.0, 5.0, 6.0)])
-        t.group_timed = True
-        group = anim.Group(2.0, 4.5, 2.5, 4.0, accum=3)
-        data = anim.pack_anim([(3, t)], group)
-        self.assertEqual(anim.unpack_group(data), group)
-        [(bone, back)] = anim.unpack_anim(data)
-        self.assertTrue(back.group_timed)
-        self.assertEqual(back.translation.keys, t.translation.keys)
-        data = anim.pack_anim([(3, t)], anim.Group(0.0, 1.0, 0.0, 1.0))
-        self.assertEqual(anim.unpack_group(data).accum, -1)
-        self.assertIsNone(anim.unpack_group(anim.pack_anim([(3, t)])))  # AutoPlay's
 
 
 class Files:
@@ -283,13 +171,13 @@ def world(*records):
         return merge([ContentFile.load(path)])
 
 
-def creature(name, model, flags=8, scale=None, health=None):
+def creature(name, model, flags=8, scale=None, health=None, persistent=False):
     subs = [sub("MODL", zstring(model)), sub("FLAG", struct.pack("<I", flags))]
     if scale is not None:
         subs.append(sub("XSCL", struct.pack("<f", scale)))
     if health is not None:
         subs.append(sub("NPDT", bytes(40) + struct.pack("<i", health) + bytes(52)))
-    return named("CREA", name, *subs)
+    return named("CREA", name, *subs, flags=FLAG_PERSISTENT if persistent else 0)
 
 
 DEATH_KEYS = KEYS + [(5.0, "death1: start"), (6.0, "death1: stop")]
@@ -334,8 +222,13 @@ class CreatureModelTest(unittest.TestCase):
         self.assertEqual(c.by_id["rock"].sources, [])
         self.assertTrue(c.by_id["dead guar"].dead)
         self.assertFalse(c.by_id["guar"].dead)
-        self.assertEqual(c.pack_name("guar", "idle"), "meshes/r/xguar.gmd")
-        self.assertEqual(c.pack_name("guar", "death1"), "meshes/r/xguar.death1.gmd")
+        self.assertEqual(c.pack_name("guar"), "meshes/r/xguar.gmd")
+        self.assertEqual(c.pack_name("dead guar"), "meshes/r/xguar.gmd")  # the same model
+        self.assertEqual(
+            c.sources()["meshes\\r\\xskeleton.nif"],
+            ["meshes\\xbase_anim.kf", "meshes\\r\\xskeleton.kf"],
+        )
+        self.assertNotIn("meshes\\r\\rock.nif", c.sources())  # nothing animates it
 
 
 class BoxTest(unittest.TestCase):
@@ -366,21 +259,26 @@ class BoxTest(unittest.TestCase):
         vfs = Files({"meshes\\r\\rock.nif": boxed((0, 0, 0), (0, 0, 0))})
         self.assertIsNone(actors.actor_shape(vfs, "meshes\\r\\rock.nif", "meshes\\r\\rock.nif"))
 
-    def test_placed_square_and_centered_stays_aligned(self):
+    def test_placed_square_and_centered_never_turns(self):
         m = cells.place((0, 0, 0), (0, 0, math.radians(30)), 2.0, True, (0, 0, 0), 1).matrix
-        half, offset = cells.actor_box_placed(((10, 10, 30), (0, 0, 30)), m)
+        half, offset, turns = cells.actor_box_placed(((10, 10, 30), (0, 0, 30)), m)
         self.assertEqual([round(v, 4) for v in half], [20, 20, 60])
         self.assertEqual([round(v, 4) for v in offset], [0, 0, 60])
+        self.assertFalse(turns)
 
-    def test_placed_long_or_off_center_is_the_box_round_it_turned(self):
-        m = cells.place((0, 0, 0), (0, 0, math.radians(90)), 1.0, True, (0, 0, 0), 1).matrix
-        half, offset = cells.actor_box_placed(((40, 10, 30), (0, 5, 30)), m)
-        self.assertEqual([round(v, 4) for v in half], [10, 40, 30])
-        self.assertAlmostEqual(math.hypot(offset[0], offset[1]), 5.0)
-        self.assertEqual(round(offset[2], 4), 30)
+    def test_placed_long_or_off_center_turns_on_the_wii(self):
+        """Scaled, but as the model has it: the creature may turn any way."""
+        m = cells.place((0, 0, 0), (0, 0, math.radians(90)), 1.5, True, (0, 0, 0), 1).matrix
+        half, offset, turns = cells.actor_box_placed(((40, 10, 30), (0, 0, 30)), m)
+        self.assertEqual([round(v, 4) for v in half], [60, 15, 45])
+        self.assertTrue(turns)
+        half, offset, turns = cells.actor_box_placed(((10, 10, 30), (0, 5, 30)), m)
+        self.assertEqual([round(v, 4) for v in offset], [0, 7.5, 45])
+        self.assertTrue(turns)
 
     def test_no_box(self):
-        self.assertEqual(cells.actor_box_placed(None, [[1, 0, 0, 0]] * 3), ((0, 0, 0), (0, 0, 0)))
+        none = ((0, 0, 0), (0, 0, 0), False)
+        self.assertEqual(cells.actor_box_placed(None, [[1, 0, 0, 0]] * 3), none)
 
 
 class SettlingTest(unittest.TestCase):
@@ -390,6 +288,7 @@ class SettlingTest(unittest.TestCase):
             creature("racer", "r\\guar.nif", flags=8 | actors.CREATURE_FLIES),
             creature("dead racer", "r\\guar.nif", flags=8 | actors.CREATURE_FLIES, health=0),
             creature("dead guar", "r\\guar.nif", health=0),
+            creature("old guar", "r\\guar.nif", health=0, persistent=True),
             creature("rock", "r\\rock.nif"),
         )
         self.vfs = Files(
@@ -412,39 +311,9 @@ class SettlingTest(unittest.TestCase):
         self.assertTrue(c.settles("guar", -89.0, 1.0, 0.0))
         self.assertTrue(c.settles("guar", -91.0, 1.0, None))  # no water in the cell
         self.assertFalse(c.settles("guar", -46.0, 0.5, 0.0))  # half as tall
-
-    def test_the_dead_lie_in_their_death(self):
-        c = self.c
-        self.assertEqual(c.group("guar", 0.0, 1.0, 0.0), "idle")
-        self.assertEqual(c.group("dead guar", 0.0, 1.0, 0.0), "death1")
-        self.assertEqual(c.group("dead guar", -200.0, 1.0, 0.0), "swimdeath")
-        self.assertEqual(c.groups("guar"), {"walk", "idle", "death1", "swimdeath"})
-
-    def test_a_death_held_at_its_end(self):
-        model = read_nif(beast())
-        kf = anim.read_kf(read_nif(beast_kf(DEATH_KEYS)))
-        _tracks, group = anim.actor_animation(model, [kf], "death1", last_pose=True)
-        self.assertEqual((group.start, group.loop_start, group.loop_stop), (6.0, 6.0, 6.0))
-        self.assertEqual(anim.group_time(group, 0.0), 6.0)
-        self.assertEqual(anim.group_time(group, 99.0), 6.0)
-
-    def test_what_pack_build_converts(self):
-        w = world(
-            creature("guar", "r\\guar.nif"),
-            creature("dead guar", "r\\guar.nif", health=0),
-            creature("rock", "r\\rock.nif"),
-            interior_with_light("Room", 0, 0, placed(1, "dead guar")),
-        )
-        jobs = actors.Creatures(w, self.vfs).jobs(w)
-        self.assertEqual(
-            jobs,
-            {
-                "meshes\\r\\xguar.nif": [
-                    ("idle", ["meshes\\r\\xguar.kf"]),
-                    ("death1", ["meshes\\r\\xguar.kf"]),
-                ]
-            },
-        )
+        # the dead float where they are, but the long dead lie on the bottom
+        self.assertFalse(c.settles("dead guar", -91.0, 1.0, 0.0))
+        self.assertTrue(c.settles("old guar", -91.0, 1.0, 0.0))
 
 
 class CellWaterTest(unittest.TestCase):
@@ -485,27 +354,28 @@ class PlacedCreatureTest(unittest.TestCase):
                 "meshes\\r\\rat.nif": boxed((5, 5, 5), (0, 0, 5)),
             }
         )
-        models = ("meshes/r/xguar.gmd", "meshes/r/xguar.death1.gmd", "meshes/r/rat.gmd")
+        models = ("meshes/r/xguar.gmd", "meshes/r/rat.gmd")
         bounds = {m: ((0.0, 0.0, 0.0), 10.0) for m in models}
         [room] = cells.build_cells(
             w,
             bounds,
             skinned=set(models),
             creatures=actors.Creatures(w, vfs),
-            idling={"meshes/r/xguar.gmd", "meshes/r/xguar.death1.gmd"},
+            animated={"meshes/r/xguar.gmd"},
         )
         # the skinned rat has nothing to play: it waits, frozen in its bind pose otherwise
-        self.assertEqual(sorted(room.models), ["meshes/r/xguar.death1.gmd", "meshes/r/xguar.gmd"])
-        [guar] = room.models["meshes/r/xguar.gmd"]
+        self.assertEqual(sorted(room.models), ["meshes/r/xguar.gmd"])
+        guar, _dead = room.models["meshes/r/xguar.gmd"]
         self.assertAlmostEqual(guar.radius, 10.0 * 3.0)  # 2 (the reference) x 1.5 (the record)
         back = cells.read_gcl(room.data)
-        self.assertEqual(back["version"], 7)
+        self.assertEqual(back["version"], 8)
         boxes = {a["ref"]: a for a in back["actors"]}
         self.assertEqual(len(boxes), 2)
         live = [a for a in back["actors"] if a["half"][0] > 50][0]
         self.assertEqual([round(v, 3) for v in live["half"]], [60, 60, 150])  # x 3
         self.assertEqual([round(v, 3) for v in live["offset"]], [0, 0, 150])
         self.assertAlmostEqual(live["scale"], 2.0)  # the reference's own, not the record's
+        self.assertAlmostEqual(live["stride"], 2.0)  # CharacterController::update's scale
         self.assertTrue(all(a["flags"] & cells.ACTOR_SETTLES for a in back["actors"]))
         # the dead one lies there with its collision off (Actors::update)
         dead = [a for a in back["actors"] if a["flags"] & cells.ACTOR_DEAD]
@@ -513,6 +383,64 @@ class PlacedCreatureTest(unittest.TestCase):
         self.assertNotEqual(dead[0]["ref"], live["ref"])
         # their meshes don't collide: an actor collides by its box
         self.assertTrue(all(f & cells.REF_ID_NO_COLLISION for _n, _f, f in back["ids"]))
+
+
+class LevelledCreaturesTest(unittest.TestCase):
+    """A placed list of levelled creatures is one of its creatures."""
+
+    def build(self, count=40):
+        def lev(name, chance, *items, flags=0):
+            subs = [sub("DATA", struct.pack("<i", flags)), sub("NNAM", bytes([chance]))]
+            subs.append(sub("INDX", struct.pack("<i", len(items))))
+            for item, level in items:
+                subs += [sub("CNAM", zstring(item)), sub("INTV", struct.pack("<H", level))]
+            return named("LEVC", name, *subs)
+
+        flag = sub("FLAG", struct.pack("<I", 0x48))
+        w = world(
+            named("CREA", "Rat", sub("MODL", zstring("r\\rat.nif")), flag),
+            named("CREA", "crab", sub("MODL", zstring("r\\crab.nif")), flag,
+                  sub("SCRI", zstring("CrabScript"))),
+            named("CREA", "ogrim", sub("MODL", zstring("r\\ogrim.nif")), flag),
+            lev("wild", 30, ("rat", 1), ("near water", 1), ("ogrim", 9)),
+            lev("near water", 0, ("crab", 1)),
+            lev("nobody", 100, ("rat", 1)),
+            lev("later", 0, ("ogrim", 9)),
+            interior_with_light(
+                "Cave",
+                0,
+                0,
+                *[placed(i + 1, "wild", pos=(100.0 * i, 0.0, 5.0)) for i in range(count)],
+                placed(98, "nobody"),
+                placed(99, "later"),
+            ),
+        )  # fmt: skip
+        nifs = {
+            f"meshes\\r\\{n}.nif": boxed((5, 5, 5), (0, 0, 5)) for n in ("rat", "crab", "ogrim")
+        }
+        bounds = {f"meshes/r/{n}.gmd": ((0.0, 0.0, 0.0), 10.0) for n in ("rat", "crab", "ogrim")}
+        [room] = cells.build_cells(w, bounds, creatures=actors.Creatures(w, Files(nifs)))
+        return room, cells.read_gcl(room.data)
+
+    def test_picked_as_openmw_does_at_level_1(self):
+        room, back = self.build()
+        rats, crabs = room.models["meshes/r/rat.gmd"], room.models["meshes/r/crab.gmd"]
+        self.assertEqual(sorted(room.models), ["meshes/r/crab.gmd", "meshes/r/rat.gmd"])
+        self.assertEqual(room.levelled, len(rats) + len(crabs))
+        self.assertTrue(18 <= room.levelled <= 38)  # 30 in 100 are nobody
+        self.assertTrue(len(rats) > 5 and len(crabs) > 5)
+        # where the list was, as itself: its ID (as the record spells it) and script
+        numbers = [number for number, _file, _flags in back["ids"]]
+        for a in back["actors"]:
+            number, x = numbers[a["ref"]], back["refs"][a["ref"]][3]
+            self.assertAlmostEqual(x, 100.0 * (number - 1))
+            self.assertIn(back["names"][a["ref"]][1], ("Rat", "crab"))
+        self.assertEqual(len(back["actors"]), room.levelled)
+        self.assertEqual(len(back["scripted"]), len(crabs))
+        self.assertEqual({s["object"] for s in back["scripted"]}, {"crab"})
+
+    def test_the_same_every_time(self):
+        self.assertEqual(self.build()[0].data, self.build()[0].data)
 
 
 if __name__ == "__main__":

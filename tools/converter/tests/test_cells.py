@@ -438,7 +438,7 @@ class PackCellsTest(unittest.TestCase):
 
     def test_interior(self):
         gcl = cells.read_gcl(self.reader.read("cells/int/seyda neen, shop.gcl"))
-        self.assertEqual(gcl["version"], 7)
+        self.assertEqual(gcl["version"], 8)
         self.assertEqual(gcl["display_name"], "Seyda Neen, Shop")
         self.assertEqual(
             gcl["flags"],
@@ -467,7 +467,9 @@ class PackCellsTest(unittest.TestCase):
 
     def test_exterior_and_empty_cells(self):
         gcl = cells.read_gcl(self.reader.read("cells/ext/-2,-9.gcl"))
-        self.assertEqual(gcl["flags"], cells.GCL_FLAG_SNOWY)  # in a snowy region
+        self.assertEqual(
+            gcl["flags"], cells.GCL_FLAG_SNOWY | cells.GCL_FLAG_WATER
+        )  # in a snowy region
         self.assertEqual(len(gcl["refs"]), 1)
         # its name for GetPCCell: no name of its own, so its region's (here
         # the region's ID: it has no FNAM)

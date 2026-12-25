@@ -25,6 +25,11 @@ void video_end_frame(void);
  * over just the frame's work (scene/perfprobe.h). NULL for none. */
 void video_set_gpu_done_hook(void (*hook)(void));
 
+/* Called at the end of each frame, once everything to draw is sent, while
+ * the GPU still draws: work that isn't for this frame's picture can be done
+ * meanwhile. It counts as the CPU's part of the frame. */
+void video_set_meanwhile_hook(void (*hook)(void));
+
 const GXRModeObj *video_mode(void);
 
 /* The TV's refresh rate: 50 for PAL 50 Hz, otherwise 60. */

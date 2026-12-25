@@ -41,7 +41,7 @@ The file is meant to be loaded whole into one 32-byte-aligned buffer (then `DCFl
 | Offset | Size | Field |
 |---|---|---|
 | 0 | 4 | Magic `GMDL` |
-| 4 | 2 | Version: 2; 3 for a skinned model (one with a skin section); 4 for an animated one (a skin section and an animation section). 1 had no collision; the engine needs a rebuilt pack |
+| 4 | 2 | Version: 2; 3 for a skinned model (one with a skin section); 5 for an animated one (a skin section and an animation section; 4 had actors' idles in it). 1 had no collision; the engine needs a rebuilt pack |
 | 6 | 2 | Number of batches |
 | 8 | 2 | Number of textures |
 | 10 | 1 | Fractional bits of texture coordinates (`frac` for `GX_VA_TEX0`) |
@@ -54,9 +54,9 @@ The file is meant to be loaded whole into one 32-byte-aligned buffer (then `DCFl
 | 48 | 8 | Colors: offset, count |
 | 56 | 8 | Texture coordinates: offset, count |
 | 64 | 8 | Collision section: offset (a multiple of 32), size; both 0 if the model has none |
-| 72 | 8 | Skin section (versions 3 and 4): offset (a multiple of 32), size; both 0 in version 2 |
-| 80 | 8 | Animation section (version 4): offset (a multiple of 32), size; both 0 before |
-| 88 | 4 | Flags (u32, version 4): bit 0, some shapes are skinned in the NIF (not only moved by the animation: actors with the model wait for animation, as version 3's) |
+| 72 | 8 | Skin section (versions 3 and 5): offset (a multiple of 32), size; both 0 in version 2 |
+| 80 | 8 | Animation section (version 5): offset (a multiple of 32), size; both 0 before |
+| 88 | 4 | Flags (u32, version 5): bit 0, some shapes are skinned in the NIF (not only moved by the animation: actors with the model wait for animation, as version 3's) |
 | 92 | 4 | Reserved, zero |
 
 An array with a count of 0 has offset 0. The batch table follows the header at offset 96.
@@ -109,7 +109,7 @@ Before `GX_CallDispList`, set the vertex descriptor to match the batch (`GX_SetV
 
 ### Skin section
 
-Written by `tools/converter/skin.py` (version 3 only); read by `scene/skinpose.c`. A skinned shape keeps its vertices in skin space, and each vertex moves by the weighted sum of its bones' matrices, as OpenMW's RigGeometry: per bone binding, `post × world × to_bone` (column vectors), where `world` is the bone's place in the skeleton, `to_bone` the NiSkinData's skin-to-bone transform for it, and `post` the NiSkinData's own. Each distinct mix of bindings and weights is an **envelope**: one matrix, the weighted sum, which the Wii works out per draw and loads into a slot. Weights are in eighths and a vertex keeps its four strongest bones; a batch uses at most ten envelopes (its palette). All big-endian; offsets from the section's start; arrays 4-byte aligned.
+Written by `tools/converter/skin.py` (versions 3 and 5); read by `scene/skinpose.c`. A skinned shape keeps its vertices in skin space, and each vertex moves by the weighted sum of its bones' matrices, as OpenMW's RigGeometry: per bone binding, `post × world × to_bone` (column vectors), where `world` is the bone's place in the skeleton, `to_bone` the NiSkinData's skin-to-bone transform for it, and `post` the NiSkinData's own. Each distinct mix of bindings and weights is an **envelope**: one matrix, the weighted sum, which the Wii works out per draw and loads into a slot. Weights are in eighths and a vertex keeps its four strongest bones; a batch uses at most ten envelopes (its palette). All big-endian; offsets from the section's start; arrays 4-byte aligned.
 
 | Offset | Size | Field |
 |---|---|---|
@@ -127,18 +127,22 @@ The model's center and scale quantize skin-space and model-space positions alike
 
 ### Animation section
 
-Written by `tools/converter/anim.py` (version 4 only); read by `scene/animkeys.c`. The keyframe animations a model plays by itself, as OpenMW plays them: an active NiKeyframeController's, at or under an NiBSAnimationNode or NiBSParticleNode whose flags have AutoPlay (0x20). Each track moves one bone of the skin section's skeleton; a shape under an animated node that isn't skinned in the NIF is bound to its own node with all its weight (one bone), so the Wii poses it the same way. Every copy plays in step, by one clock: OpenMW's rendering simulation time, which stops while the game is paused. A creature's model (`tools/converter/actors.py`) also has the idle from its `.kf` files: its tracks are timed by the section's group, as OpenMW plays a looping animation group (see below). The bounding sphere covers the animated shapes at 64 poses across the longest track's cycle, or the group's first pass (the corners of each envelope's box of vertices: an upper bound). All big-endian; offsets from the section's start.
+Written by `tools/converter/anim.py` (version 5 only); read by `scene/animkeys.c`. Two things may be in it: the keyframe animations a model plays by itself (its tracks), and the animation set an actor moves by.
+
+What a model plays by itself, as OpenMW plays it: an active NiKeyframeController's animation, at or under an NiBSAnimationNode or NiBSParticleNode whose flags have AutoPlay (0x20). Each track moves one bone of the skin section's skeleton; a shape under an animated node that isn't skinned in the NIF is bound to its own node with all its weight (one bone), so the Wii poses it the same way. Every copy plays in step, by one clock: OpenMW's rendering simulation time, which stops while the game is paused.
+
+An actor's model names its set (`.gan`, below), which many models share; each actor plays its own part of it (`scene/actors.c`). The bounding sphere covers the animated shapes at 64 poses across the longest track's cycle, and an actor's in every group of its set (the dead's: in their death).
 
 | Offset | Size | Field |
 |---|---|---|
 | 0 | 2 | Tracks (u16, at most 128) |
-| 2 | 2 | Flags (u16): bit 0, a group follows the header |
-| 4 | 4 | Tracks' offset (u32; past the group, if there is one) |
+| 2 | 2 | Flags (u16): bit 1, an animation set's place follows the header |
+| 4 | 4 | Tracks' offset (u32; past the set's place, if there is one) |
 | 8 | 4 | Keys' offset (u32): one pool of f32 |
 | 12 | 4 | Floats in the pool (u32) |
 
-- **Group** (20 bytes, at offset 16, when flags bit 0 is set): start, stop, loop start and loop stop (4 × f32, seconds of the `.kf`), then the movement root's bone (u16, 0xFFFF for none) and two reserved bytes. The group's time is `start + clock` until it reaches the loop stop, then goes round from the loop start to the loop stop for ever (held at the loop start if they're equal): OpenMW's `Animation::runAnimation` playing the CharacterController's looping idle, with the loop keys `handleTextKey` meets. The movement root (Bip01, else "Root Bone", as OpenMW's addAnimSource picks it, when the group's own file moves it) has its X and Y translation set to 0 after posing (`ResetAccumRootCallback`; actors accumulate X and Y).
-- **Tracks** (96 bytes): the bone (u16), the mode (u8: 0 cycle, 2 reverse, 4 constant, OpenMW's extrapolation modes from the controller's flags; a 6 is written as 4, as OpenMW's switch defaults), flags (u8: bit 0, the track's clock is the group's time, not the play clock); frequency, phase, start and stop (4 × f32; the track's time is `frequency × clock + phase`, kept within start and stop by the mode, OpenMW's ControllerFunction); the bone's own rotation (9 × f32, row-major), translation (3 × f32) and scale (f32), which a channel without keys keeps; then three channels, rotation, translation and scale, each 8 bytes: keys (u16; 0, none), kind (u8: 1 straight, 2 Hermite, 5 step), a reserved byte, the first key's float in the pool (u32).
+- **The set's place** (8 bytes, at offset 16, when flags bit 1 is set): the offsets of the set's pack name (NUL-terminated) and of the bone map: for each of the skin section's bones, its number in the set (u16), or 0xFFFF for one the set doesn't have.
+- **Tracks** (96 bytes): the bone (u16), the mode (u8: 0 cycle, 2 reverse, 4 constant, OpenMW's extrapolation modes from the controller's flags; a 6 is written as 4, as OpenMW's switch defaults), a reserved byte; frequency, phase, start and stop (4 × f32; the track's time is `frequency × clock + phase`, kept within start and stop by the mode, OpenMW's ControllerFunction); the bone's own rotation (9 × f32, row-major), translation (3 × f32) and scale (f32), which a channel without keys keeps; then three channels, rotation, translation and scale, each 8 bytes: keys (u16; 0, none), kind (u8: 1 straight, 2 Hermite, 5 step), a reserved byte, the first key's float in the pool (u32).
 - **Keys**: each the time, then the value (rotation: a quaternion w, x, y, z; translation: x, y, z; scale: one), then for Hermite keys the in and out tangents (as wide as the value). Times rise. Rotations are spherically interpolated (OpenMW's slerp, the short way) or stepped; translations and scales straight, by a cubic Hermite curve (quadratic keys; TCB keys, whose tangents the converter works out as OpenMW's KeyMapT does at load), or stepped (a step takes the next key's value past halfway, as OpenMW's constant keys). Rotations given as three separate angles (XYZ keys) are sampled at 30 a second into quaternion keys.
 
 ### Collision section
@@ -156,6 +160,30 @@ Written by `tools/converter/collision.py`; read by `scene/model.c` and `scene/ce
 
 Vertices are 3 × s16 (6 bytes each, padded to 4 at the end), triangles 3 × u16 vertex indices (padded to 4), and the tree's nodes 16 bytes each: the box's minimum and maximum (3 × s16 each, in the same steps as the vertices), then two u16. A leaf has `count` (the second u16) triangles from `first` (the first); an inner node has `count` 0, its first child is the next node and `first` is its second child. Node 0 is the root; the triangles are ordered so each leaf's are together, at most 8 to a leaf, split at the median along the longest side.
 
+## `.gan`: animation set
+
+Written by `guarconv pack build` (`tools/converter/animset.py`); read by `scene/animset.c`. The animations of the actors that share a skeleton and its `.kf` files, once: the game's 95 sets, 8.6 MB, serve 2,878 models. In the pack as `anims/<skeleton>.gan`, or `anims/<skeleton>+<file>.gan` when `.kf` files besides its own count (`anims/xbase_animkna+xargonian_swimkna.gan`). Big-endian; offsets count from the start of the file; arrays 4-byte aligned.
+
+What's in it is what an actor plays as it wanders: `idle` to `idle9`, walking, turning and swimming each way, and `runforward`; and of `death1` and `swimdeath` only the last pose, for those that start dead. Each group comes from the last of the `.kf` files that has it (OpenMW's `Animation::play`), and its times count from its own start.
+
+| Offset | Size | Field |
+|---|---|---|
+| 0 | 4 | Magic `GANS` |
+| 4 | 2 | Version: 1 |
+| 6 | 2 | Bones (u16, at most 128) |
+| 8 | 2 | Groups (u16) |
+| 10 | 2 | The movement root's bone (u16; `Bip01`, else "Root Bone"; 0xFFFF for none) |
+| 12 | 24 | Offsets (u32 each): bones, groups, tracks, vector keys, rotation keys, names |
+| 36 | 12 | Vector keys, rotation keys, and the names' size (u32 each) |
+
+- **Bones** (56 bytes): the name's offset in the names (u32), then the bone's own rotation (9 × f32, row-major), translation (3 × f32) and scale (f32), which a channel without keys keeps.
+- **Groups** (32 bytes): the name's offset (u32); the length, loop start and loop stop, in seconds from the group's start (3 × f32); how fast the movement root goes along the ground, units a second (f32: OpenMW's `Animation::getVelocity`, what a walk's speed is reckoned from); the start in the `.kf` (f32, for reading only); its first track (u32; one track a bone, in the bones' order); a reserved u32.
+- **Tracks** (16 bytes): the first rotation key and the first vector key (u32 each: translations, then scales), then how many rotation, translation and scale keys (u16 each) and a reserved u16. A channel with none keeps the bone's own.
+- **Rotation keys** (10 bytes): the tick (u16; a 120th of a second), then a quaternion w, x, y, z (4 × s16, in 32767ths). Interpolated straight, not spherically (no sines for each bone): the converter puts spherical ones between keys more than 20 degrees apart, so the two never differ by a tenth of a degree.
+- **Vector keys** (16 bytes): x, y, z (3 × f32; a scale in x), the tick (u16), a reserved u16.
+
+Keys that interpolating their neighbours gives anyway are left out. The movement root's translation along the ground moves the actor instead of the drawing (OpenMW's `ResetAccumRootCallback`; actors accumulate X and Y).
+
 ## `.gcl`: cell
 
 Written by `guarconv pack build` (`tools/converter/cells.py`); read by `scene/cell.c`. One cell's placed objects, ready to draw: every object whose model is in the pack, with its world matrix and bounding sphere worked out by the converter, grouped by model, and the objects with local scripts. Big-endian; offsets count from the start of the file. In the pack as `cells/int/<name>.gcl` (the name as in the game, lowercased) and `cells/ext/<x>,<y>.gcl`; cells with nothing to draw and no scripts to run aren't written.
@@ -165,8 +193,8 @@ Written by `guarconv pack build` (`tools/converter/cells.py`); read by `scene/ce
 | Offset | Size | Field |
 |---|---|---|
 | 0 | 4 | Magic `GCEL` |
-| 4 | 2 | Version: 7 (6 had no own scale in the creatures' table, 5 no creatures' table, 4 no scales for scripted objects, 3 no scripted objects or names, 2 no identities, 1 no lights; the engine needs a rebuilt pack) |
-| 6 | 2 | Flags: 1 interior, 2 the start is where OpenMW puts the player in an interior (World::findInteriorPosition: a door's destination, or the first static), 4 has its own lighting, 8 an exterior in a snowy region (its region's weather has snow or blizzards: Solstheim's), where the engine sees less far |
+| 4 | 2 | Version: 8 (7 had no path grids, AI, water or tree of solid objects, 6 no own scale in the creatures' table, 5 no creatures' table, 4 no scales for scripted objects, 3 no scripted objects or names, 2 no identities, 1 no lights; the engine needs a rebuilt pack) |
+| 6 | 2 | Flags: 1 interior, 2 the start is where OpenMW puts the player in an interior (World::findInteriorPosition: a door's destination, or the first static), 4 has its own lighting, 8 an exterior in a snowy region (its region's weather has snow or blizzards: Solstheim's), where the engine sees less far, 16 it has water, at the height below |
 | 8 | 4 | Number of models |
 | 12 | 4 | Number of placed objects |
 | 16 | 4 | Model table offset (128: right after the header) |
@@ -186,8 +214,11 @@ Written by `guarconv pack build` (`tools/converter/cells.py`); read by `scene/ce
 | 96 | 4 | Scripted objects' offset (after the doors, a multiple of 4), or 0: none |
 | 100 | 4 | Names' offset (after the scripted objects, a multiple of 4), or 0: no placed objects |
 | 104 | 4 | The cell's name for scripts (GetPCCell), NUL-terminated, or 0: none (packs from before it). As OpenMW's World::getCellName: an interior's or a named exterior's own name, else its region's name (or the region's ID), else the sDefaultCellname setting ("Wilderness") |
-| 108 | 4 | Creatures' offset (after the names, a multiple of 4), or 0: none |
-| 112 | 16 | Reserved, zero |
+| 108 | 4 | Actors' offset (after the names, a multiple of 4), or 0: none |
+| 112 | 4 | The path grid's offset (after the actors, a multiple of 4), or 0: none, or nobody to walk it |
+| 116 | 4 | The height of its water (f32, with flag 16) |
+| 120 | 4 | The offset of the tree of its solid objects (after the path grid, a multiple of 32), or 0: nothing solid |
+| 124 | 4 | Reserved, zero |
 
 ### Model table (16 bytes per model)
 
@@ -245,7 +276,7 @@ The placed doors: those that lead somewhere (teleport doors, with `DODT`) and th
 
 ### Scripted objects
 
-The objects whose records have a script (`SCRI`): their local scripts, which run every frame while the cell is active (`script/localscripts.c`). A u32 count and a reserved u32, then 48 bytes for each, then their strings (NUL-terminated, Windows-1252, each written once). Drawn or not (NPCs and creatures aren't drawn yet; deleted references are left out), in the order OpenMW runs them (`LocalScripts::addCell`, `CellStore`'s types): activators, potions, apparatus, armor, books, clothing, containers, creatures, doors, ingredients, lights, lockpicks, misc items, NPCs, probes, repair items, weapons; within a type, as the cell lists them.
+The objects whose records have a script (`SCRI`): their local scripts, which run every frame while the cell is active (`script/localscripts.c`). A u32 count and a reserved u32, then 48 bytes for each, then their strings (NUL-terminated, Windows-1252, each written once). Drawn or not (an object without a model isn't; deleted references are left out), in the order OpenMW runs them (`LocalScripts::addCell`, `CellStore`'s types): activators, potions, apparatus, armor, books, clothing, containers, creatures, doors, ingredients, lights, lockpicks, misc items, NPCs, probes, repair items, weapons; within a type, as the cell lists them.
 
 | Offset | Size | Field |
 |---|---|---|
@@ -259,20 +290,43 @@ The objects whose records have a script (`SCRI`): their local scripts, which run
 | 40 | 4 | Offset of its object's ID, as the game spells it |
 | 44 | 4 | Offset of its script's ID |
 
-### Creatures
+### Actors
 
-The placed creatures, for putting them on the ground as OpenMW's `World::adjustPosition` does (`scene/actorsettle.c`) and for the player to walk into (`scene/cellcollide.c`): every placed creature and NPC, a u32 count and a reserved u32, then 36 bytes for each.
+The placed creatures and NPCs, for putting them on the ground as OpenMW's `World::adjustPosition` does (`scene/actorsettle.c`), for the player and each other to walk into (`scene/cellcollide.c`), and for their own lives (`scene/actors.c`): a u32 count and a reserved u32, then 64 bytes for each, then their AI packages, then those' strings.
 
 | Offset | Size | Field |
 |---|---|---|
-| 0 | 4 | The creature: an index into the placed objects |
-| 4 | 2 | Flags: 1 traced down onto the ground (it has a box, and doesn't fly or swim where it's placed); 2 it starts dead (no health in its record), so nothing collides with it (OpenMW turns a dead actor's collision off once its death has played) |
-| 6 | 2 | Reserved, zero |
-| 8 | 12 | Its collision box's half extents (f32), as placed: scaled by its reference's and a creature's record's scale (an NPC's isn't scaled by its race: OpenMW's `Npc::adjustScale` leaves collision alone); a box OpenMW turns with the creature (not square, or off its center) is the world-aligned box round it turned |
-| 20 | 12 | The box's center from the creature's origin (f32), as placed: scaled and turned |
+| 0 | 4 | The actor: an index into the placed objects |
+| 4 | 2 | Flags: 1 traced down onto the ground (it has a box, and doesn't fly or swim where it's placed; the Wii works it out again for the living, wherever they've got to, and goes by this for the dead); 2 it starts dead (no health in its record), so nothing collides with it (OpenMW turns a dead actor's collision off once its death has played); 4 on two legs; 8 it walks, 16 swims, 32 flies (ESM::Creature's flags; an NPC walks and swims on two legs); 64 an NPC; 128 its box turns with it |
+| 6 | 2 | Its AI packages |
+| 8 | 12 | Its collision box's half extents (f32), as placed: scaled by its reference's and a creature's record's scale (an NPC's isn't scaled by its race: OpenMW's `Npc::adjustScale` leaves collision alone), but not turned |
+| 20 | 12 | The box's center from the actor's origin (f32), likewise |
 | 32 | 4 | The reference's own scale (f32, `XSCL`; 1 without one), what `GetScale` says. Moving it (`scene/cellstate.c`) keeps what its matrix has beyond this: the record's scale, the race's proportions |
+| 36 | 16 | Its speeds (4 × f32, units a second): walking, running, swimming, flying, worked out as OpenMW does from the game's settings, its Speed, Athletics and Strength, and what it carries (`tools/converter/actorstats.py`) |
+| 52 | 4 | What its animations' movement is multiplied by (f32): its scale, and an NPC's race's weight |
+| 56 | 4 | Its AI packages' offset |
+| 60 | 4 | What its speed is multiplied by in the air (f32), as OpenMW does: `fJumpMoveBase` and `fJumpMoveMult` by its Acrobatics, at most 1 |
 
-The box is OpenMW's (`PhysicsSystem::addActor`, `MWPhysics::Actor`): the drawn model's "Bounding Box" node, else the record's own model's, else the box round that model's collision triangles, standing on the origin. A creature with no box has zeros and isn't traced (it only goes 20 up).
+The box is OpenMW's (`PhysicsSystem::addActor`, `MWPhysics::Actor`): the drawn model's "Bounding Box" node, else the record's own model's, else the box round that model's collision triangles, standing on the origin. A creature with no box has zeros and isn't traced (it only goes 20 up). OpenMW turns a box with its actor unless it's centered on it and as wide as it's deep, within a tenth.
+
+An AI package (36 bytes; an actor's are in a row, in its record's order; those with the same share them): its kind (u8: 1 wander, 2 travel, 3 follow, 4 escort, 5 activate), whether it repeats (u8), the chances of `idle2` to `idle9` in 100 (8 × u8), its hours, how far it wanders and the hour it was meant for (3 × u16), where it goes (3 × f32), and the offsets of two strings (u32 each, 0 for none): whom it follows or what it uses, and the interior that's in.
+
+### Path grid
+
+The points the cell's actors walk along (its `PGRD`; `tools/converter/pathgrids.py`, `ai/pathgrid.c`). The number of points (u16), a reserved u16, the number of links (u32); then 20 bytes a point: x, y, z (3 × s32, from the cell's corner outside), its first link (u16), the part of the grid it's in (u16: two points are in the same part when each can be reached from the other, OpenMW's strongly connected components), its links (u8), 3 reserved bytes; then the links, each the point it leads to (u16).
+
+### Solid objects
+
+A tree over what can be walked into, so that a step finds what's near without looking at every object (`tools/converter/solids.py`, `scene/celltree.c`): the placed objects with collision triangles, by the box round them as placed, and the doors without any, by their sphere (they're faced all the same). Items and actors aren't in it.
+
+| Offset | Size | Field |
+|---|---|---|
+| 0 | 12 | Center (3 × f32): a box's corner is `center + scale × p` |
+| 12 | 4 | Scale (f32) |
+| 16 | 8 | Nodes and objects (u32 each) |
+| 24 | 8 | Their offsets in the file (u32 each) |
+
+The nodes are the collision section's (16 bytes), a leaf having at most 2 objects; an object is its index in the placed objects and its model's in the model table (2 × u16). The boxes are 0.1 units bigger all round than they need to be, for how the Wii's floats round far from the middle of the world.
 
 ### Names (8 bytes each)
 
@@ -421,7 +475,8 @@ Written by `guarconv pack build` (`tools/converter/pack.py`); read by `core/pack
 - `pack/models.txt`: every model in the pack, one per line, for the model viewer.
 - `pack/cells.txt`: every cell in the pack (see `.gcl` above): those with something to draw or a script to run.
 - `pack/extnames.txt`: the names scripts see (GetPCCell, as OpenMW's World::getCellName) for the exterior cells that have no `.gcl` (only land or sea there): a line `default`, a tab and sDefaultCellname, for any exterior not listed; then one line per such cell whose name isn't that: x, a tab, y, a tab and its name (its region's). Windows-1252; the Wii reads it once at start-up and keeps it.
-- `pack/actors.txt`: what the player is made of, a line each (read by `scene/player.c`): `player <x> <y> <z>`, the collision box's half extents (`base_anim.nif`'s "Bounding Box"); `eye <neck x y z> <eye x y z>`, the first-person eye and the neck joint it turns about, from the feet (x right, y forward, z up), scaled by the race's height (`tools/converter/firstperson.py`); `gmst <name> <value>`, a game setting movement uses. A line the Wii doesn't know is skipped.
+- `pack/actors.txt`: what the player is made of, a line each (read by `scene/player.c`): `player <x> <y> <z>`, the collision box's half extents (`base_anim.nif`'s "Bounding Box"); `eye <neck x y z> <eye x y z>`, the first-person eye and the neck joint it turns about, from the feet (x right, y forward, z up), scaled by the race's height (`tools/converter/firstperson.py`); `gmst <name> <value>`, a game setting movement or the AI (`scene/actors.c`) uses. A line the Wii doesn't know is skipped.
+- `anims/*.gan`: the animation sets actors share (see `.gan` above).
 - `terrain/<x>,<y>.gtr`: each exterior cell's land (see `.gtr` above).
 - `fonts/default.gfn`, `fonts/scroll.gfn`: the game's fonts (see `.gfn` above), when the data has them.
 - `fonts/menu/*.gfn`: the menus' fonts, the choices of `ui.font` (see `.gfn` above): the game's three when the data has them, and the three free ones always.
@@ -436,7 +491,7 @@ The converter writes `<name>.tmp` and renames it only when the pack is complete,
 
 ## `.gws`: world state
 
-Written and read by `world/worldstate.c` (`worldstate_write`, `worldstate_read`); for now only by the debug `ws save` and `ws load`, as `saves/world.gws` on the data drive. Saved games will carry it (Phase 10), with the load order's file names, so the file numbers can be matched up when the load order changes. Big-endian. Header (12 bytes): magic `GWST`, version u16 (2; version 1's scales of creatures and NPCs had their record's or race's in them, so it's refused), reserved u16, number of objects u32. Then 48 bytes per changed object: its number u32 and file u16 (as in a cell's identities), flags u16 (1 disabled, 2 deleted, 4 moved, 8 moved to another cell by a script, so gone from its own; 16 turned by a script, which OpenMW draws in its inverse order: about -X, then -Y, then -Z), then where a moved object is: position (3 f32), rotation in radians as a reference's `DATA` has it (3 f32), scale f32 (the reference's own, as GetScale says), and 12 reserved bytes.
+Written and read by `world/worldstate.c` (`worldstate_write`, `worldstate_read`); for now only by the debug `ws save` and `ws load`, as `saves/world.gws` on the data drive. Saved games will carry it (Phase 10), with the load order's file names, so the file numbers can be matched up when the load order changes. Big-endian. Header (12 bytes): magic `GWST`, version u16 (2; version 1's scales of creatures and NPCs had their record's or race's in them, so it's refused), reserved u16, number of objects u32. Then 48 bytes per changed object: its number u32 and file u16 (as in a cell's identities), flags u16 (1 disabled, 2 deleted, 4 moved, 8 moved to another cell by a script, so gone from its own; 16 turned by a script, which OpenMW draws in its inverse order: about -X, then -Y, then -Z), then where a moved object is: position (3 f32), rotation in radians as a reference's `DATA` has it (3 f32), scale f32 (the reference's own, as GetScale says), and, for an actor that has walked (flag 32), where it wanders from: 3 f32, zeros for others.
 
 ## Screenshots: PNG
 

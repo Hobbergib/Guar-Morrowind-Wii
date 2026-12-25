@@ -3,6 +3,13 @@
 #include "scene/terrain.h"
 #include "world/cellslots.h"
 
+static PhysTri s_buffer[NEARBY_BUFFER];
+
+PhysTri *nearby_buffer(void)
+{
+    return s_buffer;
+}
+
 /* The triangles up to out->count, from the shape before's end, are this
  * shape's. With no room for it they keep the next one's middle: only how
  * ties round changes. */

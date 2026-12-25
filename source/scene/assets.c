@@ -43,7 +43,10 @@ typedef enum AssetState {
     ASSET_FAILED,
 } AssetState;
 
-typedef enum AssetKind { KIND_MODEL, KIND_TEXTURE } AssetKind;
+/* In the order they're read: a model wants the others as it loads. */
+typedef enum AssetKind { KIND_MODEL, KIND_ANIMSET, KIND_TEXTURE } AssetKind;
+
+static const char *const k_kind_names[] = { "model", "animation set", "texture" };
 
 typedef struct Asset {
     u8 state, kind;
@@ -59,6 +62,7 @@ typedef struct Asset {
     u32 checksum;     /* of the file as loaded (memcheck) */
     union {
         Model model;
+        AnimSet set;
         GXTexObj texture;
     } u;
     char name[NAME_SIZE];
@@ -153,7 +157,7 @@ static void release_locked(AssetId id)
     }
 }
 
-/* An unused file goes; a model lets go of its textures. */
+/* An unused file goes; a model lets go of its textures and its set. */
 static void evict_locked(AssetId id)
 {
     Asset *a = &s_assets[id];
@@ -161,6 +165,7 @@ static void evict_locked(AssetId id)
         const Model *m = &a->u.model;
         for (int i = 0; i < model_texture_count(m); i++)
             release_locked(m->texture_ids[i]);
+        release_locked(m->set_id);
     }
     forget_locked(id);
     s_stats.evictions++;
@@ -197,8 +202,7 @@ static AssetId want(const char *name, AssetKind kind, const char *user)
     if (!s_region || !name)
         return ASSET_NONE;
     if (!name[0]) { /* the converter found no file for it */
-        log_warn("assets", "%s: a %s with no name (drawn without it)", user,
-                 kind == KIND_MODEL ? "model" : "texture");
+        log_warn("assets", "%s: a %s with no name (drawn without it)", user, k_kind_names[kind]);
         return ASSET_NONE;
     }
     if (strlen(name) >= NAME_SIZE) {
@@ -282,6 +286,12 @@ void assets_release_all(AssetId *ids, int count)
     unlock();
 }
 
+/* Nothing more to wait for: ready to draw, failed, or none. */
+static bool settled(AssetId id)
+{
+    return !valid(id) || s_assets[id].state == ASSET_FAILED || drawable(&s_assets[id]);
+}
+
 static bool complete_locked(AssetId id)
 {
     if (!valid(id))
@@ -293,11 +303,10 @@ static bool complete_locked(AssetId id)
         return false;
     if (a->kind == KIND_MODEL) {
         const Model *m = &a->u.model;
-        for (int i = 0; i < model_texture_count(m); i++) {
-            AssetId t = m->texture_ids[i];
-            if (valid(t) && s_assets[t].state != ASSET_FAILED && !drawable(&s_assets[t]))
+        for (int i = 0; i < model_texture_count(m); i++)
+            if (!settled(m->texture_ids[i]))
                 return false;
-        }
+        return settled(m->set_id);
     }
     return true;
 }
@@ -335,6 +344,13 @@ bool assets_texture(AssetId id, GXTexObj *obj, bool *repeats)
     return true;
 }
 
+const AnimSet *assets_animset(AssetId id)
+{
+    if (!valid(id) || s_assets[id].kind != KIND_ANIMSET || !drawable(&s_assets[id]))
+        return NULL;
+    return &s_assets[id].u.set;
+}
+
 bool assets_failed(AssetId id)
 {
     return !valid(id) || s_assets[id].state == ASSET_FAILED;
@@ -368,6 +384,8 @@ u32 assets_bytes(AssetId id)
         for (int i = 0; i < model_texture_count(m); i++)
             if (valid(m->texture_ids[i]))
                 bytes += s_assets[m->texture_ids[i]].size;
+        if (valid(m->set_id))
+            bytes += s_assets[m->set_id].size;
     }
     unlock();
     return bytes;
@@ -450,8 +468,8 @@ static bool make_room_locked(AssetId id, u32 size)
     }
 }
 
-/* The next file to read: models first (they want their textures as they
- * load), then textures; each kind in pack order, starting from where the
+/* The next file to read: models first (they want their animation sets and
+ * textures as they load), then those; each kind in pack order, starting from where the
  * last read ended, so the pack's file is read forward. */
 static AssetId next_wanted_locked(void)
 {
@@ -470,9 +488,10 @@ static AssetId next_wanted_locked(void)
     return best;
 }
 
-static AssetId want_texture_of(const char *texture, void *model_name)
+/* What a model needs besides its own file. */
+static AssetId want_for(const char *name, bool animation_set, void *model_name)
 {
-    return want(texture, KIND_TEXTURE, (const char *)model_name);
+    return want(name, animation_set ? KIND_ANIMSET : KIND_TEXTURE, (const char *)model_name);
 }
 
 /* Reads the next wanted file. False when nothing is wanted. */
@@ -497,6 +516,7 @@ static bool load_next(void)
 
     bool ok = false, repeats = false;
     Model model;
+    AnimSet set;
     GXTexObj texture;
     u32 checksum = 0;
     if (room) {
@@ -505,8 +525,12 @@ static bool load_next(void)
         size_t got = 0;
         ok = gamedata_load(name, &arena, &got) == data && got == file_size;
         if (ok && kind == KIND_MODEL) {
-            ok = model_parse(&model, data, file_size, name, want_texture_of, name);
+            ok = model_parse(&model, data, file_size, name, want_for, name);
             DCFlushRange(data, file_size); /* the texture ids written over the names */
+        } else if (ok && kind == KIND_ANIMSET) {
+            ok = animset_parse(&set, data, file_size);
+            if (!ok)
+                log_warn("assets", "%s isn't a valid .gan file (build the pack again)", name);
         } else if (ok) {
             ok = texture_init_gtx(&texture, data, file_size, &repeats);
             if (!ok)
@@ -524,6 +548,8 @@ static bool load_next(void)
     if (ok) {
         if (kind == KIND_MODEL)
             a->u.model = model;
+        else if (kind == KIND_ANIMSET)
+            a->u.set = set;
         else
             a->u.texture = texture;
         a->repeats = repeats;
@@ -598,6 +624,8 @@ static void slide(uint16_t owner, uint32_t from, uint32_t to, uint32_t size, voi
     a->offset = to;
     if (a->kind == KIND_MODEL)
         model_rebase(&a->u.model, s_region + to);
+    else if (a->kind == KIND_ANIMSET)
+        animset_rebase(&a->u.set, s_region + to);
     else
         texture_init_gtx(&a->u.texture, s_region + to, a->file_size, NULL);
     s_slide_run.files++;

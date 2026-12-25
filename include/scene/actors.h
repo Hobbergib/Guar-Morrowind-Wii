@@ -1,0 +1,75 @@
+/*
+ * actors.h - the creatures and NPCs of the cells round the player, alive:
+ * each plays its own animations (scene/character.h) and does what its AI
+ * package says (ai/wander.h), walking, swimming or flying by the player's
+ * own physics (physics/mover.h). As OpenMW's Actors::update, those within its processing
+ * range (7168 units) that their cell has put on the ground.
+ *
+ * Wii: OpenMW does all of this every frame for everyone. Here an actor
+ * thinks (its AI, its animation's time, one step of physics as long as the
+ * time since its last) a number of times a second that falls with its
+ * distance, those longest overdue first, until the frame's time for it runs
+ * out; and it's drawn a little behind, between two thoughts, so that it
+ * moves evenly however they fall. The thinking is done while the GPU draws
+ * the frame, when the CPU would mostly wait for it. Skeletons are posed
+ * before drawing, for those in view: the near ones every frame, others less
+ * often, within a budget too. The dead are posed once.
+ *
+ * Where an actor has walked to is its own until its cell unloads (or the
+ * world is saved): then it's the world state's, with the place it wanders
+ * from (world/worldstate.h).
+ *
+ * Memory: an Actor (about 700 bytes), its allowed places and its pose (48
+ * bytes a matrix: 2.6 KB at the median, 20 KB at most) each, in its cell's
+ * slot arena (world/cellslots.h); the triangles round the one that walks
+ * are scene/nearby.h's.
+ */
+#ifndef GUAR_SCENE_ACTORS_H
+#define GUAR_SCENE_ACTORS_H
+
+#include <gccore.h>
+
+#include "scene/cell.h"
+#include "world/cellslots.h"
+
+#define ACTORS_RANGE 7168.0f /* OpenMW's actors processing range */
+
+/* Registers the settings and the actors command, and reads the AI's game
+ * settings from the pack. During start-up, before the settings load. */
+void actors_init(void);
+
+/* Each frame the world isn't paused, dt seconds on: brings the active
+ * cells' actors to life as they're put on the ground, and stands each where
+ * it's to be drawn. player: their feet. After the world state is applied. */
+void actors_update(const guVector *player, f32 dt);
+
+/* Before the cells are drawn: poses the skeletons in view. */
+void actors_pose(Mtx view, const Frustum *frustum);
+
+/* While the GPU draws: the thinking, until the frame has gone on for so
+ * long (frame_ms, of budget_ms). Does nothing in a frame without
+ * actors_update. */
+void actors_think(f32 frame_ms, f32 budget_ms);
+
+/* The pose to draw a placed object with (model_draw_posed), or NULL. */
+const SkinMtx *actors_pose_of(const Cell *cell, u32 ref);
+
+/* The slot's cell is going: where its actors are goes to the world state.
+ * actors_store_all: every cell's, before the world is saved. */
+void actors_leave(CellSlot *slot);
+void actors_store_all(void);
+
+/* Where a live actor is now (its place, turn and scale); false if the
+ * placed object isn't one. */
+bool actors_placement(const Cell *cell, u32 ref, WorldPlacement *out);
+
+/* The world state has something for actor i of the cell (NULL: nothing any
+ * more): true if it's alive and stays where it walks, as nobody else moved
+ * it; if something did, it's put there. */
+bool actors_keep(Cell *cell, u32 i, const WorldChange *change);
+
+/* For scripted runs: what a placed object's actor is playing ("idle",
+ * "walkforward"; "" if it isn't alive). */
+const char *actors_playing(const Cell *cell, u32 ref);
+
+#endif

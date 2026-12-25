@@ -25,6 +25,8 @@
 
 #include "core/arena.h"
 #include "physics/coltree.h"
+#include "scene/animset.h"
+#include "scene/skinpose.h"
 
 /* A model or texture in the shared asset cache (scene/assets.h). */
 typedef u16 AssetId;
@@ -39,15 +41,16 @@ typedef struct Model {
     const GmdHeader *header;
     const GmdBatch *batches;
     const AssetId *texture_ids; /* one per texture, written over the names */
+    AssetId set_id;             /* an actor's animation set (scene/animset.h), or ASSET_NONE */
 } Model;
 
 /* Checks a .gmd file in memory and points model at it. False, logged with
  * name, if it can't be used. Then each texture's name goes to want(), and
  * the ids it returns replace the names in the file (written in place: each
- * name takes at least two bytes). Touches no GX state, so any thread may
- * call it. */
+ * name takes at least two bytes); so does its animation set's, if it has
+ * one. Touches no GX state, so any thread may call it. */
 bool model_parse(Model *model, u8 *file, u32 size, const char *name,
-                 AssetId (*want)(const char *texture, void *ctx), void *ctx);
+                 AssetId (*want)(const char *name, bool animation_set, void *ctx), void *ctx);
 
 /* The file moved (the asset cache slides files together): points the model
  * at its new place. */
@@ -61,7 +64,7 @@ int model_batch_count(const Model *model);
 int model_texture_count(const Model *model);
 u32 model_triangle_count(const Model *model);
 
-/* A model's collision (its .gmd's collision section): CollisionNode and
+/* A model's collision (its .gmd's collision section): BoxNode and
  * ModelCollision, in physics/coltree.h. The pointers last until the asset
  * cache moves the file (the start of the next frame), so look them up each
  * frame. */
@@ -127,6 +130,16 @@ void model_draw(const Model *model, Mtx view, Mtx world);
  * and effects blend over every solid object, not just their own model's. */
 typedef enum ModelPass { MODEL_PASS_ALL, MODEL_PASS_SOLID, MODEL_PASS_BLENDED } ModelPass;
 void model_draw_pass(const Model *model, Mtx view, Mtx world, ModelPass pass);
+/* An actor's own pose: its skeleton at a time of a group of its animation
+ * set, as the matrices its skin's vertices move by (scene/skinpose.h; its
+ * model_envelopes of them), to draw it with. set: the model's own
+ * (assets_animset of its set_id). */
+int model_envelopes(const Model *model);
+void model_pose(const Model *model, const AnimSet *set, AnimGroupId group, f32 time,
+                SkinMtx *envelopes);
+/* model_draw_pass in that pose (NULL: as model_draw_pass draws it). */
+void model_draw_posed(const Model *model, Mtx view, Mtx world, ModelPass pass,
+                      const SkinMtx *envelopes);
 /* True when the model has batches in that pass. */
 bool model_has_pass(const Model *model, ModelPass pass);
 void model_end(void);

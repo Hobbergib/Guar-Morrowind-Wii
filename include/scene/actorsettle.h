@@ -10,21 +10,21 @@
  * game places many creatures above the ground (outside, 51 units at the
  * median), so without this they float.
  *
- * The cell files give each placed creature's box and whether it's traced
- * (tools/converter/actors.py, .gcl's creatures table). Where it lands is the
- * world state's move (world/worldstate.h), as a script's SetPos, so it's
- * drawn there and saved; each time its cell loads it's settled again from
- * there, as OpenMW does with each new actor. Only the traced move: fliers,
- * swimmers and creatures without a box stay where they are (OpenMW lifts
- * them 20 each time, then its physics and AI move them), as does one with
- * nothing below it or too many triangles to be sure of its floor. Outside,
- * a creature waits until the cells round it have their models in.
+ * The cell files give each placed creature's box (tools/converter/actors.py,
+ * .gcl's creatures table), and whether the dead are traced; the living
+ * decide by where they are now. Where one lands (or hangs, lifted: its own
+ * movement takes it on from there, scene/actors.h) is the world state's move
+ * (world/worldstate.h), as a script's SetPos, so it's drawn there and saved;
+ * each time its cell loads it's settled again from there, as OpenMW does
+ * with each new actor. One with nothing below it, or too many triangles to
+ * be sure of its floor, stays where it is. Outside, a creature waits until
+ * the cells round it have their models in.
  *
  * Arriving somewhere settles every creature in range at once, as OpenMW
  * does, before the loading screen goes. Wii: in play, as cells come in,
  * Guar settles the nearest first, about 2 ms of them a frame (at least one),
  * where OpenMW settles all of them in one frame (docs/status.md). Memory:
- * 36 KB of .bss for the collision triangles under one creature.
+ * the triangles under one creature are in scene/nearby.h's buffer.
  */
 #ifndef GUAR_SCENE_ACTORSETTLE_H
 #define GUAR_SCENE_ACTORSETTLE_H

@@ -21,6 +21,7 @@ static bool s_first_frame = true;
 static bool s_widescreen;
 static bool s_sharp_copy;
 static void (*s_gpu_done_hook)(void);
+static void (*s_meanwhile_hook)(void);
 
 /* The world (the cell page) runs at video.world_fps, a whole number of
  * refreshes a frame, so frames come at an even pace; menus and the other
@@ -175,12 +176,14 @@ void video_begin_frame(void)
 
 void video_end_frame(void)
 {
-    frametime_cpu_done();
-
     GX_SetZMode(GX_TRUE, GX_LEQUAL, GX_TRUE);
     GX_SetColorUpdate(GX_TRUE);
     GX_CopyDisp(s_xfb[s_current_fb], GX_TRUE);
-    GX_DrawDone();
+    GX_SetDrawDone();
+    if (s_meanwhile_hook)
+        s_meanwhile_hook();
+    frametime_cpu_done();
+    GX_WaitDrawDone();
 
     frametime_gpu_done();
     if (s_gpu_done_hook)
@@ -272,6 +275,11 @@ f32 video_elapsed_seconds(void)
     if (shown > ELAPSED_MAX_REFRESHES)
         shown = ELAPSED_MAX_REFRESHES;
     return (f32)shown / video_refresh_hz();
+}
+
+void video_set_meanwhile_hook(void (*hook)(void))
+{
+    s_meanwhile_hook = hook;
 }
 
 void video_set_gpu_done_hook(void (*hook)(void))

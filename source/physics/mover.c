@@ -1,12 +1,13 @@
 /* A port of OpenMW's MovementSolver::move and Stepper::step
- * (apps/openmw/mwphysics/movementsolver.cpp, stepper.cpp), for the player
- * on land: what OpenMW does for water, flying and storms is left out. The
- * comments are OpenMW's where they explain a step. */
+ * (apps/openmw/mwphysics/movementsolver.cpp, stepper.cpp), as the header
+ * says. The comments are OpenMW's where they explain a step. */
 #include <math.h>
 #include <stdbool.h>
 #include <stddef.h>
 
+#include "core/fpu.h"
 #include "physics/mover.h"
+#include "physics/ray.h"
 
 #define COS_MAX_SLOPE    0.6946584f /* cos(46 degrees) */
 #define COLLISION_MARGIN 0.2f       /* sCollisionMargin */
@@ -59,7 +60,7 @@ static float length2(V3 a)
 
 static V3 normalized(V3 a)
 {
-    float l = sqrtf(dot(a, a));
+    float l = fpu_sqrtf(dot(a, a));
     return l > 0.0f ? scale(a, 1.0f / l) : a;
 }
 
@@ -103,6 +104,29 @@ void mover_init(Mover *m, V3 feet, V3 half)
     m->on_slope = false;
     m->stuck_frames = 0;
     m->last_stuck = v3(0, 0, 0);
+    m->water = m->swim_level = MOVER_DRY;
+    m->flies = m->only_swims = false;
+}
+
+void mover_water(Mover *m, float water, float half_height, float swim_height)
+{
+    m->water = water;
+    m->swim_level = water - half_height * 2.0f * swim_height;
+}
+
+bool mover_swims(const Mover *m)
+{
+    return m->feet.z < m->swim_level;
+}
+
+V3 mover_steer(V3 v, float yaw, float pitch)
+{
+    if (pitch != 0.0f) {
+        float s = sinf(pitch), c = cosf(pitch);
+        v = v3(v.x, v.y * c + v.z * s, v.z * c - v.y * s);
+    }
+    float s = sinf(yaw), c = cosf(yaw);
+    return v3(v.x * c + v.y * s, v.y * c - v.x * s, v.z);
 }
 
 /* What unstuck learns with the box pushed by delta from reference: *at is
@@ -122,10 +146,10 @@ static void pushed(const Mover *m, V3 reference, const double delta[3], V3 veloc
     box_contacts(m->half, *at, velocity, &w->tris, out);
 }
 
-void mover_unstuck(Mover *m, V3 movement, const PhysWorld *world)
+void mover_unstuck(Mover *m, V3 steered, const PhysWorld *world)
 {
     /* No AI nor player attempted to move: the position is assumed correct. */
-    if (length2(movement) == 0.0f)
+    if (length2(steered) == 0.0f)
         return;
     if (m->stuck_frames >= 10) {
         if (length2(sub(m->last_stuck, m->feet)) < 100.0f)
@@ -134,7 +158,7 @@ void mover_unstuck(Mover *m, V3 movement, const PhysWorld *world)
         m->last_stuck = v3(0, 0, 0);
     }
     /* A 3D approximation of the movement, to judge the player's intent. */
-    V3 velocity = movement;
+    V3 velocity = steered;
     if (!m->on_ground || m->on_slope)
         velocity = add(velocity, m->inertia);
     const V3 up = v3(0, 0, m->half.z), reference = add(m->feet, up);
@@ -199,7 +223,7 @@ static bool step(const World *w, V3 *position, V3 *velocity, float *remaining, b
     V3 to_move = scale(*velocity, *remaining);
     V3 tracer_pos = add(*position, v3(0, 0, up_distance));
     V3 normal_move = to_move;
-    float move_distance = sqrtf(length2(normal_move));
+    float move_distance = fpu_sqrtf(length2(normal_move));
     normal_move = normalized(normal_move);
 
     /* Attempt 1: the move. Attempts 2 and 3, on the first bounce only,
@@ -278,17 +302,21 @@ static bool step(const World *w, V3 *position, V3 *velocity, float *remaining, b
     return true;
 }
 
-void mover_move(Mover *m, V3 movement, float dt, const PhysWorld *world)
+void mover_move(Mover *m, V3 movement, V3 steered, float dt, const PhysWorld *world)
 {
     /* The box's center is half its height above the feet. */
     V3 position = add(m->feet, v3(0, 0, m->half.z));
+    const float swim_level = m->swim_level + m->half.z;
     World w = { m->half, world, position };
     V3 velocity = movement;
     V3 inertia = m->inertia;
-    /* Jumping off the ground (or a slope, if it beats sliding down it) sets
-     * off what the jump carries; in the air, it's added to the movement. */
-    if ((velocity.z > 0.0f && m->on_ground && !m->on_slope) ||
-        (velocity.z > 0.0f && velocity.z + inertia.z <= -velocity.z && m->on_slope))
+    /* On land, jumping off the ground (or a slope, if it beats sliding down
+     * it) sets off what the jump carries; in the air, it's added to the
+     * movement. */
+    if (position.z < swim_level || m->flies)
+        velocity = steered;
+    else if ((velocity.z > 0.0f && m->on_ground && !m->on_slope) ||
+             (velocity.z > 0.0f && velocity.z + inertia.z <= -velocity.z && m->on_slope))
         inertia = velocity;
     else if (!m->on_ground || m->on_slope)
         velocity = add(velocity, inertia);
@@ -302,6 +330,12 @@ void mover_move(Mover *m, V3 movement, float dt, const PhysWorld *world)
 
     for (int i = 0; i < MAX_ITERATIONS && remaining > 0.0001f; i++) {
         V3 next = add(new_position, scale(velocity, remaining));
+        const bool underwater = new_position.z < swim_level;
+        /* If not able to fly, don't allow to swim up into the air. */
+        if (!m->flies && next.z > swim_level && underwater) {
+            velocity = reject(velocity, v3(0, 0, -1));
+            continue;
+        }
         if (!((double)length2(sub(new_position, next)) > 0.0001))
             break; /* nearly the same: don't creep into anything */
         Trace tracer;
@@ -311,15 +345,20 @@ void mover_move(Mover *m, V3 movement, float dt, const PhysWorld *world)
             break;
         }
 
-        bool seen_ground = (m->on_ground && !m->on_slope) || mover_walkable(tracer.normal);
+        bool seen_ground = !m->flies && !underwater &&
+                           ((m->on_ground && !m->on_slope) || mover_walkable(tracer.normal));
 
         /* We hit something. Check if we can step up (not onto actors). */
         float hit_height = tracer.point.z - tracer.end.z + m->half.z;
+        const V3 old_position = new_position;
         bool used_step = false;
         if (!tracer.actor && hit_height < MOVER_STEP_UP)
             used_step = step(&w, &new_position, &velocity, &remaining, seen_ground, i == 0);
         if (used_step) {
-            force_ground_test = true;
+            if (m->only_swims && new_position.z + m->half.z > m->water)
+                new_position = old_position;
+            else if (!m->flies && position.z >= swim_level)
+                force_ground_test = true;
             continue;
         }
 
@@ -382,8 +421,8 @@ void mover_move(Mover *m, V3 movement, float dt, const PhysWorld *world)
                 break;
         }
         /* No sliding up steep slopes with gravity on. */
-        if (!mover_walkable(plane) && !used_seam)
-            new_velocity.z = fminf(new_velocity.z, velocity.z);
+        if (new_position.z >= swim_level && !m->flies && !mover_walkable(plane) && !used_seam)
+            new_velocity.z = fpu_min(new_velocity.z, velocity.z);
 
         times_slid++;
         last_slide_fallback = last_slide;
@@ -392,19 +431,19 @@ void mover_move(Mover *m, V3 movement, float dt, const PhysWorld *world)
     }
 
     bool on_ground = false, on_slope = false;
-    if (force_ground_test || inertia.z <= 0.0f) {
+    if (force_ground_test || (inertia.z <= 0.0f && new_position.z >= swim_level)) {
         float drop = 2.0f * GROUND_OFFSET + (m->on_ground ? MOVER_STEP_DOWN : 0.0f);
         Trace t;
         trace(&w, new_position, add(new_position, v3(0, 0, -drop)), m->on_ground, &t);
         if (t.fraction < 1.0f && t.actor) {
             /* Vanilla allows actors to float on top of other actors. Do
              * not push them off. */
-            if (mover_walkable(t.normal) && t.end.z + GROUND_OFFSET <= new_position.z)
+            if (!m->flies && mover_walkable(t.normal) && t.end.z + GROUND_OFFSET <= new_position.z)
                 new_position.z = t.end.z + GROUND_OFFSET;
         } else if (t.fraction < 1.0f) {
             on_ground = true;
             on_slope = !mover_walkable(t.normal);
-            if (!on_slope) {
+            if (!m->flies && !on_slope) {
                 if (t.fraction * drop > GROUND_OFFSET) {
                     new_position.z = t.end.z + GROUND_OFFSET;
                 } else {
@@ -423,10 +462,10 @@ void mover_move(Mover *m, V3 movement, float dt, const PhysWorld *world)
             on_slope = false;
         }
     }
-    if (on_ground && !on_slope) {
+    if ((on_ground && !on_slope) || new_position.z < swim_level || m->flies) {
         m->inertia = v3(0, 0, 0);
     } else {
-        inertia.z = fmaxf(inertia.z - dt * MOVER_GRAVITY, MOVER_MAX_FALL);
+        inertia.z = fpu_max(inertia.z - dt * MOVER_GRAVITY, MOVER_MAX_FALL);
         m->inertia = inertia;
     }
     m->on_ground = on_ground;

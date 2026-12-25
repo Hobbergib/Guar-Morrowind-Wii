@@ -6,6 +6,7 @@
 #include "core/log.h"
 #include "core/mem2.h"
 #include "core/storage.h"
+#include "scene/actors.h"
 #include "world/worldsave.h"
 
 #define SAVE_FOLDER "saves"
@@ -56,6 +57,7 @@ static void report(const char *done)
 
 static void save(void)
 {
+    actors_store_all(); /* where they've walked to */
     size_t size = worldstate_write(NULL, 0);
     void *buf = malloc(size);
     if (!buf) {

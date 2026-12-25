@@ -27,7 +27,7 @@ fro.
 
 Creature Room (coc only; tests/game/creatures.txt) has two creatures 700
 ahead, banners as creatures (two bones, Bip01 at the top), playing their
-idle (actors.py, anim.actor_animation): on the left test_beast, whose
+idle (actors.py, animset.py): on the left test_beast, whose
 record names r/test_beast.nif (a red box) but which is drawn with
 r/xtest_beast.nif because r/xtest_beast.kf exists (OpenMW's
 correctActorModelPath), its record's scale 1.5. Its .kf has a Walk group
@@ -106,6 +106,27 @@ wide, whatever the race's shape.
 test_npc_dead, to the right, has no health: it lies in xbase_anim.kf's
 Death1's last pose, its upper half folded over.
 
+Walk Room (coc only; tests/game/wander.txt) has a path grid of three parts:
+on the right three points in a row, 300 300, 800 300 and 800 800; on the
+left two, -800 300 and -800 800; behind, -300 -500 and 300 -500. On the
+first stands test_walker, a creature that wanders 3000 round (AI_W) and never
+idles: it walks the row, 150 units a second. It's 80 wide and 20 deep, so its
+collision box turns with it. On the left test_npc_walker, an NPC, does the
+same between its two points and never comes over to the right, near as that
+is; and so does test_skeleton behind, a creature whose record says only that
+it's on two legs. test_npc_stander, straight ahead, wanders 0 and always
+picks idle2, a bow. Those on two legs walk by xbase_anim.kf's WalkForward,
+which goes 100 units a second.
+
+Pool Room (coc only; tests/game/swim.txt) is under water up to 800, over
+test_floor. test_fish only swims: placed 300 up, it wanders 600 round, 120
+units a second by test_walker's walk (it has no swim of its own). test_bird
+flies, 2000 up, which is far enough over the water for OpenMW's fliers to
+wander, and as fast. test_npc_diver, on the floor, wanders too, but no NPC
+picks a place in water to go to: she hangs where she is, 20 higher each time
+the room loads, as OpenMW's do. test_beast_dead, 100 up, floats there in its
+SwimDeath's last pose, its upper half folded the other way.
+
 Usage: python3 tests/game/make_world.py OUT_DIR
 """
 
@@ -120,6 +141,7 @@ sys.path.insert(0, str(ROOT / "tools" / "converter"))
 sys.path.insert(0, str(ROOT / "tools" / "converter" / "tests"))
 
 from esm import Header, write_content_file, zstring  # noqa: E402
+from test_actorstats import grid as path_grid  # noqa: E402
 from test_cells import interior_with_light, placed  # noqa: E402
 from test_collision import string_extra  # noqa: E402
 from test_firstperson import IDLE_KEYS, key_map, keyframe_data, kf_nif, skeleton_nif  # noqa: E402
@@ -712,7 +734,28 @@ def npc_skeleton():
     )
 
 
-def npc_record(obj, health):
+def wanders(distance, *idles):
+    """An AI_W: how far, and the chances of idle2, idle3, ..."""
+    chances = bytes(idles) + bytes(8 - len(idles))
+    return sub("AI_W", struct.pack("<hhB", distance, 5, 0) + chances + b"\1")
+
+
+def walk_groups(at, stride):
+    """Text keys and tracks for the groups who walks needs, from time at: a
+    bow (idle2), a step stride units long (and a second), and turning. Returns
+    (keys, Bip01's translations, the lower bone's turns)."""
+    names = ("Idle2", "WalkForward", "TurnLeft", "TurnRight")
+    keys = [
+        (at + 2.0 * i + end, f"{name}: {what}")
+        for i, name in enumerate(names)
+        for end, what in ((0.0, "Start"), (1.0, "Stop"))
+    ]
+    moves = [(at, 0, 0, 0), (at + 2, 0, 0, 0), (at + 3, 0, stride, 0), (at + 3.5, 0, 0, 0)]
+    turns = [(at, 0), (at + 0.5, 50), (at + 1, 0), (at + 2, -25), (at + 2.5, 25), (at + 3, -25)]
+    return keys, moves, turns + [(at + 4, 0)]
+
+
+def npc_record(obj, health, *extra):
     """An NPC of Test Race wearing test_head; NPDT (52 bytes): level,
     attributes, skills, then health (0: it starts dead)."""
     npdt = struct.pack("<h8B27BxHHH4xi", 1, *[40] * 8, *[10] * 27, health, 0, 0, 0)
@@ -723,6 +766,7 @@ def npc_record(obj, health):
         sub("BNAM", zstring("test_head")),
         sub("FLAG", struct.pack("<i", 0)),
         sub("NPDT", npdt),
+        *extra,
     )
 
 
@@ -820,28 +864,51 @@ def main(out: Path) -> None:
         (4.5, "Idle: Stop"),
         (5.0, "Death1: Start"),
         (6.0, "Death1: Stop"),
+        (7.0, "SwimDeath: Start"),
+        (8.0, "SwimDeath: Stop"),
     ]
     beast_root = keyframe_data(
         translations=[(0, 0, 0, 0), (1, 300, 0, 0), (2, 0, 0, 0), (3.25, 40, 0, 20), (4.5, 0, 0, 0)]
     )
-    # the death: the upper half folds over, 90 degrees, and stays
-    turns = ((0, 0), (1, 0), (2.5, 60), (3.25, -60), (4, 60), (5, 0), (6, 90))
+    # the death: the upper half folds over, 90 degrees, and stays; the other
+    # way in water
+    turns = ((0, 0), (1, 0), (2.5, 60), (3.25, -60), (4, 60), (5, 0), (6, 90), (7, 0), (8, -90))
     beast_swing = keyframe_data(rotations=[(t,) + y_turn(a) for t, a in turns])
     (creatures / "xtest_beast.kf").write_bytes(
-        kf_nif(beast_keys, [("Bip01", beast_root), ("Bone Low", beast_swing)], stop=6.0)
+        kf_nif(beast_keys, [("Bip01", beast_root), ("Bone Low", beast_swing)], stop=8.0)
     )
     (creatures / "test_biped.nif").write_bytes(
         skinned_banner("Biped", "tx_biped.tga", top_bone="Bip01", upright=True)
     )
     # bipeds' and NPCs' idle, and a death (dead NPCs: the upper half folded
     # over 90 degrees, as the beast's)
-    biped_swing = keyframe_data(
-        rotations=[(t,) + y_turn(a) for t, a in ((0, 60), (1, -60), (2, 60), (3, 0), (4, 90))]
-    )
+    walk_keys, walk_moves, walk_turns = walk_groups(5.0, 100)
+    turns = [(0, 60), (1, -60), (2, 60), (3, 0), (4, 90), *walk_turns]
+    biped_swing = keyframe_data(rotations=[(t,) + y_turn(a) for t, a in turns])
+    biped_root = keyframe_data(translations=[(0, 0, 0, 0), *walk_moves])
     biped_keys = [(0.0, "Idle: Start"), (2.0, "Idle: Stop")]
-    biped_keys += [(3.0, "Death1: Start"), (4.0, "Death1: Stop")]
+    biped_keys += [(3.0, "Death1: Start"), (4.0, "Death1: Stop"), *walk_keys]
     (out / "meshes" / "xbase_anim.kf").write_bytes(
-        kf_nif(biped_keys, [("Bone Low", biped_swing)], stop=4.0)
+        kf_nif(biped_keys, [("Bip01", biped_root), ("Bone Low", biped_swing)], stop=12.0)
+    )
+
+    # Walk Room's creature (the docstring): as test_beast, with a walk
+    (creatures / "test_walker.nif").write_bytes(
+        box("Wrong", (-40, -10, 0), (40, 10, 160), texture="tx_nc.tga")
+    )
+    (creatures / "xtest_walker.nif").write_bytes(
+        skinned_banner("Walker", "tx_beast.tga", top_bone="Bip01", upright=True)
+    )
+    walk_keys, walk_moves, walk_turns = walk_groups(2.0, 60)
+    (creatures / "xtest_walker.kf").write_bytes(
+        kf_nif(
+            [(0.0, "Idle: Start"), (1.0, "Idle: Stop"), *walk_keys],
+            [
+                ("Bip01", keyframe_data(translations=[(0, 0, 0, 0), *walk_moves])),
+                ("Bone Low", keyframe_data(rotations=[(t,) + y_turn(a) for t, a in walk_turns])),
+            ],
+            stop=9.0,
+        )
     )
 
     # NPC Room's NPC (the docstring): base_anim's skeleton, wearing its
@@ -1014,6 +1081,37 @@ def main(out: Path) -> None:
             sub("FLAG", struct.pack("<I", 0x08)),
             sub("NPDT", bytes(40) + struct.pack("<i", 0) + bytes(52)),
         ),
+        # 0x40: it walks. NPDT: a type and a level, eight attributes (Speed 49:
+        # 5 + 0.49 x 295, 149.55 units a second), then health.
+        named(
+            "CREA",
+            "test_walker",
+            sub("MODL", zstring("r\\test_walker.nif")),
+            sub("FLAG", struct.pack("<I", 0x48)),
+            sub("NPDT", struct.pack("<24i", 0, 1, *[50] * 4, 49, *[50] * 3, 50, *[0] * 13)),
+            wanders(3000),
+        ),
+        # as the game's skeletons: bipedal (0x01), and nothing about walking
+        named(
+            "CREA",
+            "test_skeleton",
+            sub("MODL", zstring("r\\test_walker.nif")),
+            sub("FLAG", struct.pack("<I", 0x09)),
+            sub("NPDT", struct.pack("<24i", 0, 1, *[50] * 4, 49, *[50] * 3, 50, *[0] * 13)),
+            wanders(3000),
+        ),
+        # Pool Room's (the docstring): 0x10 swims, 0x20 flies; Speed 40
+        *[
+            named(
+                "CREA",
+                obj,
+                sub("MODL", zstring("r\\test_walker.nif")),
+                sub("FLAG", struct.pack("<I", 0x08 | does)),
+                sub("NPDT", struct.pack("<24i", 0, 1, *[50] * 4, 40, *[50] * 3, 50, *[0] * 13)),
+                wanders(600),
+            )
+            for obj, does in (("test_fish", 0x10), ("test_bird", 0x20))
+        ],
         # BYDT: the part (0 head, 3 chest), vampire, flags, type (0 skin)
         named(
             "BODY",
@@ -1031,6 +1129,9 @@ def main(out: Path) -> None:
         ),
         npc_record("test_npc", 50),
         npc_record("test_npc_dead", 0),
+        npc_record("test_npc_walker", 50, wanders(3000)),
+        npc_record("test_npc_stander", 50, wanders(0, 100)),
+        npc_record("test_npc_diver", 50, wanders(600)),
         door_record("door_in", "t\\door.nif", "Front Door"),
         door_record("door_out", "t\\door.nif", "Way Out"),
         door_record("door_locked", "t\\door.nif", "Locked Door"),
@@ -1111,6 +1212,38 @@ def main(out: Path) -> None:
             placed(470, "test_floor"),  # the first static: where coc puts you
             placed(471, "test_npc", (0.0, 400.0, 300.0), rot=(0.0, 0.0, math.pi)),
             placed(472, "test_npc_dead", (300.0, 400.0, 0.0)),
+        ),
+        interior_with_light(
+            "Walk Room",
+            0x00404040,
+            0x00FFFFFF,
+            placed(480, "test_floor"),  # the first static: where coc puts you
+            placed(481, "test_walker", (300.0, 300.0, 50.0)),
+            placed(482, "test_npc_walker", (-800.0, 300.0, 50.0)),
+            placed(483, "test_npc_stander", (0.0, 800.0, 50.0), rot=(0.0, 0.0, math.pi)),
+            placed(484, "test_skeleton", (-300.0, -500.0, 50.0)),
+        ),
+        path_grid(
+            "Walk Room",
+            [
+                *((300, 300, 0), (800, 300, 0), (800, 800, 0)),
+                *((-800, 300, 0), (-800, 800, 0)),
+                *((-300, -500, 0), (300, -500, 0)),
+            ],
+            [[1], [0, 2], [1], [4], [3], [6], [5]],
+        ),
+        # DATA's 0x02: it has water, at WHGT's height
+        named(
+            "CELL",
+            "Pool Room",
+            sub("DATA", struct.pack("<Iii", 0x03, 0, 0)),
+            sub("WHGT", struct.pack("<f", 800.0)),
+            sub("AMBI", struct.pack("<IIIf", 0x00404040, 0x00FFFFFF, 0x00102030, 0.5)),
+            *placed(495, "test_floor"),  # the first static: where coc puts you
+            *placed(496, "test_fish", (0.0, 500.0, 300.0)),
+            *placed(497, "test_bird", (0.0, -400.0, 2000.0)),
+            *placed(498, "test_npc_diver", (500.0, -300.0, 0.0)),
+            *placed(499, "test_beast_dead", (-500.0, -300.0, 100.0)),
         ),
         interior_with_light(
             "Dense Room",

@@ -2,14 +2,14 @@
 # dresses it (tools/converter/npcs.py, attach.py), standing in its idle,
 # put on the ground as creatures are (scene/actorsettle.c) keeping its
 # race's shape, and stopping the player at its box. test_npc_dead lies in
-# its death's last pose (not posed each frame), put on the ground too.
+# its death's last pose (posed once, not each frame), put on the ground too.
 
 run coc "NPC Room"
 wait loaded
 view 0 0
 wait 30
 run anim
-expect console animated models posed last frame: 2
+expect console animated models posed last frame: 1
 expect console creatures put on the ground: 2
 run clear
 run "test_npc"->GetPos z
@@ -42,4 +42,21 @@ stick 1 0 120
 wait 5
 expect standing
 expect in -2 336 0 2 342 2
+
+log arriving with a message box open (a script may ask something as it moves
+log you), everyone's alive already: the dead one lies, and doesn't stand up
+log until it's answered
+run coc "Test Room"
+wait loaded
+run StartScript ButtonCheck
+wait 5
+expect msgbox North
+run coc "NPC Room"
+wait arrived
+expect msgbox North
+expect playing death1 test_npc_dead
+expect playing idle test_npc
+press activate
+wait 2
+expect msgbox closed
 exit

@@ -96,6 +96,7 @@ static int s_wiimote_frames;          /* frames since Wii Remote 1 connected */
 
 /* Wii Remote reports counted over a one-second window. */
 static int s_report_count, s_report_frames, s_reports_per_second;
+static u32 s_controllers; /* input_controllers_state() */
 static f32 s_move_x, s_move_y;
 static f32 s_look_x, s_look_y;
 
@@ -322,6 +323,19 @@ static void update_wiimote_setup(bool connected)
     }
 }
 
+/* Every real controller's buttons, and sticks in quarters of their way, in
+ * one number: any one of them changing changes it. */
+static u32 controllers_state(u32 wiimote_held)
+{
+    const f32 sticks[] = { s_gc_x, s_gc_y, s_gc_cx, s_gc_cy, s_wii_x, s_wii_y, s_wii_lx, s_wii_ly };
+    u32 state = (u32)s_wiimote_kind * 31 + wiimote_held;
+    for (int port = 0; port < 4; port++)
+        state = state * 31 + ((s_gamecube_ports >> port) & 1u ? PAD_ButtonsHeld(port) : 0u);
+    for (int i = 0; i < (int)(sizeof sticks / sizeof sticks[0]); i++)
+        state = state * 31 + (u32)(s32)(sticks[i] * 4.0f);
+    return state;
+}
+
 void input_update(void)
 {
     s_attack_ready = false;
@@ -364,7 +378,7 @@ void input_update(void)
         s_reports_per_second = s_report_count;
         s_report_count = s_report_frames = 0;
     }
-    u32 exp_type = WPAD_EXP_NONE;
+    u32 exp_type = WPAD_EXP_NONE, wiimote_held = 0;
     bool wii_connected = (WPAD_Probe(WPAD_CHAN_0, &exp_type) == WPAD_ERR_NONE);
     update_wiimote_setup(wii_connected);
     s_wiimote_kind = INPUT_DEVICE_NONE;
@@ -373,6 +387,7 @@ void input_update(void)
         WPADData *wd = WPAD_Data(WPAD_CHAN_0);
         u32 held = WPAD_ButtonsHeld(WPAD_CHAN_0);
         u32 down = WPAD_ButtonsDown(WPAD_CHAN_0);
+        wiimote_held = held;
 
         InputDevice kind;
         const u32 *map;
@@ -437,6 +452,7 @@ void input_update(void)
 
     update_look();
     update_button_attack();
+    s_controllers = controllers_state(wiimote_held);
 }
 
 void input_override(f32 move_x, f32 move_y, f32 look_x, f32 look_y, u32 actions)
@@ -557,6 +573,11 @@ int input_gamecube_port(void)
 InputDevice input_wiimote_kind(void)
 {
     return s_wiimote_kind;
+}
+
+u32 input_controllers_state(void)
+{
+    return s_controllers;
 }
 
 const char *input_action_name(InputAction action)

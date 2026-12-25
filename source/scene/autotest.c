@@ -13,6 +13,7 @@
 #include "gfx/font.h"
 #include "gfx/screenshot.h"
 #include "input/input.h"
+#include "scene/actors.h"
 #include "scene/autotest.h"
 #include "scene/cellview.h"
 #include "scene/gcl.h"
@@ -35,6 +36,8 @@
 #define LOADED_FRAMES 1800 /* "wait loaded" gives up after this (30 s) */
 #define SHOT_FRAMES   1800 /* "shot" gives up on the picture being saved after this */
 #define PERF_FRAMES   7200 /* "wait perf" gives up after this (2 minutes) */
+#define PAD_FRAMES    600  /* "pad" gives up on the controller after this (10 s) */
+#define UNTIL_FRAMES  5400 /* "wait at" and its like give up after this (90 s) */
 
 static char s_script[SCRIPT_MAX];
 static bool s_running, s_finished;
@@ -45,6 +48,11 @@ static bool s_wait_loaded;  /* waiting for the cell */
 static bool s_wait_arrived; /* ... for its loading screen to go */
 static bool s_wait_shot;    /* waiting for a picture to be saved */
 static bool s_wait_perf;    /* waiting for perf to finish */
+static char s_until[96];    /* waiting for this to hold (object_does) */
+static bool s_wait_pad;     /* waiting for a real controller to change... */
+static u32 s_pad_before;    /* ...from this (input_controllers_state) */
+static bool s_pads;         /* the real controllers count too ("pad") */
+static char s_tap[48];      /* the button to let go of once it's seen down ("pad ... tap") */
 static int s_stick_frames;  /* frames left holding the stick */
 static f32 s_forward, s_side;
 static bool s_hold; /* the stick stays where "stick" left it, with no frame count */
@@ -73,6 +81,17 @@ static bool contains(const char *text, const char *part)
     return n == 0;
 }
 
+/* The action with this name; ACTION_COUNT if there's none. */
+static InputAction action_named(const char *name)
+{
+    int a = 0;
+    while (a < ACTION_COUNT && strcasecmp(name, input_action_name((InputAction)a)) != 0)
+        a++;
+    if (a == ACTION_COUNT)
+        log_warn("autotest", "line %d: no action \"%s\" (input_action_name)", s_line, name);
+    return (InputAction)a;
+}
+
 static void finish(void)
 {
     if (s_finished)
@@ -81,10 +100,86 @@ static void finish(void)
     log_info("autotest", "done: %d passed, %d failed", s_passed, s_failed);
 }
 
+/* The object of the active cells with this ID (the first): its cell, and its
+ * index there in *ref. NULL if there's none. */
+static const Cell *find_object(const char *id, u32 *ref)
+{
+    ScriptTarget t;
+    if (!localscripts_find(id, &t))
+        return NULL;
+    CellSlot *cells[CELLSLOTS_SLOTS];
+    int n = cellview_active_cells(cells, CELLSLOTS_SLOTS);
+    for (int i = 0; i < n; i++) {
+        const Cell *c = &cells[i]->cell;
+        for (u32 r = 0; r < c->ref_count; r++)
+            if (c->ref_ids[r].number == t.ref.number && c->ref_ids[r].file == t.ref.file) {
+                *ref = r;
+                return c;
+            }
+    }
+    return NULL;
+}
+
+/* What "expect" and "wait" can say about an object. */
+static bool about_object(const char *what)
+{
+    return strncmp(what, "at ", 3) == 0 || strncmp(what, "height ", 7) == 0 ||
+           strncmp(what, "playing ", 8) == 0;
+}
+
+/* "at <x> <y> <z> <within> <id>": that object is that close to there now;
+ * "height <low> <high> <id>": it's between those; "playing <group> <id>":
+ * that creature or NPC plays that animation. What it looked for and found
+ * goes to text. */
+static bool object_does(const char *what, char *text, size_t size)
+{
+    char group[24];
+    f32 want[3], within;
+    int at = 0;
+    u32 r;
+    if (sscanf(what, "at %f %f %f %f %n", &want[0], &want[1], &want[2], &within, &at) == 4 && at) {
+        const Cell *c = find_object(what + at, &r);
+        WorldPlacement p = { 0 };
+        f32 off = 0.0f;
+        if (c)
+            cell_ref_placement(c, r, &p);
+        for (int k = 0; k < 3; k++)
+            off += (p.pos[k] - want[k]) * (p.pos[k] - want[k]);
+        snprintf(text, size, "%.40s at %.0f %.0f %.0f (%sat %.0f %.0f %.0f, %.0f away)", what + at,
+                 want[0], want[1], want[2], c ? "" : "not found: ", p.pos[0], p.pos[1], p.pos[2],
+                 sqrtf(off));
+        return c && off <= within * within;
+    }
+    if (sscanf(what, "height %f %f %n", &want[0], &want[1], &at) == 2 && at) {
+        const Cell *c = find_object(what + at, &r);
+        WorldPlacement p = { 0 };
+        if (c)
+            cell_ref_placement(c, r, &p);
+        snprintf(text, size, "%.40s between %.0f and %.0f up (%sat %.1f)", what + at, want[0],
+                 want[1], c ? "" : "not found: ", p.pos[2]);
+        return c && p.pos[2] >= want[0] && p.pos[2] <= want[1];
+    }
+    if (sscanf(what, "playing %23s %n", group, &at) == 1 && at) {
+        const Cell *c = find_object(what + at, &r);
+        const char *plays = c ? actors_playing(c, r) : "";
+        snprintf(text, size, "%.40s playing %s (%s%s)", what + at, group, c ? "" : "not found",
+                 plays);
+        return strcasecmp(plays, group) == 0;
+    }
+    snprintf(text, size,
+             "at <x> <y> <z> <within> <id>, height <low> <high> <id> or playing <group> <id> "
+             "(\"%.60s\")",
+             what);
+    return false;
+}
+
 static void expect(char *what)
 {
     char text[320];
-    if (strcmp(what, "standing") == 0) {
+    if (about_object(what)) {
+        bool ok = object_does(what, text, sizeof text);
+        result(ok, text);
+    } else if (strcmp(what, "standing") == 0) {
         result(player_on_ground(), "standing");
     } else if (strcmp(what, "airborne") == 0) {
         result(!player_on_ground(), "in the air");
@@ -300,18 +395,9 @@ static void expect(char *what)
             return;
         }
         const char *id = what + 6 + at;
-        ScriptTarget t;
-        const GclRef *ref = NULL;
-        if (localscripts_find(id, &t)) {
-            CellSlot *cells[CELLSLOTS_SLOTS];
-            int n = cellview_active_cells(cells, CELLSLOTS_SLOTS);
-            for (int i = 0; i < n && !ref; i++) {
-                const Cell *c = &cells[i]->cell;
-                for (u32 r = 0; r < c->ref_count && !ref; r++)
-                    if (c->ref_ids[r].number == t.ref.number && c->ref_ids[r].file == t.ref.file)
-                        ref = &c->refs[r];
-            }
-        }
+        u32 r;
+        const Cell *c = find_object(id, &r);
+        const GclRef *ref = c ? &c->refs[r] : NULL;
         f32 have[3] = { 0.0f, 0.0f, 0.0f };
         bool ok = ref != NULL;
         for (int k = 0; ref && k < 3; k++) {
@@ -357,6 +443,26 @@ static void expect(char *what)
         snprintf(text, sizeof text, "the console's line is \"%.60s\" (\"%.60s\")", what + 6,
                  console_input());
         result(strcmp(console_input(), what + 6) == 0, text);
+    } else if (strcmp(what, "held nothing") == 0) {
+        int held = 0;
+        while (held < ACTION_COUNT && !input_held((InputAction)held))
+            held++;
+        snprintf(text, sizeof text, "no action's button down (\"%s\")",
+                 held < ACTION_COUNT ? input_action_name((InputAction)held) : "");
+        result(held == ACTION_COUNT, text);
+    } else if (strncmp(what, "held ", 5) == 0) {
+        InputAction a = action_named(what + 5);
+        snprintf(text, sizeof text, "the button for %.40s down", what + 5);
+        result(a < ACTION_COUNT && input_held(a), text);
+    } else if (strncmp(what, "button ", 7) == 0) {
+        /* what prompts call an action's button, on the controller last used */
+        char action[32] = "", want[16] = "";
+        sscanf(what + 7, "%31s %15s", action, want);
+        InputAction a = action_named(action);
+        const char *have = input_button_name(input_last_device(), a);
+        snprintf(text, sizeof text, "%s's button is \"%s\" (\"%s\" on the %s)", action, want, have,
+                 input_device_name(input_last_device()));
+        result(strcmp(have, want) == 0, text);
     } else if (strcmp(what, "msgbox closed") == 0) {
         snprintf(text, sizeof text, "no message box open (\"%.80s\")", msgboxview_focus_text());
         result(!msgbox_is_open(), text);
@@ -392,6 +498,16 @@ static void expect(char *what)
     }
 }
 
+/* Asks tools/autotest.py, which reads the log, to do this with one of
+ * Dolphin's controllers, and waits until the game sees it. */
+static void work_pad(const char *what)
+{
+    log_info("autotest", "pad %s (line %d)", what, s_line);
+    s_pads = s_wait_pad = true;
+    s_pad_before = input_controllers_state();
+    s_wait = PAD_FRAMES;
+}
+
 /* Runs one line; false if it makes the script wait. */
 static bool run_line(char *line)
 {
@@ -416,6 +532,10 @@ static bool run_line(char *line)
     } else if (strcmp(line, "wait perf") == 0) {
         s_wait_perf = true;
         s_wait = PERF_FRAMES;
+        return false;
+    } else if (strncmp(line, "wait ", 5) == 0 && about_object(line + 5)) {
+        snprintf(s_until, sizeof s_until, "%s", line + 5);
+        s_wait = UNTIL_FRAMES;
         return false;
     } else if (strncmp(line, "wait ", 5) == 0) {
         s_wait = atoi(line + 5);
@@ -443,25 +563,33 @@ static bool run_line(char *line)
             }
         log_warn("autotest", "line %d: no device \"%s\"", s_line, line + 7);
     } else if (strncmp(line, "press ", 6) == 0) {
-        for (int a = 0; a < ACTION_COUNT; a++) {
-            if (strcasecmp(line + 6, input_action_name((InputAction)a)) == 0) {
-                s_press = 1u << a;
-                return false;
-            }
+        InputAction a = action_named(line + 6);
+        if (a < ACTION_COUNT) {
+            s_press = 1u << a;
+            return false;
         }
-        log_warn("autotest", "line %d: no action \"%s\" (input_action_name)", s_line, line + 6);
+    } else if (strcasecmp(line, "hold none") == 0) {
+        s_held = 0;
     } else if (strncmp(line, "hold ", 5) == 0) {
-        if (strcasecmp(line + 5, "none") == 0) {
-            s_held = 0;
-            return true;
-        }
-        for (int a = 0; a < ACTION_COUNT; a++) {
-            if (strcasecmp(line + 5, input_action_name((InputAction)a)) == 0) {
-                s_held |= 1u << a;
-                return true;
+        InputAction a = action_named(line + 5);
+        if (a < ACTION_COUNT)
+            s_held |= 1u << a;
+    } else if (strncmp(line, "pad ", 4) == 0) {
+        char pad[16] = "", what[16] = "", button[16] = "";
+        if (sscanf(line + 4, "%15s %15s %15s", pad, what, button) == 3 &&
+            strcmp(what, "tap") == 0) {
+            char press[48];
+            snprintf(press, sizeof press, "%s press %s", pad, button);
+            snprintf(s_tap, sizeof s_tap, "%s release %s", pad, button);
+            work_pad(press);
+        } else {
+            work_pad(line + 4);
+            if (strcmp(what, "point") == 0) { /* it glides there: "wait" for it */
+                s_wait_pad = false;
+                s_wait = 0;
             }
         }
-        log_warn("autotest", "line %d: no action \"%s\" (input_action_name)", s_line, line + 5);
+        return !s_wait_pad;
     } else if (strncmp(line, "expect ", 7) == 0) {
         expect(line + 7);
     } else if (strncmp(line, "shot ", 5) == 0) {
@@ -472,6 +600,10 @@ static bool run_line(char *line)
         return false;
     } else if (strncmp(line, "log ", 4) == 0) {
         log_info("autotest", "%s", line + 4);
+    } else if (strncmp(line, "print ", 6) == 0) {
+        int count = console_output_count(), first = count - atoi(line + 6);
+        for (int i = first < 0 ? 0 : first; i < count; i++)
+            log_quiet("console", "%s", console_output_line(i));
     } else if (strcmp(line, "exit") == 0) {
         finish();
         return false;
@@ -518,8 +650,25 @@ void autotest_frame(void)
         if (s_stick_frames > 0)
             s_stick_frames--;
     }
-    input_override(side, forward, 0.0f, 0.0f, actions | s_held);
+    actions |= s_held;
+    /* After a "pad", the real controllers count whenever this isn't pressing
+     * anything itself. */
+    if (!s_pads || actions || forward != 0.0f || side != 0.0f)
+        input_override(side, forward, 0.0f, 0.0f, actions);
 
+    if (s_wait_pad) {
+        if (input_controllers_state() == s_pad_before && --s_wait > 0)
+            return;
+        if (input_controllers_state() == s_pad_before)
+            result(false, "the controller answered in time");
+        s_wait_pad = false;
+        s_wait = 0;
+        if (s_tap[0]) {
+            work_pad(s_tap);
+            s_tap[0] = '\0';
+            return;
+        }
+    }
     if (s_wait_arrived) {
         if (cellview_in_world() || --s_wait <= 0) {
             if (!cellview_in_world())
@@ -539,6 +688,15 @@ void autotest_frame(void)
             result(false, "loaded in time");
         }
         return;
+    }
+    if (s_until[0]) {
+        char text[320];
+        bool ok = object_does(s_until, text, sizeof text);
+        if (!ok && --s_wait > 0)
+            return;
+        result(ok, text);
+        s_until[0] = '\0';
+        s_wait = 0;
     }
     if (s_wait_shot) {
         if (!screenshot_busy()) {

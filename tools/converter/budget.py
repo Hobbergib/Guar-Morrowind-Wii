@@ -14,8 +14,9 @@ docs/soul.md), so each exterior cell also gets its 3x3 neighborhood's
 memory (files shared between cells counted once, as the asset cache holds
 them), draw calls, and triangles (all nine drawn, before any culling). On
 the Wii each exterior cell's own data loads into a slot (world/cellslots.c),
-so each also gets what its slot holds: its cell and land files, and
-allowances for the land's mesh and the cell's tables.
+so each also gets what its slot holds: its cell and land files,
+allowances for the land's mesh and the cell's tables, and what the
+creatures and people in it need to move.
 
 Not counted yet: objects whose models don't convert yet (skinned creatures
 and NPCs, particles), and the world records themselves.
@@ -29,6 +30,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
+import actorstats
 from esm import cell_key
 from mesh import gmd_summary, gmd_vertices_sent
 from pack import PackReader
@@ -39,12 +41,18 @@ from terrain import gtr_textures
 # cell's file and its land's, the land's mesh, built when it loads
 # (positions and display lists, measured at about 120 KB for a test cell;
 # more texture blends make more lists), and the cell's tables (the models'
-# and textures' ids, the lights, the land's batches). And the asset cache
+# and textures' ids, the lights, the land's batches). With someone in it, also
+# a copy of its placed objects (GclRef in scene/gcl.h, CellSolid in
+# scene/cell.h), and each actor's state (Actor in scene/actors.c, which
+# checks that this is enough) and pose (a SkinMtx an envelope). And the asset cache
 # (ASSETS_REGION_SIZE in scene/assets.h), holding the models and textures
 # of the whole 3x3, or of an interior, each once.
 SLOT_SIZE = 1024 * 1024
 SLOT_LAND_MESH = 192 * 1024
 SLOT_TABLES = 16 * 1024
+SLOT_MOVED = 80 + 4
+SLOT_ACTOR = 768
+SLOT_ENVELOPE = 48
 CACHE_SIZE = 18 * 1024 * 1024
 
 
@@ -56,7 +64,8 @@ class ModelCost:
     textures: list[str]  # pack names of its textures
     vertices: int = 0  # sent to the GPU by its display lists (strips share them)
     skinned: bool = False  # actors using it aren't placed yet (cells.build_cells)...
-    idles: bool = False  # ...unless it plays an actor's idle (cells.model_plays_group)
+    anim_set: str = ""  # ...unless it has an animation set (animset.py): its pack name
+    envelopes: int = 0  # how many matrices a pose of it has (skin.py)
 
 
 @dataclass
@@ -90,7 +99,7 @@ def model_pack_name(model: str) -> str:
 
 
 def model_costs(reader: PackReader) -> dict[str, ModelCost]:
-    from cells import model_plays_group, model_skinned  # cells imports this module
+    from cells import model_envelopes, model_set, model_skinned  # cells imports this module
 
     costs = {}
     for entry in reader.entries:
@@ -105,7 +114,8 @@ def model_costs(reader: PackReader) -> dict[str, ModelCost]:
                 textures,
                 vertices,
                 model_skinned(data),
-                model_plays_group(data),
+                model_set(data),
+                model_envelopes(data),
             )
     return costs
 
@@ -125,11 +135,25 @@ def object_models(world) -> dict[str, str]:
 
 def actor_model(model_name: str, models: dict[str, ModelCost]) -> str:
     """The model an actor is drawn with: its corrected one (actors.py's
-    "x" model) where the pack converted that with the actor's idle."""
+    "x" model) where the pack converted that with an animation set."""
     folder, _, name = model_name.rpartition("/")
     corrected = f"{folder}/x{name}"
     found = models.get(corrected)
-    return corrected if found is not None and found.idles else model_name
+    return corrected if found is not None and found.anim_set else model_name
+
+
+def actors_room(gcl: bytes, models: dict[str, ModelCost]) -> int:
+    """What the creatures and people in a cell add to its slot."""
+    from cells import read_gcl  # cells imports this module
+
+    cell = read_gcl(gcl)
+    if not cell["actors"]:
+        return 0
+    room = len(cell["refs"]) * SLOT_MOVED + len(cell["actors"]) * SLOT_ACTOR
+    for name, first, count in cell["models"]:
+        here = sum(first <= a["ref"] < first + count for a in cell["actors"])
+        room += here * SLOT_ENVELOPE * (models[name].envelopes if name in models else 0)
+    return room
 
 
 def cell_costs(world, reader: PackReader, label_of, models=None) -> list[CellCost]:
@@ -149,11 +173,14 @@ def cell_costs(world, reader: PackReader, label_of, models=None) -> list[CellCos
             continue
         label, command = label_of(cell)
         cost = CellCost(key, label, command)
-        for ref in cell.refs.values():
+        for ref_id, ref in cell.refs.items():
             if any(s.tag == "DELE" for s in ref.subrecords):
                 continue
-            cost.refs += 1
             name = next((s.zstring() for s in ref.subrecords if s.tag == "NAME"), "").lower()
+            name = actorstats.placed_creature(world, ref_id, name)
+            if not name:
+                continue  # a levelled list, and nobody this time
+            cost.refs += 1
             model_name = objects.get(name)
             if model_name is None:
                 cost.no_model += 1
@@ -161,7 +188,7 @@ def cell_costs(world, reader: PackReader, label_of, models=None) -> list[CellCos
             if name in actors:
                 model_name = actor_model(model_name, models)
             model = models.get(model_name)
-            if model is None or (model.skinned and name in actors and not model.idles):
+            if model is None or (model.skinned and name in actors and not model.anim_set):
                 cost.not_converted += 1
                 continue
             cost.drawn += 1
@@ -170,6 +197,8 @@ def cell_costs(world, reader: PackReader, label_of, models=None) -> list[CellCos
             cost.models.add(model_name)
             cost.model_copies[model_name] = cost.model_copies.get(model_name, 0) + 1
             cost.textures.update(model.textures)
+            if name in actors and model.anim_set:
+                cost.models.add(model.anim_set)  # in memory once, like a model
         if key[1] == "ext":
             land = reader.find(f"terrain/{key[2]},{key[3]}.gtr")
             if land is not None:
@@ -190,11 +219,13 @@ def cell_costs(world, reader: PackReader, label_of, models=None) -> list[CellCos
                     cell.triangles_3x3 += near.triangles
         cell.memory_3x3 = _memory(models_3x3, textures_3x3, sizes)
         land = sizes.get(f"terrain/{x},{y}.gtr", 0)
+        gcl = f"cells/ext/{x},{y}.gcl"
         cell.memory_slot = (
-            sizes.get(f"cells/ext/{x},{y}.gcl", 0)
+            sizes.get(gcl, 0)
             + land
             + (SLOT_LAND_MESH if land else 0)
             + SLOT_TABLES
+            + (actors_room(reader.read(gcl), models) if gcl in sizes else 0)
         )
     return cells
 

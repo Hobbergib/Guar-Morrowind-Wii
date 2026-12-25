@@ -13,10 +13,11 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+import actorstats  # noqa: E402
 import attach  # noqa: E402
 import cells  # noqa: E402
 import npcs  # noqa: E402
-from esm import zstring  # noqa: E402
+from esm import FLAG_PERSISTENT, zstring  # noqa: E402
 from mesh import build_model, flatten_model, read_gmd, write_gmd  # noqa: E402
 from nif import read_nif  # noqa: E402
 from test_actors import Files, boxed, world  # noqa: E402
@@ -97,7 +98,15 @@ def stats(skills=None, level=1, health=50):
 
 
 def npc(
-    npc_id, race_name="Dark Elf", female=False, items=(), head="", hair="", npdt=None, extra=()
+    npc_id,
+    race_name="Dark Elf",
+    female=False,
+    items=(),
+    head="",
+    hair="",
+    npdt=None,
+    extra=(),
+    persistent=False,
 ):
     subs = [sub("RNAM", zstring(race_name)), sub("CNAM", zstring("Guard"))]
     subs.append(sub("FLAG", struct.pack("<i", N.NPC_FEMALE if female else 0)))
@@ -108,7 +117,8 @@ def npc(
     subs.append(npdt if npdt is not None else stats())
     for item, count in items:
         subs.append(sub("NPCO", struct.pack("<i", count) + item.encode().ljust(32, b"\0")))
-    return named("NPC_", npc_id, *subs, *extra)
+    flags = FLAG_PERSISTENT if persistent else 0
+    return named("NPC_", npc_id, *subs, *extra, flags=flags)
 
 
 SKIN = [
@@ -169,34 +179,34 @@ class LevelledTest(unittest.TestCase):
         w = world(
             levelled("never", [("a", 1)], chance=100),
             levelled("low", [("a", 1), ("b", 1), ("c", 5)]),
-            levelled("all", [("a", 1), ("c", 5)], flags=N.ITEM_LEVELLED_ALL),
+            levelled("all", [("a", 1), ("c", 5)], flags=actorstats.ITEM_LEVELLED_ALL),
             levelled("outer", [("low", 1)]),
         )
         rng = random.Random(1)
-        self.assertEqual(N.levelled_item(w, w.get("LEVI", "never"), rng), "")
+        self.assertEqual(actorstats.levelled(w, w.get("LEVI", "never"), rng), "")
         # at level 1: only the highest level reached (1), never the level-5 item
-        picks = {N.levelled_item(w, w.get("LEVI", "low"), rng) for _ in range(50)}
+        picks = {actorstats.levelled(w, w.get("LEVI", "low"), rng) for _ in range(50)}
         self.assertEqual(picks, {"a", "b"})
-        picks = {N.levelled_item(w, w.get("LEVI", "all"), rng, level=5) for _ in range(50)}
+        picks = {actorstats.levelled(w, w.get("LEVI", "all"), rng, level=5) for _ in range(50)}
         self.assertEqual(picks, {"a", "c"})
-        picks = {N.levelled_item(w, w.get("LEVI", "low"), rng, level=5) for _ in range(20)}
+        picks = {actorstats.levelled(w, w.get("LEVI", "low"), rng, level=5) for _ in range(20)}
         self.assertEqual(picks, {"c"})
         # a list in a list
-        self.assertIn(N.levelled_item(w, w.get("LEVI", "outer"), rng), {"a", "b"})
+        self.assertIn(actorstats.levelled(w, w.get("LEVI", "outer"), rng), {"a", "b"})
 
     def test_each_item_of_a_count_picks_again(self):
         w = world(
-            levelled("each", [("a", 1), ("b", 1), ("c", 1)], flags=N.ITEM_LEVELLED_EACH),
+            levelled("each", [("a", 1), ("b", 1), ("c", 1)], flags=actorstats.ITEM_LEVELLED_EACH),
             levelled("once", [("x", 1), ("y", 1), ("z", 1)]),
             npc("n", items=[("each", 30), ("once", 30), ("plain", 1), ("plain", 2)]),
         )
-        items = N.inventory(w, w.get("NPC_", "n"), random.Random(5))
+        items = actorstats.inventory(w, w.get("NPC_", "n"), random.Random(5))
         self.assertEqual(set(items[:3]), {"a", "b", "c"})
         self.assertEqual(len(items), 5)  # three from "each", one from "once", "plain" once
         self.assertIn(items[3], {"x", "y", "z"})
         self.assertEqual(items[4], "plain")
         # the same seed, the same items
-        self.assertEqual(items, N.inventory(w, w.get("NPC_", "n"), random.Random(5)))
+        self.assertEqual(items, actorstats.inventory(w, w.get("NPC_", "n"), random.Random(5)))
 
 
 class SkillsTest(unittest.TestCase):
@@ -211,7 +221,7 @@ class SkillsTest(unittest.TestCase):
             named("CLAS", "Guard", sub("CLDT", cldt)),
             npc("n", npdt=sub("NPDT", struct.pack("<h6xi", 5, 0))),
         )
-        skills = N.npc_skills(w, w.get("NPC_", "n"))
+        skills = actorstats.npc_skills(w, w.get("NPC_", "n"))
         self.assertEqual(skills[N.SKILL_HEAVY_ARMOR], 25 + 5 + 5 + 5 + 4 * 1.5)  # 46
         self.assertEqual(skills[N.SKILL_UNARMORED], 10 + 5 + 4 * 1.0)  # magic: no bonus
         self.assertEqual(skills[N.SKILL_LIGHT_ARMOR], 5)  # 5.4
@@ -219,7 +229,7 @@ class SkillsTest(unittest.TestCase):
 
     def test_a_records_own(self):
         w = world(race("Dark Elf"), npc("n", npdt=stats({N.SKILL_UNARMORED: 33})))
-        self.assertEqual(N.npc_skills(w, w.get("NPC_", "n"))[N.SKILL_UNARMORED], 33)
+        self.assertEqual(actorstats.npc_skills(w, w.get("NPC_", "n"))[N.SKILL_UNARMORED], 33)
 
 
 CUIRASS_PART = ((N.PRT_CUIRASS, "a_chest", ""),)
@@ -578,6 +588,25 @@ class AttachTest(unittest.TestCase):
 
 
 class PlacingTest(unittest.TestCase):
+    def test_who_is_put_on_the_ground(self):
+        vfs = Files({"meshes\\base_anim.nif": boxed((30, 30, 60), (0, 0, 60))})
+        dead = stats(health=0)
+        people = N.Npcs(
+            world(
+                race("Dark Elf", height=(1.0, 1.0), weight=(1.0, 1.0)),
+                *(*SKIN, npc("walker"), npc("corpse", npdt=dead)),
+                npc("old corpse", npdt=dead, persistent=True),
+            ),
+            vfs,
+        )
+        for who in ("walker", "corpse", "old corpse"):
+            self.assertTrue(people.settles(who, -100.0, 1.0, 0.0))  # 0.9 x 120 isn't under
+            self.assertTrue(people.settles(who, -500.0, 1.0, None))  # nor is there water here
+        # in deep water only the long dead lie on the bottom
+        self.assertFalse(people.settles("walker", -110.0, 1.0, 0.0))
+        self.assertFalse(people.settles("corpse", -110.0, 1.0, 0.0))
+        self.assertTrue(people.settles("old corpse", -110.0, 1.0, 0.0))
+
     def test_npcs_in_a_cell(self):
         vfs = Files({"meshes\\base_anim.nif": boxed((30, 30, 60), (0, 0, 60))})
         w = world(
@@ -596,18 +625,13 @@ class PlacingTest(unittest.TestCase):
         people = N.Npcs(w, vfs)
         name = people.by_id["walker"].look.pack_name()
         corpse_look = people.by_id["corpse"].look
-        people._groups[corpse_look.sources] = {"idle", "death1"}  # as xbase_anim.kf's
-        dead = corpse_look.pack_name("death1")
-        self.assertTrue(dead.endswith(".death1.gmd"))
-        self.assertEqual(
-            people.looks(w),
-            {name: (people.by_id["walker"].look, "idle"), dead: (corpse_look, "death1")},
-        )
+        dead = corpse_look.pack_name()
+        self.assertEqual(people.looks(w), {name: people.by_id["walker"].look, dead: corpse_look})
         bounds = {name: ((0.0, 0.0, 50.0), 10.0), dead: ((0.0, 0.0, 10.0), 50.0)}
         both = {name, dead}
-        [room] = cells.build_cells(w, bounds, skinned=both, idling=both, npcs=people)
+        [room] = cells.build_cells(w, bounds, skinned=both, animated=both, npcs=people)
         [walker] = room.models[name]
-        [corpse] = room.models[dead]  # lying in its death's last pose
+        [corpse] = room.models[dead]
         self.assertEqual(room.skipped, 0)
         self.assertTrue(corpse.dead and not walker.dead)
         # race proportions: sideways 0.8, upwards 1.2, then the reference's 2
@@ -628,21 +652,31 @@ class PlacingTest(unittest.TestCase):
         # the reference's own scale, so moving it keeps the race's proportions
         self.assertAlmostEqual(box["scale"], 2.0, places=5)
         self.assertAlmostEqual(corpse_box["scale"], 1.0, places=5)
+        # what it walks by: the race's weight counts, its height doesn't
+        self.assertAlmostEqual(box["stride"], 1.6, places=5)
+        self.assertEqual(
+            box["flags"] & (cells.ACTOR_BIPED | cells.ACTOR_WALKS | cells.ACTOR_SWIMS),
+            cells.ACTOR_BIPED | cells.ACTOR_WALKS | cells.ACTOR_SWIMS,
+        )
 
-
-class DeathTest(unittest.TestCase):
-    def test_a_dead_npc_plays_its_death(self):
+    def test_one_a_list_of_creatures_picks(self):
+        """OpenMW's CreatureLevList places whatever record the list names."""
         vfs = Files({"meshes\\base_anim.nif": boxed((30, 30, 60), (0, 0, 60))})
-        w = world(race("Dark Elf"), *SKIN, npc("alive"), npc("corpse", npdt=stats(health=0)))
+        picks = [sub("NNAM", b"\0"), sub("CNAM", zstring("captive")), sub("INTV", b"\1\0")]
+        w = world(
+            *(race("Dark Elf"), *SKIN, npc("Captive"), named("LEVC", "cattle", *picks)),
+            interior_with_light("Lair", 0, 0, placed(1, "cattle", pos=(5.0, 0.0, 0.0))),
+        )
         people = N.Npcs(w, vfs)
-        people._groups[people.by_id["corpse"].look.sources] = {"idle", "death1", "swimdeath"}
-        self.assertEqual(people.group("alive", 0.0, 1.0, None), "idle")
-        self.assertEqual(people.group("corpse", 0.0, 1.0, None), "death1")
-        # 0.9 of its box (120 tall) under water: swimming, so it swims dead
-        self.assertEqual(people.group("corpse", -110.0, 1.0, 0.0), "swimdeath")
-        self.assertEqual(people.group("corpse", -10.0, 1.0, 0.0), "death1")
-        people._groups[people.by_id["corpse"].look.sources] = {"idle"}
-        self.assertEqual(people.group("corpse", 0.0, 1.0, None), "idle")  # no death to play
+        name = people.by_id["captive"].look.pack_name()
+        self.assertEqual(list(people.looks(w)), [name])  # so its model is made
+        [room] = cells.build_cells(w, {name: ((0.0, 0.0, 50.0), 10.0)}, npcs=people)
+        self.assertEqual(room.levelled, 1)
+        back = cells.read_gcl(room.data)
+        [who] = back["actors"]
+        self.assertEqual(back["names"][who["ref"]][1], "Captive")
+        self.assertEqual(back["refs"][who["ref"]][3], 5.0)
+        self.assertTrue(who["flags"] & cells.ACTOR_NPC)
 
 
 if __name__ == "__main__":

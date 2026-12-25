@@ -5,12 +5,12 @@
 #include "core/checksum.h"
 #include "core/gamedata.h"
 #include "core/log.h"
+#include "scene/actors.h"
 #include "scene/assets.h"
 #include "scene/cell.h"
+#include "scene/celltree.h"
 #include "scene/gcl.h"
 #include "scene/wireframe.h"
-
-_Static_assert(sizeof(GclActor) == 36, "a .gcl creature entry is 36 bytes");
 
 static bool fail(const char *name, const char *why)
 {
@@ -35,6 +35,42 @@ static const char *model_name(const Cell *c, int i)
     return (const char *)c->file + c->model_table[i].name_offset;
 }
 
+#define CELL_UNITS 8192 /* an exterior cell's side */
+
+/* The cell a file is of ("cells/ext/-2,-9.gcl"). */
+static void exterior_of(const char *pack_name, int *x, int *y)
+{
+    const char *name = strrchr(pack_name, '/');
+    char *end;
+    *x = (int)strtol(name ? name + 1 : pack_name, &end, 10);
+    *y = *end == ',' ? (int)strtol(end + 1, NULL, 10) : 0;
+}
+
+/* A creature's or NPC's entry: numbers that can be used, and packages
+ * inside the file. Any scale, as OpenMW takes any XSCL (0: placed, but not
+ * seen). */
+static bool actor_valid(const Cell *c, const GclActor *a)
+{
+    const f32 *speeds = &a->walk; /* four of them, then the stride */
+    bool sane = a->ref < c->ref_count && isfinite(a->scale) && isfinite(a->fall);
+    for (int k = 0; k < 3; k++)
+        sane = sane && isfinite(a->half[k]) && a->half[k] >= 0.0f && isfinite(a->offset[k]);
+    for (int k = 0; k < 5; k++)
+        sane = sane && isfinite(speeds[k]);
+    if (!sane || !a->package_count)
+        return sane;
+    if ((a->packages & 3) ||
+        !table_in_file(c, a->packages, a->package_count, (u32)sizeof(GclPackage)))
+        return false;
+    const GclPackage *p = (const GclPackage *)(c->file + a->packages);
+    for (int i = 0; i < a->package_count; i++)
+        if (!isfinite(p[i].position[0]) || !isfinite(p[i].position[1]) ||
+            !isfinite(p[i].position[2]) || (p[i].target && !cell_string(c, p[i].target)) ||
+            (p[i].cell && !cell_string(c, p[i].cell)))
+            return false;
+    return true;
+}
+
 bool cell_load(Cell *c, const char *pack_name, Arena *arena)
 {
     memset(c, 0, sizeof *c);
@@ -44,7 +80,7 @@ bool cell_load(Cell *c, const char *pack_name, Arena *arena)
     const GclHeader *h = (const GclHeader *)c->file;
     if (c->file_size < sizeof *h || memcmp(h->magic, "GCEL", 4) != 0)
         return fail(pack_name, "not a .gcl file");
-    if (h->version != 7)
+    if (h->version != 8)
         return fail(pack_name, "unsupported .gcl version (build the pack again)");
     if (!table_in_file(c, h->models_offset, h->model_count, (u32)sizeof(GclModel)) ||
         !table_in_file(c, h->refs_offset, h->ref_count, (u32)sizeof(GclRef)) ||
@@ -134,24 +170,41 @@ bool cell_load(Cell *c, const char *pack_name, Arena *arena)
         }
         c->actors = (const GclActor *)(c->file + h->actors_offset + 8);
         c->actor_settled = arena_alloc(arena, count, 4);
-        if (!c->actor_settled) {
+        c->ref_actor = arena_alloc(arena, sizeof(u16) * c->ref_count, 4);
+        if (!c->actor_settled || !c->ref_actor) {
             c->header = NULL;
             return fail(pack_name, "no room in the arena for its tables");
         }
         memset(c->actor_settled, 0, count);
+        memset(c->ref_actor, 0, sizeof(u16) * c->ref_count);
         c->actor_count = count;
         for (u32 i = 0; i < count; i++) {
-            const GclActor *a = &c->actors[i];
-            /* Any scale, as OpenMW takes any XSCL (0: placed, but not seen). */
-            bool sane = a->ref < c->ref_count && isfinite(a->scale);
-            for (int k = 0; k < 3; k++)
-                sane = sane && isfinite(a->half[k]) && a->half[k] >= 0.0f && isfinite(a->offset[k]);
-            if (!sane) {
+            if (!actor_valid(c, &c->actors[i])) {
                 c->header = NULL;
                 return fail(pack_name, "damaged (a creature's entry)");
             }
+            c->ref_actor[c->actors[i].ref] = (u16)(i + 1);
         }
     }
+    if (!celltree_open(c)) {
+        c->header = NULL;
+        return fail(pack_name, "damaged (the tree of its solid objects)");
+    }
+    if (h->grid_offset) {
+        /* An exterior's is in its own coordinates, from its corner. */
+        int x = 0, y = 0;
+        if (!(h->flags & GCL_FLAG_INTERIOR))
+            exterior_of(pack_name, &x, &y);
+        c->has_grid =
+            h->grid_offset < c->file_size &&
+            pathgrid_open(&c->grid, c->file + h->grid_offset, (u32)c->file_size - h->grid_offset,
+                          x * CELL_UNITS, y * CELL_UNITS);
+        if (!c->has_grid)
+            log_warn("cell", "%s: its path grid is damaged, or has more than %d points", pack_name,
+                     PATHGRID_MAX_POINTS);
+    }
+    c->has_water = (h->flags & GCL_FLAG_WATER) != 0;
+    c->water = h->water;
 
     if (h->names_offset) {
         if ((h->names_offset & 3) ||
@@ -193,6 +246,21 @@ bool cell_load(Cell *c, const char *pack_name, Arena *arena)
             c->max_radius = c->refs[r].radius;
     c->checksum = checksum_add(CHECKSUM_START, c->file, c->file_size);
     return true;
+}
+
+int cell_actor(const Cell *c, u32 ref)
+{
+    return c->ref_actor && ref < c->ref_count ? (int)c->ref_actor[ref] - 1 : -1;
+}
+
+int cell_ref_model(const Cell *c, u32 ref)
+{
+    for (int i = 0; i < c->model_count; i++) {
+        const GclModel *m = &c->model_table[i];
+        if (ref >= m->first_ref && ref - m->first_ref < m->ref_count)
+            return i;
+    }
+    return -1;
 }
 
 const char *cell_string(const Cell *c, u32 offset)
@@ -416,6 +484,25 @@ static f32 light_strength(const GclLight *l, const GclRef *ref)
     return falloff <= 1.0f ? brightness : brightness / falloff;
 }
 
+void cell_light(const Cell *c, GclRef *ref)
+{
+    f32 best[POINT_SLOTS] = { 0.0f };
+    for (int s = 0; s < POINT_SLOTS; s++)
+        ref->lights[s] = NO_LIGHT;
+    for (u32 i = 0; i < c->light_count; i++) {
+        const GclLight *l = &c->lights[i];
+        f32 dx = l->position[0] - ref->center[0], dy = l->position[1] - ref->center[1],
+            dz = l->position[2] - ref->center[2], reach = l->reach + ref->radius;
+        if (dx * dx + dy * dy + dz * dz >= reach * reach)
+            continue;
+        f32 strength = light_strength(l, ref);
+        if (ref->lights[l->slot] != NO_LIGHT && strength <= best[l->slot])
+            continue;
+        ref->lights[l->slot] = (u16)i;
+        best[l->slot] = strength;
+    }
+}
+
 /* The slots of an object's lights to use: all of them, or with more than
  * max, the strongest max. Returns how many. */
 static int pick_lights(const Cell *c, const GclRef *ref, int max, int slots[POINT_SLOTS])
@@ -488,6 +575,12 @@ static bool in_view(const Frustum *f, f32 kx, f32 ky, Mtx view, const GclRef *re
     return true;
 }
 
+/* An actor's own pose (scene/actors.h); NULL for anything else. */
+static const SkinMtx *pose_of(const Cell *c, u32 r)
+{
+    return c->ref_actor && c->ref_actor[r] ? actors_pose_of(c, r) : NULL;
+}
+
 void cell_draw(const Cell *c, Mtx view, const Frustum *f, CellDrawStats *stats)
 {
     bool wireframe = model_wireframe_wanted();
@@ -534,7 +627,8 @@ void cell_draw(const Cell *c, Mtx view, const Frustum *f, CellDrawStats *stats)
             int lights = 0;
             if (solid) {
                 lights = use_lights(c, ref, max_lights, stats);
-                model_draw_pass(model, view, (f32(*)[4])ref->matrix, MODEL_PASS_SOLID);
+                model_draw_posed(model, view, (f32(*)[4])ref->matrix, MODEL_PASS_SOLID,
+                                 pose_of(c, r));
             }
             stats->drawn++;
             stats->triangles += triangles;
@@ -584,7 +678,8 @@ void cell_draw_blended(Mtx view, CellDrawStats *stats)
         const GclRef *ref = &c->refs[b->ref];
         model_set_clipping(b->planes != 0);
         use_lights(c, ref, max_lights, stats);
-        model_draw_pass(model, view, (f32(*)[4])ref->matrix, MODEL_PASS_BLENDED);
+        model_draw_posed(model, view, (f32(*)[4])ref->matrix, MODEL_PASS_BLENDED,
+                         pose_of(c, b->ref));
     }
     s_blended_count = 0;
 }

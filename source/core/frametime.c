@@ -34,6 +34,11 @@ void frametime_begin(void)
     s_begin = gettime();
 }
 
+f32 frametime_so_far(void)
+{
+    return ms_between(s_begin, gettime());
+}
+
 void frametime_cpu_done(void)
 {
     s_cpu_done = gettime();

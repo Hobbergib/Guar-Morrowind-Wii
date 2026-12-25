@@ -1,0 +1,99 @@
+# People and creatures who walk by themselves (scene/actors.c, ai/wander.c),
+# in Walk Room (tests/game/make_world.py): two creatures and an NPC, each on
+# its own part of the path grid, and an NPC who stays and plays its idle2.
+# OpenMW counts a point as reached from 64 units away.
+
+run coc "Walk Room"
+wait loaded
+view 0 0
+
+log the creature goes along its row: every way passes the second point
+wait playing walkforward test_walker
+wait at 800 300 0 70 test_walker
+wait at 550 300 0 70 test_walker
+
+log the NPC walks its own part of the grid, to the end and back
+wait at -800 800 0 70 test_npc_walker
+wait at -800 300 0 70 test_npc_walker
+wait at -800 800 0 70 test_npc_walker
+
+log so does one whose record says only that it's on two legs
+wait at 300 -500 0 70 test_skeleton
+wait at -300 -500 0 70 test_skeleton
+
+log the one who stays plays idle2, then its idle, where it was put
+wait playing idle2 test_npc_stander
+wait playing idle test_npc_stander
+expect at 0 800 1 10 test_npc_stander
+
+log everyone's on the floor, and scripts see where they are
+run clear
+run "test_walker"->GetPos z
+expect console 1.00
+run clear
+run actors
+expect console 4 actors (0 dead)
+
+log gone and back: they go on from where they were, not from where they
+log were put
+wait at 800 300 0 70 test_walker
+run coc "Test Room"
+wait loaded
+run coc "Walk Room"
+wait loaded
+expect at 800 300 0 200 test_walker
+expect at 0 800 1 10 test_npc_stander
+log and still walk the same rows
+wait at 550 300 0 70 test_walker
+wait at -800 300 0 70 test_npc_walker
+
+log a script puts one somewhere else: it stays there now
+run "test_npc_stander"->SetPos x 200
+run "test_npc_stander"->SetPos y 700
+wait 60
+expect at 200 700 1 10 test_npc_stander
+
+log disabled, one stops where it is; enabled, it goes on
+wait at -800 800 0 70 test_npc_walker
+run "test_npc_walker"->Disable
+wait 120
+expect at -800 800 0 80 test_npc_walker
+run "test_npc_walker"->Enable
+wait at -800 300 0 70 test_npc_walker
+
+log while the console is open they stand still, as game time does
+wait at 550 300 0 60 test_walker
+press menu
+wait 1
+press down
+wait 1
+press down
+wait 1
+press activate
+wait 1
+expect pad 1
+wait 120
+expect at 550 300 0 100 test_walker
+press menu
+wait 2
+expect pad closed
+log and walk on once it's closed
+wait at 800 300 0 70 test_walker
+
+log off the floor's edge there's nothing to land on: put back where it began,
+log it stands there, and doesn't walk on the spot
+run "test_walker"->SetPos x 5000
+wait at 300 300 0 5 test_walker
+wait 60
+expect at 300 300 0 5 test_walker
+expect playing idle test_walker
+
+log told not to think (a setting), they stand still
+run set actors.think 0
+run clear
+run actors
+wait 130
+run clear
+run actors
+expect console the last second: 0 thoughts
+exit

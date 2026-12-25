@@ -1,16 +1,17 @@
 /*
- * assets.h - the shared asset cache: converted models (.gmd) and textures
- * (.gtx), each loaded once for everything that uses it (the cells of the
- * 3x3, an interior, the model viewer), in one MEM2 region.
+ * assets.h - the shared asset cache: converted models (.gmd), textures
+ * (.gtx) and actors' animation sets (.gan), each loaded once for everything
+ * that uses it (the cells of the 3x3, an interior, the model viewer), in one
+ * MEM2 region.
  *
  * Users take references: assets_want_model() or assets_want_texture(), and
  * assets_release() when nothing draws it any more. A model holds
- * references to its textures. A file nobody uses stays cached until its
+ * references to its textures and its animation set. A file nobody uses stays cached until its
  * room is needed, the least recently released first, so going back to a
  * cell finds most of its files still there.
  *
  * Loading: the cache's loader thread reads every file that's wanted,
- * models first (their textures come next), each kind in pack order from
+ * models first (their animation sets and textures come next), each kind in pack order from
  * where the last read was (FatFs seeks backward from the start of the
  * pack: core/gamedata.h). Users wait until assets_complete() before
  * drawing. The thread is above the cell loader's priority, so it reads the
@@ -61,7 +62,7 @@ void assets_release(AssetId id);
 /* Releases each and sets it to ASSET_NONE. */
 void assets_release_all(AssetId *ids, int count);
 
-/* True once a model and its textures, or a texture, are ready to draw or
+/* True once a model, its textures and its animation set, or a texture, are ready to draw or
  * have failed: nothing left waiting or being read. ASSET_NONE counts as
  * complete. */
 bool assets_complete(AssetId id);
@@ -75,6 +76,9 @@ const Model *assets_model(AssetId id);
  * repeat it (power-of-two sizes). */
 bool assets_texture(AssetId id, GXTexObj *obj, bool *repeats);
 
+/* An animation set (a model's set_id), once loaded; else NULL. */
+const AnimSet *assets_animset(AssetId id);
+
 /* True if it failed to load (missing, damaged, or no room), or is
  * ASSET_NONE. */
 bool assets_failed(AssetId id);
@@ -82,7 +86,8 @@ bool assets_failed(AssetId id);
 /* How many of a loaded model's textures failed. */
 int assets_missing_textures(AssetId model);
 
-/* Memory a model's file and its textures use (or a texture's). */
+/* Memory a model's file, its textures and its animation set use (or a
+ * texture's). */
 u32 assets_bytes(AssetId id);
 
 /* The name's hash (core/pack.h), as a key for things made from a model. */
