@@ -11,6 +11,7 @@ static uint32_t s_followers; /* mFollowIndexCounter */
 static void make_task(AiTask *t, const AiPackage *p, Dice *dice)
 {
     *t = (AiTask){ .what = *p,
+                   .index = t->index,
                    .hours_left = p->hours,
                    .reaction = ai_reaction_start(dice),
                    .left = TRAVEL_LEFT,

@@ -53,6 +53,8 @@ struct Actor {
     Character character;
     AiSequence ai;
     double last;   /* when it thought last */
+    u32 done_at;   /* the frame an AI package of its ended in */
+    u32 told_at;   /* the frame a script gave it one it hasn't begun, or 0 */
     f32 every;     /* how far apart its thoughts have been, lately */
     f32 behind;    /* how far behind it's drawn */
     f32 lit;       /* seconds until its lights are looked at again */

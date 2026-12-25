@@ -22,9 +22,15 @@ void actorai_set(const char *name, f32 value);
 /* Each frame: where the player's feet are, and how fast time passes. */
 void actorai_frame(const guVector *player);
 
-/* Gives an actor, standing at home, what it has to do: its record's
- * packages. */
+/* Gives an actor, standing at home, what it has to do: what a script told it
+ * last (world/orders.h), else its record's packages, from where it had got
+ * to. actorai_begin: the first time, taking the memory. */
 void actorai_begin(Actor *actor, CellSlot *slot, Dice *dice);
+void actorai_resume(Actor *actor, const CellSlot *slot, Dice *dice);
+
+/* Its cell is going, or the world is saved: how far it is, for then. False:
+ * no room to remember it. */
+bool actorai_keep(const Actor *actor, const Cell *cell);
 
 /* One thought, dt seconds after the last: ask is how it moves, and it looks
  * up or down (actor->pitch). far: out of the AI's range of the player. */

@@ -17,7 +17,8 @@
  *
  * Where an actor has walked to is its own until its cell unloads (or the
  * world is saved): then it's the world state's, with the place it wanders
- * from (world/worldstate.h).
+ * from (world/worldstate.h), and what it was at is its order's (world/
+ * orders.h).
  *
  * Memory: an Actor (about 700 bytes), its allowed places and its pose (48
  * bytes a matrix: 2.6 KB at the median, 20 KB at most) each, in its cell's
@@ -29,6 +30,7 @@
 
 #include <gccore.h>
 
+#include "ai/package.h"
 #include "scene/cell.h"
 #include "world/cellslots.h"
 
@@ -67,6 +69,22 @@ bool actors_placement(const Cell *cell, u32 ref, WorldPlacement *out);
  * more): true if it's alive and stays where it walks, as nobody else moved
  * it; if something did, it's put there. */
 bool actors_keep(Cell *cell, u32 i, const WorldChange *change);
+
+/* A script tells an actor what to do from now on, wherever it is (OpenMW's
+ * AiSequence::stack): remembered (world/orders.h), and done at once by one
+ * that's alive here. False: no room to remember it, and it isn't done. */
+bool actors_tell(WorldRef actor, const AiPackage *package);
+
+/* What scripts ask about it, once a frame: the kind of package it did last
+ * (GetCurrentAIPackage; AI_NONE too for one that isn't alive here), and
+ * whether one ended since they last asked (GetAIPackageDone; it stays so
+ * for one with nothing left to do). */
+AiKind actors_ai_kind(WorldRef actor);
+bool actors_ai_done(WorldRef actor);
+
+/* The world state was replaced (loaded): those alive take up what they're
+ * told there. */
+void actors_resume(void);
 
 /* For scripted runs: what a placed object's actor is playing ("idle",
  * "walkforward"; "" if it isn't alive). */

@@ -17,6 +17,8 @@
 #include "scene/actorwalk.h"
 #include "scene/actorworld.h"
 #include "scene/cellview.h"
+#include "world/orders.h"
+#include "world/worldsave.h"
 
 #define ACTORS_LIST "pack/actors.txt"
 
@@ -58,6 +60,7 @@ _Static_assert(sizeof(Actor) <= 832, "the budget report allows 832 bytes (budget
 
 static Dice s_dice;
 static double s_now;   /* seconds of play */
+static u32 s_frame = 1; /* those the world moved on in */
 static bool s_updated; /* this frame, and hasn't thought since */
 static guVector s_player;
 static bool s_player_solid;
@@ -322,6 +325,9 @@ static void think(Actor *a, CellSlot *slot)
     CharacterAsk ask = { 0 };
     if (a->thinks)
         actorai_think(a, slot, distance2(a) > ACTORS_RANGE * ACTORS_RANGE, dt, &s_dice, &ask);
+    a->told_at = 0;
+    if (a->ai.done)
+        a->done_at = s_frame;
 
     a->yaw = turned(a->yaw + ask.turn);
     f32 velocity[2], was = a->character.play.time;
@@ -402,6 +408,7 @@ void actors_update(const guVector *player, f32 dt)
         s_counted = s_now;
     }
     s_count.frames += dt > 0.0f; /* not those they stand still for */
+    s_frame += dt > 0.0f;
     CellSlot *cells[CELLSLOTS_SLOTS];
     int n = cellview_active_cells(cells, CELLSLOTS_SLOTS);
     for (int k = 0; k < n; k++) {
@@ -576,16 +583,24 @@ bool actors_keep(Cell *c, u32 i, const WorldChange *w)
 
 static void store(Cell *c)
 {
+    static bool s_warned;
     for (u32 i = 0; c->live && i < c->actor_count; i++) {
         Actor *a = &c->live[i];
         if (!a->started || !a->alive)
             continue;
+        const AiTask *task = a->thinks ? ai_sequence_now(&a->ai) : NULL;
+        if (task && task->what.kind == AI_WANDER && task->has_home)
+            a->home = task->home;
+        if (!actorai_keep(a, c) && !s_warned) {
+            s_warned = true;
+            log_warn("actors", "no room to remember what more than %u actors were at",
+                     (unsigned)orders_count());
+        }
         WorldPlacement now;
         where_now(a, &now);
         if (memcmp(&now, &a->known, sizeof now) == 0)
             continue;
-        const u32 r = a->entry->ref;
-        WorldRef ref = { c->ref_ids[r].number, c->ref_ids[r].file };
+        const WorldRef ref = actor_ref(c, a);
         a->known = now;
         if (worldstate_move(ref, &now) != WS_OK) {
             log_warn("actors", "the world state is full: actors go back where they were");
@@ -610,6 +625,70 @@ void actors_store_all(void)
         CellSlot *s = cellslots_slot(i);
         if (s->state == SLOT_SHOWN && s->cell_ok)
             store(&s->cell);
+    }
+}
+
+/* The live actor with this identity in the active cells, or NULL. */
+static Actor *find_live(WorldRef ref, const CellSlot **where)
+{
+    CellSlot *cells[CELLSLOTS_SLOTS];
+    int n = cellview_active_cells(cells, CELLSLOTS_SLOTS);
+    for (int k = 0; k < n; k++) {
+        const Cell *c = &cells[k]->cell;
+        for (u32 i = 0; c->live && i < c->actor_count; i++) {
+            const WorldRef id = actor_ref(c, &c->live[i]);
+            if (id.number != ref.number || id.file != ref.file)
+                continue;
+            if (where)
+                *where = cells[k];
+            return c->live[i].started ? &c->live[i] : NULL;
+        }
+    }
+    return NULL;
+}
+
+bool actors_tell(WorldRef ref, const AiPackage *package)
+{
+    const WorldOrder *order = orders_tell(ref, package);
+    if (!order) {
+        log_warn("actors", "no room to tell more than %u actors what to do",
+                 (unsigned)orders_count());
+        return false;
+    }
+    Actor *a = find_live(ref, NULL);
+    if (a && a->alive && a->thinks) {
+        ai_sequence_give(&a->ai, &order->package, &s_dice);
+        a->told_at = s_frame;
+    }
+    return true;
+}
+
+AiKind actors_ai_kind(WorldRef ref)
+{
+    const Actor *a = find_live(ref, NULL);
+    if (!a || !a->alive || !a->thinks)
+        return AI_NONE;
+    /* OpenMW's would have begun what it was told a frame ago. */
+    if (a->told_at && a->told_at != s_frame)
+        return (AiKind)a->ai.tasks[0].what.kind;
+    return (AiKind)a->ai.last;
+}
+
+bool actors_ai_done(WorldRef ref)
+{
+    const Actor *a = find_live(ref, NULL);
+    /* It's so until OpenMW's next frame, unless nothing's left to do then. */
+    return a && a->alive && a->thinks && a->ai.done &&
+           (!a->ai.count || s_frame - a->done_at <= 1);
+}
+
+void actors_resume(void)
+{
+    for (int k = 0; k < cellslots_count(); k++) {
+        const CellSlot *s = cellslots_slot(k);
+        for (u32 i = 0; s->state == SLOT_SHOWN && s->cell.live && i < s->cell.actor_count; i++)
+            if (s->cell.live[i].started && s->cell.live[i].alive)
+                actorai_resume(&s->cell.live[i], s, &s_dice);
     }
 }
 

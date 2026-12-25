@@ -4,8 +4,9 @@
  * and the player's side of a refused change.
  *
  * Memory: worldstate_memory_size(WORLDSTATE_CAPACITY) from MEM2 once at
- * start-up (64,000 changes: 3,000 KB, and a 256 KB index). "ws save" and
- * "ws load" (debug) use a buffer from the heap while they run.
+ * start-up (64,000 changes: 3,000 KB, and a 256 KB index), and the actors'
+ * orders' (world/orders.h: 1,024, 160 KB). "ws save" and "ws load" (debug),
+ * both in one file, use a buffer from the heap while they run.
  */
 #ifndef GUAR_WORLD_WORLDSAVE_H
 #define GUAR_WORLD_WORLDSAVE_H

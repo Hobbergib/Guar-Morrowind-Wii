@@ -8,6 +8,7 @@
 #include "scene/player.h"
 #include "world/gametime.h"
 #include "world/globals.h"
+#include "world/orders.h"
 
 #define EYES 0.9f /* of half its box above its middle (PhysicsSystem::getLineOfSight) */
 /* getPathfindingAgentBounds: outside, one size for all (OpenMW's "default
@@ -193,26 +194,73 @@ static AiPackage package_of(const Cell *c, const GclPackage *p)
     return out;
 }
 
-void actorai_begin(Actor *a, CellSlot *slot, Dice *dice)
+/* Its own packages: whose turn it is and which are gone, as its order says. */
+static int own_packages(const Actor *a, const Cell *c, const WorldOrder *o, AiTask *tasks)
+{
+    const GclPackage *packages = (const GclPackage *)(c->file + a->entry->packages);
+    const int count = a->entry->package_count, first = o && count ? o->first % count : 0;
+    int n = 0;
+    for (int k = 0; k < count; k++) {
+        const int i = (first + k) % count;
+        if (o && i < 16 && (o->gone >> i & 1))
+            continue;
+        tasks[n].what = package_of(c, &packages[i]);
+        tasks[n++].index = (u8)i;
+    }
+    return n;
+}
+
+void actorai_resume(Actor *a, const CellSlot *slot, Dice *dice)
 {
     const Cell *c = &slot->cell;
-    a->thinks = !a->stays && actor_abilities(a); /* isMobile */
-    const GclPackage *packages = (const GclPackage *)(c->file + a->entry->packages);
-    int count = a->entry->package_count;
-    AiTask *tasks = a->thinks ? arena_alloc(&slot->arena, sizeof(AiTask) * (size_t)(count ? count : 1),
-                                            4)
-                              : NULL;
-    if (!tasks) {
-        a->thinks = false;
+    const WorldOrder *o = orders_find(actor_ref(c, a));
+    AiTask *tasks = a->ai.tasks;
+    int count = 0;
+    if (!a->thinks)
         return;
+    if (o && o->told) {
+        if (o->package.kind != AI_NONE)
+            tasks[count++].what = o->package;
+    } else {
+        count = own_packages(a, c, o, tasks);
     }
-    for (int i = 0; i < count; i++)
-        tasks[i].what = package_of(c, &packages[i]);
     ai_sequence_init(&a->ai, tasks, count, dice);
-    if (count && tasks[0].what.kind == AI_WANDER) {
+    if (!count)
+        return;
+    if (o) {
+        tasks[0].hours_left = o->hours_left;
+        tasks[0].spotted = o->spotted;
+    }
+    if (tasks[0].what.kind == AI_WANDER) {
         tasks[0].home = a->home;
         tasks[0].has_home = true;
     }
+}
+
+void actorai_begin(Actor *a, CellSlot *slot, Dice *dice)
+{
+    const size_t room = a->entry->package_count ? a->entry->package_count : 1;
+    a->thinks = !a->stays && actor_abilities(a); /* isMobile */
+    a->ai.tasks = a->thinks ? arena_alloc(&slot->arena, sizeof(AiTask) * room, 4) : NULL;
+    a->thinks = a->ai.tasks != NULL;
+    actorai_resume(a, slot, dice);
+}
+
+bool actorai_keep(const Actor *a, const Cell *c)
+{
+    const WorldRef ref = actor_ref(c, a);
+    const WorldOrder *o = orders_find(ref);
+    const AiTask *now = ai_sequence_now(&a->ai);
+    if (!a->thinks)
+        return true;
+    if (!o && now && a->ai.count == a->entry->package_count && now->index == 0 &&
+        (now->what.kind == AI_WANDER || !now->spotted))
+        return true; /* as its record begins */
+    u16 gone = (u16)((1u << a->entry->package_count) - 1);
+    for (int i = 0; i < a->ai.count; i++)
+        gone &= (u16) ~(1u << a->ai.tasks[i].index);
+    return orders_progress(ref, !now, now ? now->index : 0, gone, now ? now->hours_left : 0.0f,
+                           now && now->spotted);
 }
 
 void actorai_think(Actor *a, CellSlot *slot, bool far, f32 dt, Dice *dice, CharacterAsk *ask)

@@ -1,0 +1,78 @@
+# What scripts tell people to do (script/scriptai.c, scene/actors.c, world/
+# orders.c), in Errand Room (tests/game/make_world.py), by a script of
+# someone's own and by the console.
+
+run coc "Errand Room"
+wait loaded
+view 0 0
+
+log a script takes someone step by step: there, back, then she stays and bows
+wait 60
+expect global TestOrdersKind 0
+run set TestOrdersDone to -1
+wait at 450 700 0 70 test_npc_orderly
+expect global TestOrdersKind 1
+wait at 450 300 0 70 test_npc_orderly
+wait playing idle2 test_npc_orderly
+log each step ended once
+expect global TestOrdersDone 2
+expect global TestOrdersKind 0
+
+log told to follow, one with other plans does, and says so: the third to
+log begin, he keeps 448 units off, give or take 30
+wait at -800 800 0 70 test_npc_traveller
+run player->SetPos x -400
+run player->SetPos y 600
+run "test_npc_traveller"->AIFollow player 0 0 0 0
+wait 30
+run player->SetPos y -600
+wait 60
+run clear
+run "test_npc_traveller"->GetCurrentAIPackage
+expect console 3
+wait at -400 -600 0 485 test_npc_traveller
+wait playing idle test_npc_traveller
+wait 60
+expect at -400 -600 1 485 test_npc_traveller
+
+log and again once they're gone and back, not what the record says
+run coc "Test Room"
+wait loaded
+run coc "Errand Room"
+wait loaded
+run player->SetPos x -400
+run player->SetPos y -700
+wait at -400 -700 0 262 test_npc_traveller
+wait playing idle test_npc_traveller
+wait 200
+expect at -400 -700 1 262 test_npc_traveller
+
+log also after the world is saved and loaded
+run ws save
+run "test_npc_traveller"->AIWander 0 0 0
+run player->SetPos y 600
+wait 120
+expect at -400 -700 1 262 test_npc_traveller
+run ws load
+wait at -400 600 0 262 test_npc_traveller
+
+log told to go somewhere, they're done once they're there: GetAIPackageDone
+log stays 1 with nothing left to do
+run "test_npc_traveller"->AITravel -800 0 0
+wait at -800 0 0 70 test_npc_traveller
+wait 180
+run clear
+run "test_npc_traveller"->GetAIPackageDone
+expect console 1
+run "test_npc_traveller"->GetCurrentAIPackage
+expect console -1
+
+log told where nobody's loaded yet, it's done when they are
+run coc "Test Room"
+wait loaded
+run StartScript FarOrder
+wait 10
+run coc "Walk Room"
+wait loaded
+wait at 300 700 0 70 test_npc_stander
+exit

@@ -13,6 +13,7 @@
 #include "script/globalscripts.h"
 #include "script/localscripts.h"
 #include "script/opcodes.h"
+#include "script/scriptai.h"
 #include "script/scriptmove.h"
 #include "script/scriptops.h"
 #include "script/scriptrun.h"
@@ -514,4 +515,5 @@ void scriptops_init(void)
             log_error("script", "couldn't add opcode 0x%x", (unsigned)k_ops[i].opcode);
     s_random = (u32)gettime() | 1u;
     scriptmove_init();
+    scriptai_init();
 }

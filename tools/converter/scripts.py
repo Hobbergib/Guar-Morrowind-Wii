@@ -362,14 +362,14 @@ def guar_functions(table: list[Function], header: Path = OPCODES_H) -> set[str] 
         return None
     import re
 
-    opcodes = {
-        int(v, 16) for v in re.findall(r"#define OP_\w+\s+(0x[0-9a-fA-F]+)", header.read_text())
+    opcodes = {  # OP_: segment 5, OP3_: segment 3
+        (int(segment or 5), int(value, 16))
+        for segment, value in re.findall(
+            r"#define OP(3?)_\w+\s+(0x[0-9a-fA-F]+)", header.read_text()
+        )
     }
     return {
-        f.name
-        for f in table
-        if f.segment == 5
-        and (f.opcode in opcodes or (f.explicit is not None and f.explicit in opcodes))
+        f.name for f in table if {(f.segment, f.opcode), (f.segment, f.explicit)} & opcodes
     }
 
 

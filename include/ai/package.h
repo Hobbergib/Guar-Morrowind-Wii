@@ -43,6 +43,7 @@ typedef struct AiPackage {
 /* A package among those an actor has to do, and what it has done of it. */
 typedef struct AiTask {
     AiPackage what;
+    uint8_t index; /* which of its record's it is (the caller's) */
     float hours_left;
     float reaction;      /* seconds until it first looks round, once it's this one's turn */
     uint8_t turn_checks; /* PathWalk's, kept while others have their turn */

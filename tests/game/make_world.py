@@ -136,7 +136,8 @@ goes to 700 600 and back, so the first time it opens on him. In the middle
 test_npc_follower (at 0 250) and test_npc_second (at 150 400) follow the
 player (AI_F), and test_npc_guide (at -300 -500) leads them to -300 800, once
 (AI_E), along the path grid's points at x -300. NPCs walk 140 units a second
-and run 259.
+and run 259. test_npc_orderly, at 450 300, does what her script says, a step
+at a time (ORDERLY_SCRIPT; tests/game/orders.txt).
 
 Usage: python3 tests/game/make_world.py OUT_DIR
 """
@@ -814,6 +815,46 @@ def splash_picture() -> bytes:
     )
 
 
+# As the game's scripts tell people what to do: each step begins once the last
+# is done, which GetAIPackageDone says for one frame. She counts how often it
+# does, and says what she's at.
+ORDERLY_SCRIPT = """begin OrderlyScript
+short step
+
+set TestOrdersKind to GetCurrentAIPackage
+if ( GetAIPackageDone == 1 )
+    set TestOrdersDone to TestOrdersDone + 1
+endif
+
+if ( step == 0 )
+    if ( TestOrdersDone == -1 )
+        AITravel 450 700 0
+        set TestOrdersDone to 0
+        set step to 1
+    endif
+elseif ( step == 1 )
+    if ( TestOrdersDone == 1 )
+        AITravel 450 300 0
+        set step to 2
+    endif
+elseif ( step == 2 )
+    if ( TestOrdersDone == 2 )
+        AIWander 0 0 0 0 100 0 0 0 0 0 0 0
+        set step to 3
+    endif
+endif
+end
+"""
+
+
+# Told from another cell: Walk Room's stander.
+FAR_ORDER = """begin FarOrder
+"test_npc_stander"->AITravel 300 700 0
+StopScript FarOrder
+end
+"""
+
+
 def main(out: Path) -> None:
     meshes = out / "meshes" / "t"
     meshes.mkdir(parents=True, exist_ok=True)
@@ -975,6 +1016,8 @@ def main(out: Path) -> None:
         script("EnableScript", ENABLE_SCRIPT),
         script("FormatScript", FORMAT_SCRIPT),
         script("LongScript", LONG_SCRIPT),
+        script("OrderlyScript", ORDERLY_SCRIPT),
+        script("FarOrder", FAR_ORDER),
         *[
             global_record(name, kind, 0.0)
             for name, kind in (
@@ -1015,6 +1058,8 @@ def main(out: Path) -> None:
                 ("TestButtonWait", "f"),
                 ("TestButtonMoved", "f"),
                 ("TestButtonFell", "f"),
+                ("TestOrdersDone", "s"),
+                ("TestOrdersKind", "s"),
             )
         ],
         # The calendar, as Morrowind.esm starts it: 9 in the morning,
@@ -1167,6 +1212,7 @@ def main(out: Path) -> None:
         npc_record("test_npc_follower", 50, follows("player")),
         npc_record("test_npc_second", 50, follows("player")),
         npc_record("test_npc_guide", 50, follows("player", "AI_E", (-300, 800, 0))),
+        npc_record("test_npc_orderly", 50, wanders(0), sub("SCRI", zstring("OrderlyScript"))),
         door_record("door_in", "t\\door.nif", "Front Door"),
         door_record("door_out", "t\\door.nif", "Way Out"),
         door_record("door_locked", "t\\door.nif", "Locked Door"),
@@ -1283,6 +1329,7 @@ def main(out: Path) -> None:
             placed(516, "test_npc_follower", (0.0, 250.0, 0.0), rot=(0.0, 0.0, math.pi)),
             placed(517, "test_npc_second", (150.0, 400.0, 0.0), rot=(0.0, 0.0, math.pi)),
             placed(518, "test_npc_guide", (-300.0, -500.0, 0.0)),
+            placed(519, "test_npc_orderly", (450.0, 300.0, 0.0)),
         ),
         path_grid(
             "Errand Room",

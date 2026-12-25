@@ -310,6 +310,8 @@ class CompileTest(unittest.TestCase):
             header = Path(tmp) / "opcodes.h"
             header.write_text("#define OP_X 0x200031a /* EnableExplicit */\n")
             self.assertEqual(scripts.guar_functions(table, header), {"enable"})
+            header.write_text("#define OP3_X 0x20023\n#define OP_Y 0x20000\n")
+            self.assertEqual(scripts.guar_functions(table, header), {"aifollow"})
             self.assertIsNone(scripts.guar_functions(table, Path(tmp) / "none.h"))
 
     def test_coverage(self):
