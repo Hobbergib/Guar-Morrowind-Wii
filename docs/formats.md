@@ -495,7 +495,7 @@ Written and read by `world/worldstate.c` (`worldstate_write`, `worldstate_read`)
 
 ### Orders
 
-After the world state in the same file (`world/orders.c`): what actors are at, when that isn't how their record begins. Big-endian: magic `GWSO`, version u16 (1), reserved u16, count u32; then 148 bytes an actor: its number u32 and file u16; flags u8 (1 a script told it, 2 it has seen whom it follows, 4 the script's package repeats); of its own packages, whose turn it is (u8) and which are over for good (u16, a bit each); then the script's package: its kind (s8: -1 none left, 0 wander, 1 travel, 2 escort, 3 follow), a reserved byte, the chances of `idle2` to `idle9` (8 × u8), how far it wanders (s32), its hours and the hours left of what it's at (2 × f32), the place (3 × f32), whom it's about (33 bytes, NUL-terminated) and the interior the place is in (65 bytes).
+After the world state in the same file (`world/orders.c`): what actors are at, when that isn't how their record begins. Big-endian: magic `GWSO`, version u16 (1), reserved u16, count u32; then 148 bytes an actor: its number u32 and file u16; flags u8 (1 a script told it, 2 it has seen whom it follows, 4 the script's package repeats); of its own packages, whose turn it is (u8) and which are over for good (u16, a bit each); then the script's package: its kind (s8: -1 none left, 0 wander, 1 travel, 2 escort, 3 follow), a reserved byte, the chances of `idle2` to `idle9` (8 × u8), how far it wanders (s32), its hours and the hours left of what it's at (2 × f32), the place (3 × f32), whom it's about (33 bytes, NUL-terminated), the interior the place is in (65 bytes) and 6 reserved bytes.
 
 ### Away
 

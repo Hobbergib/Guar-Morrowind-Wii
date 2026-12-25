@@ -21,8 +21,8 @@ Guar is a homebrew engine that plays *The Elder Scrolls III: Morrowind* on the N
 
 | Works | Not yet |
 |---|---|
-| The whole map: a 3×3 of exterior cells streams around you, the cells ahead load early; interiors | People greeting you, following, travelling |
-| People and creatures, walking, swimming and flying about as OpenMW's do; the dead lying dead | People and creatures fighting |
+| The whole map: a 3×3 of exterior cells streams around you, the cells ahead load early; interiors | People greeting you |
+| People and creatures, walking, swimming and flying about as OpenMW's do; those with somewhere to go go there, and who follows you comes along, through doors too; the dead lying dead | People and creatures fighting |
 | Models, land, lights, fog, the exploration music | Water, sky, weather, effects |
 | Models that move by themselves: banners in the wind, spouts, machinery | Sound effects |
 | Walking, jumping, stairs and slopes: OpenMW's movement code, ported | Items, combat, magic |

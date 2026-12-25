@@ -75,4 +75,21 @@ wait 10
 run coc "Walk Room"
 wait loaded
 wait at 300 700 0 70 test_npc_stander
+
+log told to wander round where it stands, that's where it does, not round
+log where it began: also if you leave and come back before it has moved
+wait at 800 800 0 70 test_walker
+run set actors.think 0
+run coc "Test Room"
+wait loaded
+run coc "Walk Room"
+wait loaded
+run "test_walker"->AIWander 200 5 0 0 0 0 0 0 0 0 0 0
+run coc "Test Room"
+wait loaded
+run coc "Walk Room"
+wait loaded
+run set actors.think 1
+wait 900
+expect at 800 800 0 330 test_walker
 exit

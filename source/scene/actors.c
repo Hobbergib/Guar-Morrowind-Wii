@@ -614,15 +614,18 @@ static bool store(const Cell *c, Actor *a)
     }
     WorldPlacement now;
     where_now(a, &now);
-    if (memcmp(&now, &a->known, sizeof now) == 0)
-        return true;
     const WorldRef ref = actor_ref(c, a);
+    const WorldChange *w = worldstate_find(ref);
+    const f32 home[3] = { a->home.x, a->home.y, a->home.z };
+    /* A script may have given it another place to wander round, where it stands. */
+    if (memcmp(&now, &a->known, sizeof now) == 0 &&
+        (!w || !(w->flags & WS_HOME) || memcmp(w->home, home, sizeof home) == 0))
+        return true;
     a->known = now;
     if (worldstate_move(ref, &now) != WS_OK) {
         log_warn("actors", "the world state is full: actors go back where they were");
         return false;
     }
-    const f32 home[3] = { a->home.x, a->home.y, a->home.z };
     worldstate_set_home(ref, home); /* the change is there: never full */
     return true;
 }
