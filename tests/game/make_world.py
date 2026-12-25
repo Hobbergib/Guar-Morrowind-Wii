@@ -849,6 +849,10 @@ LONG_STORY = (
 )
 SERA, NOB, PARROT = "test_npc_sera", "test_npc_gruff", "test_parrot"
 CHOICE, TALKED = "01500", "01630"  # what a line asks: = 1 or 2; have they talked?
+TOLD = "03sX0told"  # NOB_SCRIPT's variable
+# Other scripts' variables, which an answer sets: those of someone there, of
+# someone in another room, and of a script that isn't running yet.
+SPREADS = f'\r\nset "{NOB}".told to 1\r\nset "test_npc_orderly".step to 7\r\nset Hearsay.heard to 3'
 TALKS = [
     *topic(
         "Greeting 1",
@@ -860,6 +864,7 @@ TALKS = [
             "little secret, or for a long story.",
             who=SERA,
         ),
+        says(107, "So she told you.", who=NOB, rules=[(TOLD, 1)]),
         says(103, "What.", who=NOB),
         says(104, "Squawk! Little secret! Little secret!", who=PARROT),
     ),
@@ -870,7 +875,7 @@ TALKS = [
         says(
             112,
             "It's under the loose board.",
-            'Journal "TestSecret" 10\r\nModDisposition 10',
+            'Journal "TestSecret" 10\r\nModDisposition 10' + SPREADS,
             SERA,
             [(CHOICE, 1)],
         ),
@@ -1002,6 +1007,18 @@ end
 SHY_SCRIPT = """begin ShyScript
 short stayoutside
 set stayoutside to 1
+end
+"""
+
+NOB_SCRIPT = """begin NobScript
+short told
+end
+"""
+
+HEARSAY = """begin Hearsay
+short heard
+set TestHearsay to heard
+StopScript Hearsay
 end
 """
 
@@ -1211,6 +1228,8 @@ def main(out: Path) -> None:
         script("FarOrder", FAR_ORDER),
         script("FriendScript", FRIEND_SCRIPT),
         script("ShyScript", SHY_SCRIPT),
+        script("NobScript", NOB_SCRIPT),
+        script("Hearsay", HEARSAY),
         *[
             global_record(name, kind, 0.0)
             for name, kind in (
@@ -1254,6 +1273,7 @@ def main(out: Path) -> None:
                 ("TestButtonFell", "f"),
                 ("TestOrdersDone", "s"),
                 ("TestOrdersKind", "s"),
+                ("TestHearsay", "s"),
             )
         ],
         # The calendar, as Morrowind.esm starts it: 9 in the morning,
@@ -1434,7 +1454,13 @@ def main(out: Path) -> None:
             liking=45,
             rank=1,
         ),
-        npc_record(NOB, 50, sub("FNAM", zstring("Gruff Nob")), wanders(0)),
+        npc_record(
+            NOB,
+            50,
+            sub("FNAM", zstring("Gruff Nob")),
+            wanders(0),
+            sub("SCRI", zstring("NobScript")),
+        ),
         npc_record("test_npc_joe", 50, sub("FNAM", zstring("Silent Joe")), wanders(0)),
         named(
             "CREA",
@@ -1452,6 +1478,7 @@ def main(out: Path) -> None:
         npc_record("test_npc_pal", 50, follows("test_npc_friend")),
         npc_record("test_npc_late", 50, follows("player")),
         npc_record("test_npc_shy", 50, follows("player"), sub("SCRI", zstring("ShyScript"))),
+        npc_record("test_npc_nowhere", 50, sub("SCRI", zstring("NobScript"))),  # isn't anywhere
         door_record("door_in", "t\\door.nif", "Front Door"),
         door_record("door_out", "t\\door.nif", "Way Out"),
         door_record("door_locked", "t\\door.nif", "Locked Door"),

@@ -11,12 +11,11 @@
  *   player->GetPos x          "chest_01"->Disable          set GameHour to 12
  *   StartScript MyScript      GetDisabled (the selected one's)
  *
- * The compiler knows the game's IDs from the pack (pack/scriptids.bin,
- * docs/formats.md), as OpenMW's CompilerContext knows them.
+ * The compiler knows the game's IDs from the pack (script/scriptids.h), as
+ * OpenMW's CompilerContext knows them.
  *
- * Memory: the IDs (12 bytes each) in MEM2, and the console arena
- * (script/consolearena.h: CONSOLEARENA_SIZE of MEM2), both taken at
- * start-up.
+ * Memory: the console arena (script/consolearena.h: CONSOLEARENA_SIZE of
+ * MEM2), taken at start-up.
  */
 #ifndef GUAR_SCRIPT_CONSOLESCRIPT_H
 #define GUAR_SCRIPT_CONSOLESCRIPT_H

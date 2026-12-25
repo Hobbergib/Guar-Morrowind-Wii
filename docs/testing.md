@@ -84,7 +84,7 @@ Most checking happens without the Wii: `make test` runs the PC tests (among them
 - `company.txt`: followers through doors, in Company Room: a friend and who follows them come out with you, someone too far behind doesn't, their scripts run on, who began to follow first keeps closest, one stays outside when you go back in, and both are home again; and PositionCell and Position sending someone to another room and back.
 - `farther.txt`: a follower over two borders, till the cell they're from isn't loaded any more, still running in the same step; saved and loaded there, left behind and found again, and home again; loaded once they're home, the one out there is who scripts reach; and a traveller stands still where nothing's loaded, till you come.
 - `hello.txt`: people greeting you, in Hello Room: one turns to you and bows as you come near, not again till you've been away, one on his way stops and goes on, and one with nothing to say, or told not to by SetHello, doesn't.
-- `talk.txt`: talking to people, in Talk Room: names under the dot, a greeting, topics asked about and learned, choices (with no leaving till one's made), an answer that changes how much they like you and the journal, one that calls a function Guar hasn't, someone who doesn't like you enough, a creature that talks, a script's ForceGreeting, all of it saved and loaded, and a talk cut short by leaving.
+- `talk.txt`: talking to people, in Talk Room: names under the dot, a greeting, topics asked about and learned, choices (with no leaving till one's made), an answer that changes how much they like you and the journal, and other scripts' variables, one that calls a function Guar hasn't, someone who doesn't like you enough, a creature that talks, a script's ForceGreeting, all of it saved and loaded, and a talk cut short by leaving.
 - `talkpads.txt`: the same window with the buttons really pressed: a Wii Remote pointing at topics in the text and the list, at the choices and at Goodbye, and a GameCube controller's D-pad, triggers, A, B and Start.
 - `oldsave.txt`: a world saved with an older pack, which `make_world.py` writes (`build/autotest/oldsave.gws`; a script finds the `.gws` of its own name beside the pack as the saved world): who can't be shown any more as it has them is home again, and who can, by a part of a cell file of version 8, is out there and does what it says.
 - `swim.txt`: swimming and flying, in Pool Room: a fish and a bird keep their heights, look up and down for their way back when they're put elsewhere, the fish falls back into the water, and an NPC in the water, who has nowhere to go, hangs there.
@@ -146,6 +146,12 @@ python3 tests/realgame/sweep.py doors --pack build/realgame/recommended/guar.pak
 ```
 
 Three interiors are expected to fail, as they would in OpenMW: `Solstheim, Thirsk` (see "Places to go"), and two test cells no door leads to, `ken's test hole` and `Solstheim`, where OpenMW's rule puts you at the first object's origin (inside a foundation, and inside a statue). Of the doors, Thirsk's, and the two from Raven Rock's supply ship, whose deck isn't there until its quest: the player falls into the sea, in OpenMW too.
+
+`talks.py` talks to people in places picked by chance (`--places`, `--seed`: about a minute for 24), asks each a few things, and says how long a talk takes to be ready, which functions the answers call that Guar hasn't, and what the log complains of:
+
+```sh
+python3 tests/realgame/talks.py --pack build/realgame/vanilla/guar.pak --data "DATA FILES" --places 24 --seed 3
+```
 
 `creatures.txt` (`--shots DIR`) looks around three places with many creatures (rats in Vivec's St. Delyn Underworks, rats and liches in Old Mournhold's Abandoned Crypt, fabricants and centurions in Bamz-Amschend), with `anim` in the log saying how many kinds were posed.
 

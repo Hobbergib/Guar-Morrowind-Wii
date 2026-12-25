@@ -13,6 +13,7 @@
 #include "game/topiclinks.h"
 #include "scene/cellview.h"
 #include "script/localscripts.h"
+#include "script/scriptmembers.h"
 #include "script/scriptrun.h"
 #include "script/scriptstore.h"
 #include "world/globals.h"
@@ -104,6 +105,7 @@ static void run_result(void *of, const DialogueAnswer *answer)
     char name[80], error[192];
     snprintf(name, sizeof name, "what %s says", talking_name());
     arena_reset(&s_strings);
+    scriptmembers_make_room();
     if (!scriptstore_parse(answer->program, answer->program_size, &s_strings, &result))
         log_warn("talk", "%s: its result isn't one this version reads", name);
     else if (!scriptrun_result(&result.program, name, &s_who, error, sizeof error))

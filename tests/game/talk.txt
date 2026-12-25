@@ -50,6 +50,18 @@ expect topic loose board
 run clear
 run "test_npc_sera"->GetDisposition
 expect console 35
+
+log what an answer does reaches other scripts' variables: those of someone here,
+log of someone in a room that was never loaded, and of a script that isn't running
+run set TestHearsay to "test_npc_gruff".told
+expect global TestHearsay 1
+run set TestHearsay to "test_npc_orderly".step
+expect global TestHearsay 7
+run StartScript Hearsay
+wait 3
+expect global TestHearsay 3
+run set TestHearsay to "test_npc_nowhere".told
+expect console failed to find an instance of object 'test_npc_nowhere'
 press activate
 wait 3
 expect told You know it already.
@@ -99,7 +111,7 @@ wait 5
 expect facing Gruff Nob
 press activate
 wait 3
-expect told What.
+expect told So she told you.
 expect topic little secret
 press activate
 wait 3
@@ -172,6 +184,12 @@ run player->PositionCell 0 0 0 0 "Test Room"
 wait loaded
 expect talk closed
 expect cell Test Room
+run coc "Errand Room"
+wait loaded
+wait 20
+expect cell Errand Room
+run set TestHearsay to "test_npc_orderly".step
+expect global TestHearsay 7
 run coc "Talk Room"
 wait loaded
 view 0 -20

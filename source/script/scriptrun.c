@@ -13,6 +13,8 @@
 #include "script/farrefs.h"
 #include "script/localscripts.h"
 #include "script/scriptfmt.h"
+#include "script/scriptids.h"
+#include "script/scriptmembers.h"
 #include "script/scriptnames.h"
 #include "script/scriptops.h"
 #include "script/scriptstore.h"
@@ -217,30 +219,11 @@ static int bounty(void *user)
     return 0;
 }
 
-/* Other scripts' variables need objects with scripts running: not yet. */
-static int no_member_int(void *user, const char *id, const char *name, bool global)
+static void *member(void *user, const char *id, const char *name, char type, bool global, char *why,
+                    size_t why_size)
 {
     (void)user;
-    (void)global;
-    log_warn("script", "%s.%s: other scripts' variables come with local scripts", id, name);
-    return 0;
-}
-
-static float no_member_float(void *user, const char *id, const char *name, bool global)
-{
-    return (float)no_member_int(user, id, name, global);
-}
-
-static void set_no_member_int(void *user, const char *id, const char *name, int v, bool global)
-{
-    (void)v;
-    no_member_int(user, id, name, global);
-}
-
-static void set_no_member_float(void *user, const char *id, const char *name, float v, bool global)
-{
-    (void)v;
-    no_member_int(user, id, name, global);
+    return scriptmembers_find(id, name, type, global, why, why_size);
 }
 
 static ScriptContext context_for(ScriptTarget *target)
@@ -277,12 +260,7 @@ static ScriptContext context_for(ScriptTarget *target)
         .get_pc_next_rank = pc_next_rank,
         .get_pc_bounty = bounty,
         .get_current_cell_name = cell_name,
-        .get_member_short = no_member_int,
-        .get_member_long = no_member_int,
-        .get_member_float = no_member_float,
-        .set_member_short = set_no_member_int,
-        .set_member_long = set_no_member_int,
-        .set_member_float = set_no_member_float,
+        .member = member,
     };
     return c;
 }
@@ -451,6 +429,7 @@ void scriptrun_init(void)
     globals_init();
     scriptops_init();
     localscripts_init();
+    scriptids_init();
     consolescript_init();
     console_add_command("script", "script <id>       run a compiled script once", cmd_script);
 }

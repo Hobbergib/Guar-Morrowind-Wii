@@ -17,6 +17,7 @@
 #include "script/farrefs.h"
 #include "script/globalscripts.h"
 #include "script/localscripts.h"
+#include "script/scriptmembers.h"
 #include "script/scriptnames.h"
 #include "script/scriptrun.h"
 #include "script/scriptstore.h"
@@ -225,6 +226,7 @@ static void run_object(const CellSlot *slot, const GclScripted *s)
     if (gone(c, change))
         return; /* OpenMW: no longer among the active cells' scripts */
     const char *name = cell_string(c, s->script);
+    scriptmembers_make_room();
     const LoadedScript *script = scriptstore_get(name);
     int none[3] = { 0, 0, 0 };
     ScriptInstance *instance =
@@ -280,6 +282,7 @@ int localscripts_variable(const Cell *c, u32 ref, const char *name)
 static bool run_global(const char *name, ScriptTarget *target, void *user)
 {
     (void)user;
+    scriptmembers_make_room();
     const LoadedScript *script = scriptstore_get(name);
     if (!script)
         return false;

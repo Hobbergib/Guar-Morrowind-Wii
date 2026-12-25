@@ -245,10 +245,11 @@ namespace
         c.get_pc_next_rank = word<9>;
         c.get_pc_bounty = [](void*) { return 0; };
         c.get_current_cell_name = word<10>;
-        c.get_member_short = c.get_member_long = [](void*, const char*, const char*, bool) { return 0; };
-        c.get_member_float = [](void*, const char*, const char*, bool) { return 0.f; };
-        c.set_member_short = c.set_member_long = [](void*, const char*, const char*, int, bool) {};
-        c.set_member_float = [](void*, const char*, const char*, float, bool) {};
+        c.member = [](void*, const char*, const char*, char, bool, char*, size_t) -> void* {
+            static int32_t nothing;
+            nothing = 0;
+            return &nothing;
+        };
         return c;
     }
 
