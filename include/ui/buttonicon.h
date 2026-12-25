@@ -26,4 +26,7 @@ float buttonicon_width(InputDevice device, InputAction action, float h);
 /* Draws it with its top-left corner at (x, y), h tall; returns its width. */
 float buttonicon_draw(float x, float y, float h, InputDevice device, InputAction action);
 
+/* The D-pad, h square, with these of its arms lit. */
+void buttonicon_draw_dpad(float x, float y, float h, bool up, bool down, bool left, bool right);
+
 #endif

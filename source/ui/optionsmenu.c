@@ -66,10 +66,10 @@ static const Placement k_places[] = {
 
 #define MAX_ROWS     (SETTINGS_MAX > 32 ? SETTINGS_MAX : 32)
 #define CONTENT_SIZE 2048
-#define PANEL_X      56.0f
-#define PANEL_W      (UI_WIDTH - 2.0f * PANEL_X)
-#define PANEL_TOP    32.0f
-#define ROW_PAD      3.0f
+#define PANEL_X      MENU_WINDOW_X
+#define PANEL_W      MENU_WINDOW_W
+#define PANEL_TOP    MENU_WINDOW_TOP
+#define ROW_PAD      MENU_ROW_PAD
 #define SCROLL_W     8.0f /* the scroll bar, right of the rows when they don't all fit */
 #define INFO_LINES   4
 

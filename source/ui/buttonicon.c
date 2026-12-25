@@ -135,8 +135,8 @@ float buttonicon_width(InputDevice device, InputAction action, float h)
     return w > h ? w : h;
 }
 
-/* The D-pad: a dim cross with the arm for this action lit. */
-static void draw_dpad(float x, float y, float h, InputAction action)
+/* A dim cross, with arms lit. */
+void buttonicon_draw_dpad(float x, float y, float h, bool up, bool down, bool left, bool right)
 {
     const GXColor cross = { 105, 105, 115, 255 }, lit = { 250, 250, 250, 255 };
     float t = floorf(h / 3.0f + 0.5f); /* whole pixels: crisp edges */
@@ -145,14 +145,14 @@ static void draw_dpad(float x, float y, float h, InputAction action)
     h = 3.0f * t;
     draw2d_rect(x + t, y, t, h, cross);
     draw2d_rect(x, y + t, h, t, cross);
-    float ax = x + t, ay = y + t;
-    switch (action) {
-    case ACTION_UI_UP: ay = y; break;
-    case ACTION_UI_DOWN: ay = y + 2.0f * t; break;
-    case ACTION_UI_LEFT: ax = x; break;
-    default: ax = x + 2.0f * t; break;
-    }
-    draw2d_rect(ax, ay, t, t, lit);
+    if (up)
+        draw2d_rect(x + t, y, t, t, lit);
+    if (down)
+        draw2d_rect(x + t, y + 2.0f * t, t, t, lit);
+    if (left)
+        draw2d_rect(x, y + t, t, t, lit);
+    if (right)
+        draw2d_rect(x + 2.0f * t, y + t, t, t, lit);
 }
 
 float buttonicon_draw(float x, float y, float h, InputDevice device, InputAction action)
@@ -162,7 +162,8 @@ float buttonicon_draw(float x, float y, float h, InputDevice device, InputAction
         return 0.0f;
     float w = buttonicon_width(device, action, h);
     if (icon->shape == SHAPE_DPAD) {
-        draw_dpad(x, y, h, action);
+        buttonicon_draw_dpad(x, y, h, action == ACTION_UI_UP, action == ACTION_UI_DOWN,
+                             action == ACTION_UI_LEFT, action == ACTION_UI_RIGHT);
         return w;
     }
     /* A circle, or a pill: the circle's halves as its ends, its middle

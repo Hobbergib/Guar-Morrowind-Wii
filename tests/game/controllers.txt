@@ -1,8 +1,8 @@
 # Every controller with its buttons really pressed: tools/autotest.py works
 # Dolphin's (the "pad" lines), so this goes through the game's own tables of
 # each (input/input.c), where the other scripts press actions. With each one:
-# the main menu and Options, the console's on-screen keyboard, walking and
-# jumping.
+# the main menu, Options and the input test, the console's on-screen keyboard,
+# walking and jumping.
 
 run coc "Test Room"
 wait loaded
@@ -63,6 +63,31 @@ expect said 2 11111
 pad gamecube tap Start
 expect pad closed
 
+log GameCube: the input test, which only Start leaves; the debug overlay's
+log buttons do nothing in the menus
+pad gamecube tap Start
+pad gamecube tap Up
+pad gamecube tap Up
+expect menu Main menu: Input test
+pad gamecube tap A
+expect menu Input test: nothing
+pad gamecube press B
+pad gamecube press R
+expect menu Input test: Back TabNext Attack
+pad gamecube release B
+pad gamecube release R
+expect setting debug.overlay on
+pad gamecube press Z
+pad gamecube press Down
+expect menu Input test: Down Overlay
+expect setting debug.overlay on
+pad gamecube release Z
+pad gamecube release Down
+pad gamecube tap Start
+expect menu Main menu: Input test
+pad gamecube tap B
+expect menu closed
+
 log Wii Remote alone: the D-pad walks, and nothing jumps
 run coc "Test Room"
 wait loaded
@@ -91,6 +116,24 @@ pad wiimote tap 1
 expect menu Options, Graphics
 pad wiimote tap B
 expect menu Main menu: Options
+pad wiimote tap B
+expect menu closed
+
+log Wii Remote alone: the input test
+pad wiimote tap +
+pad wiimote tap Up
+pad wiimote tap Up
+pad wiimote tap A
+expect menu Input test: nothing
+pad wiimote press B
+expect menu Input test: Back Attack
+pad wiimote release B
+pad wiimote press 1
+pad wiimote press 2
+expect menu Input test: TabPrev TabNext Overlay
+pad wiimote release 1
+pad wiimote release 2
+pad wiimote tap +
 pad wiimote tap B
 expect menu closed
 
@@ -152,6 +195,22 @@ expect menu Options, Graphics
 pad classic tap B
 pad classic tap B
 expect menu closed
+
+log Classic: the input test
+pad classic tap +
+pad classic tap Up
+pad classic tap Up
+pad classic tap A
+expect menu Input test: nothing
+pad classic press ZL
+pad classic press ZR
+expect menu Input test: TabPrev TabNext Overlay
+pad classic release ZL
+pad classic release ZR
+pad classic tap +
+pad classic tap B
+expect menu closed
+expect setting debug.overlay on
 
 log GameCube: Start and Z together exit (the last line: the game goes)
 pad gamecube press Z

@@ -1,0 +1,26 @@
+# Started without game data: the input test opens by itself, and the menus
+# work in the plain look they have without the game's fonts and windows.
+# no pack
+
+expect menu Input test: nothing
+pad gamecube press A
+expect menu Input test: Activate
+pad gamecube release A
+pad gamecube tap B
+expect menu Input test: nothing
+
+log Start goes to the main menu, B from there to the page behind it
+pad gamecube tap Start
+expect menu Main menu: Input test
+pad gamecube tap B
+expect menu closed
+
+log and back to the input test from the main menu
+pad gamecube tap Start
+expect menu Main menu: Return
+pad gamecube tap Up
+pad gamecube tap Up
+expect menu Main menu: Input test
+pad gamecube tap A
+expect menu Input test: nothing
+exit

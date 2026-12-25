@@ -182,38 +182,38 @@ After a run, `make sdlog` shows the log from the card (`guar/logs/guar.log`).
 
    It starts on the Wii straight away. [testing.md](testing.md) has the details ("Sending builds over Wi-Fi").
 
-### The input test page
+### The input test
 
-**Start** or **+** goes from the cell to the model viewer, then this page, which shows what the controllers send.
+**Start** or **+** opens the main menu, and **Input test** there shows what the controllers send. Without game data Guar starts in it.
 
-![The input test page in Dolphin](images/test-scene.png)
+![The input test](images/input-test.png)
 
-- Four controller tiles along the top: GameCube, Wii Remote, Wii Remote + Nunchuk, and Classic. The tile for the controller you touched last lights up.
-- Status text showing what the game sees:
-  - which controller you're using, and whether a GameCube controller and a Wii Remote are connected
-  - which actions are held
-  - stick values
-  - the pointer position
-  - the last attack and its strength
-- A blue square you can move.
-- The Wii Remote cursor.
-- A look indicator in the bottom-right corner.
-- The debug overlay in the bottom corners, drawn pixel for pixel like a PC's text mode. Show or hide it with **Z + D-pad Down** (GameCube), **1 + 2** (Wii Remote), or **ZL + ZR** (Classic); the choice is remembered.
-  - bottom left: memory arenas (how much is used, of how much, and the most ever used), and a warning when there's no SD card or USB drive to save to
-  - bottom right: draw calls per frame; frames a second and missed frames (in red when there are any); CPU and GPU time; the min, average and max frame time of the last two seconds
-- A frame-time graph under them, bottom right: the last two seconds of frames, newest on the right:
+- **Along the top**, the kinds of controller. The one you used last is framed, and those that aren't connected are dim.
+- **On the left**, what the buttons do, each with its button on that controller, framed while you hold it. A dash means the controller has no button for it.
+- **On the right**, the sticks, an attack charging, the last attack and how strong it was, and where the pointer is (`edge` when it points past the screen, `held` while a swing keeps it still).
+- **At the bottom**, the GameCube ports in use, the keyboard, and with a Wii Remote how many reports a second it sends, its strongest motion in the last second and the last swing (in g, 1 being the pull of gravity).
+
+**Start** or **+** goes back to the main menu. Every other button is only shown, except HOME, which exits Guar as it does everywhere, and so do Start and Z together on a GameCube controller.
+
+| To try | GameCube | Wii Remote (+ Nunchuk) | Classic |
+|---|---|---|---|
+| Move | Control stick | Nunchuk stick | Left stick |
+| Look | C-stick | Point toward the screen edges | Right stick |
+| Attack | Hold and release R | Hold and release B (or swing, with `input.motion_attacks` on) | Hold and release R |
+| Pointer | | Point at the screen | |
+
+- **Swings** (with `set input.motion_attacks 1`): side to side is a slash, downward is a chop, and upward is a thrust. Pushing toward or away from the screen does nothing. Harder swings are stronger.
+- **Button attacks:** the direction you're moving picks the attack, like in Morrowind. Holding longer fills the charge bar.
+
+### The debug overlay
+
+Text in the bottom corners, drawn pixel for pixel like a PC's text mode. Show or hide it with **Z + D-pad Down** (GameCube), **1 + 2** (Wii Remote), or **ZL + ZR** (Classic); the choice is remembered. The menus hide it.
+
+- bottom left: memory arenas (how much is used, of how much, and the most ever used), and a warning when there's no SD card or USB drive to save to
+- bottom right: draw calls per frame; frames a second and missed frames (in red when there are any); CPU and GPU time; the min, average and max frame time of the last two seconds
+- under that, a graph of the last two seconds of frames, newest on the right:
   - blue is CPU time, orange (on top) is time waiting for the GPU
   - the white line is the 60 fps budget (16.7 ms), the gold line the 30 fps budget
-
-| Input | GameCube | Wii Remote (+ Nunchuk) | Classic |
-|---|---|---|---|
-| Move the square | Control stick | Nunchuk stick | Left stick |
-| Look (bottom-right box) | C-stick | Point toward the screen edges | Right stick |
-| Attack | Hold and release R | Hold and release B (or swing, with `input.motion_attacks` on) | Hold and release R |
-| Cursor | | Point at the screen | |
-
-- **Swings** (with `set input.motion_attacks 1`): side to side is a slash (wide bar), downward is a chop (tall bar), and upward is a thrust (square). Pushing toward or away from the screen does nothing. Harder swings draw bigger and brighter.
-- **Button attacks:** the direction you're moving picks the attack, like in Morrowind. Holding longer fills the charge bar.
 
 ### Debug console (USB keyboard)
 
@@ -241,7 +241,7 @@ Guar keeps its files in a `guar` folder on the SD card or a USB drive (USB if bo
 - `guar/settings.cfg`: settings you've changed in the console, saved straight away. It's plain text, so you can also edit it on your PC: one `key = value` per line. Delete it to go back to the defaults.
 - `guar/logs/guar.log`: what happened during the last run. The run before is kept as `guar.prev.log`. Include it when reporting a problem.
 
-The bottom of the test scene shows which device is in use. In Dolphin the SD card is an image file. To see its files, tick **Config > Wii > SD Card Settings > Enable Folder Synchronization**; after Dolphin closes, they're in `~/.local/share/dolphin-emu/Load/WiiSDSync/`. Dolphin's log window (**View > Show Log**, with **OSReport** ticked under Log Types) shows the log live.
+`storage` in the console says which device is in use. In Dolphin the SD card is an image file. To see its files, tick **Config > Wii > SD Card Settings > Enable Folder Synchronization**; after Dolphin closes, they're in `~/.local/share/dolphin-emu/Load/WiiSDSync/`. Dolphin's log window (**View > Show Log**, with **OSReport** ticked under Log Types) shows the log live.
 
 Dolphin can emulate a USB keyboard (Config > Wii > Connect USB Keyboard), but only its Windows version reads the keys. On Linux, use a real Wii.
 
@@ -256,7 +256,7 @@ With a pack built (see "Model viewer" below for the commands), the game opens on
 | Up / down | R / L | 2 / 1 | ZR / ZL |
 | Faster | Hold A | Hold A | Hold A |
 
-With a USB keyboard, the console goes elsewhere: `coc "Balmora, Guild of Mages"` (any interior; part of the name works too: `coc guild of mages`), `coe -2 -9` (an exterior cell: outside, the 3×3 of cells around you loads in the background as you fly, so new cells appear a second or two after you cross into them), and `cells guild` lists interiors with "guild" in their names. **Start** or **+** goes on to the model viewer and the input test page.
+With a USB keyboard, the console goes elsewhere: `coc "Balmora, Guild of Mages"` (any interior; part of the name works too: `coc guild of mages`), `coe -2 -9` (an exterior cell: outside, the 3×3 of cells around you loads in the background as you fly, so new cells appear a second or two after you cross into them), and `cells guild` lists interiors with "guild" in their names. **Start** or **+** opens the main menu, which goes to the model viewer.
 
 Lamps, candles, and other lights light what's around them (up to seven per object), and interiors have their own fog. Not drawn yet: creatures and people, particles and other effects, sky and water; lights don't flicker yet, and objects that quest scripts keep hidden in the game still show.
 

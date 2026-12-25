@@ -37,18 +37,18 @@ Use this every time there's a new build to try. The first-time setup (installing
 5. **Test what's new.** Each pull request, or my message about it, lists what to try.
 
 6. **Always check these too:**
-   - [ ] It boots straight to the test scene (or the model viewer, if `guar/data/models.txt` exists), with no error from Dolphin. Start or + opens the main menu, which goes to the other pages.
-   - [ ] The status text lists your controllers as connected. `GameCube ports: -` means no GameCube controller is seen; in Dolphin that usually means it thinks the controller is unplugged (see Troubleshooting in [development.md](development.md)).
-   - [ ] Pressing buttons shows them after `Held:`, and the tile for that controller lights up.
-   - [ ] Sticks change the `Move` and `Look` numbers; the pointer changes `Pointer`.
-   - [ ] The frame-time graph (bottom right) stays under the white line, and `missed` stays 0.
+   - [ ] It starts in Seyda Neen (without game data, in the input test), with no error from Dolphin. Start or + opens the main menu.
+   - [ ] **Input test** in the main menu: the ports of your GameCube controllers are after `GameCube ports`. A dash means none is seen; in Dolphin that usually means it thinks the controller is unplugged (see Troubleshooting in [development.md](development.md)).
+   - [ ] Holding a button there frames what it does, and the kind of controller you're using is framed along the top.
+   - [ ] Sticks move the squares under `Move` and `Look`; the Wii Remote changes `Pointer`.
+   - [ ] Back in the game, the debug overlay's frame-time graph (bottom right) stays under the white line, and `missed` stays 0.
    - [ ] HOME exits back to Dolphin (**Enter** in Dolphin's default keys), or Start+Z on the GameCube controller.
-   - [ ] The bottom of the screen says `Storage: SD` (or `USB`), not `none`.
-   - [ ] On a Wii with a USB keyboard: the status text says `Keyboard: ` opens the console`, and ` (or F1) opens and closes the console.
+   - [ ] The debug overlay doesn't warn, bottom left, that there's no SD card or USB drive.
+   - [ ] On a Wii with a USB keyboard: the input test says `Keyboard connected`, and in the game ` (or F1) opens and closes the console.
 
    Dolphin only reads input while its game window has focus, so click it first.
 
-7. **Optional: test on your Wii.** Mount the SD card (open it in the file manager), then run `make sd`. It prints the build version; check the same version is at the bottom of the screen on the Wii, so you know you're testing the new build. Eject the card before taking it out. Or open the Homebrew Channel and use `make run` with `WIILOAD` set (see "Sending builds over Wi-Fi" below).
+7. **Optional: test on your Wii.** Mount the SD card (open it in the file manager), then run `make sd`. It prints the build version, which the Wii's log starts with (`make sdlog`), so you can tell you tested the new build. Eject the card before taking it out. Or open the Homebrew Channel and use `make run` with `WIILOAD` set (see "Sending builds over Wi-Fi" below).
 
    After testing, put the card back in your PC and run `make sdlog` to see the log.
 
@@ -68,7 +68,7 @@ Most checking happens without the Wii: `make test` runs the PC tests (among them
 - `physics.txt`: steps of 30 (climbed) and 50 (not), snapping down off a step, jumping onto the 50, ramps of 30° (climbed) and 60° (not).
 - `border.txt`: running from one exterior cell into the next and back.
 - `eye.txt`: the first-person eye, from a made-up first-person skeleton and a race 1.1 tall: where it is facing different ways and looking up and down, and arriving through a door at a cell's border.
-- `menu.txt`: the main menu (the game waits while it's open), Options' tabs, changing and resetting settings, and going to another page and back.
+- `menu.txt`: the main menu (the game waits while it's open), Options' tabs, changing and resetting settings, the input test showing what's held, and going to another page and back.
 - `scripts.txt`: compiled scripts on the Wii: the globals from the pack, a script run from the console changing them and showing a message, one stopping at a game function that needs an object (the console's runs have none), and a MessageBox with buttons answered with the D-pad and A (MenuMode while it's open, no game time passing, the stick not walking, GetButtonPressed giving the button once).
 - `heavyplace.txt`: a heavy place's triangle count leaves out what a script disables (Raven Rock's hidden colony stages).
 - `localscripts.txt`: scripts running by themselves: "main" and the start scripts, an object's script every frame (CellChanged, its distance to the player, its height), disabling an object by name, a global script started on an object, a disabled object's script still running, a failing script stopping for good, nothing running in a cell that isn't active, and an object's variables kept on coming back.
@@ -88,7 +88,8 @@ Most checking happens without the Wii: `make test` runs the PC tests (among them
 - `swim.txt`: swimming and flying, in Pool Room: a fish and a bird keep their heights, look up and down for their way back when they're put elsewhere, the fish falls back into the water, and an NPC in the water, who has nowhere to go, hangs there.
 - `movedsolid.txt`: what's solid stops you where it is now: a slab moved aside, across the way, turned round, disabled and enabled by scripts.
 - `consolepad.txt`: the console with a controller: opening it from the main menu, typing a line with the on-screen keyboard and running it, the history, deleting, the word keys, and the game not taking the controller meanwhile.
-- `controllers.txt`: every controller with its buttons really pressed (GameCube, Wii Remote alone, with a Nunchuk, Classic Controller): the main menu and Options, the console's on-screen keyboard, walking and jumping, the Wii Remote pointing at the menu, and what prompts call each button.
+- `controllers.txt`: every controller with its buttons really pressed (GameCube, Wii Remote alone, with a Nunchuk, Classic Controller): the main menu, Options and the input test, the console's on-screen keyboard, walking and jumping, the Wii Remote pointing at the menu, and what prompts call each button.
+- `nodata.txt`: started without game data (its line `# no pack`): the input test opens by itself, and goes to the main menu and back.
 - `console.txt`: the console's MWScript: `set ... to`, an expression's value, explicit references, errors as OpenMW's console prints them, a missing function, the picked object's functions and script variables, ToggleCollision, and COC and COE from a script.
 - `font.txt`: the game's font, from a made-up one Morrowind.ini names: its size and how wide some text is, as OpenMW measures it.
 - `loadscreen.txt`: the loading screen, as OpenMW's: a splash picture at the start (the made-up game's `Splash/Splash_Test.tga`), the world as it was behind the box for coe, a door and coc, and the `splash` command.

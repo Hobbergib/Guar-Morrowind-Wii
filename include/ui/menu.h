@@ -3,9 +3,9 @@
  * OpenMW, and the game waits while it's open.
  *
  * The main menu has OpenMW's Return, Options and Exit, plus the console
- * for controllers (ui/consolepad.h) and Guar's other pages (the model
- * viewer, the input test page) until they have a better home. Options is
- * the settings menu (ui/optionsmenu.h).
+ * for controllers (ui/consolepad.h), Guar's other pages (the model viewer)
+ * and the input test (ui/inputtest.h) until they have a better home.
+ * Options is the settings menu (ui/optionsmenu.h).
  *
  * Every menu uses one focus model (ui/focus.h): the D-pad moves focus, the
  * Wii Remote's pointer focuses what it's over, A uses it, B goes back. A
@@ -34,6 +34,8 @@ typedef enum MenuEvent {
 void menu_set_pages(const char *const *names, const int *numbers, int count);
 
 void menu_open(void);
+/* With the input test showing: for when there's nothing else to. */
+void menu_open_inputtest(void);
 void menu_close(void);
 bool menu_is_open(void);
 
@@ -50,6 +52,14 @@ void menu_draw(void);
 const char *menu_focus_text(void);
 
 /* Shared by the menus. */
+
+/* The window of those that fill the screen (Options, the input test): from
+ * here to menu_room_bottom(). A row in it is a line of text with this much
+ * above and below. */
+#define MENU_WINDOW_X   56.0f
+#define MENU_WINDOW_W   (UI_WIDTH - 2.0f * MENU_WINDOW_X)
+#define MENU_WINDOW_TOP 32.0f
+#define MENU_ROW_PAD    3.0f
 
 /* An action that was pressed this frame, or held long enough to repeat. */
 bool menu_repeat(InputAction action);
