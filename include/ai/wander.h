@@ -14,8 +14,8 @@
  * counted in 60ths of a second here.
  *
  * Plain C, tested on a PC (tests/host/test_wander.c, and beside OpenMW's own
- * code in tools/airef). Memory: each actor's allowed points (2 bytes each)
- * are the caller's.
+ * code in tools/airef). Memory: each actor's allowed places (2 bytes each)
+ * are the world's (AiWorld.room).
  */
 #ifndef GUAR_AI_WANDER_H
 #define GUAR_AI_WANDER_H
@@ -23,13 +23,8 @@
 #include <stdbool.h>
 #include <stdint.h>
 
+#include "ai/package.h"
 #include "ai/pathwalk.h"
-
-typedef struct WanderPackage {
-    int distance;     /* how far from where it began; 0: it stays */
-    int hours;        /* of game time it goes on for; 0: for ever */
-    uint8_t idles[8]; /* the chances of idle2 to idle9, in 100 */
-} WanderPackage;
 
 typedef enum WanderState {
     WANDER_CHOOSE,
@@ -42,9 +37,9 @@ typedef enum WanderState {
 #define WANDER_START   0xFFFF /* where it began */
 #define WANDER_PARTWAY 0x8000 /* part of the way along the only point's link: its number below */
 
+/* AiWanderStorage: what one wandering package leaves to the next, if no
+ * other kind that keeps something comes between them. */
 typedef struct Wander {
-    PathWalk walk;
-    V3 start;       /* where it began */
     V3 destination; /* when it has one */
     bool has_destination;
     uint8_t state;
@@ -57,32 +52,27 @@ typedef struct Wander {
     uint16_t bad_idles; /* chosen, and its animations haven't got them: bit n, idle n */
     uint16_t current;   /* the allowed place it's at, or goes to */
     uint16_t only;      /* the only grid point in reach (WANDER_PARTWAY's) */
+    /* Its allowed places: points of a grid, within a distance of where it began. */
+    const PathGrid *grid;
+    V3 start;
+    int distance;
     uint16_t *allowed;
     uint16_t allowed_count, allowed_max;
-    float hours_left;
     float reaction;   /* seconds until its next decision */
     float idle_place; /* seconds since an idle actor's place was looked at */
     float stuck;      /* 60ths of a second it has been evading */
 } Wander;
 
-/* How many allowed places an actor that begins at start may have: what
- * wander_init wants room for. */
-int wander_places(const PathGrid *grid, const WanderPackage *package, V3 start);
+/* Choosing, nowhere worked out; it keeps its room (all 0 the first time). */
+void wander_init(Wander *wander, Dice *dice);
 
-/* Begins at start, choosing. room: allowed_max places. */
-void wander_init(Wander *wander, const WanderPackage *package, V3 start, uint16_t *room,
-                 int allowed_max, Dice *dice);
+/* The grid its places are points of is going: it finds others when it can. */
+void wander_forget(Wander *wander, const PathGrid *grid);
 
-/* One step of dt seconds. True when the package's hours are over: the
- * actor goes on to its next package, or has none (wander_again: this one
- * repeats). */
-bool wander_step(Wander *wander, const WanderPackage *package, const AiWorld *world,
-                 const AiBody *body, float dt, AiOrders *orders);
-
-void wander_again(Wander *wander, Dice *dice);
+/* One step. True when the package's hours are over. */
+bool wander_step(Wander *wander, const AiStep *step);
 
 /* An allowed place in the world. */
-V3 wander_place(const Wander *wander, const WanderPackage *package, const PathGrid *grid,
-                uint16_t place);
+V3 wander_place(const Wander *wander, uint16_t place);
 
 #endif

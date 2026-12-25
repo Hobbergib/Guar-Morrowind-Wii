@@ -44,7 +44,7 @@ GROUPS = (
     "idle", "idle2", "idle3", "idle4", "idle5", "idle6", "idle7", "idle8", "idle9",
     "walkforward", "walkback", "walkleft", "walkright", "turnleft", "turnright", "runforward",
     "idleswim", "swimwalkforward", "swimwalkback", "swimwalkleft", "swimwalkright",
-    "swimturnleft", "swimturnright",
+    "swimrunforward", "swimturnleft", "swimturnright",
 )  # fmt: skip
 HELD = ("death1", "swimdeath")  # the dead's: only their last pose
 

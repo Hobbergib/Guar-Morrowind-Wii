@@ -12,15 +12,15 @@
 
 #include "scene/animset.h"
 
-#define MAKER_GROUPS 12
+#define MAKER_GROUPS 16
 
 typedef struct SetFile {
     GanHeader header;
     GanBone bones[2];
     GanGroup groups[MAKER_GROUPS];
     GanTrack tracks[2 * MAKER_GROUPS];
-    GanVector vectors[128];
-    GanTurn turns[64];
+    GanVector vectors[192];
+    GanTurn turns[96];
     char names[256];
 } SetFile;
 

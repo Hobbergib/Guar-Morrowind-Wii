@@ -6,7 +6,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 
-#include "ai/wander.h"
+#include "ai/sequence.h"
 #include "gridmaker.h"
 
 static int s_failures;
@@ -51,6 +51,15 @@ static bool no_one(void *ctx, V3 place, float radius)
     return false;
 }
 
+static uint16_t s_room[16];
+
+static uint16_t *room(void *ctx, int places)
+{
+    (void)ctx;
+    CHECK(places <= 16);
+    return s_room;
+}
+
 static const AiWorld k_world = { .grid = &s_grid,
                                  .dice = &s_dice,
                                  .idle_chance = 0.75f,
@@ -60,7 +69,8 @@ static const AiWorld k_world = { .grid = &s_grid,
                                  .door = no_door,
                                  .edge = no_edge,
                                  .occupied = no_one,
-                                 .wet = no_edge };
+                                 .wet = no_edge,
+                                 .room = room };
 
 /* A row of four points 400 apart, and one near it on its own. */
 static void make_world(void)
@@ -77,32 +87,30 @@ static void make_world(void)
 }
 
 typedef struct Walker {
-    Wander wander;
-    WanderPackage package;
+    AiSequence ai;
+    AiTask task;
     AiBody body;
-    uint16_t room[16];
     float idle_left;
     int idles, evaded;     /* idles begun; steps spent stepping aside */
     float west, east, off; /* how far it has been each way, and off the row */
     bool over;
 } Walker;
 
-static void begin(Walker *w, WanderPackage package, float x)
+static void begin(Walker *w, AiPackage package, float x)
 {
-    *w = (Walker){ .package = package };
+    *w = (Walker){ .task.what = package };
     w->body = (AiBody){ .position = { x, 0.0f, 0.0f },
                         .half_x = 20.0f,
                         .half_y = 20.0f,
                         .height = 60.0f,
-                        .max_speed = SPEED,
+                        .walk_speed = SPEED,
+                        .run_speed = SPEED,
                         .agent_height = 60.0f,
                         .agent_reach = 60.0f,
                         .opens_doors = true,
                         .idles = 0x3FC };
     w->west = w->east = x;
-    int places = wander_places(&s_grid, &w->package, w->body.position);
-    CHECK(places <= 16);
-    wander_init(&w->wander, &w->package, w->body.position, w->room, places, &s_dice);
+    ai_sequence_init(&w->ai, &w->task, 1, &s_dice);
 }
 
 /* As scene/actors.c does with its orders, on open ground. */
@@ -110,9 +118,10 @@ static void live(Walker *w, float seconds)
 {
     for (float t = 0.0f; t < seconds; t += STEP) {
         AiOrders o;
-        w->over = wander_step(&w->wander, &w->package, &k_world, &w->body, STEP, &o) || w->over;
+        ai_sequence_step(&w->ai, &k_world, &w->body, false, STEP, &o);
+        w->over = w->ai.done || w->over;
         if (o.idle) {
-            CHECK(o.idle >= 2 && o.idle <= 9 && w->package.idles[o.idle - 2] > 0);
+            CHECK(o.idle >= 2 && o.idle <= 9 && w->task.what.idles[o.idle - 2] > 0);
             w->idles++;
             w->body.idle = o.idle;
             w->idle_left = 2.0f;
@@ -120,11 +129,11 @@ static void live(Walker *w, float seconds)
         w->idle_left -= STEP;
         if (w->idle_left <= 0.0f)
             w->body.idle = 0;
-        w->evaded += pathwalk_evading(&w->wander.walk);
+        w->evaded += pathwalk_evading(&w->ai.walk);
         w->body.yaw += o.turn;
         float s = sinf(w->body.yaw), c = cosf(w->body.yaw), length = hypotf(o.side, o.forward);
         float by = SPEED * STEP / (length > 1.0f ? length : 1.0f);
-        w->body.speed = SPEED * fminf(length, 1.0f);
+        w->body.effort = fminf(length, 1.0f);
         w->body.position.x += (o.side * c + o.forward * s) * by;
         w->body.position.y += (o.forward * c - o.side * s) * by;
         w->body.position.x = fminf(w->body.position.x, s_wall);
@@ -137,9 +146,8 @@ static void live(Walker *w, float seconds)
 /* In a minute of steps this long, how often it's time to look round. */
 static int reactions(float step)
 {
-    float left;
+    float left = ai_reaction_start(&s_dice);
     int count = 0;
-    ai_reaction_start(&left, &s_dice);
     for (float t = 0.0f; t < 60.0f; t += step)
         count += ai_reactions(&left, step, &s_dice);
     return count;
@@ -149,28 +157,30 @@ static int reactions(float step)
  * for its way back up (or down), and gets there. */
 static void test_height(float from)
 {
-    Wander w;
-    WanderPackage package = { .distance = 600 };
+    AiSequence w;
+    AiTask task = { .what = { .kind = AI_WANDER, .distance = 600 } };
     AiBody body = { .position = { 0.0f, 0.0f, 0.0f },
                     .half_x = 20.0f,
                     .half_y = 20.0f,
                     .height = 60.0f,
-                    .max_speed = SPEED,
+                    .walk_speed = SPEED,
+                    .run_speed = SPEED,
                     .agent_height = 60.0f,
                     .agent_reach = 60.0f,
                     .by_z = true,
                     .only_swims = true };
-    uint16_t room[1];
-    wander_init(&w, &package, body.position, room, 0, &s_dice);
+    ai_sequence_init(&w, &task, 1, &s_dice);
+    task.home = body.position;
+    task.has_home = true;
     body.position.z = from;
     float limit = 5.0f * (float)M_PI * STEP, steepest = 0.0f; /* as fast as it turns */
     for (float t = 0.0f; t < 60.0f; t += STEP) {
         AiOrders o;
-        wander_step(&w, &package, &k_world, &body, STEP, &o);
+        ai_sequence_step(&w, &k_world, &body, false, STEP, &o);
         CHECK(fabsf(o.tilt) <= limit + 1e-4f);
         body.yaw += o.turn;
         body.pitch += o.tilt;
-        body.speed = SPEED * o.forward;
+        body.effort = o.forward;
         float along = o.forward * SPEED * STEP * cosf(body.pitch);
         body.position.x += sinf(body.yaw) * along;
         body.position.y += cosf(body.yaw) * along;
@@ -198,36 +208,35 @@ int main(void)
 
     printf("it walks the points it can reach, and no farther than its distance\n");
     make_world();
-    begin(&w, (WanderPackage){ .distance = 850 }, 0.0f);
+    begin(&w, (AiPackage){ .distance = 850 }, 0.0f);
     live(&w, 300.0f);
     CHECK(w.idles == 0 && !w.over);
     CHECK(w.east > 700.0f && w.east < 900.0f); /* the third point, not the fourth */
     CHECK(w.west > -100.0f && w.off < 100.0f); /* nor the one on its own */
 
     printf("one that wanders 0 stays, and plays its idles\n");
-    begin(&w, (WanderPackage){ .distance = 0, .idles = { 60, 0, 0, 30 } }, 0.0f);
+    begin(&w, (AiPackage){ .distance = 0, .idles = { 60, 0, 0, 30 } }, 0.0f);
     live(&w, 120.0f);
     CHECK(w.west == 0.0f && w.east == 0.0f && w.off == 0.0f);
     CHECK(w.idles > 20 && w.idles < 61); /* 2 seconds each */
 
     printf("one that may do either does both\n");
-    begin(&w, (WanderPackage){ .distance = 850, .idles = { 40 } }, 400.0f);
+    begin(&w, (AiPackage){ .distance = 850, .idles = { 40 } }, 400.0f);
     live(&w, 300.0f);
     CHECK(w.idles > 5 && w.west < 100.0f && w.east > 700.0f);
 
     printf("its hours end, in the game's time, and it can begin again\n");
-    begin(&w, (WanderPackage){ .distance = 850, .hours = 1 }, 0.0f);
+    begin(&w, (AiPackage){ .distance = 850, .hours = 1, .repeats = true }, 0.0f);
     live(&w, 110.0f);
     CHECK(!w.over);
     live(&w, 20.0f);
     CHECK(w.over);
-    wander_again(&w.wander, &s_dice);
     w.over = false;
     live(&w, 100.0f);
     CHECK(!w.over);
 
     printf("stopped by something, it steps aside, then goes elsewhere\n");
-    begin(&w, (WanderPackage){ .distance = 5000 }, 0.0f);
+    begin(&w, (AiPackage){ .distance = 5000 }, 0.0f);
     s_wall = 500.0f;
     live(&w, 300.0f);
     CHECK(w.evaded > 10);

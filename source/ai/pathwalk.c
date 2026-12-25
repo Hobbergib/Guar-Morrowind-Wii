@@ -50,6 +50,16 @@ static float ground_distance2(V3 a, V3 b)
     return x * x + y * y;
 }
 
+float ai_max_speed(const AiStep *s)
+{
+    return s->orders->run ? s->body->run_speed : s->body->walk_speed;
+}
+
+float ai_speed(const AiStep *s)
+{
+    return ai_max_speed(s) * s->body->effort;
+}
+
 bool ai_faces_door(V3 at, float yaw, V3 door, float reach)
 {
     float x = door.x - at.x, y = door.y - at.y;
@@ -58,7 +68,9 @@ bool ai_faces_door(V3 at, float yaw, V3 door, float reach)
         return false;
     float length = sqrtf(length2);
     float along = length > 0.0f ? (sinf(yaw) * x + cosf(yaw) * y) / length : 0.0f;
-    return !(acosf(along) > M_PI / 3.0); /* right on it counts, as there (no angle at all) */
+    /* Straight ahead may round to a little over 1, which has no angle: that
+     * counts, as there. (So does a little under -1 there: a door behind it.) */
+    return along > 0.0f && !(acosf(along) > M_PI / 3.0);
 }
 
 bool ai_near_edge(V3 at, int cell_x, int cell_y)
@@ -79,9 +91,9 @@ bool ai_over_water(float z, float ground, float water)
     return z - left - 1.0f < water;
 }
 
-void ai_reaction_start(float *left, Dice *dice)
+float ai_reaction_start(Dice *dice)
 {
-    *left = dice_deviate(dice, 0.0f, REACTION_DEVIATION);
+    return dice_deviate(dice, 0.0f, REACTION_DEVIATION);
 }
 
 int ai_reactions(float *left, float dt, Dice *dice)
@@ -101,9 +113,11 @@ int ai_reactions(float *left, float dt, Dice *dice)
 }
 
 /* ObstacleCheck::update. */
-static void check_obstacle(ObstacleCheck *o, const AiBody *body, V3 destination, float dt)
+static void check_obstacle(const AiStep *s, V3 destination)
 {
-    const V3 position = body->position;
+    ObstacleCheck *o = &s->walk->obstacle;
+    const V3 position = s->body->position;
+    const float dt = s->dt;
     if (o->state == INITIAL) {
         o->state = NORMAL;
         o->seconds = 0.0f;
@@ -118,7 +132,7 @@ static void check_obstacle(ObstacleCheck *o, const AiBody *body, V3 destination,
             o->initial_distance = distance(destination, o->previous);
             o->destination = destination;
         }
-        float same_spot = SAME_SPOT * body->speed * dt;
+        float same_spot = SAME_SPOT * ai_speed(s) * dt;
         float now = distance(destination, position);
         float moved = distance(destination, o->previous) - now;
         float moved_in_all = o->initial_distance - now;
@@ -150,16 +164,22 @@ static void check_obstacle(ObstacleCheck *o, const AiBody *body, V3 destination,
     }
 }
 
-void pathwalk_init(PathWalk *w, Dice *dice)
+void pathwalk_init(PathWalk *w, float reaction, bool opens)
 {
-    *w = (PathWalk){ .constructed = false };
-    ai_reaction_start(&w->reaction, dice);
+    *w = (PathWalk){ .opens = opens, .reaction = reaction };
 }
 
 void pathwalk_clear(PathWalk *w)
 {
     w->constructed = w->planned = false;
     w->next = w->count = 0;
+    w->grid = NULL;
+}
+
+void pathwalk_forget(PathWalk *w, const PathGrid *grid)
+{
+    if (w->grid == grid)
+        pathwalk_clear(w);
 }
 
 bool pathwalk_going(const PathWalk *w)
@@ -177,10 +197,17 @@ void pathwalk_calm(PathWalk *w)
     w->obstacle.state = INITIAL;
 }
 
-V3 pathwalk_step(const PathWalk *w, const PathGrid *grid, int step)
+V3 pathwalk_step(const PathWalk *w, int step)
 {
     uint16_t at = w->steps[step];
-    return at == PATHWALK_GOAL || !grid ? w->goal : pathgrid_point(grid, at);
+    if (at == PATHWALK_BEYOND)
+        return w->beyond;
+    return at == PATHWALK_GOAL || !w->grid ? w->goal : pathgrid_point(w->grid, at);
+}
+
+V3 pathwalk_end(const PathWalk *w)
+{
+    return pathwalk_step(w, w->count - 1);
 }
 
 void pathwalk_straight(PathWalk *w, V3 goal)
@@ -191,6 +218,7 @@ void pathwalk_straight(PathWalk *w, V3 goal)
     w->count = 1;
     w->constructed = true;
     w->planned = false;
+    w->grid = NULL;
 }
 
 /* buildPathByPathgridImpl. */
@@ -199,6 +227,8 @@ void pathwalk_build(PathWalk *w, const AiWorld *world, V3 from, V3 goal)
     const PathGrid *g = world->grid;
     pathwalk_straight(w, goal);
     w->planned = true;
+    w->cell = world->cell;
+    w->grid = g;
     if (!g)
         return; /* just go there and let physics take care of any blockages */
     int start = pathgrid_closest(g, from);
@@ -241,35 +271,47 @@ static float turn_speed(float speed)
     return TURN_SPEED * fmaxf(speed / TURN_BASE_SPEED, 1.0f);
 }
 
-/* smoothTurn: this step's part of a turn from one angle to another. */
-static float turn_part(float from, float to, float limit)
+/* smoothTurn: this step's part of a turn from one angle to another, or 0 if
+ * they're within epsilon. */
+static float turn_part(float from, float to, float limit, float epsilon)
 {
     double turns = (double)(to - from) / (2.0 * M_PI) + 0.5;
     float turn = (float)((turns - floor(turns) - 0.5) * 2.0 * M_PI);
-    if (fabsf(turn) < TURN_EPSILON)
+    if (fabsf(turn) < epsilon)
         return 0.0f; /* the turning animation moves it slightly: no jerking to and fro */
     return turn > limit ? limit : turn < -limit ? -limit : turn;
 }
 
 /* Turns towards a place, up and down too (which only those that swim or fly
  * go by), as fast as it turns: getZAngleToDir, getXAngleToDir. */
-static void face(const AiBody *body, V3 place, float dt, AiOrders *orders)
+static void face(const AiStep *s, V3 place)
 {
+    const AiBody *body = s->body;
     V3 way = sub(place, body->position);
-    float limit = turn_speed(body->max_speed) * dt, far = sqrtf(dot(way, way));
-    orders->turn = turn_part(body->yaw, atan2f(way.x, way.y), limit);
-    orders->tilt = turn_part(body->pitch, far != 0.0f ? -asinf(way.z / far) : 0.0f, limit);
+    float limit = turn_speed(ai_max_speed(s)) * s->dt, far = sqrtf(dot(way, way));
+    float down = far != 0.0f ? -asinf(way.z / far) : 0.0f;
+    s->orders->turn = turn_part(body->yaw, atan2f(way.x, way.y), limit, TURN_EPSILON);
+    s->orders->tilt = turn_part(body->pitch, down, limit, TURN_EPSILON);
+}
+
+bool ai_turn_to(const AiStep *s, float yaw, float epsilon)
+{
+    float limit = turn_speed(ai_max_speed(s)) * s->dt;
+    float turn = turn_part(s->body->yaw, yaw, limit, epsilon);
+    if (turn != 0.0f)
+        s->orders->turn = turn;
+    return turn == 0.0f;
 }
 
 /* PathFinder::update: drops the steps it has got to. */
-static void drop_reached(PathWalk *w, const PathGrid *grid, const AiBody *body, float tolerance)
+static void drop_reached(PathWalk *w, const AiBody *body, float tolerance)
 {
     V3 at = body->position;
     while (w->count - w->next > 1 &&
-           ground_distance2(pathwalk_step(w, grid, w->next), at) < tolerance * tolerance)
+           ground_distance2(pathwalk_step(w, w->next), at) < tolerance * tolerance)
         w->next++;
     if (w->count - w->next == 1) {
-        V3 last = pathwalk_step(w, grid, w->next), d = sub(last, at);
+        V3 last = pathwalk_step(w, w->next), d = sub(last, at);
         float left = body->by_z ? dot(d, d) : ground_distance2(last, at);
         if (left < DEFAULT_TOLERANCE * DEFAULT_TOLERANCE)
             w->next++;
@@ -278,9 +320,10 @@ static void drop_reached(PathWalk *w, const PathGrid *grid, const AiBody *body, 
 
 /* isReachableRotatingOnTheRun: the circle it walks in when it turns as fast
  * as it can doesn't leave the point inside, for it to go round for ever. */
-static bool reachable_turning(const AiBody *body, V3 point)
+static bool reachable_turning(const AiStep *s, V3 point)
 {
-    float speed = body->max_speed;
+    const AiBody *body = s->body;
+    float speed = ai_max_speed(s);
     speed += speed * 0.1f; /* 10% real speed inaccuracy */
     float radius = speed / turn_speed(speed);
     const V3 at = body->position;
@@ -300,73 +343,91 @@ static bool far_apart(const AiBody *body, V3 a, V3 b, float limit)
     return sqrtf(ground_distance2(a, b)) > limit;
 }
 
-/* What it does at each look round: tries to go straight, in the air or in
- * water, else plans its way if it has none (or a straight one). OpenMW opens
- * doors here too, for packages that do. */
-static void look_round(PathWalk *w, const AiWorld *world, const AiBody *body, V3 goal)
+/* What it does at each look round: opens the door in its way, tries to go
+ * straight, in the air or in water, else plans its way if it has none that
+ * ends there. */
+static void look_round(const AiStep *s, V3 goal)
 {
+    PathWalk *w = s->walk;
+    const AiWorld *world = s->world;
+    const AiBody *body = s->body;
+    if (w->opens && body->opens_doors && pathwalk_going(w))
+        world->open(world->ctx, body->position, body->yaw, pathwalk_step(w, w->next));
     bool was = w->shortcut;
     w->shortcut = body->by_z && !world->blocked(world->ctx, body->position, goal, AI_RAY_DOORS);
     if (w->shortcut) {
         pathwalk_straight(w, goal);
         return;
     }
-    bool here = pathwalk_going(w) &&
-                !far_apart(body, pathwalk_step(w, world->grid, w->count - 1), goal, 10.0f);
-    if (!was && here && w->planned)
-        return;
-    V3 to = goal, way = sub(goal, body->position); /* buildLimitedPath */
-    float far = sqrtf(dot(way, way));
-    if (far > LONGEST_WAY) {
-        to.x = body->position.x + way.x * LONGEST_WAY / far;
-        to.y = body->position.y + way.y * LONGEST_WAY / far;
-        to.z = body->position.z + way.z * LONGEST_WAY / far;
+    if (was || !pathwalk_going(w) || !w->planned || w->cell != world->cell ||
+        far_apart(body, pathwalk_end(w), goal, 10.0f)) {
+        V3 to = goal, way = sub(goal, body->position); /* buildLimitedPath */
+        float far = sqrtf(dot(way, way));
+        if (far > LONGEST_WAY) {
+            to.x = body->position.x + way.x * LONGEST_WAY / far;
+            to.y = body->position.y + way.y * LONGEST_WAY / far;
+            to.z = body->position.z + way.z * LONGEST_WAY / far;
+        }
+        pathwalk_build(w, world, body->position, to);
+        w->turn_checks = 3;
     }
-    pathwalk_build(w, world, body->position, to);
-    w->turn_checks = 3;
     /* The way ends far from the goal: then on to it, to try to get there. */
-    if (distance(goal, pathwalk_step(w, world->grid, w->count - 1)) > 100.0f &&
-        w->steps[w->count - 1] != PATHWALK_GOAL) {
-        w->goal = goal;
-        if (w->count < PATHWALK_MAX)
-            w->steps[w->count++] = PATHWALK_GOAL;
+    if (distance(goal, pathwalk_end(w)) > 100.0f) {
+        w->beyond = goal;
+        if (w->steps[w->count - 1] != PATHWALK_BEYOND && w->count < PATHWALK_MAX)
+            w->steps[w->count++] = PATHWALK_BEYOND;
     }
 }
 
-bool pathwalk_go(PathWalk *w, const AiWorld *world, const AiBody *body, float tolerance, float dt,
-                 AiOrders *orders)
+/* evadeObstacles: at a door it could open it doesn't step aside. */
+static void evade_obstacles(const AiStep *s, V3 next)
 {
-    bool due = ai_reactions(&w->reaction, dt, world->dice) > 0;
+    const AiWorld *world = s->world;
+    const AiBody *body = s->body;
+    if (!pathwalk_evading(s->walk))
+        return;
+    if (body->opens_doors &&
+        world->door(world->ctx, body->position, body->yaw, world->activate_distance)) {
+        if (s->walk->opens)
+            world->open(world->ctx, body->position, body->yaw, next);
+        return;
+    }
+    s->orders->side = EVADE_SIDE;
+    s->orders->forward = EVADE_FORWARD;
+}
+
+bool pathwalk_go(const AiStep *s, V3 goal, float tolerance)
+{
+    PathWalk *w = s->walk;
+    const AiWorld *world = s->world;
+    const AiBody *body = s->body;
     const V3 at = body->position;
+    bool due = ai_reactions(&w->reaction, s->dt, world->dice) > 0;
     if (world->edge(world->ctx, at)) {
-        orders->side = orders->forward = 0.0f;
+        s->orders->side = s->orders->forward = 0.0f;
         return false;
     }
-    const V3 goal = pathwalk_step(w, world->grid, w->count - 1);
     bool reached = distance(at, goal) <= tolerance;
     if (!reached && due)
-        look_round(w, world, body, goal);
-    drop_reached(w, world->grid, body,
-                 fmaxf(MIN_TOLERANCE,
-                       2.0f * body->max_speed * dt + 1.2f * fmaxf(body->half_x, body->half_y)));
-    if (reached || w->next >= w->count) {
-        face(body, goal, dt, orders);
+        look_round(s, goal);
+    drop_reached(w, body,
+                 fmaxf(MIN_TOLERANCE, 2.0f * ai_max_speed(s) * s->dt +
+                                          1.2f * fmaxf(body->half_x, body->half_y)));
+    if (reached || (w->constructed && w->next >= w->count)) {
+        face(s, goal);
         return true;
     }
-    const V3 next = pathwalk_step(w, world->grid, w->next);
-    if (!w->turn_checks || reachable_turning(body, next)) {
-        orders->forward = 1.0f;
+    if (!pathwalk_going(w))
+        return false; /* it hasn't looked for its way yet */
+    const V3 next = pathwalk_step(w, w->next);
+    if (!w->turn_checks || reachable_turning(s, next)) {
+        s->orders->forward = 1.0f;
         if (w->turn_checks)
             w->turn_checks--;
     }
-    face(body, next, dt, orders);
-    check_obstacle(&w->obstacle, body, next, dt);
-    /* evadeObstacles: past a door it could open it doesn't step aside. */
-    if (w->obstacle.state == EVADE &&
-        !(body->opens_doors && world->door(world->ctx, at, body->yaw, world->activate_distance))) {
-        orders->side = EVADE_SIDE;
-        orders->forward = EVADE_FORWARD;
-    }
+    face(s, next);
+    check_obstacle(s, next);
+    evade_obstacles(s, next);
     return false;
 }
 

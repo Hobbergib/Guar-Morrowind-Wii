@@ -1,6 +1,6 @@
 // The part of OpenMW its AI files (third_party/openmw/apps/openmw/
-// mwmechanics) reach for, cut down to one actor in a made-up place
-// (airef.cpp's Side). The compiler reads this before each of them, and it
+// mwmechanics) reach for, cut down to one actor in a made-up place, and one
+// it may follow (airef.cpp's Side). The compiler reads this before each of them, and it
 // sets the include guards of the headers it stands in for (the Makefile
 // makes empty files for those that aren't in third_party).
 #ifndef GUAR_AIREF_OPENMW_WORLD_H
@@ -43,6 +43,11 @@
 
 struct Side; // the actor and its place, as OpenMW's side of the comparison has them
 
+namespace MWMechanics
+{
+    class AiSequence;
+}
+
 namespace ESM
 {
     // For the log.
@@ -61,9 +66,25 @@ namespace ESM
 
     struct RefNum
     {
-        bool isSet() const { return false; }
-        bool operator==(const RefNum&) const { return true; }
+        int mIndex = 0;
+        bool isSet() const { return mIndex != 0; }
+        bool operator==(const RefNum&) const = default;
     };
+    struct ActorIdConverter
+    {
+        void convert(RefNum&, int) {}
+    };
+
+    struct ExteriorCellLocation
+    {
+        int mX = 0, mY = 0;
+        bool mExterior = true;
+        bool operator==(const ExteriorCellLocation&) const = default;
+    };
+    inline ExteriorCellLocation positionToExteriorCellLocation(float x, float y)
+    {
+        return { int(std::floor(x / 8192.f)), int(std::floor(y / 8192.f)) };
+    }
 
     struct Pathgrid
     {
@@ -104,6 +125,11 @@ namespace ESM
         static constexpr int sSize = 8192;
         bool mExterior = false;
         int mX = 0, mY = 0;
+        std::string mName;
+        const Pathgrid* mGrid = nullptr;
+        std::string_view getNameId() const { return mName; }
+        RefId getWorldSpace() const { return RefId::stringRefId(mName); }
+        ExteriorCellLocation getExteriorCellLocation() const { return { mX, mY, mExterior }; }
         bool isExterior() const { return mExterior; }
         int getGridX() const { return mX; }
         int getGridY() const { return mY; }
@@ -119,7 +145,56 @@ namespace ESM
         return f(static_cast<const Cell&>(cell));
     }
 
-    // What AiWander writes into a save (components/esm3/aisequence.hpp).
+    // What a record says an actor does (components/esm3/aipackage.hpp).
+    enum AiPackageType
+    {
+        AI_Wander,
+        AI_Travel,
+        AI_Follow,
+        AI_Escort,
+        AI_Activate
+    };
+    struct IdString : std::string
+    {
+        std::string_view toStringView() const { return *this; }
+    };
+    struct AIWander
+    {
+        int16_t mDistance, mDuration;
+        uint8_t mTimeOfDay, mIdle[8], mShouldRepeat;
+    };
+    struct AITravel
+    {
+        float mX, mY, mZ;
+        uint8_t mShouldRepeat;
+    };
+    struct AITarget
+    {
+        float mX, mY, mZ;
+        int16_t mDuration;
+        IdString mId;
+        uint8_t mShouldRepeat;
+    };
+    struct AIActivate
+    {
+        IdString mName;
+        uint8_t mShouldRepeat;
+    };
+    struct AIPackage
+    {
+        AiPackageType mType;
+        AIWander mWander;
+        AITravel mTravel;
+        AITarget mTarget;
+        AIActivate mActivate;
+        std::string mCellName;
+    };
+    struct AIPackageList
+    {
+        std::vector<AIPackage> mList;
+    };
+
+    // What the packages write into a save (components/esm3/aisequence.hpp).
     namespace AiSequence
     {
         struct AiPackage
@@ -140,9 +215,51 @@ namespace ESM
             osg::Vec3f mInitialActorPosition;
             bool mStoredInitialActorPosition;
         };
+        struct AiTravel : AiPackage
+        {
+            struct
+            {
+                float mX, mY, mZ;
+            } mData;
+            bool mHidden, mRepeat;
+        };
+        struct AiEscort : AiPackage
+        {
+            struct
+            {
+                float mX, mY, mZ;
+                int16_t mDuration;
+            } mData;
+            RefNum mTargetActor;
+            RefId mTargetId;
+            std::string mCellId;
+            float mRemainingDuration;
+            bool mRepeat;
+        };
+        struct AiFollow : AiEscort
+        {
+            bool mAlwaysFollow, mCommanded, mActive;
+        };
+        struct AiActivate : AiPackage
+        {
+            RefId mTargetId;
+            bool mRepeat;
+        };
+        struct AiCombat : AiPackage
+        {
+        };
+        struct AiPursue : AiPackage
+        {
+        };
         enum
         {
-            Ai_Wander
+            Ai_Wander,
+            Ai_Travel,
+            Ai_Escort,
+            Ai_Follow,
+            Ai_Activate,
+            Ai_Combat,
+            Ai_Pursue
         };
         struct AiPackageContainer
         {
@@ -152,6 +269,8 @@ namespace ESM
         struct AiSequence
         {
             std::vector<AiPackageContainer> mPackages;
+            ActorIdConverter* mActorIdConverter = nullptr;
+            int mLastAiPackage = -1;
         };
     }
 }
@@ -256,12 +375,17 @@ namespace MWWorld
         Closing
     };
 
-    // A thing in the place: the actor (mSide) or one of its doors.
+    // A thing in the place: the actor, whom it follows, another who follows
+    // them, or a door.
     struct LiveCellRefBase
     {
         Side* mSide = nullptr;
         ESM::Position mPosition{}, mPlaced{};
+        int mNumber = 0; // its RefNum
         bool mOpen = false, mEnabled = true;
+        bool mLocked = false, mTeleport = false; // a door
+        bool mNpc = false; // someone else, and half the depth of their box
+        float mHalf = 0.f;
         bool isDeleted() const { return false; }
         struct Data
         {
@@ -275,8 +399,13 @@ namespace MWWorld
             mSide = o.mSide;
             mPosition = o.mPosition;
             mPlaced = o.mPlaced;
+            mNumber = o.mNumber;
             mOpen = o.mOpen;
             mEnabled = o.mEnabled;
+            mLocked = o.mLocked;
+            mTeleport = o.mTeleport;
+            mNpc = o.mNpc;
+            mHalf = o.mHalf;
             return *this;
         }
     };
@@ -314,10 +443,11 @@ namespace MWWorld
         const LiveCellRefBase* mRef;
         const ESM::Position& getPosition() const { return mRef->mPlaced; }
         ESM::RefId getRefId() const { return {}; }
-        ESM::RefNum getRefNum() const { return {}; }
-        bool getTeleport() const { return false; }
+        ESM::RefNum getRefNum() const { return { mRef->mNumber }; }
+        int getCount() const { return 1; }
+        bool getTeleport() const { return mRef->mTeleport; }
         ESM::RefId getTrap() const { return {}; }
-        bool isLocked() const { return false; }
+        bool isLocked() const { return mRef->mLocked; }
         ESM::RefId getKey() const { return {}; }
     };
 
@@ -375,11 +505,18 @@ namespace MWMechanics
         {
             float getCurrent() const { return 100.f; }
         };
+        bool mRun = false;
         bool isDead() const { return false; }
         Health getHealth() const { return {}; }
         void setDrawState(DrawState) {}
-        void setMovementFlag(Flag, bool) {}
-        bool getMovementFlag(Flag) const { return false; }
+        void setMovementFlag(Flag flag, bool value)
+        {
+            if (flag == Flag_Run)
+                mRun = value;
+        }
+        bool getMovementFlag(Flag flag) const { return flag == Flag_Run && mRun; }
+        void resetFriendlyHits() {}
+        AiSequence& getAiSequence(); // nobody's to stop fighting: never called
     };
 
     struct CharacterController
@@ -400,10 +537,17 @@ namespace MWWorld
     // What an actor is and can do: airef.cpp has them from its Side.
     class Class
     {
+        bool mNpc;
+
     public:
+        explicit Class(bool npc)
+            : mNpc(npc)
+        {
+        }
         MWMechanics::CreatureStats& getCreatureStats(const Ptr&) const;
         MWMechanics::Movement& getMovementSettings(const Ptr&) const;
         bool isMobile(const Ptr&) const { return true; }
+        bool isNpc() const { return mNpc; }
         bool isPureWaterCreature(const Ptr&) const;
         bool isPureFlyingCreature(const Ptr&) const;
         bool canSwim(const Ptr&) const { return true; }
@@ -429,6 +573,7 @@ namespace MWWorld
     {
     public:
         Side* mSide;
+        int mIndex = 0;
         Cell mCell;
         const Cell* getCell() const { return &mCell; }
         bool isExterior() const { return mCell.isExterior(); }
@@ -477,7 +622,7 @@ namespace MWWorld
 
     struct WorldModel
     {
-        Ptr getPtr(const ESM::RefNum&) const { return {}; }
+        Ptr getPtr(const ESM::RefNum&) const; // whom it follows
         void registerPtr(const Ptr&) {}
     };
 }
@@ -539,8 +684,9 @@ namespace MWBase
             const osg::Vec3f& from, const osg::Vec3f& dir, float maxDist, bool includeWater = false) const;
         bool isUnderwater(const MWWorld::CellStore* cell, const osg::Vec3f& pos) const;
         float getMaxActivationDistance() const;
-        bool hasCollisionWithDoor(const MWWorld::Ptr&, const osg::Vec3f&, const osg::Vec3f&) const { return false; }
-        MWWorld::Ptr searchPtr(const ESM::RefId&, bool) const { return {}; }
+        bool hasCollisionWithDoor(const MWWorld::Ptr& door, const osg::Vec3f& from, const osg::Vec3f& to) const;
+        MWWorld::Ptr searchPtr(const ESM::RefId& id, bool) const;
+        bool getLOS(const MWWorld::Ptr& actor, const MWWorld::Ptr& target) const;
         template <class Path>
         void updateActorPath(const MWWorld::Ptr&, const Path&, const DetourNavigator::AgentBounds&, const osg::Vec3f&,
             const osg::Vec3f&) const
@@ -560,11 +706,13 @@ namespace MWBase
         bool checkAnimationPlaying(const MWWorld::Ptr&, std::string_view group) const;
         bool checkScriptedAnimationPlaying(const MWWorld::Ptr&) const { return false; }
         bool isAnyActorInRange(const osg::Vec3f&, float) const { return false; }
+        std::vector<MWWorld::Ptr> getActorsSidingWith(const MWWorld::Ptr&) const { return {}; }
+        std::map<int, MWWorld::Ptr> getActorsFollowingByIndex(const MWWorld::Ptr&) const;
     };
 
     struct LuaManager
     {
-        void objectActivated(const MWWorld::Ptr&, const MWWorld::Ptr&) const {}
+        void objectActivated(const MWWorld::Ptr& door, const MWWorld::Ptr&) const { door.mRef->mOpen = true; }
     };
 
     class Environment

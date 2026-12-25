@@ -49,6 +49,7 @@ typedef enum AnimGroupId {
     ANIM_SWIM_BACK,
     ANIM_SWIM_LEFT,
     ANIM_SWIM_RIGHT,
+    ANIM_SWIM_RUN_FORWARD,
     ANIM_SWIM_TURN_LEFT,
     ANIM_SWIM_TURN_RIGHT,
     ANIM_DEATH1, /* the dead's: only their last pose */
