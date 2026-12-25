@@ -38,6 +38,15 @@ pad wiimote tap A
 wait 3
 expect told It's under the loose board.
 
+log at nothing: A does what's picked, as in the menus (straight to the left,
+log so that the pointer passes over no other topic)
+pad wiimote point -0.9 0.22
+wait 150
+expect talk Old Sera: little secret
+pad wiimote tap A
+wait 3
+expect told You know it already.
+
 log at Goodbye
 pad wiimote point 0.42 -0.75
 wait 150

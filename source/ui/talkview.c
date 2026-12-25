@@ -205,22 +205,20 @@ static const TalkRow *row_at(const Panes *p, f32 x, f32 y, f32 *in)
     return NULL;
 }
 
-/* What the pointer is on. True: something A does something with. */
-static bool point(const Panes *p, f32 x, f32 y, bool *goodbye)
+/* What the pointer is on is picked; on anything else, what was picked still
+ * is, as in the menus. */
+static void point(const Panes *p, f32 x, f32 y)
 {
     const Talk *t = talking_talk();
     f32 in;
-    s_link = -1;
-    *goodbye = false;
     const TalkRow *row = row_at(p, x, y, &in);
     if (row && row->kind == ROW_CHOICE) {
         s_choice = row->choice;
-        return true;
+        return;
     }
     if ((row && row->kind == ROW_GOODBYE) || (!t->in_choice && focus_at_rect(&p->goodbye, x, y))) {
-        *goodbye = true;
         s_focus = s_topic_count;
-        return true;
+        return;
     }
     for (int i = 0; row && can_ask() && i < row->links; i++) {
         const TalkRowLink *l = talkrows_link(row->first_link + i);
@@ -228,17 +226,13 @@ static bool point(const Panes *p, f32 x, f32 y, bool *goodbye)
                   end = uitext_part_width(row->text, l->end);
         if (in >= start && in < end) {
             s_link = l->topic;
-            return true;
+            return;
         }
     }
     if (can_ask() && focus_at_rect(&p->list, x, y)) {
         const int place = topic_at(p, y - p->list.y);
-        if (place >= 0) {
-            s_focus = place;
-            return true;
-        }
+        s_focus = place >= 0 ? place : s_focus;
     }
-    return false;
 }
 
 static void move(int by)
@@ -301,11 +295,9 @@ void talkview_update(void)
     catch_up(&p);
     const Talk *t = talking_talk();
     f32 x, y;
-    bool goodbye = false, on_something = true;
-    const bool pointing = menu_pointer(&x, &y);
-    s_link = pointing ? s_link : -1;
-    if (pointing)
-        on_something = point(&p, x, y, &goodbye);
+    s_link = -1;
+    if (menu_pointer(&x, &y))
+        point(&p, x, y);
     if (menu_repeat(ACTION_UI_UP))
         move(-1);
     if (menu_repeat(ACTION_UI_DOWN))
@@ -322,11 +314,8 @@ void talkview_update(void)
         to += page;
     scroll_to(&p, to);
     keep_focus_in_view(&p);
-    if (input_pressed(ACTION_ACTIVATE) && on_something) {
-        if (goodbye)
-            talking_end();
-        else
-            press();
+    if (input_pressed(ACTION_ACTIVATE)) {
+        press();
     } else if ((input_pressed(ACTION_BACK) || input_pressed(ACTION_MENU)) &&
                (t->goodbye || (!t->in_choice && !t->choice_count))) {
         talking_end();
