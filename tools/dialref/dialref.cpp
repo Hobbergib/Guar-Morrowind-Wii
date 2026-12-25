@@ -4,12 +4,13 @@
 // same game: an ESM file for OpenMW's loaders, and what the converter made
 // of it for Guar's.
 //
-//   dialref WORLD.esm DIALOGUE_DIR [--states N] [--seed S] [--texts 0|1] [--damage N]
+//   dialref WORLD.esm DIALOGUE_DIR [--states N] [--seed S] [--texts 0|1]
+//           [--damage N] [--talks N]
 //
 // Each state is a made-up moment of a game: someone to talk to, a player,
 // quests, variables and places, with values taken from what the lines ask
 // for. For every topic, both sides say which line it is. Then the topics
-// both sides find in every text. And damaged copies of the files, for
+// both sides find in every text, and whole talks (talks.cpp). And damaged copies of the files, for
 // Guar's side alone: it may refuse them or say odd things, but not read
 // outside them (its part is built with the compiler's memory checks).
 #include <cstdio>
@@ -26,14 +27,11 @@
 #include "mwdialogue/filter.hpp"
 #include "mwdialogue/keywordsearch.hpp"
 
-extern "C" {
-#include "core/pack.h"
-#include "game/dialoguefile.h"
-#include "game/dialoguefilter.h"
-#include "game/topiclinks.h"
-}
+#include "dialref.hpp"
+#include "mwdialogue/dialoguemanagerimp.hpp"
+#include "mwdialogue/journalimp.hpp"
 
-namespace
+namespace dialref
 {
     using Misc::StringUtils::ciEqual;
     std::string lower(std::string s)
@@ -52,20 +50,7 @@ namespace
         std::vector<uint8_t> data;
     };
 
-    struct Game
-    {
-        std::map<ESM::RefId, ESM::Dialogue> dialogues;
-        std::unordered_map<const ESM::DialInfo*, int> order; // in its topic
-        std::vector<ESM::NPC> speakers; // creatures have no race
-        std::vector<bool> isNpc;
-        std::map<ESM::RefId, ESM::Faction> factions;
-        std::map<std::string, char> globals;
-        std::map<std::string, Compiler::Locals> scripts;
-        std::vector<ESM::RefId> races, cells;
-        // What the lines compare each thing with, by function and name.
-        std::map<std::pair<int, std::string>, std::vector<int>> asked;
-        std::map<std::string, size_t> lines; // that name a speaker
-    } game;
+    Game game;
 
     std::string text(ESM::ESMReader& esm) { return esm.getHString(); }
 
@@ -244,20 +229,7 @@ namespace
 
 // ---- one made-up moment --------------------------------------------------
 
-struct State
-{
-    MWWorld::Thing player, speaker, target, worn;
-    MWWorld::CellStore playerCell, speakerCell;
-    MWMechanics::NpcStats playerStats, speakerStats;
-    ESM::NPC playerRecord;
-    bool exterior = false, aware = false, aggressive = false, talkedTo = false;
-    int weather = 0, disposition = 0, choice = -1;
-    uint64_t salt = 0;
-    std::map<std::pair<ESM::RefId, ESM::RefId>, int> reactions; // changed since the start
-    std::map<std::string, float> settings;
-};
-
-namespace
+namespace dialref
 {
     State* now = nullptr;
 
@@ -279,10 +251,11 @@ namespace
     }
 }
 
-const MWWorld::Class& classOf(const MWWorld::Ptr& p)
-{
-    return p.getClass();
-}
+using dialref::game;
+using dialref::lower;
+using dialref::now;
+using dialref::valueOf;
+
 MWWorld::Ptr MWMechanics::getPlayer()
 {
     return MWWorld::Ptr(&now->player);
@@ -316,6 +289,8 @@ char MWBase::World::getGlobalVariableType(std::string_view name) const
 }
 float MWBase::World::getGlobalFloat(std::string_view name) const
 {
+    if (now->talk)
+        return now->globals[lower(std::string(name))];
     return static_cast<float>(valueOf(ESM::DialogueCondition::Function_Global, lower(std::string(name))));
 }
 int MWBase::World::getCurrentWeatherScriptId() const
@@ -331,13 +306,22 @@ int Misc::Rng::roll0to99(Generator&)
 {
     return 50;
 }
-int MWBase::Journal::getJournalIndex(const ESM::RefId& id) const
+int MWBase::MechanicsManager::getDerivedDisposition(const MWWorld::Ptr& ptr, bool clamp) const
 {
-    return valueOf(ESM::DialogueCondition::Function_Journal, lower(id.getRefIdString()));
+    return now->talk ? MWMechanics::MechanicsManager().getDerivedDisposition(ptr, clamp) : now->disposition;
 }
-int MWBase::MechanicsManager::getDerivedDisposition(const MWWorld::Ptr&) const
+void MWBase::MechanicsManager::getPersuasionDispositionChange(
+    const MWWorld::Ptr& npc, PersuasionType type, bool& success, int& tempChange, int& permChange) const
 {
-    return now->disposition;
+    MWMechanics::MechanicsManager().getPersuasionDispositionChange(npc, type, success, tempChange, permChange);
+}
+void MWBase::WindowManager::messageBox(std::string_view message) const
+{
+    now->shown.emplace_back(message);
+}
+void MWBase::WindowManager::pushGuiMode(MWGui::GuiMode, const MWWorld::Ptr&) const
+{
+    now->shown.emplace_back("(greets)");
 }
 int MWBase::MechanicsManager::countDeaths(const ESM::RefId& id) const
 {
@@ -346,16 +330,6 @@ int MWBase::MechanicsManager::countDeaths(const ESM::RefId& id) const
 bool MWBase::MechanicsManager::awarenessCheck(const MWWorld::Ptr&, const MWWorld::Ptr&) const
 {
     return now->aware;
-}
-int MWBase::DialogueManager::getFactionReaction(const ESM::RefId& faction1, const ESM::RefId& faction2) const
-{
-    if (auto it = now->reactions.find({ faction1, faction2 }); it != now->reactions.end())
-        return it->second;
-    auto faction = game.factions.find(faction1);
-    if (faction == game.factions.end())
-        return 0;
-    auto it = faction->second.mReactions.find(faction2);
-    return it == faction->second.mReactions.end() ? 0 : it->second;
 }
 const Compiler::Locals& MWBase::ScriptManager::getLocals(const ESM::RefId& script) const
 {
@@ -372,6 +346,22 @@ const ESM::Dialogue* MWWorld::Store<ESM::Dialogue>::find(const ESM::RefId& id) c
     return &game.dialogues.at(id);
 }
 template <>
+const ESM::Dialogue* MWWorld::Store<ESM::Dialogue>::search(const ESM::RefId& id) const
+{
+    auto it = game.dialogues.find(id);
+    return it == game.dialogues.end() ? nullptr : &it->second;
+}
+template <>
+MWWorld::Store<ESM::Dialogue>::Iterator MWWorld::Store<ESM::Dialogue>::begin() const
+{
+    return { game.dialogues.begin() };
+}
+template <>
+MWWorld::Store<ESM::Dialogue>::Iterator MWWorld::Store<ESM::Dialogue>::end() const
+{
+    return { game.dialogues.end() };
+}
+template <>
 const ESM::GameSetting* MWWorld::Store<ESM::GameSetting>::find(const ESM::RefId& id) const
 {
     static std::map<std::string, ESM::GameSetting> settings;
@@ -382,15 +372,37 @@ const ESM::GameSetting* MWWorld::Store<ESM::GameSetting>::find(const ESM::RefId&
 
 namespace
 {
+    // Of a moment no script changes: how far quests are is made up too, and
+    // the factions feel as they do now.
+    struct AskedJournal : MWDialogue::Journal
+    {
+        int getJournalIndex(const ESM::RefId& id) const override
+        {
+            return valueOf(ESM::DialogueCondition::Function_Journal, lower(id.getRefIdString()));
+        }
+    };
+
+    struct AskedDialogue : MWDialogue::DialogueManager
+    {
+        using MWDialogue::DialogueManager::DialogueManager;
+        int getFactionReaction(const ESM::RefId& faction1, const ESM::RefId& faction2) const override
+        {
+            if (auto it = now->reactions.find({ faction1, faction2 }); it != now->reactions.end())
+                return it->second;
+            auto faction = game.factions.find(faction1);
+            if (faction == game.factions.end())
+                return 0;
+            auto it = faction->second.mReactions.find(faction2);
+            return it == faction->second.mReactions.end() ? 0 : it->second;
+        }
+    };
+}
+
+namespace dialref
+{
     // ---- Guar's side --------------------------------------------------------
 
-    struct Guar
-    {
-        std::vector<uint64_t> common, speaker; // aligned
-        std::vector<uint8_t> speakers, answers;
-        DialogueFile file;
-        SpeakerFile of;
-    } guar;
+    Guar guar;
 
     std::vector<uint8_t> readFile(const std::string& path)
     {
@@ -403,6 +415,7 @@ namespace
         const std::vector<uint8_t> common = readFile(dir + "/dialogue/common.gdl");
         guar.speakers = readFile(dir + "/dialogue/speakers.bin");
         guar.answers = readFile(dir + "/dialogue/answers.bin");
+        guar.quests = dir + "/dialogue/quests.bin";
         guar.common.resize(common.size() / 8 + 1);
         std::memcpy(guar.common.data(), common.data(), common.size());
         return dialoguefile_open(guar.common.data(), common.size(), &guar.file);
@@ -829,7 +842,7 @@ namespace
     }
 }
 
-namespace
+namespace dialref
 {
     // A copy with a few bytes changed or its end missing, exactly as long as
     // it is, so that reading past it is noticed.
@@ -895,7 +908,8 @@ namespace
 
 int main(int argc, char** argv)
 {
-    int states = 2000, texts = 1, damage = 0;
+    using namespace dialref;
+    int states = 2000, texts = 1, damage = 0, talks = 0;
     unsigned seed = 1;
     std::vector<std::string> files;
     for (int i = 1; i < argc; i++)
@@ -909,12 +923,15 @@ int main(int argc, char** argv)
             texts = std::atoi(argv[++i]);
         else if (a == "--damage" && i + 1 < argc)
             damage = std::atoi(argv[++i]);
+        else if (a == "--talks" && i + 1 < argc)
+            talks = std::atoi(argv[++i]);
         else
             files.push_back(a);
     }
     if (files.size() != 2)
     {
-        std::fprintf(stderr, "usage: dialref WORLD.esm DIALOGUE_DIR [--states N] [--seed S] [--texts 0|1] [--damage N]\n");
+        std::fprintf(stderr,
+            "usage: dialref WORLD.esm DIALOGUE_DIR [--states N] [--seed S] [--texts 0|1] [--damage N] [--talks N]\n");
         return 2;
     }
     load(files[0].c_str());
@@ -929,6 +946,15 @@ int main(int argc, char** argv)
     std::printf("dialref: %zu topics with %zu lines, %zu speakers, %zu factions\n", game.dialogues.size(), lines,
         game.speakers.size(), game.factions.size());
     rng.seed(seed);
-    const int differ = compareStates(states) | (texts ? compareTexts() : 0);
+    static AskedJournal journal;
+    static Compiler::Extensions extensions;
+    static Translation::Storage translations;
+    static AskedDialogue dialogue(extensions, translations);
+    MWBase::Environment::get().mJournal = &journal;
+    MWBase::Environment::get().mDialogue = &dialogue;
+    int differ = compareStates(states) | (texts ? compareTexts() : 0);
+    differ |= talks ? compareTalks(talks) : 0;
+    MWBase::Environment::get().mJournal = &journal;
+    MWBase::Environment::get().mDialogue = &dialogue;
     return differ | (damage ? openDamaged(files[1], damage) : 0);
 }

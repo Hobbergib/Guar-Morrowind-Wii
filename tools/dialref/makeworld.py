@@ -2,9 +2,9 @@
 OpenMW's own loaders, and OUT/dialogue/, what the converter makes of it for
 Guar's (tools/converter/dialogue.py).
 
-  makeworld.py [--seed N] OUT          a made-up game: people, factions, and
-                                       topics whose lines ask for anything
-                                       the game's do
+  makeworld.py [--seed N] OUT          a made-up game: people, factions, quests,
+                                       and topics whose lines ask for anything
+                                       the game's do, and do what a talk's do
   makeworld.py --files A.esm ... -- OUT   a real load order's
 """
 
@@ -16,6 +16,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "converter"))
 import dialogue  # noqa: E402
+import scripts  # noqa: E402
 from esm import ContentFile, Header, Record, Subrecord, write_content_file, zstring  # noqa: E402
 from loadorder import flatten, merge  # noqa: E402
 
@@ -27,6 +28,17 @@ CELLS = ["Balmora", "Balmora, Council Club", "Vivec", "Vivec, Arena Pit", "Ald-r
 WORDS = ["guard", "duty", "guild", "fighters", "mages", "latest", "rumors", "ash", "statue", "map",
          "note", "Old", "king", "the", "of", "little", "secret", "price", "on", "head"]  # fmt: skip
 VARIABLES = ["talked", "state", "OrderCount", "done", "timer", "mood"]
+NAMES = [
+    "%PCName",
+    "%PCRace",
+    "%Name",
+    "%Faction",
+    "%Rank",
+    "%NextPCRank",
+    "%Cell",
+    "%Global1",
+    "%",
+]
 
 
 def sub(tag, data):
@@ -97,11 +109,69 @@ class Maker:
             subs.append(sub("INTV", struct.pack("<i", value)))
         return subs
 
+    def does(self):
+        """A result: what an answer does, a script as the game's have them."""
+        r = self.r
+        said = lambda: '"' + " ".join(r.choice(WORDS) for _ in range(r.randint(1, 4))) + '"'  # noqa: E731
+        quest = lambda: self.case(r.choice([*self.quests, *self.quests, "No_Quest"]))  # noqa: E731
+        index = lambda: r.choice([0, 5, 10, 20, 30, 50, 100, 7, -1])  # noqa: E731
+
+        def one():
+            kind = r.random()
+            if kind < 0.3:
+                parts = [f"{said()} {r.randint(0, 5)}" for _ in range(r.randint(1, 4))]
+                return "Choice " + " ".join(parts + ([said()] if r.random() < 0.2 else []))
+            if kind < 0.4:
+                return "Goodbye"
+            if kind < 0.6:
+                return f'Journal "{quest()}" {index()}'
+            if kind < 0.64:
+                return f'SetJournalIndex "{quest()}" {index()}'
+            if kind < 0.72:
+                return f'AddTopic "{self.case(r.choice([*self.titles, "no such topic"]))}"'
+            if kind < 0.82:
+                return r.choice(["Mod", "Set"]) + f"Disposition {r.randint(-30, 60)}"
+            if kind < 0.86:
+                return r.choice(["ClearInfoActor", "ForceGreeting"])
+            if kind < 0.9:
+                return f"set {r.choice(VARIABLES)} to {r.randint(0, 5)}"
+            if kind < 0.95:
+                return f"set {r.choice(self.globals)} to ( GetJournalIndex {quest()} + 1 )"
+            if kind < 0.97:
+                return f"MessageBox {said()}"
+            return r.choice(
+                ["bad line", 'AddItem "x" 1', '"person 01"->Goodbye', '"person 02"->ClearInfoActor']
+            )
+
+        lines = []
+        for _ in range(r.choice([1, 1, 2, 3])):
+            if r.random() < 0.2:
+                asks = r.choice([f"GetJournalIndex {quest()} >= {index()}", "GetDisposition > 45"])
+                lines += [f"if ( {asks} )", "\t" + one(), "endif"]
+            else:
+                lines.append(one())
+        return "\r\n".join(lines)
+
+    def quest(self, name, number):
+        """A quest's entries, some with its name, its end, a new start."""
+        r = self.r
+        subs = []
+        title = r.choice(["The Ring", "the ring", "A Long Way", "", f"The Quest of {name}"])
+        for index in [0, *sorted(r.sample([5, 7, 10, 20, 30, 50, 100], r.randint(2, 6))), 10]:
+            what = "QSTN" if index == 0 else r.choice([None] * 5 + ["QSTF", "QSTF", "QSTR"])
+            data = struct.pack("<iibbbx", 4, index if r.random() < 0.97 else -1, -1, -1, -1)
+            text_ = title if index == 0 else self.said() if r.random() < 0.9 else ""
+            entry = [text("INAM", str(number)), text("PNAM", ""), text("NNAM", "")]
+            entry += [sub("DATA", data), sub("NAME", text_.encode("cp1252"))]
+            subs.append(Record("INFO", 0, entry + ([sub(what, b"\1")] if what else [])))
+            number += 1
+        return subs
+
     def said(self):
         r = self.r
         parts = []
         for _ in range(r.randint(2, 14)):
-            word = r.choice(WORDS)
+            word = r.choice(WORDS) if r.random() < 0.95 else r.choice(NAMES)
             if self.titles and r.random() < 0.3:
                 word = r.choice(self.titles)
             parts.append(self.case(word) + r.choice(["", "", "", "s", ",", ".", "'s"]))
@@ -125,8 +195,14 @@ class Maker:
             if maybe(chance):
                 subs.append(text(tag, self.case(r.choice(names))))
         subs.append(sub("NAME", self.said().encode("cp1252")))
-        for i in range(r.choice([0, 0, 0, 1, 1, 1, 2, 2, 3, 6])):
+        rules = r.choice([0, 0, 0, 1, 1, 1, 2, 2, 3, 6])
+        for i in range(rules):
             subs.extend(self.rule(i))
+        if maybe(0.2):  # an answer to an answer
+            subs.append(Subrecord("SCVR", f"{rules}1500".encode()))
+            subs.append(sub("INTV", struct.pack("<i", r.randint(0, 5))))
+        if maybe(0.5):
+            subs.append(sub("BNAM", self.does().encode("cp1252")))
         return Record("INFO", 0, subs)
 
     def records(self):
@@ -187,7 +263,7 @@ class Maker:
             ("Service Refusal", 3),
             ("Hello", 1),
             ("Attack", 1),
-            ("Q1_Quest", 4),
+            *((name, 4) for name in self.quests),
         ]
         while len(kinds) < 95:
             title = " ".join(r.choice(WORDS) for _ in range(r.choice([1, 1, 2, 2, 3])))
@@ -197,6 +273,11 @@ class Maker:
         number = 1
         for title, kind in kinds:
             out.append(Record("DIAL", 0, [text("NAME", title), sub("DATA", bytes([kind]))]))
+            if kind == 4:
+                entries = self.quest(title, number)
+                out += entries
+                number += len(entries)
+                continue
             for _ in range(r.randint(2, 45)):
                 info = self.info(number, 0.25)
                 out.append(info)
@@ -223,7 +304,10 @@ def main():
         world = merge([ContentFile.load(made)])
         # In the order the merge leaves them, as OpenMW's loader would.
         write_content_file(made, Header(), [r for r in flatten(world)[1] if r.type in KEPT])
-    files, _report = dialogue.build(world)
+    scriptc = scripts.find_scriptc()
+    files, _report = dialogue.build(
+        world, lambda jobs: scripts.compile_results(world, scriptc, jobs)
+    )
     for name, data in files.items():
         path = args.out / name
         path.parent.mkdir(parents=True, exist_ok=True)

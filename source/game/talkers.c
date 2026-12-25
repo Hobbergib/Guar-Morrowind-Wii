@@ -62,6 +62,7 @@ static void read_player(void)
     s_player.health = s_player.most_health = r->health ? (float)r->health : 1.0f;
     s_player.magicka = r->magicka;
     s_player.fatigue = r->fatigue;
+    s_player.clothing_value = r->clothes;
     snprintf(s_player_name, sizeof s_player_name, "%s", who.strings + r->name);
     snprintf(s_player_race, sizeof s_player_race, "%s", who.strings + r->race_name);
     snprintf(s_player_class, sizeof s_player_class, "%s", who.strings + r->cls_name);

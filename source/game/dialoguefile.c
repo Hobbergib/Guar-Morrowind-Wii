@@ -24,7 +24,7 @@ _Static_assert(sizeof(DialogueCondition) == 8, "DialogueCondition");
 _Static_assert(sizeof(DialogueFaction) == 120, "DialogueFaction");
 _Static_assert(sizeof(FactionReaction) == 4, "FactionReaction");
 _Static_assert(sizeof(SpeakerIndex) == 16, "SpeakerIndex");
-_Static_assert(sizeof(SpeakerRecord) == 84, "SpeakerRecord");
+_Static_assert(sizeof(SpeakerRecord) == 88, "SpeakerRecord");
 
 static const size_t k_sizes[SECTIONS] = {
     [NAMES] = sizeof(uint32_t),           [TOPICS] = sizeof(DialogueTopic),
@@ -224,6 +224,7 @@ bool dialoguefile_open_speaker(void *file, size_t size, const DialogueFile *comm
     TURN16(r->health);
     TURN16(r->magicka);
     TURN16(r->fatigue);
+    TURN16(r->clothes);
     const uint32_t names = (uint32_t)common->name_count;
     if (r->version != VERSION || !name_ok(r->race, names) || !name_ok(r->cls, names) ||
         !name_ok(r->faction, names))

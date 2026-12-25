@@ -18,7 +18,7 @@ from scripts import compile_results, find_scriptc, id_hash  # noqa: E402
 Head = namedtuple(
     "Head",
     "magic version race cls faction gold rank flags level disposition reputation lines conditions "
-    "services fight flee alarm hello strings attributes skills points",
+    "services fight flee alarm hello strings attributes skills points clothes",
 )
 
 
@@ -100,7 +100,7 @@ class Files:
         ((offset, size),) = found
         blob = self.speakers[offset : offset + size]
         got = d.SPEAKER.unpack_from(blob)
-        head = Head(*got[:18], got[18:23], got[23:31], got[31:58], got[58:61])
+        head = Head(*got[:18], got[18:23], got[23:31], got[31:58], got[58:61], got[61])
         lines_at = d.SPEAKER.size
         asks_at = lines_at + d.LINE.size * head.lines
         strings = blob[asks_at + d.CONDITION.size * head.conditions :]
@@ -270,6 +270,27 @@ class DialogueTests(unittest.TestCase):
             a[22] : a[22] + a[23]
         ]
         self.assertEqual(towards, [("guild a", 4), ("guild b", -3)])  # the lowest of two
+
+    def test_what_the_player_wears(self):
+        def item(kind, name, type_, value):
+            data = struct.pack("<ifH" if kind == "CLOT" else "<ifi", type_, 1.0, value)
+            tag = "CTDT" if kind == "CLOT" else "AODT"
+            return Record(kind, 0, [text("NAME", name), Subrecord(tag, data + bytes(8))])
+
+        player = npc("player")
+        for name in ("Pants", "Shirt", "better shirt", "helm", "a book", "nothing"):
+            carried = struct.pack("<i32s", 1, name.encode())
+            player.subrecords.append(Subrecord("NPCO", carried))
+        items = [
+            item("CLOT", "pants", 0, 4),
+            item("CLOT", "shirt", 2, 4),
+            item("CLOT", "better shirt", 2, 9),
+            item("ARMO", "helm", 0, 30),
+            Record("BOOK", 0, [text("NAME", "a book")]),
+        ]
+        f = Files(d.build(world([], player, npc("bob"), *items))[0])
+        self.assertEqual(f.speaker("player")["head"].clothes, 4 + 9 + 30)  # one of each kind
+        self.assertEqual(f.speaker("bob")["head"].clothes, 0)
 
     def test_quests(self):
         def entry(number, index, said, status=None):

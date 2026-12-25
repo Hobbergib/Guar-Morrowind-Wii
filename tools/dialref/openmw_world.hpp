@@ -1,7 +1,7 @@
 // The part of OpenMW its dialogue files (third_party/openmw/apps/openmw/
-// mwdialogue, and how much someone likes the player) reach for, cut down to
-// a speaker, a player and what lines ask about, all set by dialref.cpp's
-// State. The compiler reads this before each of them, and it sets the
+// mwdialogue, how much someone likes the player, and the dialogue's script
+// functions) reach for, cut down to a speaker, a player and what lines ask
+// about, all set by dialref.hpp's State. The compiler reads this before each of them, and it sets the
 // include guards of the headers it stands in for (the Makefile makes empty
 // files for those that aren't in third_party).
 #ifndef GUAR_DIALREF_OPENMW_WORLD_H
@@ -15,6 +15,7 @@
 #include <cmath>
 #include <cstdint>
 #include <cstring>
+#include <list>
 #include <map>
 #include <memory>
 #include <optional>
@@ -26,9 +27,12 @@
 #include <variant>
 #include <vector>
 
+#include <components/compiler/context.hpp>
+#include <components/compiler/extensions.hpp>
 #include <components/compiler/locals.hpp>
 #include <components/debug/debuglog.hpp>
 #include <components/esm/refid.hpp>
+#include <components/interpreter/context.hpp>
 #include <components/misc/strings/algorithm.hpp>
 
 namespace Misc
@@ -55,6 +59,9 @@ namespace ESM
         REC_DIAL = fourCC("DIAL"),
         REC_NPC_ = fourCC("NPC_"),
         REC_CREA = fourCC("CREA"),
+        REC_QUES = fourCC("QUES"),
+        REC_JOUR = fourCC("JOUR"),
+        REC_DIAS = fourCC("DIAS"),
     };
     constexpr uint32_t SREC_NAME = fourCC("NAME"), SREC_DELE = fourCC("DELE");
 
@@ -127,6 +134,8 @@ namespace ESM
     class ESMWriter
     {
     public:
+        void startRecord(uint32_t) {}
+        void endRecord(uint32_t) {}
         void writeHNCRefId(const char*, const RefId&) {}
         void writeHNOCRefId(const char*, const RefId&) {}
         void writeHNString(const char*, std::string_view, size_t = 0) {}
@@ -140,6 +149,38 @@ namespace ESM
         void writeHNT(const char*, const T&)
         {
         }
+    };
+
+    // Saved games' records.
+    struct QuestState
+    {
+        RefId mTopic;
+        int32_t mState = 0;
+        unsigned char mFinished = 0;
+        void load(ESMReader&) {}
+        void save(ESMWriter&) const {}
+    };
+    struct JournalEntry
+    {
+        enum Type
+        {
+            Type_Journal,
+            Type_Topic,
+            Type_Quest
+        };
+        int32_t mType = 0;
+        RefId mTopic, mInfo;
+        std::string mText, mActorName;
+        int32_t mDay = 0, mMonth = 0, mDayOfMonth = 0;
+        void load(ESMReader&) {}
+        void save(ESMWriter&) const {}
+    };
+    struct DialogueState
+    {
+        std::vector<RefId> mKnownTopics;
+        std::map<RefId, std::map<RefId, int>> mChangedFactionReaction;
+        void load(ESMReader&) {}
+        void save(ESMWriter&) const {}
     };
 
     enum VarType
@@ -214,6 +255,11 @@ namespace ESM
     };
     struct Skill
     {
+        enum UseType
+        {
+            Speechcraft_Success,
+            Speechcraft_Fail
+        };
         static inline const RefId Mercantile = RefId::stringRefId("s24");
         static inline const RefId Speechcraft = RefId::stringRefId("s25");
         static RefId indexToRefId(int i)
@@ -272,7 +318,9 @@ namespace ESM
         struct Value
         {
             float mFloat = 0.f;
+            std::string mString;
             float getFloat() const { return mFloat; }
+            const std::string& getString() const { return mString; }
         } mValue;
     };
 }
@@ -292,7 +340,43 @@ struct std::hash<ESM::RefId>
 // What the game's own esmstore.hpp brings in.
 #include <components/esm3/loaddial.hpp>
 
-struct State; // dialref.cpp: the game as both sides have it
+struct State; // dialref.hpp: the game as both sides have it
+
+namespace Settings
+{
+    struct GUISettings
+    {
+        bool mSubtitles = false;
+    };
+    struct GameSettings
+    {
+        bool mBarterDispositionChangeIsPermanent = false;
+    };
+    inline GUISettings gui()
+    {
+        return {};
+    }
+    inline GameSettings game()
+    {
+        return {};
+    }
+}
+
+namespace VFS::Path
+{
+    struct Normalized
+    {
+        explicit Normalized(std::string_view) {}
+    };
+}
+
+namespace Misc::ResourceHelpers
+{
+    inline std::string_view correctSoundPath(const VFS::Path::Normalized&)
+    {
+        return {};
+    }
+}
 
 namespace Translation
 {
@@ -314,6 +398,7 @@ namespace MWScript
         std::vector<float> mFloats;
         bool mEmpty = true;
         bool isEmpty() const { return mEmpty; }
+        bool hasVar(const ESM::RefId&, std::string_view) const { return false; }
     };
 }
 
@@ -332,6 +417,7 @@ namespace MWWorld
     struct RefData
     {
         MWScript::Locals mLocals;
+        bool isEnabled() const { return true; }
         const MWScript::Locals& getLocals() const { return mLocals; }
     };
     template <class T>
@@ -364,6 +450,7 @@ namespace MWWorld
         {
         }
         bool isEmpty() const { return mThing == nullptr; }
+        bool operator==(const Ptr& other) const { return mThing == other.mThing; }
         uint32_t getType() const { return mThing->mType; }
         const Class& getClass() const;
         const CellRef& getCellRef() const { return mThing->mCellRef; }
@@ -380,8 +467,16 @@ namespace MWWorld
     };
     using ConstPtr = Ptr;
 
+    struct Globals
+    {
+        static constexpr std::string_view sDaysPassed = "dayspassed", sMonth = "month", sDay = "day";
+    };
+
     struct ContainerStore
     {
+        static inline const ESM::RefId sGoldId = ESM::RefId::stringRefId("gold_001");
+        void add(const ESM::RefId&, int) {}
+        void remove(const ESM::RefId&, int) {}
         int count(const ESM::RefId& id) const;
     };
     // What the player wears: one thing, worth it all.
@@ -460,6 +555,7 @@ namespace MWMechanics
         DynamicStat mDynamic[3]; // health, magicka, fatigue
         float mFatigueTerm = 1.f;
         int mLevel = 1, mReputation = 0, mBounty = 0, mWerewolfKills = 0, mFriendlyHits = 0, mBaseDisposition = 0;
+        bool mTalked = false;
         bool mCommonDisease = false, mBlightDisease = false, mWerewolf = false, mAlarmed = false, mAttacked = false;
         DrawState mDrawState = DrawState::Nothing;
         MagicEffects mEffects;
@@ -486,6 +582,12 @@ namespace MWMechanics
         int getWerewolfKills() const { return mWerewolfKills; }
         int getFriendlyHits() const { return mFriendlyHits; }
         int getBaseDisposition() const { return mBaseDisposition; }
+        void setBaseDisposition(int v) { mBaseDisposition = v; }
+        void setReputation(int v) { mReputation = v; }
+        bool hasTalkedToPlayer() const { return mTalked; }
+        void talkedToPlayer() { mTalked = true; }
+        bool isDead() const { return false; }
+        bool getKnockedDown() const { return false; }
         int getCrimeDispositionModifier() const { return 0; }
         bool hasCommonDisease() const { return mCommonDisease; }
         bool hasBlightDisease() const { return mBlightDisease; }
@@ -524,6 +626,9 @@ namespace MWWorld
     {
     public:
         bool isNpc() const { return mNpc; }
+        bool isActor() const { return true; }
+        std::string getName(const Ptr& ptr) const { return ptr.getCellRef().getRefId().getRefIdString(); }
+        void skillUsageSucceeded(const Ptr&, const ESM::RefId&, int) const {}
         ESM::RefId getPrimaryFaction(const Ptr& ptr) const { return mNpc ? ptr.get<ESM::NPC>()->mBase->mFaction : ESM::RefId(); }
         int getPrimaryFactionRank(const Ptr& ptr) const { return mNpc ? ptr.get<ESM::NPC>()->mBase->getFactionRank() : -1; }
         const ESM::RefId& getScript(const Ptr& ptr) const { return ptr.get<ESM::NPC>()->mBase->mScript; }
@@ -552,6 +657,23 @@ namespace MWWorld
     {
         const T* find(const ESM::RefId& id) const;
         const T* find(std::string_view id) const { return find(ESM::RefId::stringRefId(id)); }
+        const T* search(const ESM::RefId& id) const;
+
+        // The dialogues in the order of their IDs.
+        struct Iterator
+        {
+            std::map<ESM::RefId, T>::const_iterator mAt;
+            const T& operator*() const { return mAt->second; }
+            Iterator& operator++()
+            {
+                ++mAt;
+                return *this;
+            }
+            bool operator!=(const Iterator& other) const { return mAt != other.mAt; }
+        };
+        Iterator begin() const;
+        Iterator end() const;
+        bool getKeywordSearchModFlag() const { return false; }
     };
     template <>
     const ESM::Faction* Store<ESM::Faction>::find(const ESM::RefId& id) const;
@@ -559,6 +681,12 @@ namespace MWWorld
     const ESM::Dialogue* Store<ESM::Dialogue>::find(const ESM::RefId& id) const;
     template <>
     const ESM::GameSetting* Store<ESM::GameSetting>::find(const ESM::RefId& id) const;
+    template <>
+    const ESM::Dialogue* Store<ESM::Dialogue>::search(const ESM::RefId& id) const;
+    template <>
+    Store<ESM::Dialogue>::Iterator Store<ESM::Dialogue>::begin() const;
+    template <>
+    Store<ESM::Dialogue>::Iterator Store<ESM::Dialogue>::end() const;
     struct ESMStore
     {
         template <class T>
@@ -567,6 +695,18 @@ namespace MWWorld
             static const Store<T> store;
             return store;
         }
+    };
+}
+
+// OpenMW's own: what DialogueManager and Journal are to the others.
+#include "mwbase/dialoguemanager.hpp"
+#include "mwbase/journal.hpp"
+
+namespace MWGui
+{
+    enum GuiMode
+    {
+        GM_Dialogue
     };
 }
 
@@ -587,12 +727,31 @@ namespace MWBase
         bool isCellQuasiExterior() const { return false; }
         char getGlobalVariableType(std::string_view name) const;
         float getGlobalFloat(std::string_view name) const;
+        int getGlobalInt(std::string_view name) const { return static_cast<int>(getGlobalFloat(name)); }
+        void updateDialogueGlobals() const {}
+        bool isSwimming(const MWWorld::Ptr&) const { return false; }
+        MWWorld::Ptr getPlayerPtr() const { return MWMechanics::getPlayer(); }
         int getCurrentWeatherScriptId() const;
         Misc::Rng::Generator& getPrng() const;
     };
-    struct Journal
+    // What comes up on the screen: dialref.hpp's State keeps it.
+    struct WindowManager
     {
-        int getJournalIndex(const ESM::RefId& id) const;
+        void messageBox(std::string_view message) const;
+        void pushGuiMode(MWGui::GuiMode mode, const MWWorld::Ptr& ptr) const;
+    };
+    struct LuaManager
+    {
+        template <class... T>
+        void onDialogueResponse(T&&...) const
+        {
+        }
+        void questUpdated(const ESM::RefId&, int) const {}
+    };
+    struct SoundManager
+    {
+        bool sayActive(const MWWorld::Ptr&) const { return false; }
+        void say(const MWWorld::Ptr&, std::string_view) const {}
     };
     struct MechanicsManager
     {
@@ -605,13 +764,11 @@ namespace MWBase
             PT_Bribe100,
             PT_Bribe1000
         };
-        int getDerivedDisposition(const MWWorld::Ptr& ptr) const;
+        int getDerivedDisposition(const MWWorld::Ptr& ptr, bool clamp = true) const;
+        void getPersuasionDispositionChange(
+            const MWWorld::Ptr& npc, PersuasionType type, bool& success, int& tempChange, int& permChange) const;
         int countDeaths(const ESM::RefId& id) const;
         bool awarenessCheck(const MWWorld::Ptr&, const MWWorld::Ptr&) const;
-    };
-    struct DialogueManager
-    {
-        int getFactionReaction(const ESM::RefId& faction1, const ESM::RefId& faction2) const;
     };
     struct ScriptManager
     {
@@ -625,18 +782,126 @@ namespace MWBase
             return environment;
         }
         World mWorld;
-        Journal mJournal;
+        Journal* mJournal = nullptr; // set by dialref.cpp and talks.cpp
+        DialogueManager* mDialogue = nullptr;
         MechanicsManager mMechanics;
-        DialogueManager mDialogue;
         ScriptManager mScripts;
+        WindowManager mWindows;
+        LuaManager mLua;
+        SoundManager mSound;
         MWWorld::ESMStore mStore;
         World* getWorld() { return &mWorld; }
-        Journal* getJournal() { return &mJournal; }
+        Journal* getJournal() { return mJournal; }
         MechanicsManager* getMechanicsManager() { return &mMechanics; }
-        DialogueManager* getDialogueManager() { return &mDialogue; }
+        DialogueManager* getDialogueManager() { return mDialogue; }
+        WindowManager* getWindowManager() { return &mWindows; }
+        LuaManager* getLuaManager() { return &mLua; }
+        SoundManager* getSoundManager() { return &mSound; }
         ScriptManager* getScriptManager() { return &mScripts; }
         MWWorld::ESMStore* getESMStore() { return &mStore; }
     };
+}
+
+namespace Interpreter
+{
+    class Interpreter;
+    class Runtime;
+}
+
+namespace MWScript
+{
+    // Compiles a result as the game would, by the names in the made-up one.
+    class CompilerContext : public Compiler::Context
+    {
+    public:
+        enum Type
+        {
+            Type_Full,
+            Type_Dialogue,
+            Type_Console
+        };
+        explicit CompilerContext(Type) {}
+        bool canDeclareLocals() const override { return false; }
+        char getGlobalType(const std::string& name) const override
+        {
+            return MWBase::Environment::get().getWorld()->getGlobalVariableType(name);
+        }
+        std::pair<char, bool> getMemberType(const std::string& name, const ESM::RefId& id) const override;
+        bool isId(const ESM::RefId& name) const override;
+    };
+
+    // What a result runs with: talks.cpp.
+    class InterpreterContext : public Interpreter::Context
+    {
+        Locals* mLocals;
+        MWWorld::Ptr mReference;
+
+    public:
+        InterpreterContext(const Locals* locals, const MWWorld::Ptr& reference)
+            : mLocals(const_cast<Locals*>(locals)) // OpenMW's RefData gives one to write to
+            , mReference(reference)
+        {
+        }
+        const MWWorld::Ptr& getReference() const { return mReference; }
+        ESM::RefId getTarget() const override { return {}; }
+        int getLocalShort(int index) const override { return mLocals->mShorts.at(index); }
+        int getLocalLong(int index) const override { return mLocals->mLongs.at(index); }
+        float getLocalFloat(int index) const override { return mLocals->mFloats.at(index); }
+        void setLocalShort(int index, int value) override { mLocals->mShorts.at(index) = static_cast<short>(value); }
+        void setLocalLong(int index, int value) override { mLocals->mLongs.at(index) = value; }
+        void setLocalFloat(int index, float value) override { mLocals->mFloats.at(index) = value; }
+        using Interpreter::Context::messageBox;
+        void messageBox(std::string_view message, const std::vector<std::string>& buttons) override;
+        void report(const std::string&) override {}
+        int getGlobalShort(std::string_view name) const override;
+        int getGlobalLong(std::string_view name) const override { return getGlobalShort(name); }
+        float getGlobalFloat(std::string_view name) const override;
+        void setGlobalShort(std::string_view name, int value) override;
+        void setGlobalLong(std::string_view name, int value) override { setGlobalShort(name, value); }
+        void setGlobalFloat(std::string_view name, float value) override;
+        std::vector<std::string> getGlobals() const override { return {}; }
+        char getGlobalType(std::string_view name) const override
+        {
+            return MWBase::Environment::get().getWorld()->getGlobalVariableType(name);
+        }
+        std::string getActionBinding(std::string_view) const override { return "None"; }
+        std::string_view getActorName() const override { return "The Speaker"; }
+        std::string_view getNPCRace() const override { return "Their Race"; }
+        std::string_view getNPCClass() const override { return "Their Class"; }
+        std::string_view getNPCFaction() const override { return "Their Faction"; }
+        std::string_view getNPCRank() const override { return "Their Rank"; }
+        std::string_view getPCName() const override { return "The Player"; }
+        std::string_view getPCRace() const override { return "Your Race"; }
+        std::string_view getPCClass() const override { return "Your Class"; }
+        std::string_view getPCRank() const override { return "Your Rank"; }
+        std::string_view getPCNextRank() const override { return "Next Rank"; }
+        int getPCBounty() const override { return 0; }
+        std::string_view getCurrentCellName() const override { return "Here"; }
+        int getMemberShort(ESM::RefId, std::string_view, bool) const override { return 0; }
+        int getMemberLong(ESM::RefId, std::string_view, bool) const override { return 0; }
+        float getMemberFloat(ESM::RefId, std::string_view, bool) const override { return 0.f; }
+        void setMemberShort(ESM::RefId, std::string_view, int, bool) override {}
+        void setMemberLong(ESM::RefId, std::string_view, int, bool) override {}
+        void setMemberFloat(ESM::RefId, std::string_view, float, bool) override {}
+    };
+
+    // Whom a function is about: whoever says it, or someone named, who isn't here.
+    struct ImplicitRef
+    {
+        static constexpr bool implicit = true;
+        MWWorld::Ptr operator()(::Interpreter::Runtime& runtime, bool required = true, bool activeOnly = false) const;
+    };
+    struct ExplicitRef
+    {
+        static constexpr bool implicit = false;
+        MWWorld::Ptr operator()(::Interpreter::Runtime& runtime, bool required = true, bool activeOnly = false) const;
+    };
+
+    void installOpcodes(Interpreter::Interpreter& interpreter);
+    namespace Dialogue
+    {
+        void installOpcodes(Interpreter::Interpreter& interpreter);
+    }
 }
 
 namespace MWMechanics

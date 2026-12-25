@@ -54,7 +54,7 @@ FACTION = struct.Struct(">HBB7bBI10IHH")  # its ranks' RANKs follow
 RANK = struct.Struct(">BBBBh")
 REACTION = struct.Struct(">Hh")
 SPEAKER_INDEX = struct.Struct(">QII")
-SPEAKER = struct.Struct(">4sHHHHHbBhBBHHI4BHHHHH8B27BxHHH")
+SPEAKER = struct.Struct(">4sHHHHHbBhBBHHI4BHHHHH8B27BxHHHH2x")
 NPC, FEMALE, TRAVELS = 1, 2, 4  # a speaker's flags
 ANSWER = struct.Struct(">HBx")
 PROGRAM = struct.Struct(">IHH")  # the speaker's script (0: any other), offset, size
@@ -280,6 +280,24 @@ def _condition(c: Condition, names: dict[str, int]) -> bytes:
     return CONDITION.pack(c.function, c.comparison | (FLOAT if is_float else 0), variable, value)
 
 
+def _worn(world, rec) -> int:
+    """What the clothes and armor someone carries are worth, a piece of each
+    kind: what they have on, which people remark on. OpenMW dresses the player
+    in their record's (MechanicsManager::buildPlayer)."""
+    worth: dict[tuple[str, int], int] = {}
+    for sub in rec.subrecords:
+        if sub.tag != "NPCO" or len(sub.data) < 5:
+            continue
+        item = sub.data[4:36].split(b"\0")[0].decode(ENCODING, "replace")
+        for kind, tag, form in (("CLOT", "CTDT", "<ifH"), ("ARMO", "AODT", "<ifi")):
+            found = world.get(kind, item)
+            data = found.first(tag) if found is not None else None
+            if data is not None and len(data.data) >= struct.calcsize(form):
+                type_, _weight, value = struct.unpack_from(form, data.data)
+                worth[(kind, type_)] = max(worth.get((kind, type_), 0), value)
+    return max(0, sum(worth.values()))
+
+
 def _speaker(world, rec, names, strings_of, own: bytes, asks: bytes) -> bytes:
     """What the dialogue asks about one NPC or creature, and its own lines."""
     npc = rec.type == "NPC_"
@@ -353,6 +371,7 @@ def _speaker(world, rec, names, strings_of, own: bytes, asks: bytes) -> bytes:
         health,
         magicka,
         fatigue,
+        min(0xFFFF, _worn(world, rec)),
     )
     body = head + own + asks + bytes(strings.data)
     return body + bytes(-len(body) % 4)
