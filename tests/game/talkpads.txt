@@ -1,0 +1,78 @@
+# A talk worked with Dolphin's own controllers (ui/talkview.c), in Talk Room
+# (tests/game/make_world.py): a Wii Remote pointing at what's said and at the
+# list, and a GameCube controller.
+
+run coc "Talk Room"
+wait loaded
+view 0 -20
+wait 5
+pad wiimote tap A
+wait 3
+expect told Good day
+expect talk Old Sera: little secret
+
+log a Wii Remote points at a topic in the text, and A asks about it
+pad wiimote point 0.03 0.25
+wait 150
+expect talk Old Sera: long story
+pad wiimote tap A
+wait 3
+expect told It began on a day like any other
+
+log at the list, and at the choices
+pad wiimote point 0.4 0.22
+wait 150
+expect talk Old Sera: little secret
+pad wiimote tap A
+wait 3
+expect told Can you keep one?
+expect talk asks: nothing picked
+pad wiimote tap B
+pad wiimote tap +
+wait 3
+expect talk asks: nothing picked
+pad wiimote tap Down
+wait 3
+expect talk asks: I can
+pad wiimote tap A
+wait 3
+expect told It's under the loose board.
+
+log at Goodbye
+pad wiimote point 0.42 -0.75
+wait 150
+expect talk Old Sera: Goodbye
+pad wiimote tap A
+wait 3
+expect talk closed
+pad wiimote point 0 0
+
+log a GameCube controller: the D-pad, the triggers, A, B and Start
+wait 20
+pad gamecube tap A
+wait 3
+expect told Back again
+expect talk Old Sera: hidden thing
+pad gamecube tap Down
+wait 3
+expect talk Old Sera: little secret
+pad gamecube tap R
+wait 3
+expect talk Old Sera: Goodbye
+pad gamecube tap L
+wait 3
+expect talk Old Sera: hidden thing
+pad gamecube tap A
+wait 3
+expect told Nobody speaks of it
+pad gamecube tap B
+wait 3
+expect talk closed
+pad gamecube tap A
+wait 3
+expect told Back again
+pad gamecube tap Start
+wait 3
+expect talk closed
+expect menu closed
+exit

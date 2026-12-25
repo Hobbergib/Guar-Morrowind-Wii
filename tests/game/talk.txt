@@ -166,9 +166,17 @@ press activate
 wait 3
 expect told You know it already.
 
-log and a talk ends when you're sent elsewhere
+log and a talk ends when you're sent elsewhere; the next one starts at its
+log list's top
 run player->PositionCell 0 0 0 0 "Test Room"
 wait loaded
 expect talk closed
 expect cell Test Room
+run coc "Talk Room"
+wait loaded
+view 0 -20
+wait 5
+press activate
+wait 3
+expect talk Old Sera: hidden thing
 exit

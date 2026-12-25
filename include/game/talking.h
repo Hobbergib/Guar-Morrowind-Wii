@@ -46,13 +46,14 @@ void talking_end(void);
 /* For the window. The talk, what's been said, who speaks, how much they like
  * the player (0 to 100; -1: a creature, that doesn't say), and the topics to
  * ask about: a bit each, as talk_topics(). talking_changes() is another
- * number when any of it has changed. */
+ * number when any of it has changed, talking_number() with each talk. */
 const Talk *talking_talk(void);
 const TalkLog *talking_log(void);
 const char *talking_name(void);
 int talking_disposition(void);
 const uint8_t *talking_topics(int *count);
 uint32_t talking_changes(void);
+uint32_t talking_number(void);
 
 /* The player asks about a topic, or picks a choice (by its place). */
 void talking_ask(int topic);

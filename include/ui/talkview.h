@@ -15,10 +15,13 @@
  * second stick. An answer longer than the window starts at its beginning,
  * where OpenMW shows its end: fewer lines fit on a TV.
  *
- * Memory: .bss, some 200 bytes, and the rows' (ui/talkrows.h).
+ * Memory: .bss, some 4 KB, and the rows' (ui/talkrows.h).
  */
 #ifndef GUAR_UI_TALKVIEW_H
 #define GUAR_UI_TALKVIEW_H
+
+/* During start-up: takes the memory. */
+void talkview_init(void);
 
 /* Once a frame while a talk is open: takes the controller. */
 void talkview_update(void);

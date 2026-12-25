@@ -53,7 +53,7 @@ static bool s_was_here; /* they've been in the active cells */
 static SpeakerFile s_speaker;
 static bool s_talked_to; /* before this talk */
 static int s_topic_count;
-static uint32_t s_changes = 1;
+static uint32_t s_changes = 1, s_number;
 
 static bool s_asked; /* a talk with s_next begins */
 static ScriptTarget s_next;
@@ -202,6 +202,7 @@ static void begin(const ScriptTarget *who)
         const DialogueTalk talk = { .file = &s_file, .speaker = &s_speaker, .choice = -1 };
         s_talked_to = relations_have_talked(s_who.ref);
         s_open = true; /* messages that come up belong to it */
+        s_number++;
         if (talk_start(&s_room->talk, &k_host, &talk)) {
             look_at_topics();
             log_info("talk", "talking to %s (%s): %d topics, ready in %u ms", talking_name(),
@@ -270,6 +271,11 @@ const uint8_t *talking_topics(int *count)
 uint32_t talking_changes(void)
 {
     return s_changes + (s_room ? s_room->log.changes : 0);
+}
+
+uint32_t talking_number(void)
+{
+    return s_number;
 }
 
 void talking_ask(int topic)

@@ -4,7 +4,7 @@
  * names that can be asked about; the messages that came up; and at the end
  * the choices, or a goodbye (OpenMW's DialogueWindow::updateHistory).
  *
- * Memory: MEM2, once: TALKROWS_MAX rows and TALKROWS_LINKS links, 36 KB.
+ * Memory: MEM2, once: TALKROWS_MAX rows and TALKROWS_LINKS links, 27 KB.
  */
 #ifndef GUAR_UI_TALKROWS_H
 #define GUAR_UI_TALKROWS_H

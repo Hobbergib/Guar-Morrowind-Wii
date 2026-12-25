@@ -33,11 +33,12 @@ typedef struct Panes {
     bool likes; /* there's a bar */
 } Panes;
 
+static uint32_t s_talk; /* talking_number() */
 static uint32_t s_seen; /* talking_changes() the rows are of */
 static uint32_t s_log_seen;
 static f32 s_line; /* the menus' line height they were laid out with: ui.font can change */
-static bool s_ready, s_tried;
-static int s_topics[512], s_topic_count; /* in the list's order */
+static bool s_ready;
+static int s_topics[1024], s_topic_count; /* in the list's order */
 static int s_focus;                      /* a topic's place; s_topic_count: Goodbye */
 static int s_choice;                     /* the choice picked, or -1 */
 static f32 s_scroll;                     /* how far down what was said is */
@@ -149,8 +150,7 @@ static void catch_up(const Panes *p)
         return;
     const TalkLog *log = talking_log();
     const Talk *talk = talking_talk();
-    const bool new_talk = log->count > 0 && log->entries[0].kind == TALKLOG_GREETING &&
-                          s_topic_count == 0 && s_log_seen == 0;
+    const bool new_talk = s_talk != talking_number();
     const int picked = s_focus < s_topic_count ? s_topics[s_focus] : -1;
     int count;
     const u8 *known = talking_topics(&count);
@@ -161,6 +161,7 @@ static void catch_up(const Panes *p)
             s_topic_count < (int)(sizeof s_topics / sizeof s_topics[0]))
             s_topics[s_topic_count++] = i;
     if (new_talk) {
+        s_talk = talking_number();
         s_focus = 0;
         s_list_top = 0.0f;
     } else if (picked < 0) {
@@ -184,14 +185,6 @@ static void catch_up(const Panes *p)
     s_log_seen = log->changes;
     s_line = uitext_line_height();
     keep_focus_in_view(p);
-}
-
-static void leave(void)
-{
-    talking_end();
-    s_topic_count = 0;
-    s_log_seen = 0;
-    s_seen = 0;
 }
 
 /* ---- the controller ------------------------------------------------------ */
@@ -273,13 +266,13 @@ static void press(void)
     if (s_link >= 0) {
         talking_ask(s_link);
     } else if (t->goodbye) {
-        leave();
+        talking_end();
     } else if (t->choice_count) {
         const int choice = t->choice_count == 1 ? 0 : s_choice;
         if (choice >= 0)
             talking_choose(choice);
     } else if (s_focus >= s_topic_count) {
-        leave();
+        talking_end();
     } else {
         talking_ask(s_topics[s_focus]);
     }
@@ -293,12 +286,13 @@ static f32 scroll_stick(void)
     return d == INPUT_DEVICE_GAMECUBE || d == INPUT_DEVICE_CLASSIC ? input_look_y() : 0.0f;
 }
 
+void talkview_init(void)
+{
+    s_ready = talkrows_init();
+}
+
 void talkview_update(void)
 {
-    if (!s_tried) {
-        s_tried = true;
-        s_ready = talkrows_init();
-    }
     if (!s_ready) {
         talking_end(); /* nothing to show it with */
         return;
@@ -330,12 +324,12 @@ void talkview_update(void)
     keep_focus_in_view(&p);
     if (input_pressed(ACTION_ACTIVATE) && on_something) {
         if (goodbye)
-            leave();
+            talking_end();
         else
             press();
     } else if ((input_pressed(ACTION_BACK) || input_pressed(ACTION_MENU)) &&
                (t->goodbye || (!t->in_choice && !t->choice_count))) {
-        leave();
+        talking_end();
     }
     if (talking_is_open()) {
         p = panes();

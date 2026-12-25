@@ -204,6 +204,7 @@ int main(int argc, char **argv)
     music_init();
     worldsave_init();
     talking_init();
+    talkview_init();
     console_add_command("memcheck", "memcheck          check that loaded models haven't changed",
                         cmd_memcheck);
     console_add_command("gxreset", "gxreset           set the GPU's start-up state again",
@@ -236,8 +237,8 @@ int main(int argc, char **argv)
         frametime_begin();
         hitch_begin(frametime_get()->cpu_ms, frametime_get()->gpu_ms,
                     video_frame_seconds() * 1000.0f);
-        if (page == PAGE_CELL && loadscreen_active())
-            hitch_skip(); /* behind the loading screen: nothing to see stutter */
+        if (page == PAGE_CELL && (loadscreen_active() || talking_is_open()))
+            hitch_skip(); /* behind the loading screen or in a talk nothing moves to see stutter */
         arena_reset(&frame_arena);
         font_update(); /* a menu font just chosen in Options */
         input_update();
