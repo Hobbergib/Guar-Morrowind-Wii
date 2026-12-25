@@ -58,6 +58,7 @@ class HelloTest(unittest.TestCase):
         self.assertTrue(self.always(npc(), line(asks=[LOW]), line(RNAM="Orc", asks=[HIGH])))
         self.assertFalse(self.always(npc(), line(asks=[LOW]), line(RNAM="Breton", asks=[HIGH])))
         self.assertFalse(self.always(npc(), line(asks=[LOW, HIGH])))  # never
+        self.assertFalse(self.always(npc(), line(asks=[("02sX4Random100", 100)])))  # < 100
 
     def test_what_isnt_the_actors_own_doesnt_count(self):
         for other in (
@@ -76,6 +77,8 @@ class HelloTest(unittest.TestCase):
         woman, man = npc(female=True), npc()
         self.assertTrue(self.always(woman, line(sex=1)) and self.always(man, line(sex=0)))
         self.assertFalse(self.always(woman, line(sex=0)) or self.always(man, line(sex=1)))
+        unsaid = named("NPC_", "someone", sub("RNAM", zstring("Orc")), sub("FLAG", b""))
+        self.assertTrue(self.always(unsaid, line(sex=0)))  # as npcs.py takes them
         self.assertTrue(self.always(man, line(CNAM="Smith")))
         self.assertFalse(self.always(man, line(CNAM="Guard")))
         mage = npc(faction="Mages Guild", rank=3)

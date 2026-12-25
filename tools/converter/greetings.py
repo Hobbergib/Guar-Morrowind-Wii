@@ -7,10 +7,10 @@ there is one (Actors::updateGreetingState, DialogueManager::say). Everyone in
 the game either always has one or never does, so the Wii needs no more than
 that until there are voices.
 
-An actor always has a line if each value of the global Random100, which OpenMW
-rolls anew for every line, has one that fits its ID, race, class, faction,
-rank and sex, and asks for nothing else: nothing about the player, their cell,
-the quests, or how well the actor likes them.
+An actor always has a line if each value of the global Random100, which the
+game's own script Main rolls anew every frame, has one that fits its ID, race,
+class, faction, rank and sex, and asks for nothing else: nothing about the
+player, their cell, the quests, or how well the actor likes them.
 """
 
 from __future__ import annotations
@@ -23,7 +23,7 @@ from actorstats import NPC_FEMALE, Stats
 
 TOPIC = "hello"
 NO_FACTION = "ffff"  # FNAM: for those of no faction (DialInfo::mFactionLess)
-CHANCES = range(100)  # World::updateDialogueGlobals: roll0to99
+CHANCES = range(101)  # Main: "Set Random100 to Random, 101"
 COMPARE = {
     "0": operator.eq, "1": operator.ne, "2": operator.gt,
     "3": operator.ge, "4": operator.lt, "5": operator.le,
@@ -69,7 +69,7 @@ def _line(rec) -> Line | None:
         return None
     left = set(CHANCES)
     subs = rec.subrecords
-    for sub, value in zip(subs, subs[1:] + [None], strict=True):
+    for sub, value in zip(subs, subs[1:] + [None]):
         if sub.tag != "SCVR":
             continue
         rule = sub.data.split(b"\0")[0].decode("cp1252", "replace")
@@ -106,7 +106,8 @@ class Hellos:
             return not set(CHANCES).difference(*(line.chances for line in own))
         race, cls, faction = (_text(rec, tag) for tag in ("RNAM", "CNAM", "ANAM"))
         rank, flags = _rank(rec), rec.first("FLAG")
-        sex = 1 if flags is not None and flags.data[0] & NPC_FEMALE else 0
+        said = flags is not None and len(flags.data) >= 4
+        sex = 1 if said and flags.data[0] & NPC_FEMALE else 0
         key = (race, cls, faction, rank, sex)
         if not own and key in self.known:
             return self.known[key]

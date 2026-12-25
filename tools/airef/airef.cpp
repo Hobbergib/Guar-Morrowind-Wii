@@ -1216,7 +1216,6 @@ namespace
         finish_grid(q, p.outside);
     }
 
-    // Someone with nothing to do, as nearly everyone is.
     // The player walks about near where it began, and stands now and then.
     void add_player(Place& p, uint32_t seed)
     {
@@ -1233,6 +1232,7 @@ namespace
         p.player.at = p.player.to = { x, p.start.y + real(-600.0f, 600.0f), p.ground(x, 0.0f) };
     }
 
+    // Someone with nothing to do, as nearly everyone is.
     Place random_place(uint32_t seed)
     {
         std::mt19937 g(seed);

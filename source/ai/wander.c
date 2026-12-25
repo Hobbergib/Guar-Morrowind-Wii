@@ -207,14 +207,19 @@ static void idle_on(Wander *w, const AiStep *s)
 {
     const AiWorld *world = s->world;
     const AiBody *body = s->body;
+    float dt = s->dt;
     if (w->greeting) {
         if (s->greets || plays(s, GREETS))
             return;
         w->greeting = false;
+        /* It walks on from here, unless the check below is due in this very
+         * step: that leaves it standing. In OpenMW it seldom is, with steps
+         * of a frame; a longer one counts as no more, for it to stay so. */
+        dt = fminf(dt, 1.0f / FRAMES_A_SECOND);
     }
     /* Check if an idle actor is too far from all allowed positions or too
      * close to a door - if so start walking. */
-    w->idle_place += s->dt;
+    w->idle_place += dt;
     if (w->idle_place >= IDLE_PLACE_SECONDS && s->task->what.distance > 0) {
         w->idle_place = 0.0f;
         float reach = world->activate_distance * DOOR_REACH;

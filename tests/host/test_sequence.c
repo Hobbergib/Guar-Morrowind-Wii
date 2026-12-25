@@ -482,19 +482,46 @@ static void test_door(void)
     CHECK(w.ai.avoid.on && ways == 15, "ways tried: %x", ways);
 }
 
-/* Told to go east, with the player standing north of the way. */
+/* Told to go east (or nothing), with the player standing north of the way. */
 static void meet(Walker *w, const AiPackage *package, float within)
 {
     reset();
-    begin(w, package, 1, (V3){ 0 });
+    begin(w, package, package ? 1 : 0, (V3){ 0 });
     w->world.player = (V3){ 300.0f, 100.0f, 0.0f };
     w->world.greets_within = within;
     w->world.greets_for = 4.0f;
     w->world.greets_again = 512.0f;
 }
 
+/* How long someone with nothing to do greets the player, with steps this
+ * long; 0: for more than two minutes. */
+static float greets_for(float seconds, float step)
+{
+    Walker w;
+    meet(&w, NULL, 1000.0f);
+    w.world.ctx = &w.body;
+    w.world.greets_for = seconds;
+    float began = 0.0f;
+    for (float t = 0.0f; t < 120.0f; t += step) {
+        AiOrders o;
+        ai_sequence_step(&w.ai, &w.world, &w.body, false, step, &o);
+        if (w.ai.greeting.state == GREETING_NONE)
+            began = t + step;
+        else if (w.ai.greeting.state == GREETING_DONE)
+            return t - began;
+    }
+    return 0.0f;
+}
+
 static void test_greeting(void)
 {
+    printf("a greeting takes as long, however long the steps\n");
+    const float steps[] = { 1.0f / 60.0f, STEP, 0.1f, 0.2f, 0.24f, 0.4f };
+    for (size_t i = 0; i < sizeof steps / sizeof steps[0]; i++)
+        CHECK(fabsf(greets_for(4.0f, steps[i]) - 4.0f) < 0.25f, "%f s with steps of %f",
+              greets_for(4.0f, steps[i]), steps[i]);
+    CHECK(fabsf(greets_for(100.0f, STEP) - 100.0f) < 0.5f, "%f s of 100", greets_for(100.0f, STEP));
+
     printf("the player's near its way: it stops, turns to them, then goes on\n");
     Walker w;
     const AiPackage go = { .kind = AI_TRAVEL, .to = { 2000.0f, 0.0f, 0.0f } };

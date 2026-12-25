@@ -7,17 +7,19 @@
 #include "ai/greeting.h"
 
 #define LOOKS_EVERY   0.25f                   /* sUpdateHelloInterval, seconds */
+#define FRAME         (1.0f / 60.0f)          /* OpenMW's steps, seconds */
 #define SEEN          2                       /* initialDelay: looks */
 #define TURNED_WITHIN ((float)M_PI * 5 / 180) /* 5 degrees */
 #define PLAYS         2                       /* "idle2" */
 
-/* How many looks are due: as many a second, however long the steps. */
+/* How many looks are due: as many a second, however long the steps. (With a
+ * step a frame it begins from 0 after each, as OpenMW does.) */
 static int looks_due(Greeting *g, float dt)
 {
     int due = g->clock <= 0.0f; /* the first */
     if (g->clock >= LOOKS_EVERY) {
         due = (int)(g->clock / LOOKS_EVERY);
-        g->clock = dt > LOOKS_EVERY ? g->clock - LOOKS_EVERY * (float)due : 0.0f;
+        g->clock = dt > 1.5f * FRAME ? g->clock - LOOKS_EVERY * (float)due : 0.0f;
     }
     g->clock += dt;
     return due;

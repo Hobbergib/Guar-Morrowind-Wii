@@ -2,17 +2,19 @@
 # from their own cell, and can't be shown any more as they were saved, is home
 # again (scene/strays.c).
 
-log neither is out there: nobody in this pack looks like the friend, and pal's
-log part of their cell's file can't be read
+log friend and pal aren't out there: nobody in this pack looks like the
+log friend, and pal's part of their cell's file can't be read; a walker's is of
+log version 8, from before anyone greeted you, and it goes where that says
 run coe 20 20
 wait loaded
 run ws load
 wait 10
 expect gone test_npc_friend
 expect gone test_npc_pal
+wait at 168236 168336 0 100 test_walker
 run clear
 run ws
-expect console 0 away from their cells
+expect console 1 away from their cells
 
 log but at home, where their cell has them, and alive
 run set actors.think 0

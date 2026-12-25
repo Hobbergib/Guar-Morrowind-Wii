@@ -73,6 +73,13 @@ static const AiWorld k_world = { .grid = &s_grid,
                                  .occupied = no_one,
                                  .wet = no_edge,
                                  .room = room };
+static const AiWorld *s_in = &k_world;
+
+static bool in_sight(void *ctx, const AiOther *other)
+{
+    (void)ctx, (void)other;
+    return true;
+}
 
 /* A row of four points 400 apart, and one near it on its own. */
 static void make_world(void)
@@ -120,7 +127,7 @@ static void live(Walker *w, float seconds)
 {
     for (float t = 0.0f; t < seconds; t += STEP) {
         AiOrders o;
-        ai_sequence_step(&w->ai, &k_world, &w->body, false, STEP, &o);
+        ai_sequence_step(&w->ai, s_in, &w->body, false, STEP, &o);
         w->over = w->ai.done || w->over;
         if (o.idle) {
             CHECK(o.idle >= 2 && o.idle <= 9 && w->task.what.idles[o.idle - 2] > 0);
@@ -232,6 +239,28 @@ int main(void)
     begin(&w, (AiPackage){ .distance = 850, .idles = { 40 } }, 400.0f);
     live(&w, 300.0f);
     CHECK(w.idles > 5 && w.west < 100.0f && w.east > 700.0f);
+
+    printf("one that greets the player on its way goes on after\n");
+    begin(&w, (AiPackage){ .distance = 850, .idles = { 1 } }, 0.0f);
+    for (int i = 0; i < 9000 && !(w.ai.wander.state == WANDER_WALK && w.body.position.x > 570.0f &&
+                                  w.ai.wander.destination.x == 800.0f);
+         i++)
+        live(&w, STEP);
+    AiWorld met = k_world;
+    met.sees = in_sight;
+    met.activate_distance = 100.0f; /* it's too far from all its places to stand here */
+    met.player = w.body.position;
+    met.greets_within = 180.0f;
+    met.greets_for = 4.0f;
+    met.greets_again = 512.0f;
+    s_in = &met;
+    w.east = 0.0f;
+    w.ai.wander.idle_place = 1.45f; /* it's nearly time to look whether it stands well */
+    live(&w, 3.0f);
+    CHECK(w.ai.greeting.state == GREETING_NOW && w.east < 640.0f);
+    live(&w, 6.0f);
+    CHECK(w.ai.greeting.state == GREETING_DONE && w.east > 730.0f); /* there */
+    s_in = &k_world;
 
     printf("its hours end, in the game's time, and it can begin again\n");
     begin(&w, (AiPackage){ .distance = 850, .hours = 1, .repeats = true }, 0.0f);

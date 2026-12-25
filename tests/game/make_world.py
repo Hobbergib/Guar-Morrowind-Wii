@@ -167,6 +167,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tools" / "converter"))
 sys.path.insert(0, str(ROOT / "tools" / "converter" / "tests"))
 
+from actorstats import TRAVEL, WALKS, Package, Stats  # noqa: E402
 from cells import CellFile, Placed, write_gcl  # noqa: E402
 from esm import Header, Record, write_content_file, zstring  # noqa: E402
 from test_actorstats import grid as path_grid  # noqa: E402
@@ -908,22 +909,38 @@ def old_save() -> bytes:
     """A world saved with an older pack, for tests/game/oldsave.txt (docs/
     formats.md, ".gws"): Company Room's friend and pal are out in 20, 20. The
     friend's model isn't in this pack, and pal's part of the room's file is
-    one it can't read."""
+    one it can't read. Walk Room's walker is there too, 300 east of them, on
+    its way 400 north: its part is a .gcl of version 8, which can still be
+    read (who greets the player came with 9)."""
     here = [[1.0, 0.0, 0.0, ROW_X], [0.0, 1.0, 0.0, ROW_Y], [0.0, 0.0, 1.0, 0.0]]
     friend = Placed(
         here, (ROW_X, ROW_Y, 60.0), 80.0, (0, 532), "test_npc_friend", actor=True, npc=True,
         box=((29.0, 28.0, 66.0), (0.0, 0.0, 66.0), False),
     )  # fmt: skip
     looks = CellFile("", "", True, models={"meshes/npcs/nobody.gmd": [friend]})
-    parts = {532: write_gcl(exterior(20, 20), looks, None), 533: b"GCEL"}
+    x = ROW_X + 300.0
+    north = Package(TRAVEL, position=(x, ROW_Y + 400.0, 0.0))
+    walker = Placed(
+        [[1.0, 0.0, 0.0, x], *here[1:]], (x, ROW_Y, 80.0), 100.0, (0, 481), "test_walker",
+        actor=True, box=((40.0, 10.0, 80.0), (0.0, 0.0, 80.0), True), settles=True,
+        stats=Stats(150.0, 150.0, 75.0, 0.0, WALKS, (north,)),
+    )  # fmt: skip
+    walks = CellFile("", "", True, models={"meshes/r/xtest_walker.gmd": [walker]})
+    older = bytearray(write_gcl(exterior(20, 20), walks, None))
+    struct.pack_into(">H", older, 4, 8)  # the version
+    parts = {  # each one's own cell, where they are now, and their part of its file
+        532: (b"Company Room", ROW_X, write_gcl(exterior(20, 20), looks, None)),
+        533: (b"Company Room", ROW_X, b"GCEL"),
+        481: (b"Walk Room", x, bytes(older)),
+    }
     save = struct.pack(">4sHHI", b"GWST", 2, 0, len(parts))
-    for number in parts:  # moved (4), and to another cell (8)
-        save += struct.pack(">IHH10f", number, 0, 4 | 8, ROW_X, ROW_Y, 0, 0, 0, 0, 1, 0, 0, 0)
+    for number, (_, at, _) in parts.items():  # moved (4), and to another cell (8)
+        save += struct.pack(">IHH10f", number, 0, 4 | 8, at, ROW_Y, 0, 0, 0, 0, 1, 0, 0, 0)
     save += struct.pack(">4sHHI", b"GWSO", 1, 0, 0)
     save += struct.pack(">4sHHI", b"GWSA", 1, 0, len(parts))
-    for number, part in parts.items():
+    for number, (home, _, part) in parts.items():
         save += struct.pack(">IHH", number, 0, len(part))
-        save += struct.pack(">Hhh128s", 1, 0, 0, b"Company Room")
+        save += struct.pack(">Hhh128s", 1, 0, 0, home)
         save += struct.pack(">Hhh128s", 0, 20, 20, b"") + part
     return save
 
