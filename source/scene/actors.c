@@ -44,24 +44,27 @@ static const struct {
 #define PATIENCE     4.0f
 /* A standing actor's idle sways it: only once it has gone this far (units)
  * is it worth a step of physics. */
-#define SWAY 4.0f
+#define SWAY       4.0f
+#define CELL_OF(x) ((int)floorf((x) / 8192.0f)) /* the exterior cell a coordinate is in */
 /* Its lights are looked at again this often (seconds). */
 #define RELIGHT 0.5f
-/* It has fallen this far below where it wanders from: there's no floor (a
- * few of the game's unused cells). OpenMW lets it fall for ever; here it's
- * put back, and stays. */
-#define FALLEN 2048.0f
+/* It has fallen this far, and there's nothing below for this much more: a
+ * few of the game's unused cells have no floor. OpenMW lets it fall for
+ * ever; here it's put back where it last stood, and stays. */
+#define FALLEN     2048.0f
+#define BOTTOMLESS 8192.0f
 /* Poses: how far away each step fewer is (units: every frame, every second
  * one, ...), and at most. */
 #define POSE_NEAR   900.0f
 #define POSE_OLDEST 6 /* frames */
 
 _Static_assert(sizeof(Actor) <= 832, "the budget report allows 832 bytes (budget.py's SLOT_ACTOR)");
+_Static_assert(sizeof(AiTask) <= 88, "and 88 for each of its packages (SLOT_TASK)");
 
 static Dice s_dice;
-static double s_now;   /* seconds of play */
+static double s_now;    /* seconds of play */
 static u32 s_frame = 1; /* those the world moved on in */
-static bool s_updated; /* this frame, and hasn't thought since */
+static bool s_updated;  /* this frame, and hasn't thought since */
 static guVector s_player;
 static bool s_player_solid;
 static bool s_enabled = true;
@@ -196,6 +199,7 @@ static void start(CellSlot *slot, Actor *a)
     placed_at(c, a->entry->ref, &p, &a->home);
     put(c, a, &p);
     a->body.on_ground = true; /* as OpenMW's begin; a script's SetPos may leave it in the air */
+    a->stood = a->body.feet;
     a->stays = a->entry->half[2] <= 0.0f; /* without a box there's no physics to move it */
     a->started = true;
     a->last = s_now;
@@ -291,10 +295,14 @@ static void walk(Actor *a, const CellSlot *slot, const f32 velocity[2], f32 dt)
     s_count.walks++;
     s_count.gather_us += actorwalk_cost()->gather_us;
     s_count.move_us += actorwalk_cost()->move_us;
-    if (a->body.feet.z < a->home.z - FALLEN) {
-        log_info("actors", "%s: %s fell, with no floor below: it stays where it was placed",
+    const V3 at = a->body.feet;
+    if (floats || a->body.on_ground) {
+        a->stood = at;
+    } else if (at.z < a->stood.z - FALLEN &&
+               actorworld_clear(at, (V3){ at.x, at.y, at.z - BOTTOMLESS })) {
+        log_info("actors", "%s: %s fell, with no floor below: it stays where it last stood",
                  slot->label, actor_id(&slot->cell, a));
-        place_body(&slot->cell, a, a->home);
+        place_body(&slot->cell, a, a->stood);
         a->body.on_ground = true;
         a->stays = true;
         a->thinks = false;
@@ -308,13 +316,21 @@ static f32 distance2(const Actor *a)
     return x * x + y * y + z * z;
 }
 
+/* Not in a cell that isn't one of the active ones, though its own is:
+ * OpenMW takes it out of the scene there, and there's no ground yet. */
+static bool in_scene(const Actor *a, const CellSlot *slot)
+{
+    const V3 at = a->body.feet;
+    return slot->interior || cellview_shows_exterior(CELL_OF(at.x), CELL_OF(at.y));
+}
+
 static void think(Actor *a, CellSlot *slot)
 {
     const Cell *cell = &slot->cell;
     const AnimSet *set = actor_set(a);
     f32 dt = (f32)(s_now - a->last);
     a->last = s_now;
-    if (!set || dt <= 0.0f)
+    if (!set || dt <= 0.0f || !in_scene(a, slot))
         return;
     dt = fminf(dt, LONGEST_STEP);
     a->every += (dt - a->every) * 0.25f;
@@ -380,7 +396,7 @@ static void show(Cell *c, Actor *a, f32 dt)
                 from->feet.z + (to->feet.z - from->feet.z) * f };
     stand(c, a, feet, from->yaw + turned(to->yaw - from->yaw) * f);
     a->lit -= dt;
-    if (a->lit <= 0.0f && c->light_count) {
+    if (a->lit <= 0.0f) {
         a->lit = RELIGHT;
         cell_light(c, &c->moved_refs[a->entry->ref]);
     }
@@ -409,8 +425,8 @@ void actors_update(const guVector *player, f32 dt)
     }
     s_count.frames += dt > 0.0f; /* not those they stand still for */
     s_frame += dt > 0.0f;
-    CellSlot *cells[CELLSLOTS_SLOTS];
-    int n = cellview_active_cells(cells, CELLSLOTS_SLOTS);
+    CellSlot *cells[CELLSLOTS_ACTIVE];
+    int n = cellview_active_cells(cells, CELLSLOTS_ACTIVE);
     for (int k = 0; k < n; k++) {
         CellSlot *slot = cells[k];
         Cell *c = &slot->cell;
@@ -433,8 +449,8 @@ void actors_update(const guVector *player, f32 dt)
 void actors_pose(Mtx view, const Frustum *frustum)
 {
     u64 begin = gettime();
-    CellSlot *cells[CELLSLOTS_SLOTS];
-    int n = cellview_active_cells(cells, CELLSLOTS_SLOTS);
+    CellSlot *cells[CELLSLOTS_ACTIVE];
+    int n = cellview_active_cells(cells, CELLSLOTS_ACTIVE);
     /* Those due most first; then as many more as there's time for. */
     for (int round = POSE_OLDEST; round >= 1; round--) {
         for (int k = 0; k < n; k++) {
@@ -500,8 +516,8 @@ void actors_think(f32 frame_ms, f32 budget_ms)
     u64 begin = gettime();
     f32 left = (budget_ms - frame_ms) * 1000.0f;
     u32 most = (u32)fmaxf((f32)s_least_us, fminf(left, (f32)s_most_us));
-    CellSlot *cells[CELLSLOTS_SLOTS];
-    int n = cellview_active_cells(cells, CELLSLOTS_SLOTS);
+    CellSlot *cells[CELLSLOTS_ACTIVE];
+    int n = cellview_active_cells(cells, CELLSLOTS_ACTIVE);
     u32 us = 0;
     do {
         Actor *next = NULL;
@@ -581,41 +597,48 @@ bool actors_keep(Cell *c, u32 i, const WorldChange *w)
     return true;
 }
 
-static void store(Cell *c)
+/* What it's at to its order, and where it is to the world state: false if
+ * that's full. */
+static bool store(const Cell *c, Actor *a)
 {
     static bool s_warned;
-    for (u32 i = 0; c->live && i < c->actor_count; i++) {
-        Actor *a = &c->live[i];
-        if (!a->started || !a->alive)
-            continue;
-        const AiTask *task = a->thinks ? ai_sequence_now(&a->ai) : NULL;
-        if (task && task->what.kind == AI_WANDER && task->has_home)
-            a->home = task->home;
-        if (!actorai_keep(a, c) && !s_warned) {
-            s_warned = true;
-            log_warn("actors", "no room to remember what more than %u actors were at",
-                     (unsigned)orders_count());
-        }
-        WorldPlacement now;
-        where_now(a, &now);
-        if (memcmp(&now, &a->known, sizeof now) == 0)
-            continue;
-        const WorldRef ref = actor_ref(c, a);
-        a->known = now;
-        if (worldstate_move(ref, &now) != WS_OK) {
-            log_warn("actors", "the world state is full: actors go back where they were");
-            return;
-        }
-        const f32 home[3] = { a->home.x, a->home.y, a->home.z };
-        worldstate_set_home(ref, home); /* the change is there: never full */
+    if (!a->started || !a->alive)
+        return true;
+    const AiTask *task = a->thinks ? ai_sequence_now(&a->ai) : NULL;
+    if (task && task->what.kind == AI_WANDER && task->has_home)
+        a->home = task->home;
+    if (!actorai_keep(a, c) && !s_warned) {
+        s_warned = true;
+        log_warn("actors", "no room to remember what more than %u actors were at",
+                 (unsigned)orders_count());
     }
+    WorldPlacement now;
+    where_now(a, &now);
+    if (memcmp(&now, &a->known, sizeof now) == 0)
+        return true;
+    const WorldRef ref = actor_ref(c, a);
+    a->known = now;
+    if (worldstate_move(ref, &now) != WS_OK) {
+        log_warn("actors", "the world state is full: actors go back where they were");
+        return false;
+    }
+    const f32 home[3] = { a->home.x, a->home.y, a->home.z };
+    worldstate_set_home(ref, home); /* the change is there: never full */
+    return true;
+}
+
+static void store_all(Cell *c)
+{
+    for (u32 i = 0; c->live && i < c->actor_count; i++)
+        if (!store(c, &c->live[i]))
+            return;
 }
 
 void actors_leave(CellSlot *slot)
 {
     if (!slot->cell_ok)
         return;
-    store(&slot->cell);
+    store_all(&slot->cell);
     actorai_leave(slot);
 }
 
@@ -624,24 +647,70 @@ void actors_store_all(void)
     for (int i = 0; i < cellslots_count(); i++) {
         CellSlot *s = cellslots_slot(i);
         if (s->state == SLOT_SHOWN && s->cell_ok)
-            store(&s->cell);
+            store_all(&s->cell);
     }
+}
+
+bool actors_left_cell(const CellSlot *slot, u32 i, WorldPlacement *out)
+{
+    const Cell *c = &slot->cell;
+    const Actor *a = c->live ? &c->live[i] : NULL;
+    if (slot->interior || !a || !a->started || !a->alive || c->ref_hidden[a->entry->ref])
+        return false;
+    where_now(a, out);
+    if (CELL_OF(out->pos[0]) == slot->x && CELL_OF(out->pos[1]) == slot->y)
+        return false;
+    const AiTask *now = a->thinks ? ai_sequence_now(&a->ai) : NULL;
+    return !now || now->what.kind != AI_WANDER || !now->has_home ||
+           CELL_OF(now->home.x) != slot->x || CELL_OF(now->home.y) != slot->y;
+}
+
+void actors_stop(CellSlot *slot, u32 i)
+{
+    Cell *c = &slot->cell;
+    if (!c->live)
+        return;
+    store(c, &c->live[i]);
+    c->live[i].started = false; /* begins again as it's stored then, if it comes back */
+    c->actor_settled[i] = 0;
+}
+
+void actors_carry(const CellSlot *from, u32 i, CellSlot *to)
+{
+    Cell *c = &to->cell;
+    bring_to_life(to);
+    if (!from->cell.live || !c->live)
+        return;
+    Actor *a = c->live;
+    const Actor own = *a;
+    *a = from->cell.live[i];
+    a->entry = own.entry;
+    a->model_id = own.model_id;
+    a->pose = own.pose;
+    a->pose_age = own.pose_age;
+    a->ai = own.ai;
+    a->lit = 0.0f;
+    a->started = true;
+    c->actor_settled[0] = 1;
+    if (a->alive)
+        actorai_begin(a, to, &s_dice);
+    stand(c, a, a->body.feet, a->yaw);
 }
 
 /* The live actor with this identity in the active cells, or NULL. */
 static Actor *find_live(WorldRef ref, const CellSlot **where)
 {
-    CellSlot *cells[CELLSLOTS_SLOTS];
-    int n = cellview_active_cells(cells, CELLSLOTS_SLOTS);
+    CellSlot *cells[CELLSLOTS_ACTIVE];
+    int n = cellview_active_cells(cells, CELLSLOTS_ACTIVE);
     for (int k = 0; k < n; k++) {
         const Cell *c = &cells[k]->cell;
         for (u32 i = 0; c->live && i < c->actor_count; i++) {
             const WorldRef id = actor_ref(c, &c->live[i]);
-            if (id.number != ref.number || id.file != ref.file)
-                continue;
+            if (id.number != ref.number || id.file != ref.file || !c->live[i].started)
+                continue; /* or gone from its own cell: a stray's comes later */
             if (where)
                 *where = cells[k];
-            return c->live[i].started ? &c->live[i] : NULL;
+            return &c->live[i];
         }
     }
     return NULL;
@@ -659,6 +728,9 @@ bool actors_tell(WorldRef ref, const AiPackage *package)
     if (a && a->alive && a->thinks) {
         ai_sequence_give(&a->ai, &order->package, &s_dice);
         a->told_at = s_frame;
+        a->home = a->body.feet; /* what it's told is about where it begins it */
+    } else {
+        worldstate_set_flags(ref, WS_HOME, false);
     }
     return true;
 }
@@ -678,14 +750,13 @@ bool actors_ai_done(WorldRef ref)
 {
     const Actor *a = find_live(ref, NULL);
     /* It's so until OpenMW's next frame, unless nothing's left to do then. */
-    return a && a->alive && a->thinks && a->ai.done &&
-           (!a->ai.count || s_frame - a->done_at <= 1);
+    return a && a->alive && a->thinks && a->ai.done && (!a->ai.count || s_frame - a->done_at <= 1);
 }
 
 int actors_in_box(const f32 lo[3], const f32 hi[3], ActorBox *out, int max)
 {
-    CellSlot *cells[CELLSLOTS_SLOTS];
-    int n = cellview_active_cells(cells, CELLSLOTS_SLOTS), found = 0;
+    CellSlot *cells[CELLSLOTS_ACTIVE];
+    int n = cellview_active_cells(cells, CELLSLOTS_ACTIVE), found = 0;
     for (int k = 0; k < n; k++) {
         const Cell *c = &cells[k]->cell;
         for (u32 i = 0; c->live && i < c->actor_count && found < max; i++) {
@@ -741,8 +812,8 @@ static void cmd_actors(int argc, char **argv)
         return;
     }
     bool list = argc >= 2 && strcmp(argv[1], "list") == 0;
-    CellSlot *cells[CELLSLOTS_SLOTS];
-    int n = cellview_active_cells(cells, CELLSLOTS_SLOTS), total = 0, walking = 0, dead = 0;
+    CellSlot *cells[CELLSLOTS_ACTIVE];
+    int n = cellview_active_cells(cells, CELLSLOTS_ACTIVE), total = 0, walking = 0, dead = 0;
     size_t room = 0;
     for (int k = 0; k < n; k++) {
         const Cell *c = &cells[k]->cell;

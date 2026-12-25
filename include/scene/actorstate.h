@@ -32,16 +32,17 @@ struct Actor {
     AssetId model_id;
     CharacterKind kind;
     V3 home;       /* where it began: its first wandering package is about there */
+    V3 stood;      /* the last place it had the ground under it, or needed none */
     f32 size[3];   /* its matrix's scale along each of its axes */
     f32 middle[3]; /* its sphere's middle from its feet, not turned */
     f32 radius;
     f32 half_height; /* of its drawn box, for swimming */
     bool alive;      /* else it lies in its death */
     bool started;    /* on the ground, and thinking */
-    bool thinks;  /* it can move, and does what its packages say */
-    bool in_view; /* when it was last drawn */
-    bool stays;   /* it has no box, or fell where there is no floor: it stays where it is */
-    bool put;     /* it was put where it is, and its body hasn't had a step since */
+    bool thinks;     /* it can move, and does what its packages say */
+    bool in_view;    /* when it was last drawn */
+    bool stays;      /* it has no box, or fell where there is no floor: it stays where it is */
+    bool put;        /* it was put where it is, and its body hasn't had a step since */
     u16 envelopes;
     u8 pose_age;          /* frames since it was posed; 0xFF: never */
     u16 took;             /* its last thought (microseconds) */

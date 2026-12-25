@@ -13,6 +13,7 @@
 #include <gccore.h>
 
 #include "core/dice.h"
+#include "scene/actors.h"
 #include "scene/actorstate.h"
 #include "world/cellslots.h"
 
@@ -38,6 +39,10 @@ void actorai_think(Actor *actor, CellSlot *slot, bool far, f32 dt, Dice *dice, C
 
 /* It makes way for a door of slot's that swings into it. */
 void actorai_avoid(Actor *actor, const CellSlot *slot, u32 door);
+
+/* The live actors who follow the player, and those who follow them, as
+ * OpenMW's getActorsFollowing: into out, at most max. */
+int actorai_followers(ActorAt *out, int max);
 
 /* Whether it's on its way somewhere, which it is however far the player. */
 bool actorai_travels(const Actor *actor);

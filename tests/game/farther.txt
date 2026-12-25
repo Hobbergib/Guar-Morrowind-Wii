@@ -1,0 +1,55 @@
+# A follower goes over borders, till the cell it's from isn't loaded any more
+# (scene/strays.c): in the row of exteriors from 20, 20, whose test_npc_shy
+# follows the player (tests/game/make_world.py).
+
+log over two borders: shy's own cell goes, shy goes on, in the same step
+run coe 20 20
+wait loaded
+run set actors.think 1
+run player->SetPos x 171432
+wait at 171432 167936 0 280 test_npc_shy
+run player->SetPos x 175000
+wait at 175000 167936 0 800 test_npc_shy
+expect playing runforward test_npc_shy
+run clear
+run ws
+expect console 0 away from their cells
+run player->SetPos x 180900
+wait 3
+expect playing runforward test_npc_shy
+run clear
+run ws
+expect console 1 away from their cells
+wait at 180900 167936 0 280 test_npc_shy
+
+log saved there, and loaded: still there, and still following
+run ws save
+run player->SetPos x 181900
+wait at 181900 167936 0 280 test_npc_shy
+run ws load
+wait 5
+expect at 180900 167936 0 320 test_npc_shy
+wait at 181900 167936 0 280 test_npc_shy
+
+log left behind, shy waits there; found again, shy comes home
+run coc "Company Room"
+wait loaded
+expect gone test_npc_shy
+run coe 22 20
+wait loaded
+expect at 181900 167936 0 290 test_npc_shy
+run player->SetPos x 181900
+wait at 181900 167936 0 280 test_npc_shy
+run player->SetPos x 176000
+wait at 176000 167936 0 280 test_npc_shy
+run player->SetPos x 171432
+wait at 171432 167936 0 280 test_npc_shy
+run clear
+run ws
+expect console 1 away from their cells
+run coc "Company Room"
+wait loaded
+run clear
+run ws
+expect console 0 away from their cells
+exit

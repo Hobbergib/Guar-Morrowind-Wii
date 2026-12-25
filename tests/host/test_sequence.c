@@ -34,8 +34,8 @@ static struct {
     int followers;
     float widest;
 } s_other;
-static bool s_wall;        /* nobody sees past x = 500 */
-static float s_door;       /* a shut door across x here; 0: none */
+static bool s_wall;  /* nobody sees past x = 500 */
+static float s_door; /* a shut door across x here; 0: none */
 static bool s_locked;
 static bool s_turns;       /* the door that hit it still does */
 static const char *s_cell; /* the interior; NULL: outside */
@@ -115,10 +115,10 @@ typedef struct Walker {
     AiTask tasks[4];
     AiBody body;
     AiWorld world;
-    float seconds;     /* it has lived */
-    float ran, stood;  /* seconds of that */
-    int ended;         /* packages */
-    int idles;         /* idle3s asked for */
+    float seconds;    /* it has lived */
+    float ran, stood; /* seconds of that */
+    int ended;        /* packages */
+    int idles;        /* idle3s asked for */
 } Walker;
 
 static void begin(Walker *w, const AiPackage *packages, int count, V3 at)
@@ -172,7 +172,8 @@ static void live(Walker *w, float seconds, float other_speed)
         w->seconds += STEP;
         w->body.runs = o.run;
         w->body.yaw += o.turn;
-        const float length = hypotf(o.side, o.forward), s = sinf(w->body.yaw), c = cosf(w->body.yaw);
+        const float length = hypotf(o.side, o.forward), s = sinf(w->body.yaw),
+                    c = cosf(w->body.yaw);
         const float speed = o.run ? RUN : WALK, by = length > 1.0f ? 1.0f / length : 1.0f;
         w->body.effort = fminf(length, 1.0f);
         w->ran += o.run && length > 0.0f ? STEP : 0.0f;
@@ -343,8 +344,8 @@ static void test_escort(void)
     s_other.at.x = -200.0f;
     live(&w, 10.0f, 0.0f);
     /* It lets them be 450 behind at first, then its size (60) and 450. */
-    CHECK(fabsf(w.body.position.x - 310.0f) < 15.0f && w.idles > 20, "it waits at %f, idle3 %d times",
-          w.body.position.x, w.idles);
+    CHECK(fabsf(w.body.position.x - 310.0f) < 15.0f && w.idles > 20,
+          "it waits at %f, idle3 %d times", w.body.position.x, w.idles);
     /* And goes on once they're within 250 and its size. */
     s_other.at.x = -20.0f;
     live(&w, 2.0f, 0.0f);
@@ -377,8 +378,11 @@ static void test_escort(void)
     begin(&w, &lead, 1, (V3){ 0 });
     live(&w, STEP, 0.0f);
     CHECK(w.ended == 1, "it goes on in another");
-    lead = (AiPackage){ .kind = AI_ESCORT, .hours = 0.05f, .to = { 5000.0f, 0.0f, 0.0f },
-                        .target = "nobody", .cell = "" };
+    lead = (AiPackage){ .kind = AI_ESCORT,
+                        .hours = 0.05f,
+                        .to = { 5000.0f, 0.0f, 0.0f },
+                        .target = "nobody",
+                        .cell = "" };
     begin(&w, &lead, 1, (V3){ 0 });
     live(&w, 5.0f, 0.0f);
     CHECK(w.body.position.x == 0.0f && !w.ended, "it leads nobody to %f", w.body.position.x);
@@ -399,8 +403,8 @@ static void test_sequence(void)
     };
     begin(&w, round, 3, (V3){ 0 });
     live(&w, 5.0f, 0.0f);
-    CHECK(w.ended == 1 && off(&w, a) < 64.0f && w.ai.last == AI_WANDER, "%d ended, %f off, doing %d",
-          w.ended, off(&w, a), w.ai.last);
+    CHECK(w.ended == 1 && off(&w, a) < 64.0f && w.ai.last == AI_WANDER,
+          "%d ended, %f off, doing %d", w.ended, off(&w, a), w.ai.last);
     live(&w, 14.0f, 0.0f);
     CHECK(w.ended == 3 && w.ai.count == 2 && w.ai.last == AI_TRAVEL, "%d ended, %d left, doing %d",
           w.ended, w.ai.count, w.ai.last);

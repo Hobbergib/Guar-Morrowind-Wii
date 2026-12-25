@@ -16,10 +16,11 @@
  * (scene/cellview.h), and Position or PositionCell sends them there as a
  * door does. Each with an explicit reference too ("chest"->SetPos z 100).
  *
- * Objects don't cross cells yet: one moved within the outside keeps its
- * cell (drawn while that cell is loaded); one sent to another cell by
- * PositionCell leaves its own (WS_ELSEWHERE) and isn't drawn anywhere
- * until objects can cross cells.
+ * Creatures and NPCs that go to another cell are there from then on
+ * (scene/strays.h). Other objects don't cross cells yet: one moved within
+ * the outside keeps its cell (drawn while that cell is loaded); one sent to
+ * another cell by PositionCell leaves its own (WS_ELSEWHERE) and isn't drawn
+ * anywhere.
  *
  * Memory: none of its own.
  */

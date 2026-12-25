@@ -7,9 +7,9 @@
 #include "ai/sequence.h"
 #include "ai/travel.h"
 
-#define AVOIDS_FOR 1.0f /* seconds at a time */
-#define AVOIDED    10.0f /* units: less than this, and it hasn't moved */
-#define WAYS       4    /* MAX_DIRECTIONS */
+#define AVOIDS_FOR 1.0f                  /* seconds at a time */
+#define AVOIDED    10.0f                 /* units: less than this, and it hasn't moved */
+#define WAYS       4                     /* MAX_DIRECTIONS */
 #define TURNED     ((float)M_PI / 36.0f) /* 5 degrees */
 
 static uint32_t s_followers; /* mFollowIndexCounter */
@@ -39,9 +39,8 @@ static void begin(AiSequence *seq)
 
 void ai_sequence_init(AiSequence *seq, AiTask *tasks, int count, Dice *dice)
 {
-    *seq = (AiSequence){
-        .tasks = tasks, .count = (uint8_t)count, .last = AI_NONE, .keeps = AI_NONE
-    };
+    *seq =
+        (AiSequence){ .tasks = tasks, .count = (uint8_t)count, .last = AI_NONE, .keeps = AI_NONE };
     for (int i = 0; i < count; i++) {
         AiPackage p = tasks[i].what;
         make_task(&tasks[i], &p, dice);
@@ -79,9 +78,8 @@ void ai_sequence_avoid(AiSequence *seq, V3 door, const void *cell, uint32_t inde
 {
     if (seq->avoid.on)
         return;
-    seq->avoid = (AiAvoid){
-        .on = true, .left = AVOIDS_FOR, .door = door, .cell = cell, .index = index
-    };
+    seq->avoid =
+        (AiAvoid){ .on = true, .left = AVOIDS_FOR, .door = door, .cell = cell, .index = index };
     seq->keeps = AI_NONE; /* AiSequence::stack resets what the others keep */
 }
 
@@ -103,7 +101,8 @@ static bool avoid_step(AiAvoid *v, const AiStep *s)
         return true; /* Door is no longer opening */
     s->orders->run = true;
     /* Turn away from the door and move when turn completed */
-    const float away = atan2f(at.x - v->door.x, at.y - v->door.y) + 2.0f * (float)M_PI / WAYS * v->way;
+    const float away =
+        atan2f(at.x - v->door.x, at.y - v->door.y) + 2.0f * (float)M_PI / WAYS * v->way;
     s->orders->forward = ai_turn_to(s, away, TURNED) ? 1.0f : 0.0f;
     return false;
 }
@@ -150,17 +149,14 @@ static bool destination(const AiSequence *seq, const AiWorld *world, V3 *to)
     }
 }
 
-void ai_sequence_step(AiSequence *seq, const AiWorld *world, const AiBody *body, bool far,
-                      float dt, AiOrders *orders)
+void ai_sequence_step(AiSequence *seq, const AiWorld *world, const AiBody *body, bool far, float dt,
+                      AiOrders *orders)
 {
     *orders = (AiOrders){ .run = body->runs };
     AiTask *t = seq->count ? &seq->tasks[0] : NULL;
-    const AiStep s = { .world = world,
-                       .body = body,
-                       .task = t,
-                       .walk = &seq->walk,
-                       .dt = dt,
-                       .orders = orders };
+    const AiStep s = {
+        .world = world, .body = body, .task = t, .walk = &seq->walk, .dt = dt, .orders = orders
+    };
     if (seq->avoid.on) {
         if (far)
             return;

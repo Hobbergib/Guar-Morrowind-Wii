@@ -11,7 +11,7 @@
 #include "world/globals.h"
 #include "world/orders.h"
 
-#define EYES 0.9f /* of half its box above its middle (PhysicsSystem::getLineOfSight) */
+#define EYES       0.9f   /* of half its box above its middle (PhysicsSystem::getLineOfSight) */
 #define DOOR_CROWD 100.0f /* those this near one that makes way for a door do too */
 /* getPathfindingAgentBounds: outside, one size for all (OpenMW's "default
  * actor pathfind half extents"). */
@@ -45,8 +45,8 @@ void actorai_frame(const guVector *player)
 /* Calls test with each live actor of the active cells until one says true. */
 static bool any_live(bool (*test)(Actor *actor, const Cell *cell, void *ctx), void *ctx)
 {
-    CellSlot *cells[CELLSLOTS_SLOTS];
-    int n = cellview_active_cells(cells, CELLSLOTS_SLOTS);
+    CellSlot *cells[CELLSLOTS_ACTIVE];
+    int n = cellview_active_cells(cells, CELLSLOTS_ACTIVE);
     for (int k = 0; k < n; k++) {
         const Cell *c = &cells[k]->cell;
         for (u32 i = 0; c->live && i < c->actor_count; i++)
@@ -119,6 +119,46 @@ static bool count_follower(Actor *a, const Cell *c, void *ctx)
     if (t->number < f->task->number)
         f->other->first = false;
     return false;
+}
+
+/* Whom one follows is the player, or among those. */
+static bool follows_one_of(const AiTask *t, const ActorAt *those, int count)
+{
+    if (is_player(t->what.target))
+        return true;
+    for (int i = 0; i < count; i++) {
+        const Cell *c = &those[i].slot->cell;
+        const Actor *a = &c->live[those[i].index];
+        if (t->found ? same_ref(t->who, actor_ref(c, a))
+                     : strcasecmp(t->what.target, actor_id(c, a)) == 0)
+            return true;
+    }
+    return false;
+}
+
+int actorai_followers(ActorAt *out, int max)
+{
+    CellSlot *cells[CELLSLOTS_ACTIVE];
+    int n = cellview_active_cells(cells, CELLSLOTS_ACTIVE), count = 0, before;
+    bool in;
+    do { /* the player's, then theirs, till there are no more */
+        before = count;
+        for (int k = 0; k < n; k++) {
+            const Cell *c = &cells[k]->cell;
+            for (u32 i = 0; c->live && i < c->actor_count && count < max; i++) {
+                const Actor *a = &c->live[i];
+                if (!a->started || !a->alive || !a->thinks || c->ref_hidden[a->entry->ref])
+                    continue;
+                const AiTask *t = ai_sequence_follows(&a->ai);
+                in = false;
+                for (int j = 0; j < count; j++)
+                    in = in || (out[j].slot == cells[k] && out[j].index == i);
+                if (t && !in && follows_one_of(t, out, count))
+                    out[count++] = (ActorAt){ cells[k], i };
+            }
+        }
+    } while (count > before);
+    return count;
 }
 
 static bool find(void *ctx, AiTask *task, AiOther *out)
@@ -235,6 +275,7 @@ void actorai_resume(Actor *a, const CellSlot *slot, Dice *dice)
     ai_sequence_init(&a->ai, tasks, count, dice);
     if (!count)
         return;
+    a->ai.last = tasks[0].what.kind; /* what scripts see till it thinks: it did that before */
     if (o) {
         tasks[0].hours_left = o->hours_left;
         tasks[0].spotted = o->spotted;
@@ -249,8 +290,9 @@ void actorai_begin(Actor *a, CellSlot *slot, Dice *dice)
 {
     const size_t room = a->entry->package_count ? a->entry->package_count : 1;
     a->thinks = !a->stays && actor_abilities(a); /* isMobile */
-    a->ai.tasks = a->thinks ? arena_alloc(&slot->arena, sizeof(AiTask) * room, 4) : NULL;
-    a->thinks = a->ai.tasks != NULL;
+    if (a->thinks && !a->ai.tasks)               /* it has them already if it was here before */
+        a->ai.tasks = arena_alloc(&slot->arena, sizeof(AiTask) * room, 4);
+    a->thinks = a->thinks && a->ai.tasks;
     actorai_resume(a, slot, dice);
 }
 
@@ -261,8 +303,8 @@ bool actorai_keep(const Actor *a, const Cell *c)
     const AiTask *now = ai_sequence_now(&a->ai);
     if (!a->thinks)
         return true;
-    if (!o && now && a->ai.count == a->entry->package_count && now->index == 0 &&
-        (now->what.kind == AI_WANDER || !now->spotted))
+    if (!o && a->ai.count == a->entry->package_count &&
+        (!now || (now->index == 0 && (now->what.kind == AI_WANDER || !now->spotted))))
         return true; /* as its record begins */
     u16 gone = (u16)((1u << a->entry->package_count) - 1);
     for (int i = 0; i < a->ai.count; i++)
@@ -295,8 +337,7 @@ void actorai_think(Actor *a, CellSlot *slot, bool far, f32 dt, Dice *dice, Chara
     Cell *cell = &slot->cell;
     const AnimSet *set = actor_set(a);
     const bool swims = mover_swims(&a->body);
-    Asking ctx = { { slot, (int)(a->entry - cell->actors),
-                     actorworld_cell_at(slot, a->body.feet) },
+    Asking ctx = { { slot, (int)(a->entry - cell->actors), actorworld_cell_at(slot, a->body.feet) },
                    a };
     AiWorld world = { .dice = dice,
                       .idle_chance = s_idle_chance,
@@ -316,7 +357,8 @@ void actorai_think(Actor *a, CellSlot *slot, bool far, f32 dt, Dice *dice, Chara
                     .half_y = a->body.half.y,
                     .height = a->body.half.z,
                     .girth = girth_of(a),
-                    .walk_speed = character_max_speed(&a->character, &a->kind, false, swims, stands),
+                    .walk_speed =
+                        character_max_speed(&a->character, &a->kind, false, swims, stands),
                     .run_speed = character_max_speed(&a->character, &a->kind, true, swims, stands),
                     .effort = character_effort(&a->character),
                     .runs = a->character.run,

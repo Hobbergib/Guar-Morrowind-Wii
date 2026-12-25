@@ -7,6 +7,8 @@
 #include "core/mem2.h"
 #include "core/storage.h"
 #include "scene/actors.h"
+#include "scene/strays.h"
+#include "world/away.h"
 #include "world/orders.h"
 #include "world/worldsave.h"
 
@@ -28,6 +30,9 @@ void worldsave_init(void)
     size = orders_memory_size(ORDERS_CAPACITY);
     if (!orders_init(mem2_take((u32)size, "actors' orders"), size, ORDERS_CAPACITY))
         log_warn("world", "no room to remember what scripts tell actors");
+    size = away_memory_size(AWAY_CAPACITY);
+    if (!away_init(mem2_take((u32)size, "actors away"), size, AWAY_CAPACITY))
+        log_warn("world", "no room to remember who has left their cell");
     console_add_command("ws", "ws [clear|save|load]  the world state: changed objects (debug)",
                         cmd_ws);
 }
@@ -56,27 +61,44 @@ static void report(const char *done)
                    (unsigned)count, (unsigned)worldstate_capacity(),
                    (unsigned)((worldstate_write(NULL, 0) + 1023) / 1024),
                    (unsigned)worldstate_longest_probe());
-    console_printf("%u actors at something else than they began with", (unsigned)orders_count());
+    console_printf("%u actors at something else than they began with, %u away from their cells",
+                   (unsigned)orders_count(), (unsigned)away_count());
     log_info("world", "%s%u objects changed", done, (unsigned)count);
 }
 
 static void save(void)
 {
     actors_store_all(); /* where they've walked to, and what they're at */
-    const size_t changes = worldstate_write(NULL, 0), size = changes + orders_write(NULL, 0);
+    const size_t changes = worldstate_write(NULL, 0), orders = orders_write(NULL, 0),
+                 size = changes + orders + away_write(NULL, 0);
     void *buf = malloc(size);
     if (!buf) {
         console_print("ws save: no memory for the buffer");
         return;
     }
     worldstate_write(buf, changes);
-    orders_write((char *)buf + changes, size - changes);
+    orders_write((char *)buf + changes, orders);
+    away_write((char *)buf + changes + orders, size - changes - orders);
     storage_make_folder(SAVE_FOLDER);
     if (storage_write_safely(SAVE_NAME, buf, size))
         report("saved to " SAVE_NAME ": ");
     else
         console_print("ws save: couldn't write " SAVE_NAME " (the log says why)");
     free(buf);
+}
+
+/* What comes after the world state in a file, as it was written: a file from
+ * before there was more has less. */
+static void load_rest(const char *file, size_t size)
+{
+    size_t at = worldstate_write(NULL, 0);
+    if (size < at || !orders_read(file + at, size - at))
+        orders_clear();
+    else
+        at += orders_write(NULL, 0);
+    if (size < at || !away_read(file + at, size - at))
+        away_clear();
+    actors_resume();
 }
 
 static void load(void)
@@ -93,11 +115,9 @@ static void load(void)
     void *buf = size > 0 ? malloc((size_t)size) : NULL;
     bool ok =
         buf && fread(buf, 1, (size_t)size, f) == (size_t)size && worldstate_read(buf, (size_t)size);
-    if (ok) { /* its size now, as it was written; then the orders */
-        const size_t changes = worldstate_write(NULL, 0);
-        if ((size_t)size < changes || !orders_read((char *)buf + changes, (size_t)size - changes))
-            orders_clear();
-        actors_resume();
+    if (ok) {
+        strays_put_away(false);
+        load_rest(buf, (size_t)size);
     }
     fclose(f);
     free(buf);
@@ -116,8 +136,10 @@ static void cmd_ws(int argc, char **argv)
     }
     const char *what = argc > 1 ? argv[1] : "";
     if (!strcmp(what, "clear")) {
+        strays_put_away(false);
         worldstate_clear();
         orders_clear();
+        away_clear();
         actors_resume();
         s_warned_nearly_full = false;
         report("cleared: ");

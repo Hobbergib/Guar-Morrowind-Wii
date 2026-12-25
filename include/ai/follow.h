@@ -17,8 +17,8 @@
 
 /* AiFollowStorage: what it keeps while it follows. */
 typedef struct Follow {
-    float look;   /* seconds until it looks for them again */
-    float yaw;    /* it turns to this */
+    float look; /* seconds until it looks for them again */
+    float yaw;  /* it turns to this */
     bool moving;
     bool turning;
 } Follow;

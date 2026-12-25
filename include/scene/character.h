@@ -30,7 +30,7 @@ typedef struct CharacterKind {
     bool flies;
     float walk, run, swim, fly; /* units a second; it swims run / walk as fast when it runs */
     float stride;               /* what the animations' movement is multiplied by */
-    float fall;            /* what its speed is multiplied by in the air */
+    float fall;                 /* what its speed is multiplied by in the air */
 } CharacterKind;
 
 /* What an actor is asked to do for a step (OpenMW's Movement): to go
@@ -53,14 +53,14 @@ typedef enum CharacterMove {
 
 typedef struct Character {
     AnimPlay play;
-    uint8_t move;     /* a CharacterMove */
-    uint8_t idle;     /* the random idle playing (ANIM_IDLE2 to ANIM_IDLE9), or ANIM_IDLE */
+    uint8_t move;      /* a CharacterMove */
+    uint8_t idle;      /* the random idle playing (ANIM_IDLE2 to ANIM_IDLE9), or ANIM_IDLE */
     uint8_t idle_next; /* the one asked for since, which waits for its end, or ANIM_IDLE */
-    bool swims;       /* the state is a swimming one */
-    bool runs;        /* the state is a running one */
-    bool run;         /* it was last asked to run */
-    bool adjusts;     /* the cycle is played as fast as the actor goes */
-    bool cycle_moves; /* the cycle's movement root moves it (else its speed does) */
+    bool swims;        /* the state is a swimming one */
+    bool runs;         /* the state is a running one */
+    bool run;          /* it was last asked to run */
+    bool adjusts;      /* the cycle is played as fast as the actor goes */
+    bool cycle_moves;  /* the cycle's movement root moves it (else its speed does) */
     bool strafes;
     float idle_left;    /* seconds until the random idle ends */
     float turn_hold;    /* seconds a turn on the spot goes on after the last */

@@ -6,6 +6,7 @@
 #include "core/log.h"
 #include "scene/cell.h"
 #include "scene/cellview.h"
+#include "scene/strays.h"
 #include "script/opcodes.h"
 #include "script/scriptmove.h"
 #include "script/scriptops.h"
@@ -39,6 +40,20 @@ static void follow(ScriptRuntime *rt, const ScriptTarget *t)
     memcpy(self->pos, t->pos, sizeof t->pos);
     memcpy(self->rot, t->rot, sizeof t->rot);
     self->scale = t->scale;
+}
+
+/* An actor goes to a cell, an interior (its name) or outside (NULL), to
+ * where t now says: true if it's there from now on (scene/strays.h). */
+static bool send(ScriptRuntime *rt, ScriptTarget *t, const char *interior)
+{
+    WorldPlacement p;
+    memcpy(p.pos, t->pos, sizeof p.pos);
+    memcpy(p.rot, t->rot, sizeof p.rot);
+    p.scale = t->scale;
+    if (!strays_send(t->ref, interior, &p))
+        return false;
+    follow(rt, t);
+    return true;
 }
 
 /* An object (not the player) placed as t now says: the world state's move.
@@ -210,7 +225,8 @@ static float arriving_turn(const ScriptTarget *t, float z_rot)
 }
 
 /* Position: the player goes outside to the exterior there; anything else
- * moves within its cell. */
+ * moves within its cell, but an actor goes outside too if that exterior is
+ * round the player (World::moveObject's moveToActive). */
 static void position(ScriptRuntime *rt, ScriptGetRef get)
 {
     ScriptTarget t;
@@ -227,6 +243,14 @@ static void position(ScriptRuntime *rt, ScriptGetRef get)
         return;
     }
     memcpy(t.pos, pos, sizeof t.pos);
+    if (t.actor && (!t.interior || cellview_shows_exterior((int)floorf(pos[0] / 8192.0f),
+                                                           (int)floorf(pos[1] / 8192.0f)))) {
+        const float before = t.rot[2];
+        t.rot[2] = normalize_angle(yaw);
+        if (send(rt, &t, NULL))
+            return;
+        t.rot[2] = before;
+    }
     float rot[3] = { t.rot[0], t.rot[1], yaw };
     turn(rt, &t, rot, 1);
 }
@@ -259,9 +283,11 @@ static void position_cell(ScriptRuntime *rt, ScriptGetRef get)
     t.rot[2] = yaw;
     if (t.actor)
         t.rot[2] = normalize_angle(yaw);
+    if (t.actor && (!same || !interior) && send(rt, &t, interior ? cell : NULL))
+        return;
     place(rt, &t, 1, !same);
     if (!same)
-        log_info("script", "%s goes to %s: not drawn there until objects can cross cells", t.object,
+        log_info("script", "%s goes to %s: not drawn there yet", t.object,
                  interior ? cell : "outside");
 }
 

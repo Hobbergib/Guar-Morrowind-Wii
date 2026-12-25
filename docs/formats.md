@@ -164,7 +164,7 @@ Vertices are 3 × s16 (6 bytes each, padded to 4 at the end), triangles 3 × u16
 
 Written by `guarconv pack build` (`tools/converter/animset.py`); read by `scene/animset.c`. The animations of the actors that share a skeleton and its `.kf` files, once: the game's 95 sets, 8.6 MB, serve 2,878 models. In the pack as `anims/<skeleton>.gan`, or `anims/<skeleton>+<file>.gan` when `.kf` files besides its own count (`anims/xbase_animkna+xargonian_swimkna.gan`). Big-endian; offsets count from the start of the file; arrays 4-byte aligned.
 
-What's in it is what an actor plays as it wanders: `idle` to `idle9`, walking, turning and swimming each way, and `runforward`; and of `death1` and `swimdeath` only the last pose, for those that start dead. Each group comes from the last of the `.kf` files that has it (OpenMW's `Animation::play`), and its times count from its own start.
+What's in it is what an actor plays as it wanders: `idle` to `idle9`, walking, turning and swimming each way, `runforward` and `swimrunforward`; and of `death1` and `swimdeath` only the last pose, for those that start dead. Each group comes from the last of the `.kf` files that has it (OpenMW's `Animation::play`), and its times count from its own start.
 
 | Offset | Size | Field |
 |---|---|---|
@@ -268,7 +268,7 @@ The placed doors: those that lead somewhere (teleport doors, with `DODT`) and th
 | 0 | 4 | The door: an index into the placed objects |
 | 4 | 12 | Where it puts the player (their feet), f32, as `DODT` has it |
 | 16 | 12 | The player's rotation there: about X, Y, Z in radians, as `DODT` has it (the engine uses Z) |
-| 28 | 2 | Flags: 1 it leads outside (the exterior cell is the one the position is in), 2 locked, 4 it leads nowhere: it swings open (the position, rotation and destination strings are empty) |
+| 28 | 2 | Flags: 1 it leads outside (the exterior cell is the one the position is in), 2 locked, 4 it leads nowhere: it swings open (the position, rotation and destination strings are empty), 8 trapped (`TNAM`): actors leave it alone |
 | 30 | 2 | Lock level (`FLTV`; 65535 when only a key opens it, as OpenMW reads a key without a level) |
 | 32 | 4 | Offset of the destination interior's name (as `coc` takes it; empty outside) |
 | 36 | 4 | Offset of the door's name (`FNAM`) |
@@ -491,7 +491,15 @@ The converter writes `<name>.tmp` and renames it only when the pack is complete,
 
 ## `.gws`: world state
 
-Written and read by `world/worldstate.c` (`worldstate_write`, `worldstate_read`); for now only by the debug `ws save` and `ws load`, as `saves/world.gws` on the data drive. Saved games will carry it (Phase 10), with the load order's file names, so the file numbers can be matched up when the load order changes. Big-endian. Header (12 bytes): magic `GWST`, version u16 (2; version 1's scales of creatures and NPCs had their record's or race's in them, so it's refused), reserved u16, number of objects u32. Then 48 bytes per changed object: its number u32 and file u16 (as in a cell's identities), flags u16 (1 disabled, 2 deleted, 4 moved, 8 moved to another cell by a script, so gone from its own; 16 turned by a script, which OpenMW draws in its inverse order: about -X, then -Y, then -Z), then where a moved object is: position (3 f32), rotation in radians as a reference's `DATA` has it (3 f32), scale f32 (the reference's own, as GetScale says), and, for an actor that has walked (flag 32), where it wanders from: 3 f32, zeros for others.
+Written and read by `world/worldstate.c` (`worldstate_write`, `worldstate_read`); for now only by the debug `ws save` and `ws load`, as `saves/world.gws` on the data drive. Saved games will carry it (Phase 10), with the load order's file names, so the file numbers can be matched up when the load order changes. Big-endian. Header (12 bytes): magic `GWST`, version u16 (2; version 1's scales of creatures and NPCs had their record's or race's in them, so it's refused), reserved u16, number of objects u32. Then 48 bytes per changed object: its number u32 and file u16 (as in a cell's identities), flags u16 (1 disabled, 2 deleted, 4 moved, 8 moved to another cell, so gone from its own; 16 turned by a script, which OpenMW draws in its inverse order: about -X, then -Y, then -Z), then where a moved object is: position (3 f32), rotation in radians as a reference's `DATA` has it (3 f32), scale f32 (the reference's own, as GetScale says), and, for an actor that has walked (flag 32), where it wanders from: 3 f32, zeros for others.
+
+### Orders
+
+After the world state in the same file (`world/orders.c`): what actors are at, when that isn't how their record begins. Big-endian: magic `GWSO`, version u16 (1), reserved u16, count u32; then 148 bytes an actor: its number u32 and file u16; flags u8 (1 a script told it, 2 it has seen whom it follows, 4 the script's package repeats); of its own packages, whose turn it is (u8) and which are over for good (u16, a bit each); then the script's package: its kind (s8: -1 none left, 0 wander, 1 travel, 2 escort, 3 follow), a reserved byte, the chances of `idle2` to `idle9` (8 × u8), how far it wanders (s32), its hours and the hours left of what it's at (2 × f32), the place (3 × f32), whom it's about (33 bytes, NUL-terminated) and the interior the place is in (65 bytes).
+
+### Away
+
+After the orders (`world/away.c`): the creatures and people that have left the cell that placed them. Big-endian: magic `GWSA`, version u16 (1), reserved u16, count u32; then for each: its number u32 and file u16, the size of its part of its cell's file u16; its own cell and the one it's in (134 bytes each: 1 for an interior u16, an exterior's x and y as s16, an interior's name in 128 bytes, NUL-terminated); then that part: a [`.gcl`](#gcl-cell) with one placed object, as `scene/cellpart.c` writes it (its model, its ID, its script, its body and its packages). Where it is in that cell is the world state's.
 
 ## Screenshots: PNG
 

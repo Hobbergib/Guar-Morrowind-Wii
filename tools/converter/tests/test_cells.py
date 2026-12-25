@@ -261,13 +261,16 @@ class LightTest(unittest.TestCase):
                 placed(3, "trapdoor", door_to=("Room", (0.0, 0.0, 0.0), 0.0))
                 + [sub("KNAM", zstring("key_room"))],
                 placed(4, "trapdoor", (50.0, 0.0, 0.0)),  # leads nowhere: swings
+                placed(5, "trapdoor", (90.0, 0.0, 0.0)) + [sub("TNAM", zstring("trap_fire00"))],
+                placed(6, "trapdoor", door_to=("Room", (0.0, 0.0, 0.0), 0.0))
+                + [sub("TNAM", zstring(""))],  # no spell: no trap
             ),
             exterior(-2, -9),
         ]
         outside = next(r for r in records if r.type == "CELL" and r.first("NAME").data == b"\0")
         outside.subrecords.insert(2, sub("RGNN", zstring("Bitter Coast Region")))
         gcl = cells.read_gcl(self.build(records)["Room"].data)
-        out, locked, keyed, swings = gcl["doors"]
+        out, locked, keyed, swings, trapped, untrapped = gcl["doors"]
         self.assertEqual(out["flags"], cells.DOOR_EXTERIOR)
         self.assertEqual(out["interior"], "")
         self.assertEqual(out["name"], "Trapdoor")
@@ -276,6 +279,8 @@ class LightTest(unittest.TestCase):
         self.assertEqual((keyed["flags"], keyed["lock"]), (cells.DOOR_LOCKED, 0xFFFF))
         self.assertEqual(swings["flags"], cells.DOOR_SWINGS)
         self.assertEqual((swings["name"], swings["label"]), ("Trapdoor", ""))
+        self.assertEqual(trapped["flags"], cells.DOOR_SWINGS | cells.DOOR_TRAPPED)
+        self.assertEqual(untrapped["flags"], 0)
 
     def test_too_many_lights_keep_the_strongest(self):
         records = [named("STAT", "barrel", sub("MODL", zstring("o\\barrel.nif")))]

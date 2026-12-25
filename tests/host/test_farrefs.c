@@ -6,6 +6,7 @@
 
 #include "script/farrefs.h"
 #include "script/scriptlocals.h"
+#include "world/away.h"
 #include "world/worldstate.h"
 
 static unsigned char s_file[1024];
@@ -109,6 +110,21 @@ int main(void)
     assert(worldstate_set_flags(first, WS_DELETED, true) == WS_OK);
     assert(farrefs_find("far box", &t) && t.ref.number == 5 && !t.interior);
     assert(strcmp(t.cell, "6,6") == 0);
+
+    /* gone to another cell: found only if it's known which (world/away.h) */
+    static AwayActor away[2];
+    WorldRef npc = { 3, 0 };
+    assert(away_init(away, sizeof away, 2) && worldstate_move(npc, &p) == WS_OK);
+    assert(worldstate_set_flags(npc, WS_ELSEWHERE, true) == WS_OK && !farrefs_find("far_npc", &t));
+    AwayActor *who = away_add(npc);
+    who->at = (AwayPlace){ .inside = true, .name = "Near Room" };
+    assert(farrefs_find("far_npc", &t) && t.interior && strcmp(t.cell, "Near Room") == 0);
+    assert(t.pos[0] == 7.0f && t.start_pos[0] == 1.0f);
+    who->at = (AwayPlace){ .x = 1, .y = 2 };
+    assert(farrefs_find("far_npc", &t) && !t.interior);
+    assert(worldstate_set_flags(npc, WS_DELETED, true) == WS_OK && !farrefs_find("far_npc", &t));
+    assert(worldstate_set_flags(npc, WS_DELETED | WS_ELSEWHERE, false) == WS_OK);
+    away_clear();
 
     /* damaged files aren't used */
     s_file[4 + 1] = 2; /* another version */

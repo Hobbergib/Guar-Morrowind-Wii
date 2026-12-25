@@ -206,8 +206,7 @@ static void idle_on(Wander *w, const AiStep *s)
         float reach = world->activate_distance * DOOR_REACH;
         bool near = false;
         for (int i = 0; i < w->allowed_count && !near; i++)
-            near =
-                distance2(body->position, wander_place(w, w->allowed[i])) < reach * reach;
+            near = distance2(body->position, wander_place(w, w->allowed[i])) < reach * reach;
         if (!near || world->door(world->ctx, body->position, body->yaw, reach)) {
             set_state(w, WANDER_MOVE, false);
             w->trim_current = false;
@@ -216,8 +215,7 @@ static void idle_on(Wander *w, const AiStep *s)
     }
     /* Check if idle animation finished (one just asked for only begins if no
      * other is playing) */
-    if (w->idle &&
-        (body->idle == w->idle || (s->orders->idle == w->idle && !body->idle)))
+    if (w->idle && (body->idle == w->idle || (s->orders->idle == w->idle && !body->idle)))
         return;
     if (pathwalk_going(s->walk))
         set_state(w, WANDER_WALK, !w->by_grid);

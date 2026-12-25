@@ -107,9 +107,9 @@ static const Cell *find_object(const char *id, u32 *ref)
     ScriptTarget t;
     if (!localscripts_find(id, &t))
         return NULL;
-    CellSlot *cells[CELLSLOTS_SLOTS];
-    int n = cellview_active_cells(cells, CELLSLOTS_SLOTS);
-    for (int i = 0; i < n; i++) {
+    CellSlot *cells[CELLSLOTS_ACTIVE];
+    int n = cellview_active_cells(cells, CELLSLOTS_ACTIVE);
+    for (int i = n - 1; i >= 0; i--) { /* a stray before its place in its own cell */
         const Cell *c = &cells[i]->cell;
         for (u32 r = 0; r < c->ref_count; r++)
             if (c->ref_ids[r].number == t.ref.number && c->ref_ids[r].file == t.ref.file) {
@@ -210,7 +210,7 @@ static void expect(char *what)
         result(contains(last, what + 11), text);
     } else if (strncmp(what, "cells ", 6) == 0) {
         int want = atoi(what + 6), have = 0;
-        for (int i = 0; i < cellslots_count(); i++)
+        for (int i = 0; i < CELLSLOTS_CELLS; i++)
             have += cellslots_slot(i)->state == SLOT_SHOWN;
         snprintf(text, sizeof text, "%d cells in (%d)", want, have);
         result(have == want, text);

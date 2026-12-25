@@ -139,6 +139,15 @@ player (AI_F), and test_npc_guide (at -300 -500) leads them to -300 800, once
 and run 259. test_npc_orderly, at 450 300, does what her script says, a step
 at a time (ORDERLY_SCRIPT; tests/game/orders.txt).
 
+Company Room (coc only; tests/game/company.txt) has test_npc_friend, 350
+north of where you start, who follows the player, and test_npc_pal, at 200
+450, who follows test_npc_friend; test_npc_late, 900 south, follows the
+player too. Friend's script counts its runs in TestFriendRuns. The door 150
+north leads to exterior 20, 20 (the middle of it), the first of a row of
+five with land, up to 24, 20, far from everything else; the door there leads
+back. There, 300 from the border to the next cell, test_npc_shy follows the
+player but not through doors that lead inside (her script's stayoutside).
+
 Usage: python3 tests/game/make_world.py OUT_DIR
 """
 
@@ -181,6 +190,7 @@ from test_terrain import land, ltex  # noqa: E402
 from test_texture import dds  # noqa: E402
 
 X0, Y0 = -12288.0, -69632.0  # the middle of exterior -2, -9
+ROW_X, ROW_Y = 20.5 * 8192.0, 20.5 * 8192.0  # and of 20, 20
 IDENTITY = (1, 0, 0, 0, 1, 0, 0, 0, 1)
 
 
@@ -855,6 +865,18 @@ end
 """
 
 
+FRIEND_SCRIPT = """begin FriendScript
+set TestFriendRuns to TestFriendRuns + 1
+end
+"""
+
+SHY_SCRIPT = """begin ShyScript
+short stayoutside
+set stayoutside to 1
+end
+"""
+
+
 def main(out: Path) -> None:
     meshes = out / "meshes" / "t"
     meshes.mkdir(parents=True, exist_ok=True)
@@ -1018,6 +1040,8 @@ def main(out: Path) -> None:
         script("LongScript", LONG_SCRIPT),
         script("OrderlyScript", ORDERLY_SCRIPT),
         script("FarOrder", FAR_ORDER),
+        script("FriendScript", FRIEND_SCRIPT),
+        script("ShyScript", SHY_SCRIPT),
         *[
             global_record(name, kind, 0.0)
             for name, kind in (
@@ -1048,6 +1072,7 @@ def main(out: Path) -> None:
                 ("TestMoverBackAngle", "f"),
                 ("TestMoverRotated", "f"),
                 ("TestFilled", "s"),
+                ("TestFriendRuns", "l"),
                 ("TestFarZ", "f"),
                 ("TestFarDist", "f"),
                 ("TestReports", "s"),
@@ -1213,6 +1238,10 @@ def main(out: Path) -> None:
         npc_record("test_npc_second", 50, follows("player")),
         npc_record("test_npc_guide", 50, follows("player", "AI_E", (-300, 800, 0))),
         npc_record("test_npc_orderly", 50, wanders(0), sub("SCRI", zstring("OrderlyScript"))),
+        npc_record("test_npc_friend", 50, follows("player"), sub("SCRI", zstring("FriendScript"))),
+        npc_record("test_npc_pal", 50, follows("test_npc_friend")),
+        npc_record("test_npc_late", 50, follows("player")),
+        npc_record("test_npc_shy", 50, follows("player"), sub("SCRI", zstring("ShyScript"))),
         door_record("door_in", "t\\door.nif", "Front Door"),
         door_record("door_out", "t\\door.nif", "Way Out"),
         door_record("door_locked", "t\\door.nif", "Locked Door"),
@@ -1339,7 +1368,31 @@ def main(out: Path) -> None:
                 *((-300, -600, 0), (-300, 0, 0), (-300, 800, 0)),
                 *((200, -600, 0), (200, 0, 0), (200, 800, 0)),
             ],
-            [[1], [0, 2], [1], [4], [3, 5], [4, 6], [5], [8], [7, 9, 11], [8], [11], [10, 12, 8], [11]],
+            [
+                [1],
+                [0, 2],
+                [1],
+                [4],
+                [3, 5],
+                [4, 6],
+                [5],
+                [8],
+                [7, 9, 11],
+                [8],
+                [11],
+                [10, 12, 8],
+                [11],
+            ],
+        ),
+        interior_with_light(
+            "Company Room",
+            0x00404040,
+            0x00FFFFFF,
+            placed(530, "test_floor"),  # the first static: where coc puts you
+            door_to("door_out", 531, (0.0, 150.0, 0.0), None, (ROW_X, ROW_Y, 0.0), 0.0),
+            placed(532, "test_npc_friend", (0.0, 350.0, 0.0), rot=(0.0, 0.0, math.pi)),
+            placed(533, "test_npc_pal", (200.0, 450.0, 0.0), rot=(0.0, 0.0, math.pi)),
+            placed(534, "test_npc_late", (0.0, -900.0, 0.0)),
         ),
         # DATA's 0x02: it has water, at WHGT's height
         named(
@@ -1415,6 +1468,14 @@ def main(out: Path) -> None:
     for x, y in ((33, 32), (32, 33)):
         heights[y * 65 + x], heights[y * 65 + x + 1] = 6, -6
     records.append(land(4, -9, deltas=heights, vtex=[1] * 256))
+    # The row of cells Company Room's door leads to (the docstring).
+    company = [
+        door_to("door_in", 540, (ROW_X, ROW_Y + 150.0, 0.0), "Company Room", (0, 0, 0), 0.0),
+        placed(541, "test_npc_shy", (21 * 8192.0 - 300.0, ROW_Y, 0.0)),
+    ]
+    for cx in range(20, 25):
+        records.append(land(cx, 20, vtex=[1] * 256))
+        records.append(exterior(cx, 20, *(company if cx == 20 else [])))
     ridge_x, ridge_y = 4.5 * 8192.0, -8.5 * 8192.0
     records.append(
         exterior(

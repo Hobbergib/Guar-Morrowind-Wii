@@ -20,10 +20,13 @@
  * from (world/worldstate.h), and what it was at is its order's (world/
  * orders.h).
  *
- * Memory: an Actor (about 700 bytes), its allowed places and its pose (48
- * bytes a matrix: 2.6 KB at the median, 20 KB at most) each, in its cell's
- * slot arena (world/cellslots.h); the triangles round the one that walks
- * are scene/nearby.h's.
+ * One that leaves its cell for good goes on as a cell of its own
+ * (scene/strays.h).
+ *
+ * Memory: an Actor (about 830 bytes), its packages (88 each), its allowed
+ * places and its pose (48 bytes a matrix: 2.6 KB at the median, 20 KB at
+ * most) each, in its cell's slot arena (world/cellslots.h); the triangles
+ * round the one that walks are scene/nearby.h's.
  */
 #ifndef GUAR_SCENE_ACTORS_H
 #define GUAR_SCENE_ACTORS_H
@@ -97,6 +100,24 @@ void actors_avoid_door(Actor *who, const CellSlot *slot, u32 door);
 /* The world state was replaced (loaded): those alive take up what they're
  * told there. */
 void actors_resume(void);
+
+/* One in a slot's cell: its place in the cell's table. */
+typedef struct ActorAt {
+    CellSlot *slot;
+    u32 index;
+} ActorAt;
+
+/* For scene/strays.h. Whether actor i of an outside cell has left it: it
+ * stands in another one (at out), and doesn't wander round a place here. */
+bool actors_left_cell(const CellSlot *slot, u32 i, WorldPlacement *out);
+
+/* Actor i isn't here any more: what it's at and where it is are stored, as
+ * when its cell goes. */
+void actors_stop(CellSlot *slot, u32 i);
+
+/* It goes on as it was then, in the middle of a step, as the only one of
+ * another slot's cell. */
+void actors_carry(const CellSlot *from, u32 i, CellSlot *to);
 
 /* For scripted runs: what a placed object's actor is playing ("idle",
  * "walkforward"; "" if it isn't alive). */

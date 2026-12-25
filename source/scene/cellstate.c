@@ -128,7 +128,7 @@ GclRef *cell_moved_refs(Cell *c, Arena *arena)
 /* One object as the world state has it (w: its change, or NULL). */
 static void apply_change(Cell *c, u32 r, const WorldChange *w, Arena *arena)
 {
-    c->ref_hidden[r] = w && (w->flags & (WS_DISABLED | WS_DELETED | WS_ELSEWHERE));
+    c->ref_hidden[r] = w && (w->flags & (WS_DISABLED | (c->stray ? WS_DELETED : WS_GONE)));
     int actor = cell_actor(c, r);
     if (actor >= 0 && actors_keep(c, (u32)actor, w))
         return; /* it's where it has walked, or was put just now */

@@ -56,7 +56,8 @@ static int gather(const Moving *m, bool player, ActorBox near[MAX_NEAR + 1])
     if (player) {
         guVector center, half;
         player_box(&center, &half);
-        near[n++] = (ActorBox){ { center.x, center.y, center.z }, { half.x, half.y, half.z }, NULL };
+        near[n++] =
+            (ActorBox){ { center.x, center.y, center.z }, { half.x, half.y, half.z }, NULL };
     }
     return n;
 }

@@ -33,9 +33,10 @@
 #define WS_DISABLED  0x0001 /* not drawn, as a script's Disable does */
 #define WS_DELETED   0x0002 /* gone for good (picked up, destroyed) */
 #define WS_MOVED     0x0004 /* placed elsewhere: WorldChange.placement */
-#define WS_ELSEWHERE 0x0008 /* moved to another cell (PositionCell): gone from its own */
+#define WS_ELSEWHERE 0x0008 /* moved to another cell: gone from its own (world/away.h) */
 #define WS_INVERSE   0x0010 /* turned by a script: OpenMW's inverse order (World::rotateObject) */
 #define WS_HOME      0x0020 /* an actor that wanders: from where, WorldChange.home */
+#define WS_GONE      (WS_DELETED | WS_ELSEWHERE) /* not among its own cell's objects any more */
 
 typedef struct WorldRef {
     uint32_t number; /* in the content file that created it */

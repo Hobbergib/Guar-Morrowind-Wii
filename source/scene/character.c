@@ -200,8 +200,7 @@ void character_step(Character *c, const AnimSet *set, const CharacterKind *k,
 
     /* Moving puts a random idle out; one that has played makes way. */
     if (move != CHARACTER_STILL || !random_idle_goes_on(c)) {
-        const AnimGroupId next =
-            move == CHARACTER_STILL ? (AnimGroupId)c->idle_next : ANIM_IDLE;
+        const AnimGroupId next = move == CHARACTER_STILL ? (AnimGroupId)c->idle_next : ANIM_IDLE;
         c->idle = c->idle_next = ANIM_IDLE;
         if (next != ANIM_IDLE)
             start_idle(c, set, next);

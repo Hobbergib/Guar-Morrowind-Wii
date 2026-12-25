@@ -245,8 +245,10 @@ void actorworld_answer(AiWorld *world, ActorWorld *ctx)
 
 CellSlot *actorworld_cell_at(CellSlot *slot, V3 at)
 {
-    if (slot->interior)
-        return slot;
+    if (slot->interior) {
+        CellSlot *room = slot->cell.stray ? cellview_shown_interior() : NULL;
+        return room ? room : slot;
+    }
     CellSlot *in =
         cellslots_find_exterior((int)floorf(at.x / 8192.0f), (int)floorf(at.y / 8192.0f));
     return in && in->state == SLOT_SHOWN && in->cell_ok ? in : slot;

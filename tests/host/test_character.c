@@ -121,7 +121,8 @@ static void test_walk(void)
     CHECK(NEAR(v[0], 0.5f) && NEAR(v[1], 0.0f), "the idle sways it %f %f", v[0], v[1]);
 
     /* The cycle goes 100 a second by itself: at 1.5 times for its speed. */
-    CHECK(step(&c, &k_person, (CharacterAsk){ .forward = 1 }, false, 0.1f, v) == CHARACTER_FORWARD &&
+    CHECK(step(&c, &k_person, (CharacterAsk){ .forward = 1 }, false, 0.1f, v) ==
+                  CHARACTER_FORWARD &&
               c.play.group == ANIM_WALK_FORWARD,
           "forward doesn't walk");
     CHECK(NEAR(c.play.speed, 1.5f) && NEAR(v[1], 150.0f) && NEAR(v[0], 0.0f),

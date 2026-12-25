@@ -4,7 +4,8 @@
 
 #include "ai/travel.h"
 
-#define FARTHEST    7168.0f /* isWithinMaxRange: "anything else will break shoddily-written content" */
+#define FARTHEST 7168.0f /* isWithinMaxRange: "anything else will break shoddily-written content" \
+                          */
 #define NEAR_ENOUGH 64.0f
 #define WAITS_IDLE  3 /* "idle3" */
 /* How much farther than its size the one it leads may be: walking, and once

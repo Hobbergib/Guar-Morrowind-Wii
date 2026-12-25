@@ -80,12 +80,12 @@ expect pad closed
 log and walk on once it's closed
 wait at 800 300 0 70 test_walker
 
-log off the floor's edge there's nothing to land on: put back where it began,
-log it stands there, and doesn't walk on the spot
+log off the floor's edge there's nothing to land on: put back where it last
+log stood, it stays there, and doesn't walk on the spot
 run "test_walker"->SetPos x 5000
-wait at 300 300 0 5 test_walker
+wait at 800 300 0 90 test_walker
 wait 60
-expect at 300 300 0 5 test_walker
+expect at 800 300 0 90 test_walker
 expect playing idle test_walker
 
 log told not to think (a setting), they stand still

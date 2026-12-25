@@ -368,9 +368,7 @@ def guar_functions(table: list[Function], header: Path = OPCODES_H) -> set[str] 
             r"#define OP(3?)_\w+\s+(0x[0-9a-fA-F]+)", header.read_text()
         )
     }
-    return {
-        f.name for f in table if {(f.segment, f.opcode), (f.segment, f.explicit)} & opcodes
-    }
+    return {f.name for f in table if {(f.segment, f.opcode), (f.segment, f.explicit)} & opcodes}
 
 
 def coverage(compiled: dict[str, bytes], table: list[Function], have: set[str]) -> dict:

@@ -23,8 +23,15 @@
  * cell that's still loading cancels it; the slot is free once the loader
  * lets go of it.
  *
- * Memory: the region (CELLSLOTS_SLOTS x CELLSLOTS_SLOT_SIZE) from MEM2 once
- * at start-up; the slot table in .bss; the loader's stack in .bss.
+ * After the cells' slots come small ones for actors away from their own cell
+ * (scene/strays.h): each such actor is a cell of one object, so whatever
+ * goes through the shown cells finds it. They're the main loop's alone, and
+ * only counted while they're in use.
+ *
+ * Memory: the region (CELLSLOTS_SLOTS x CELLSLOTS_SLOT_SIZE) and the strays'
+ * arenas (CELLSLOTS_STRAYS x CELLSLOTS_STRAY_SIZE: a pose is 20 KB at most)
+ * from MEM2 once at start-up; the slot table in .bss; the loader's stack in
+ * .bss.
  */
 #ifndef GUAR_WORLD_CELLSLOTS_H
 #define GUAR_WORLD_CELLSLOTS_H
@@ -40,6 +47,11 @@
 
 #define CELLSLOTS_SLOTS     15 /* a 3x3 and up to six ahead */
 #define CELLSLOTS_SLOT_SIZE (1024 * 1024)
+#define CELLSLOTS_CELLS     (CELLSLOTS_SLOTS + 1) /* and the interior's: then come the strays' */
+
+#define CELLSLOTS_STRAYS     16
+#define CELLSLOTS_STRAY_SIZE (32 * 1024)
+#define CELLSLOTS_ACTIVE     (9 + CELLSLOTS_STRAYS) /* round the player at most */
 
 typedef enum SlotState {
     SLOT_FREE,
@@ -108,9 +120,16 @@ int cellslots_pending(void);
  * loading has to start on this drive. */
 f32 cellslots_load_ms(void);
 
-/* All slots, for drawing the shown ones: index 0 to cellslots_count() - 1. */
+/* All slots, for drawing the shown ones: index 0 to cellslots_count() - 1.
+ * The first CELLSLOTS_CELLS are cells', the interior's the last of them. */
 int cellslots_count(void);
 CellSlot *cellslots_slot(int index);
+
+/* A stray's slot, its arena empty, or NULL: all are in use. SLOT_LOADING
+ * till the caller shows it. cellslots_give_back: before drawing, once its
+ * models are released. */
+CellSlot *cellslots_take(void);
+void cellslots_give_back(CellSlot *slot);
 
 /* Every slot's memory as one arena, for the debug overlay. */
 const Arena *cellslots_summary(void);

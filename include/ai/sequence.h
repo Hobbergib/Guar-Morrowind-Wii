@@ -34,9 +34,9 @@ typedef struct AiAvoid {
 typedef struct AiSequence {
     AiTask *tasks; /* the first is what it does now */
     uint8_t count;
-    int8_t last;   /* the kind it did last (getLastRunTypeId), or AI_NONE */
-    bool done;     /* its last step ended a package (isPackageDone) */
-    int8_t keeps;  /* which of wander and follow is in use: an AiKind */
+    int8_t last;  /* the kind it did last (getLastRunTypeId), or AI_NONE */
+    bool done;    /* its last step ended a package (isPackageDone) */
+    int8_t keeps; /* which of wander and follow is in use: an AiKind */
     AiAvoid avoid;
     PathWalk walk; /* the first one's way */
     Follow follow;
@@ -57,8 +57,8 @@ void ai_sequence_avoid(AiSequence *seq, V3 door, const void *cell, uint32_t inde
 
 /* AiSequence::execute, and Actors::updateMovementSpeed. far: outside the AI's
  * range of the player, where only who travels goes on. */
-void ai_sequence_step(AiSequence *seq, const AiWorld *world, const AiBody *body, bool far,
-                      float dt, AiOrders *orders);
+void ai_sequence_step(AiSequence *seq, const AiWorld *world, const AiBody *body, bool far, float dt,
+                      AiOrders *orders);
 
 /* What it does now, or NULL. */
 const AiTask *ai_sequence_now(const AiSequence *seq);

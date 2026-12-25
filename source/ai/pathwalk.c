@@ -411,8 +411,8 @@ bool pathwalk_go(const AiStep *s, V3 goal, float tolerance)
     if (!reached && due)
         look_round(s, goal);
     drop_reached(w, body,
-                 fmaxf(MIN_TOLERANCE, 2.0f * ai_max_speed(s) * s->dt +
-                                          1.2f * fmaxf(body->half_x, body->half_y)));
+                 fmaxf(MIN_TOLERANCE,
+                       2.0f * ai_max_speed(s) * s->dt + 1.2f * fmaxf(body->half_x, body->half_y)));
     if (reached || (w->constructed && w->next >= w->count)) {
         face(s, goal);
         return true;
