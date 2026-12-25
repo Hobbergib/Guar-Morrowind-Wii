@@ -148,7 +148,10 @@ void character_step(Character *c, const AnimSet *set, const CharacterKind *k,
     /* What it's doing. Falling isn't walking (OpenMW plays the jump). */
     CharacterMove move = CHARACTER_STILL;
     bool falls = !on_ground && !in_water && !k->flies;
-    if (!falls) {
+    if (falls) {
+        x *= k->fall;
+        y *= k->fall;
+    } else {
         if (c->strafes)
             move = x > 0.0f ? CHARACTER_RIGHT : x < 0.0f ? CHARACTER_LEFT : CHARACTER_STILL;
         else if (x * x + y * y > 0.0f)

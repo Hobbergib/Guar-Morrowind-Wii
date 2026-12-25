@@ -541,18 +541,20 @@ class Npcs:
         return (npc.dead and npc.persistent) or not self.swimming(npc_id, z, ref_scale, water)
 
     def placed(self, world):
-        """Each placed NPC as (cell header, object ID (lowercase), z,
-        reference scale), deleted ones left out."""
+        """Each placed NPC, picked from a list of creatures or not, as (cell
+        header, object ID (lowercase), z, reference scale), deleted ones
+        left out."""
         from esm import cell_key
 
         for cell in world.cells.values():
             if cell_key(cell.header) is None:
                 continue
-            for ref in cell.refs.values():
+            for ref_id, ref in cell.refs.items():
                 subs = ref.subrecords
                 if any(s.tag == "DELE" for s in subs):
                     continue
                 obj = next((s.zstring() for s in subs if s.tag == "NAME"), "").lower()
+                obj = actorstats.placed_creature(world, ref_id, obj)
                 if obj not in self.by_id:
                     continue
                 data = next((s.data for s in subs if s.tag == "DATA" and len(s.data) >= 24), None)

@@ -29,10 +29,11 @@ and AI packages (actors.py, npcs.py, actorstats.py), and the cell its path
 grid (pathgrids.py) and the height of its water.
 
 A placed list of levelled creatures (LEVC: most of what lives in the wild)
-becomes one of its creatures, standing there. OpenMW picks it when the cell
-first loads, by the player's level (CreatureLevList::insertObjectRendering);
-until Guar's player has one, the converter does, for a new game's level 1,
-by dice that fall the same way for the same place at every build.
+becomes one of its creatures (or people: a few lists name some), standing
+there. OpenMW picks it when the cell first loads, by the player's level
+(CreatureLevList::insertObjectRendering); until Guar's player has one, the
+converter does, for a new game's level 1, by dice that fall the same way
+for the same place at every build.
 
 Not converted yet: moved references (MVRF), which stay in their original
 cell.
@@ -53,6 +54,7 @@ from budget import model_pack_name
 from esm import ENCODING, cell_key
 from mesh import GMD_FLAG_SKIN, GMD_HEADER, GMD_VERSION_ANIMATED, GMD_VERSION_SKINNED
 from pack import normalize
+from skin import SKIN_HEADER
 
 GCL_MAGIC = b"GCEL"
 GCL_VERSION = 8
@@ -79,8 +81,9 @@ REF_ID_NO_COLLISION = 0x0002  # its triangles don't collide (items; actors, whos
 # scale (XSCL; its matrix is that times what drawing adds: a creature's
 # scale, an NPC's race proportions), its speeds (actorstats.py: walking,
 # running, swimming, flying), what its animations' movement is multiplied by,
-# and its AI packages' offset: 64 bytes. After a u32 count and a reserved u32.
-GCL_ACTOR = struct.Struct(">IHH3f3ff4ffI4x")
+# its AI packages' offset, and what its speed is multiplied by in the air: 64
+# bytes. After a u32 count and a reserved u32.
+GCL_ACTOR = struct.Struct(">IHH3f3ff4ffIf")
 ACTOR_SETTLES = 0x0001  # World::adjustPosition traces it down onto the ground
 ACTOR_DEAD = 0x0002  # starts dead: OpenMW turns its collision off once it lies there
 # What it can do (ESM::Creature's flags; an NPC walks and swims, on two legs)
@@ -276,7 +279,7 @@ class CellFile:
     models: dict[str, list[Placed]] = field(default_factory=dict)
     lights: list[Light] = field(default_factory=list)
     skipped: int = 0  # placed objects whose models aren't in the pack
-    levelled: int = 0  # creatures picked from levelled lists
+    levelled: int = 0  # creatures and people picked from levelled lists
     scripted: list[Scripted] = field(default_factory=list)  # in OpenMW's order
     start_found: str = ""  # how an interior's start was found (interior_position)
     data: bytes = b""
@@ -573,6 +576,12 @@ def model_skinned(gmd: bytes) -> bool:
     )
 
 
+def model_envelopes(gmd: bytes) -> int:
+    """How many matrices a pose of a .gmd file's skeleton has (skin.py)."""
+    fields = GMD_HEADER.unpack_from(gmd)
+    return SKIN_HEADER.unpack_from(gmd, fields[20])[2] if fields[21] else 0
+
+
 def model_set(gmd: bytes) -> str:
     """The pack name of the animation set (animset.py) an actor's .gmd file
     moves by, or "" for a model without one."""
@@ -763,11 +772,15 @@ def build_cells(
                 continue
             spelled_obj = next((s.zstring() for s in subs if s.tag == "NAME"), "")
             obj = spelled_obj.lower()
-            creature = actorstats.placed_creature(world, ref_id, obj)
-            if creature != obj:
-                if creatures is None or creature not in creatures.by_id:
+            picked = actorstats.placed_creature(world, ref_id, obj)
+            if picked != obj:
+                known = (("CREA", creatures), ("NPC_", npcs))
+                rec = next(
+                    (world.get(k, picked) for k, v in known if v and picked in v.by_id), None
+                )
+                if rec is None:
                     continue  # nobody this time
-                obj, spelled_obj = creature, world.get("CREA", creature).string("NAME") or creature
+                obj, spelled_obj = picked, rec.string("NAME") or picked
                 cf.levelled += 1
             if obj in scripts_of:
                 data = next((s.data for s in subs if s.tag == "DATA" and len(s.data) >= 24), None)
@@ -1039,7 +1052,7 @@ def write_gcl(
             rows.append(
                 GCL_ACTOR.pack(
                     i, flags_, len(stats.packages), *half, *offset, p.ref_scale, *speeds,
-                    p.stride, first,
+                    p.stride, first, stats.fall,
                 )
             )  # fmt: skip
         every = [package for packages in lists for package in packages]
@@ -1202,6 +1215,7 @@ def read_gcl(data: bytes) -> dict:
                     "scale": a[9],
                     "speeds": a[10:14],  # walking, running, swimming, flying
                     "stride": a[14],
+                    "fall": a[16],
                     "packages": [_package(data, a[15], k) for k in range(a[2])],
                 }
             )

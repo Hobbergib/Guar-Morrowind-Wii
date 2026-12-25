@@ -30,12 +30,12 @@ def carries(name, count):
     return sub("NPCO", struct.pack("<i", count) + name.encode().ljust(32, b"\0"))
 
 
-def npdt(speed=40, strength=50, athletics=0, level=1):
+def npdt(speed=40, strength=50, athletics=0, level=1, acrobatics=0):
     """A record's own stats (52 bytes): attributes, then skills."""
     attributes = [50] * 8
     attributes[A.STRENGTH], attributes[A.SPEED] = strength, speed
     skills = [0] * 27
-    skills[A.SKILL_ATHLETICS] = athletics
+    skills[A.SKILL_ATHLETICS], skills[A.SKILL_ACROBATICS] = athletics, acrobatics
     data = struct.pack("<h", level) + bytes(attributes) + bytes(skills) + bytes(1)
     return data + struct.pack("<3H", 100, 100, 100) + bytes(6)
 
@@ -103,6 +103,19 @@ class SpeedTest(unittest.TestCase):
         self.assertEqual(s.run, s.walk)
         self.assertAlmostEqual(s.swim, s.walk * (0.5 + 0.2 * 0.1), places=5)
         self.assertEqual((s.fly, s.flags), (0.0, 0x48))
+
+    def test_in_the_air_it_keeps_part_of_its_speed(self):
+        w = world(
+            person("guard", stats=npdt(acrobatics=20)),
+            person("acrobat", stats=npdt(acrobatics=100)),
+        )
+        self.assertAlmostEqual(stats_of(w, "NPC_", "guard").fall, 0.6)  # 0.5 + 0.5 x 20 / 100
+        self.assertEqual(stats_of(w, "NPC_", "acrobat").fall, 1.0)
+        # a creature's Acrobatics is its Stealth (Creature::getSkill)
+        stats = [0] * 24
+        stats[14], stats[15], stats[16] = 90, 80, 30
+        w = world(named("CREA", "rat", sub("NPDT", struct.pack("<24i", *stats))))
+        self.assertAlmostEqual(stats_of(w, "CREA", "rat").fall, 0.65)
 
     def test_one_that_flies(self):
         s = stats_of(world(beast("racer", speed=100, flags=0x28)), "CREA", "racer")
@@ -222,6 +235,7 @@ class CellTest(unittest.TestCase):
         self.assertEqual(still["packages"], [])
         self.assertAlmostEqual(one["stride"], 1.6, places=5)
         self.assertAlmostEqual(one["speeds"][0], people.stats["one"].walk, places=3)
+        self.assertAlmostEqual(one["fall"], people.stats["one"].fall, places=5)
         self.assertEqual(back["grid"].points, [(0, 0, 0), (200, 0, -5), (900, 0, 0)])
         self.assertEqual(back["grid"].links, [[1], [0], []])
         self.assertEqual(back["grid"].parts[0], back["grid"].parts[1])

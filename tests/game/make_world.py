@@ -27,7 +27,7 @@ fro.
 
 Creature Room (coc only; tests/game/creatures.txt) has two creatures 700
 ahead, banners as creatures (two bones, Bip01 at the top), playing their
-idle (actors.py, anim.actor_animation): on the left test_beast, whose
+idle (actors.py, animset.py): on the left test_beast, whose
 record names r/test_beast.nif (a red box) but which is drawn with
 r/xtest_beast.nif because r/xtest_beast.kf exists (OpenMW's
 correctActorModelPath), its record's scale 1.5. Its .kf has a Walk group
@@ -124,7 +124,8 @@ units a second by test_walker's walk (it has no swim of its own). test_bird
 flies, 2000 up, which is far enough over the water for OpenMW's fliers to
 wander, and as fast. test_npc_diver, on the floor, wanders too, but no NPC
 picks a place in water to go to: she hangs where she is, 20 higher each time
-the room loads, as OpenMW's do.
+the room loads, as OpenMW's do. test_beast_dead, 100 up, floats there in its
+SwimDeath's last pose, its upper half folded the other way.
 
 Usage: python3 tests/game/make_world.py OUT_DIR
 """
@@ -863,15 +864,18 @@ def main(out: Path) -> None:
         (4.5, "Idle: Stop"),
         (5.0, "Death1: Start"),
         (6.0, "Death1: Stop"),
+        (7.0, "SwimDeath: Start"),
+        (8.0, "SwimDeath: Stop"),
     ]
     beast_root = keyframe_data(
         translations=[(0, 0, 0, 0), (1, 300, 0, 0), (2, 0, 0, 0), (3.25, 40, 0, 20), (4.5, 0, 0, 0)]
     )
-    # the death: the upper half folds over, 90 degrees, and stays
-    turns = ((0, 0), (1, 0), (2.5, 60), (3.25, -60), (4, 60), (5, 0), (6, 90))
+    # the death: the upper half folds over, 90 degrees, and stays; the other
+    # way in water
+    turns = ((0, 0), (1, 0), (2.5, 60), (3.25, -60), (4, 60), (5, 0), (6, 90), (7, 0), (8, -90))
     beast_swing = keyframe_data(rotations=[(t,) + y_turn(a) for t, a in turns])
     (creatures / "xtest_beast.kf").write_bytes(
-        kf_nif(beast_keys, [("Bip01", beast_root), ("Bone Low", beast_swing)], stop=6.0)
+        kf_nif(beast_keys, [("Bip01", beast_root), ("Bone Low", beast_swing)], stop=8.0)
     )
     (creatures / "test_biped.nif").write_bytes(
         skinned_banner("Biped", "tx_biped.tga", top_bone="Bip01", upright=True)
@@ -1239,6 +1243,7 @@ def main(out: Path) -> None:
             *placed(496, "test_fish", (0.0, 500.0, 300.0)),
             *placed(497, "test_bird", (0.0, -400.0, 2000.0)),
             *placed(498, "test_npc_diver", (500.0, -300.0, 0.0)),
+            *placed(499, "test_beast_dead", (-500.0, -300.0, 100.0)),
         ),
         interior_with_light(
             "Dense Room",

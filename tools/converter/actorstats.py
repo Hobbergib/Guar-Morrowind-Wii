@@ -26,7 +26,7 @@ from dataclasses import dataclass
 # ESM::Attribute indices
 STRENGTH, SPEED = 0, 4
 ATTRIBUTE_COUNT = 8
-SKILL_ATHLETICS = 8
+SKILL_ATHLETICS, SKILL_ACROBATICS = 8, 20
 SKILL_COUNT = 27
 # Each skill's specialization (0 combat, 1 magic, 2 stealth), as Morrowind.esm's SKIL say
 SPECIALIZATIONS = (0,) * 9 + (1,) * 9 + (2,) * 9
@@ -56,6 +56,8 @@ GMSTS = {  # Morrowind.esm's values, unless the load order says
     "fAthleticsRunBonus": 1.0,
     "fSwimRunBase": 0.5,
     "fSwimRunAthleticsMult": 0.1,
+    "fJumpMoveBase": 0.5,
+    "fJumpMoveMult": 0.5,
 }
 CREATURE_CAPACITY = 5.0  # Creature::getCapacity: five times its Strength
 
@@ -94,6 +96,7 @@ class Stats:
     fly: float  # 0: it doesn't fly
     flags: int
     packages: tuple[Package, ...]
+    fall: float = 1.0  # what its speed is multiplied by in the air
 
 
 def _f32(data: bytes, at: int) -> float:
@@ -370,6 +373,11 @@ def _swim(g: dict[str, float], walk: float, athletics: float) -> float:
     return walk * (g["fSwimRunBase"] + 0.01 * athletics * g["fSwimRunAthleticsMult"])
 
 
+def _fall(g: dict[str, float], acrobatics: float) -> float:
+    """CharacterController::update, for one that isn't on the ground"""
+    return min(g["fJumpMoveBase"] + g["fJumpMoveMult"] * acrobatics / 100.0, 1.0)
+
+
 def npc_stats(world, g: dict[str, float], rec, name: str) -> Stats:
     attributes, skills = npc_attributes(world, rec), npc_skills(world, rec)
     load = encumbrance(
@@ -381,7 +389,8 @@ def npc_stats(world, g: dict[str, float], rec, name: str) -> Stats:
         walk = 0.0
     athletics = skills[SKILL_ATHLETICS]
     run = walk * (0.01 * athletics * g["fAthleticsRunBonus"] + g["fBaseRunMultiplier"])
-    return Stats(walk, run, _swim(g, walk, athletics), 0.0, WALKS | SWIMS | BIPEDAL, packages(rec))
+    does, fall = WALKS | SWIMS | BIPEDAL, _fall(g, skills[SKILL_ACROBATICS])
+    return Stats(walk, run, _swim(g, walk, athletics), 0.0, does, packages(rec), fall)
 
 
 def creature_stats(world, g: dict[str, float], rec, name: str) -> Stats:
@@ -399,6 +408,8 @@ def creature_stats(world, g: dict[str, float], rec, name: str) -> Stats:
         if flags & FLIES:
             lo, hi = g["fMinFlySpeed"], g["fMaxFlySpeed"]
             fly = (lo + 0.01 * speed * (hi - lo)) * (1.0 - g["fEncumberedMoveEffect"] * load)
-    combat = _i32(data, 56)  # what a creature has for Athletics, a combat skill
+    # What a creature has for Athletics, a combat skill, and for Acrobatics, a stealth one
+    combat, stealth = _i32(data, 56), _i32(data, 64)
     # Creatures run at their walk (Creature::getRunSpeed)
-    return Stats(walk, walk, _swim(g, walk, combat), max(fly, 0.0), flags, packages(rec))
+    swim, fall = _swim(g, walk, combat), _fall(g, stealth)
+    return Stats(walk, walk, swim, max(fly, 0.0), flags, packages(rec), fall)

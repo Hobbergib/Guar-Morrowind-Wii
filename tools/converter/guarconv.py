@@ -2237,7 +2237,7 @@ def cmd_budget(args: argparse.Namespace) -> int:
         lambda c: human_size(c.memory_3x3),
     )
     table(
-        "Heaviest exteriors (one cell's slot on the Wii: its cell and land):",
+        "Heaviest exteriors (one cell's slot on the Wii: its cell, land and actors):",
         sorted(exteriors, key=lambda c: -c.memory_slot),
         lambda c: human_size(c.memory_slot),
     )

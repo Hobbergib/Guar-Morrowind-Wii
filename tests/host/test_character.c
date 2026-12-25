@@ -91,7 +91,9 @@ static void test_play(void)
     CHECK(p.playing && p.time == 0.0f && p.loops == 0, "from its end: %f", p.time);
 }
 
-static const CharacterKind k_person = { .biped = true, .walk = 150, .swim = 80, .stride = 1 };
+static const CharacterKind k_person = {
+    .biped = true, .walk = 150, .swim = 80, .stride = 1, .fall = 0.6f
+};
 
 static CharacterMove step(Character *c, const CharacterKind *k, CharacterAsk ask, bool water,
                           float dt, float v[2])
@@ -246,10 +248,10 @@ static void test_water(void)
           c.play.speed);
     step(&c, &beast, (CharacterAsk){ 0, 1, 0 }, false, 0.1f, v);
     CHECK(NEAR(v[1], 150.0f), "and walks %f", v[1]);
-    /* Falling: no walking, but the way it was going. */
+    /* Falling: no walking, but on the way it was going, at part of its speed. */
     CharacterAsk on = { 0, 1, 0 };
     character_step(&c, &s_set, &beast, &on, false, false, 0.1f, v);
-    CHECK(c.move == CHARACTER_STILL && NEAR(v[1], 150.0f), "falling: %f", v[1]);
+    CHECK(c.move == CHARACTER_STILL && NEAR(v[1], 90.0f), "falling: %f", v[1]);
     /* A flier isn't falling. */
     beast.flies = true;
     beast.fly = 200.0f;

@@ -12,6 +12,9 @@ log they hang where they are, 20 up, until they set off
 expect height 319 321 test_fish
 expect height 2019 2021 test_bird
 expect at 500 -300 20 1 test_npc_diver
+log the dead one floats too, in its swimming death
+expect at -500 -300 120 1 test_beast_dead
+expect playing swimdeath test_beast_dead
 wait playing walkforward test_fish
 wait playing walkforward test_bird
 wait 60
@@ -55,5 +58,5 @@ wait height 1940 2060 test_bird
 log everyone's kept their distance from the surface and the floor
 run clear
 run actors
-expect console 3 actors (0 dead)
+expect console 4 actors (1 dead)
 exit

@@ -96,7 +96,6 @@ struct Actor {
     f32 pitch; /* how far down it looks: where it goes, swimming or flying */
     Character character;
     WanderPackage package;
-    u8 package_index;
     Wander wander;
     double last;   /* when it thought last */
     f32 every;     /* how far apart its thoughts have been, lately */
@@ -105,6 +104,7 @@ struct Actor {
     Snap snaps[3]; /* the last first */
     SkinMtx *pose; /* its envelopes, or NULL: no room */
 };
+_Static_assert(sizeof(Actor) <= 768, "the budget report allows 768 bytes (budget.py's SLOT_ACTOR)");
 
 static Dice s_dice;
 static double s_now;   /* seconds of play */
@@ -249,11 +249,11 @@ static void placed_at(const Cell *c, u32 r, WorldPlacement *out, V3 *home)
     *home = (V3){ from[0], from[1], from[2] };
 }
 
-/* The package it's on now, if it wanders. */
+/* Its first package, if it wanders. */
 static bool take_package(Actor *a, const Cell *c)
 {
-    const GclPackage *p = (const GclPackage *)(c->file + a->entry->packages) + a->package_index;
-    if (a->package_index >= a->entry->package_count || p->kind != GCL_PACKAGE_WANDER)
+    const GclPackage *p = (const GclPackage *)(c->file + a->entry->packages);
+    if (!a->entry->package_count || p->kind != GCL_PACKAGE_WANDER)
         return false;
     a->package.distance = p->distance;
     a->package.hours = p->hours;
@@ -280,7 +280,7 @@ static void start(CellSlot *slot, Actor *a)
     if (a->alive) {
         character_init(&a->character, set);
         group = (AnimGroupId)a->character.play.group;
-        a->wanders = abilities(a) && take_package(a, c); /* isMobile */
+        a->wanders = !a->stays && abilities(a) && take_package(a, c); /* isMobile */
         if (a->wanders) {
             const PathGrid *grid = c->has_grid ? &c->grid : NULL;
             int places = wander_places(grid, &a->package, a->home);
@@ -327,7 +327,8 @@ static void bring_to_life(CellSlot *slot)
                                    .walk = e->walk,
                                    .swim = e->swim,
                                    .fly = e->fly,
-                                   .stride = e->stride };
+                                   .stride = e->stride,
+                                   .fall = e->fall };
         a->alive = !(e->flags & GCL_ACTOR_DEAD);
         a->pose_age = 0xFF;
         a->envelopes = model ? (u16)model_envelopes(model) : 0;
@@ -381,6 +382,7 @@ static void walk(Actor *a, const CellSlot *slot, const f32 velocity[2], f32 dt)
         place_body(&slot->cell, a, a->home);
         a->body.on_ground = true;
         a->stays = true;
+        a->wanders = false;
     }
 }
 
@@ -435,15 +437,13 @@ static void think(Actor *a, const CellSlot *slot)
         AiOrders orders;
         if (wander_step(&a->wander, &a->package, &world, &body, dt, &orders)) {
             /* Its hours are over: again, if it repeats (as nearly every one
-             * does), or the next. */
-            const GclPackage *p =
-                (const GclPackage *)(cell->file + a->entry->packages) + a->package_index;
-            if (p->repeats) {
+             * does), else it stands. Going on to the next package waits for
+             * following and travelling (OpenMW's AiSequence). */
+            const GclPackage *p = (const GclPackage *)(cell->file + a->entry->packages);
+            if (p->repeats)
                 wander_again(&a->wander, &s_dice);
-            } else {
-                a->package_index++;
+            else
                 a->wanders = false;
-            }
         }
         if (orders.idle)
             character_play_idle(&a->character, set, (AnimGroupId)(ANIM_IDLE2 + orders.idle - 2));
@@ -537,7 +537,7 @@ void actors_update(const guVector *player, f32 dt)
         memset(&s_count, 0, sizeof s_count);
         s_counted = s_now;
     }
-    s_count.frames++;
+    s_count.frames += dt > 0.0f; /* not those they stand still for */
     CellSlot *cells[CELLSLOTS_SLOTS];
     int n = cellview_active_cells(cells, CELLSLOTS_SLOTS);
     for (int k = 0; k < n; k++) {

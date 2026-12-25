@@ -52,7 +52,7 @@ static void exterior_of(const char *pack_name, int *x, int *y)
 static bool actor_valid(const Cell *c, const GclActor *a)
 {
     const f32 *speeds = &a->walk; /* four of them, then the stride */
-    bool sane = a->ref < c->ref_count && isfinite(a->scale);
+    bool sane = a->ref < c->ref_count && isfinite(a->scale) && isfinite(a->fall);
     for (int k = 0; k < 3; k++)
         sane = sane && isfinite(a->half[k]) && a->half[k] >= 0.0f && isfinite(a->offset[k]);
     for (int k = 0; k < 5; k++)

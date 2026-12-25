@@ -5,7 +5,7 @@
  * play, reset, runAnimation). One group plays at a time: OpenMW's lower
  * priority groups are hidden by it, and start again when it ends.
  *
- * Plain C, tested on a PC (tests/host/test_animplay.c). Memory: none of its
+ * Plain C, tested on a PC (tests/host/test_character.c). Memory: none of its
  * own.
  */
 #ifndef GUAR_SCENE_ANIMPLAY_H

@@ -142,24 +142,50 @@ static void test_same_part_marked_twice(void)
 
 static void test_too_many_parts(void)
 {
-    static const char *names[HITCH_PARTS + 4] = {
-        "a", "b", "c", "d", "e", "f", "g", "h", "i", "j",
-        "k", "l", "m", "n", "o", "p", "q", "r", "s", "t"
-    };
+    static const char *const names[] = { "a", "b", "c", "d", "e", "f", "g", "h", "i", "j",
+                                         "k", "l", "m", "n", "o", "p", "q", "r", "s", "t",
+                                         "u", "v", "w", "x", "y", "z", "+", "-" };
+    _Static_assert(sizeof names / sizeof names[0] >= HITCH_PARTS + 4, "more names");
     setup();
     hitch_begin(0, 0, 16.7f);
     for (int i = 0; i < HITCH_PARTS + 4; i++) {
         s_clock += 100;
         hitch_mark(names[i]);
     }
-    hitch_begin(2.0f, 0.0f, 16.7f);
+    hitch_begin((HITCH_PARTS + 4) * 0.1f, 0.0f, 16.7f);
     HitchFrame f[1];
     hitch_take(f, 1, false);
     uint32_t total = 0;
     for (int i = 0; i < f[0].part_count; i++)
         total += f[0].parts[i].us;
-    CHECK(f[0].part_count == HITCH_PARTS && total == 2000,
+    CHECK(f[0].part_count == HITCH_PARTS && total == (HITCH_PARTS + 4) * 100u,
           "the rest go into the last: %d parts, %u us", f[0].part_count, (unsigned)total);
+}
+
+/* As the game marks a frame of the world (main.c, cellview.c): the wait for
+ * the GPU and what no mark covered are still told apart from the last. */
+static void test_the_games_parts_fit(void)
+{
+    static const char *const names[] = { "input",      "log",         "assets",    "menus",
+                                         "cell slots", "world state", "streaming", "doors",
+                                         "settling",   "actors",      "moving",    "scripts",
+                                         "posing",     "draw 3D",     "draw 2D",   "thinking" };
+    const int count = (int)(sizeof names / sizeof names[0]);
+    setup();
+    hitch_begin(0, 0, 16.7f);
+    for (int i = 0; i < count; i++) {
+        s_clock += 100;
+        hitch_mark(names[i]);
+    }
+    hitch_begin(2.0f, 7.6f, 16.7f);
+    HitchFrame f[1];
+    hitch_take(f, 1, false);
+    const HitchPart *thinking = part(&f[0], "thinking"), *other = part(&f[0], "other"),
+                    *gpu = part(&f[0], "GPU wait");
+    CHECK(thinking && thinking->us == 100, "thinking takes 0.1 ms: %u us",
+          thinking ? (unsigned)thinking->us : 0u);
+    CHECK(other && other->us == 400, "0.4 ms aren't marked");
+    CHECK(gpu && gpu->us == 7600, "the wait for the GPU is its own part");
 }
 
 static void test_console_command(void)
@@ -182,6 +208,7 @@ int main(void)
     test_skipped();
     test_same_part_marked_twice();
     test_too_many_parts();
+    test_the_games_parts_fit();
     test_console_command();
     if (s_failures) {
         printf("%d failure(s)\n", s_failures);

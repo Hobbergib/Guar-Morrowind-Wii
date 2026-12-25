@@ -706,8 +706,8 @@ static void arrive(void)
 {
     guVector feet = feet_under_eye();
     actorsettle_arrive(&feet);
-    actors_update(&feet, 0.0f); /* alive before they're first seen */
     s_place_camera = false;
+    actors_update(&feet, 0.0f); /* alive before they're first seen */
     s_have_dest = false;
     loadscreen_end();
     place_player(true);
@@ -1131,7 +1131,10 @@ void cellview_update(void)
         guVector player = feet_under_eye();
         actorsettle_update(&player); /* creatures onto the ground, as OpenMW's Actors::update */
         hitch_mark("settling");
-        actors_update(&player, s_hold_camera ? 0.0f : fminf(dt, 0.2f)); /* perf: all still */
+        /* All stand still for perf, and while the console is open, as game
+         * time does (OpenMW's DateTimeManager::updateIsPaused). */
+        bool still = s_hold_camera || console_is_open();
+        actors_update(&player, still ? 0.0f : fminf(dt, 0.2f));
     }
     hitch_mark("actors");
     s_facing_door = false;

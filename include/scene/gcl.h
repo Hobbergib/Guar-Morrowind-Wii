@@ -65,7 +65,7 @@ struct GclActor {
     f32 walk, run, swim, fly; /* its speeds, units a second */
     f32 stride;               /* what its animations' movement is multiplied by */
     u32 packages;             /* its AI packages' offset in the file (GclPackage) */
-    u32 reserved;
+    f32 fall;                 /* what its speed is multiplied by in the air */
 };
 /* Traced down onto the ground where it's placed: it neither flies nor swims
  * there. The living move: that's worked out again (scene/actorsettle.c). */

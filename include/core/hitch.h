@@ -8,7 +8,7 @@
  * Plain C with no libogc dependency (the clock is passed in), so it's
  * tested on a PC.
  *
- * Memory: static, about 3 KB.
+ * Memory: static, about 4 KB.
  */
 #ifndef GUAR_CORE_HITCH_H
 #define GUAR_CORE_HITCH_H
@@ -16,7 +16,7 @@
 #include <stdbool.h>
 #include <stdint.h>
 
-#define HITCH_PARTS 16 /* parts of a frame told apart; more go into the last */
+#define HITCH_PARTS 24 /* parts of a frame told apart; more go into the last */
 #define HITCH_KEPT  8  /* the slowest frames kept */
 
 typedef struct HitchPart {

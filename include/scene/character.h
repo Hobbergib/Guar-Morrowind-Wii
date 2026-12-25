@@ -30,6 +30,7 @@ typedef struct CharacterKind {
     bool flies;
     float walk, swim, fly; /* units a second */
     float stride;          /* what the animations' movement is multiplied by */
+    float fall;            /* what its speed is multiplied by in the air */
 } CharacterKind;
 
 /* What an actor is asked to do for a step (OpenMW's Movement): to go

@@ -305,7 +305,7 @@ The placed creatures and NPCs, for putting them on the ground as OpenMW's `World
 | 36 | 16 | Its speeds (4 × f32, units a second): walking, running, swimming, flying, worked out as OpenMW does from the game's settings, its Speed, Athletics and Strength, and what it carries (`tools/converter/actorstats.py`) |
 | 52 | 4 | What its animations' movement is multiplied by (f32): its scale, and an NPC's race's weight |
 | 56 | 4 | Its AI packages' offset |
-| 60 | 4 | Reserved, zero |
+| 60 | 4 | What its speed is multiplied by in the air (f32), as OpenMW does: `fJumpMoveBase` and `fJumpMoveMult` by its Acrobatics, at most 1 |
 
 The box is OpenMW's (`PhysicsSystem::addActor`, `MWPhysics::Actor`): the drawn model's "Bounding Box" node, else the record's own model's, else the box round that model's collision triangles, standing on the origin. A creature with no box has zeros and isn't traced (it only goes 20 up). OpenMW turns a box with its actor unless it's centered on it and as wide as it's deep, within a tenth.
 

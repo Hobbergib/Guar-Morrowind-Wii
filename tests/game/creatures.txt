@@ -1,5 +1,5 @@
 # Creatures in Creature Room (tests/game/make_world.py): standing in their
-# idle (actors.py, anim.actor_animation, scene/animkeys.c), and put on the
+# idle (actors.py, animset.py, scene/actors.c), and put on the
 # ground as OpenMW's World::adjustPosition puts them when they come within
 # range (scene/actorsettle.c). Looking at them, the three kinds in view are
 # posed every frame by the play clock; looking away, none.
@@ -20,6 +20,7 @@ expect console 1.00
 run clear
 run "test_beast_dead"->GetPos z
 expect console 1.00
+expect playing death1 test_beast_dead
 # test_flier flies, and test_biped's model has no collision, which OpenMW
 # counts as flying: neither is put on the ground, but lifted 20
 run clear

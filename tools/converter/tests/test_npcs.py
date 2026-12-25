@@ -659,6 +659,25 @@ class PlacingTest(unittest.TestCase):
             cells.ACTOR_BIPED | cells.ACTOR_WALKS | cells.ACTOR_SWIMS,
         )
 
+    def test_one_a_list_of_creatures_picks(self):
+        """OpenMW's CreatureLevList places whatever record the list names."""
+        vfs = Files({"meshes\\base_anim.nif": boxed((30, 30, 60), (0, 0, 60))})
+        picks = [sub("NNAM", b"\0"), sub("CNAM", zstring("captive")), sub("INTV", b"\1\0")]
+        w = world(
+            *(race("Dark Elf"), *SKIN, npc("Captive"), named("LEVC", "cattle", *picks)),
+            interior_with_light("Lair", 0, 0, placed(1, "cattle", pos=(5.0, 0.0, 0.0))),
+        )
+        people = N.Npcs(w, vfs)
+        name = people.by_id["captive"].look.pack_name()
+        self.assertEqual(list(people.looks(w)), [name])  # so its model is made
+        [room] = cells.build_cells(w, {name: ((0.0, 0.0, 50.0), 10.0)}, npcs=people)
+        self.assertEqual(room.levelled, 1)
+        back = cells.read_gcl(room.data)
+        [who] = back["actors"]
+        self.assertEqual(back["names"][who["ref"]][1], "Captive")
+        self.assertEqual(back["refs"][who["ref"]][3], 5.0)
+        self.assertTrue(who["flags"] & cells.ACTOR_NPC)
+
 
 if __name__ == "__main__":
     unittest.main()

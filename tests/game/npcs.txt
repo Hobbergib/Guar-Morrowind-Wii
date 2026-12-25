@@ -42,4 +42,21 @@ stick 1 0 120
 wait 5
 expect standing
 expect in -2 336 0 2 342 2
+
+log arriving with a message box open (a script may ask something as it moves
+log you), everyone's alive already: the dead one lies, and doesn't stand up
+log until it's answered
+run coc "Test Room"
+wait loaded
+run StartScript ButtonCheck
+wait 5
+expect msgbox North
+run coc "NPC Room"
+wait arrived
+expect msgbox North
+expect playing death1 test_npc_dead
+expect playing idle test_npc
+press activate
+wait 2
+expect msgbox closed
 exit
