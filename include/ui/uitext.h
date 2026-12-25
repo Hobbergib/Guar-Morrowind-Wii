@@ -1,8 +1,8 @@
 /*
  * uitext.h - the menus' text and colours.
  *
- * Text is in the menus' font (ui.font, gfx/font.h), or the debug font at
- * twice its size when the pack has none.
+ * Text is in the menus' font (ui.font, gfx/font.h), or the debug font as the
+ * overlay draws it (debugtext_draw_crisp) when the pack has none.
  */
 #ifndef GUAR_UI_UITEXT_H
 #define GUAR_UI_UITEXT_H
@@ -17,7 +17,6 @@ typedef enum {
     UI_PRESSED,  /* color_normal_pressed */
     UI_HEADER,   /* color_header */
     UI_DISABLED, /* color_disabled */
-    UI_PANEL,    /* a menu's background */
     UI_BORDER,   /* its frame: color_normal */
     UI_FOCUS,    /* behind the focused item: color_normal, faint */
     UI_COLOR_COUNT
@@ -45,7 +44,7 @@ void uitext_draw_centered(f32 x, f32 y, GXColor color, const char *text);
 void uitext_draw_right(f32 right, f32 y, GXColor color, const char *text);
 
 /* One line scale times the menus' text size, centered in the box (x, y,
- * w, h); the debug font draws it at its own size. For labels on icons. */
+ * w, h); the debug font draws it 8 x 8. For labels on icons. */
 void uitext_draw_in(f32 x, f32 y, f32 w, f32 h, f32 scale, GXColor color, const char *text);
 
 /* How wide uitext_draw_in draws text at scale. */

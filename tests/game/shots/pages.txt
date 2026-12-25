@@ -1,5 +1,6 @@
-# The main menu's other pages, their text in the menus' font (ui.font): the
-# model viewer, then the input test.
+# The model viewer and the input test, both from the main menu, their text in
+# the menus' font (ui.font). The input test at rest, then with an attack half
+# charged, the stick pushed forward and to the right, and the D-pad down.
 
 run coc "Test Room"
 wait loaded
@@ -24,4 +25,9 @@ wait 1
 press activate
 wait 30
 shot pages: the input test
+pad gamecube stick 0.4 0.4
+pad gamecube press Down
+pad gamecube press R
+wait 24
+shot pages: the input test, held
 exit

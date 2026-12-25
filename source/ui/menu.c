@@ -6,6 +6,7 @@
 #include "gfx/draw2d.h"
 #include "ui/buttonicon.h"
 #include "ui/focus.h"
+#include "ui/inputtest.h"
 #include "ui/menu.h"
 #include "ui/optionsmenu.h"
 #include "ui/uiskin.h"
@@ -16,11 +17,18 @@
 #define BUTTON_WIDTH       260.0f
 #define BUTTON_PAD         10.0f /* above and below a button's text */
 #define BUTTON_GAP         8.0f
-#define MAX_ITEMS          (4 + MENU_MAX_PAGES)
+#define MAX_ITEMS          (5 + MENU_MAX_PAGES)
 
-typedef enum Screen { SCREEN_CLOSED, SCREEN_MAIN, SCREEN_OPTIONS } Screen;
+typedef enum Screen { SCREEN_CLOSED, SCREEN_MAIN, SCREEN_OPTIONS, SCREEN_INPUTTEST } Screen;
 
-typedef enum ItemKind { ITEM_RETURN, ITEM_OPTIONS, ITEM_CONSOLE, ITEM_PAGE, ITEM_EXIT } ItemKind;
+typedef enum ItemKind {
+    ITEM_RETURN,
+    ITEM_OPTIONS,
+    ITEM_CONSOLE,
+    ITEM_PAGE,
+    ITEM_INPUTTEST,
+    ITEM_EXIT
+} ItemKind;
 
 typedef struct Item {
     ItemKind kind;
@@ -63,12 +71,22 @@ void menu_open(void)
     s_items[s_count++] = (Item){ ITEM_CONSOLE, "Console", 0 };
     for (int i = 0; i < s_pages; i++)
         s_items[s_count++] = (Item){ ITEM_PAGE, s_page_names[i], s_page_numbers[i] };
+    s_items[s_count++] = (Item){ ITEM_INPUTTEST, "Input test", 0 };
     s_items[s_count++] = (Item){ ITEM_EXIT, "Exit", 0 };
     s_focus = 0;
     s_screen = SCREEN_MAIN;
     memset(s_held_since, 0, sizeof s_held_since);
     s_pointer_active = false;
     s_pointer_seen = false;
+}
+
+void menu_open_inputtest(void)
+{
+    menu_open();
+    while (s_items[s_focus].kind != ITEM_INPUTTEST)
+        s_focus++; /* where the main menu is, back from it */
+    inputtest_open();
+    s_screen = SCREEN_INPUTTEST;
 }
 
 void menu_close(void)
@@ -184,6 +202,10 @@ static MenuEvent update_main(int *page)
         optionsmenu_open();
         s_screen = SCREEN_OPTIONS;
         return MENU_EVENT_NONE;
+    case ITEM_INPUTTEST:
+        inputtest_open();
+        s_screen = SCREEN_INPUTTEST;
+        return MENU_EVENT_NONE;
     case ITEM_CONSOLE: menu_close(); return MENU_EVENT_CONSOLE;
     case ITEM_PAGE:
         menu_close();
@@ -200,6 +222,10 @@ MenuEvent menu_update(int *page)
     case SCREEN_MAIN: return update_main(page);
     case SCREEN_OPTIONS:
         if (!optionsmenu_update())
+            s_screen = SCREEN_MAIN;
+        return MENU_EVENT_NONE;
+    case SCREEN_INPUTTEST:
+        if (!inputtest_update())
             s_screen = SCREEN_MAIN;
         return MENU_EVENT_NONE;
     default: return MENU_EVENT_NONE;
@@ -295,8 +321,10 @@ void menu_draw(void)
     draw2d_rect(left, 0.0f, right - left, UI_HEIGHT, (GXColor){ 0, 0, 0, 96 });
     if (s_screen == SCREEN_MAIN)
         draw_main();
-    else
+    else if (s_screen == SCREEN_OPTIONS)
         optionsmenu_draw();
+    else
+        inputtest_draw();
 }
 
 const char *menu_focus_text(void)
@@ -306,6 +334,7 @@ const char *menu_focus_text(void)
         snprintf(s_focus_text, sizeof s_focus_text, "Main menu: %s", s_items[s_focus].label);
         break;
     case SCREEN_OPTIONS: optionsmenu_focus_text(s_focus_text, sizeof s_focus_text); break;
+    case SCREEN_INPUTTEST: inputtest_focus_text(s_focus_text, sizeof s_focus_text); break;
     default: s_focus_text[0] = '\0'; break;
     }
     return s_focus_text;

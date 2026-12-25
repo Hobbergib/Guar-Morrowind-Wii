@@ -5,7 +5,7 @@
 #include "gfx/video.h"
 
 static f32 s_extra_x;
-static f32 s_pixel_w, s_pixel_h; /* a framebuffer pixel, in canvas units */
+static f32 s_pixel_w = 1.0f, s_pixel_h = 1.0f; /* a framebuffer pixel, in canvas units */
 
 /* Which GX setup is loaded, so switching only happens when needed. */
 typedef enum Draw2dMode {
@@ -166,10 +166,11 @@ void draw2d_rects_end(void)
 
 void draw2d_rect_outline(f32 x, f32 y, f32 w, f32 h, f32 t, GXColor c)
 {
-    draw2d_rect(x, y, w, t, c);                     /* top */
-    draw2d_rect(x, y + h - t, w, t, c);             /* bottom */
-    draw2d_rect(x, y + t, t, h - 2 * t, c);         /* left */
-    draw2d_rect(x + w - t, y + t, t, h - 2 * t, c); /* right */
+    const f32 side = fmaxf(t, s_pixel_w);                 /* thinner, it falls between two pixels */
+    draw2d_rect(x, y, w, t, c);                           /* top */
+    draw2d_rect(x, y + h - t, w, t, c);                   /* bottom */
+    draw2d_rect(x, y + t, side, h - 2 * t, c);            /* left */
+    draw2d_rect(x + w - side, y + t, side, h - 2 * t, c); /* right */
 }
 
 static void use_texture_mode(Draw2dMode mode)

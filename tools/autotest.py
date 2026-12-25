@@ -7,7 +7,8 @@ read: every "expect" line logs ok or FAILED, and the run ends at "done". A
 script's "pad" lines press the buttons of Dolphin's controllers (PADS).
 A read or write Dolphin reports as invalid (the Wii would crash) fails it.
 With --shots, Dolphin draws the game (Vulkan), and each "shot" line's
-picture becomes a PNG named after its label.
+picture becomes a PNG named after its label. A script with the line
+"# no pack" runs without game data.
 
 Usage:
   python3 tools/autotest.py --dolphin PATH --pack guar.pak SCRIPT [SCRIPT...]
@@ -95,6 +96,7 @@ PADS = {
     ),
     "plug": ("", {"nunchuk": "A", "classic": "B"}, {}),
 }
+NO_PACK = "# no pack"  # a script's line: it runs without game data
 D_PAD = {"Up": "D_UP", "Down": "D_DOWN", "Left": "D_LEFT", "Right": "D_RIGHT"}
 PAD_LINE = re.compile(r"autotest: pad (\w+) (press|release|stick|point) (.+?) \(line \d+\)")
 
@@ -172,7 +174,8 @@ def prepare(user: Path, pack: Path, script: Path, video: str) -> Path:
     if sd.exists():
         shutil.rmtree(sd)
     (sd / "data").mkdir(parents=True)
-    shutil.copyfile(pack, sd / "data" / "guar.pak")
+    if NO_PACK not in script.read_text().splitlines():
+        shutil.copyfile(pack, sd / "data" / "guar.pak")
     shutil.copyfile(script, sd / "autotest.txt")
     save = pack.with_name(f"{script.stem}.gws")  # a saved world for "ws load"
     if save.exists():

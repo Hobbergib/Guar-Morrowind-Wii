@@ -1,7 +1,8 @@
 # The menus: Start or + opens the main menu (the game waits), Options lists
-# the settings on tabs, and the main menu goes to the other pages. Every
-# setting changed here is put back to its default before Options closes
-# (settings.cfg is saved then, and the next scripts read it).
+# the settings on tabs, the input test shows what's held, and the main menu
+# goes to the other pages. Every setting changed here is put back to its
+# default before Options closes (settings.cfg is saved then, and the next
+# scripts read it).
 
 run coc "Test Room"
 wait loaded
@@ -43,6 +44,18 @@ press jump
 wait 1
 expect setting view.distance 6144.00
 
+log the menus are solid, unless Options, Graphics' last row says otherwise
+expect setting ui.transparency 0
+press up
+wait 1
+expect menu Options, Graphics: Menu transparency
+press right
+wait 1
+expect setting ui.transparency 5
+press jump
+wait 1
+expect setting ui.transparency 0
+
 log Options: Audio, two tabs on
 press tabnext
 wait 1
@@ -77,6 +90,31 @@ log back out
 press back
 wait 1
 expect menu Main menu: Options
+press back
+wait 1
+expect menu closed
+
+log the input test: what's held shows, Back doesn't leave it, Start or + does
+press menu
+wait 1
+press up
+wait 1
+press up
+wait 1
+expect menu Main menu: Input test
+press activate
+wait 1
+expect menu Input test: nothing
+hold back
+wait 2
+expect menu Input test: Back
+hold none
+stick 1 0 30
+expect near 0 0 0 3
+expect menu Input test: nothing
+press menu
+wait 1
+expect menu Main menu: Input test
 press back
 wait 1
 expect menu closed

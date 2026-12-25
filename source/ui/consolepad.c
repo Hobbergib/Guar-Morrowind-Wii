@@ -8,6 +8,7 @@
 #include "ui/focus.h"
 #include "ui/menu.h"
 #include "ui/padkeys.h"
+#include "ui/uiskin.h"
 #include "ui/uitext.h"
 
 #define TOP      196.0f /* under the console's output (gfx/consoleview.c) */
@@ -107,7 +108,7 @@ void consolepad_draw(void)
     UiRect rects[MAX_KEYS];
     int n = layout(rects);
     f32 left = draw2d_left(), right = draw2d_right();
-    draw2d_rect(left, TOP - GAP, right - left, KEYS_H + 2.0f * GAP, (GXColor){ 0, 0, 0, 160 });
+    draw2d_rect(left, TOP - GAP, right - left, KEYS_H + 2.0f * GAP, uiskin_background());
     for (int i = 0; i < n; i++) {
         const UiRect *r = &rects[i];
         if (i == s_focus)
