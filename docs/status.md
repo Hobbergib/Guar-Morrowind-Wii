@@ -567,5 +567,6 @@ From before:
 14. The console with the USB keyboard (` opens it): `player->GetPos x`, `GameHour`, `set GameHour to 20`, then look at a door or a container in the Census office (`coc "Seyda Neen, Census and Excise Office"`), `pick`, and `GetPos z`. Does each answer at once?
 15. Screenshots: `shot` (or F12) a few times, from the SD card and from the USB stick. The log (`make sdlog`, lines with "screenshot") says how long each took to save (0.4 s in Dolphin; the USB stick once took seconds to make a new file). Did the game stutter meanwhile?
 16. If they ever happen: a door prompt seen through a wall; a bench or a step that lifts you where OpenMW doesn't (its cell and position).
+17. The input test (new; Start or +, **Input test**), with a Wii Remote: wave it about, and do the numbers after "Motion" change, and stay long enough to read? Then turn on "Swing the Wii Remote to attack" (Options, Controls), swing, and photograph the screen: does "Last swing" look right? Dolphin's Wii Remote never moves, so those rows have only been seen with made-up numbers.
 
 On the PC: guar-setup's question about the recommended mods (run `guarconv install` and press Enter at it: the download from GitHub itself, about 160 MB, then the build).
