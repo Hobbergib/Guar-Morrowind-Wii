@@ -108,7 +108,7 @@ const char *animset_name(AnimGroupId id)
 
 const GanGroup *animset_group(const AnimSet *set, AnimGroupId id)
 {
-    if (!set->header || id >= ANIM_GROUPS || set->group[id] < 0)
+    if (!set || !set->header || id >= ANIM_GROUPS || set->group[id] < 0)
         return NULL;
     return &set->groups[set->group[id]];
 }

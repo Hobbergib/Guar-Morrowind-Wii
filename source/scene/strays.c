@@ -2,6 +2,7 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "core/gamedata.h"
 #include "core/log.h"
 #include "scene/actorai.h"
 #include "scene/actors.h"
@@ -123,6 +124,15 @@ static void show(const Stray *s)
     log_info("strays", "%s is in %s", slot->pack_name, slot->label);
 }
 
+/* A record from a save can be older than the pack: it has to be one actor
+ * still, whose model (named after its looks) the pack has. */
+static bool usable(const Cell *c)
+{
+    const int m = c->ref_count == 1 && c->actor_count == 1 ? cell_ref_model(c, 0) : -1;
+    const char *model = m >= 0 ? cell_string(c, c->model_table[m].name_offset) : NULL;
+    return model && gamedata_size(model) > 0;
+}
+
 /* Someone whose place is active gets a slot there: NULL if none is free. */
 static Stray *bring(AwayActor *who, const CellSlot *in)
 {
@@ -136,9 +146,13 @@ static Stray *bring(AwayActor *who, const CellSlot *in)
         return NULL;
     }
     cellpart_set_interior(who->file, who->at.inside);
-    if (!cell_open(&slot->cell, name_of(&who->home), who->file, who->size, &slot->arena)) {
-        /* From a save an older version made: its own cell has it as it was. */
+    const bool open =
+        cell_open(&slot->cell, name_of(&who->home), who->file, who->size, &slot->arena);
+    if (!open || !usable(&slot->cell)) {
+        /* Its own cell has it, as it placed it. */
+        cell_release(&slot->cell);
         cellslots_give_back(slot);
+        worldstate_unmove(who->ref);
         go_home(who);
         return NULL;
     }

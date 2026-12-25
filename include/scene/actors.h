@@ -97,8 +97,8 @@ int actors_in_box(const f32 lo[3], const f32 hi[3], ActorBox *out, int max);
  * those round it. */
 void actors_avoid_door(Actor *who, const CellSlot *slot, u32 door);
 
-/* The world state was replaced (loaded): those alive take up what they're
- * told there. */
+/* The world state was replaced (loaded): everyone begins anew, where it has
+ * them and with what they're told there. */
 void actors_resume(void);
 
 /* One in a slot's cell: its place in the cell's table. */

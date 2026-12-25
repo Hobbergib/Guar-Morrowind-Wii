@@ -174,6 +174,10 @@ def prepare(user: Path, pack: Path, script: Path, video: str) -> Path:
     (sd / "data").mkdir(parents=True)
     shutil.copyfile(pack, sd / "data" / "guar.pak")
     shutil.copyfile(script, sd / "autotest.txt")
+    save = pack.with_name(f"{script.stem}.gws")  # a saved world for "ws load"
+    if save.exists():
+        (sd / "saves").mkdir()
+        shutil.copyfile(save, sd / "saves" / "world.gws")
     return sd
 
 

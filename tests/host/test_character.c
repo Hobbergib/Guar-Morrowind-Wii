@@ -339,8 +339,22 @@ static void test_run(void)
     CHECK(!c.runs && NEAR(v[1], 200.0f), "a flier: %f", v[1]);
 }
 
+static void test_no_set(void)
+{
+    printf("without a set, then with one\n");
+    make(false);
+    Character c;
+    float v[2];
+    CHECK(!animset_group(NULL, ANIM_IDLE), "no set has an idle");
+    character_init(&c, NULL);
+    CHECK(c.play.group == ANIM_GROUPS && !c.play.playing, "it plays %d", c.play.group);
+    step(&c, &k_person, (CharacterAsk){ 0 }, false, 0.1f, v);
+    CHECK(c.play.group == ANIM_IDLE && c.play.playing, "it doesn't begin its idle");
+}
+
 int main(void)
 {
+    test_no_set();
     test_play();
     test_walk();
     test_turn();

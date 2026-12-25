@@ -35,26 +35,27 @@ wait playing idle test_npc_traveller
 wait 60
 expect at -400 -600 1 485 test_npc_traveller
 
-log and again once they're gone and back, not what the record says
+log and again once they're gone and back, not what the record says, and still
+log as the third
 run coc "Test Room"
 wait loaded
 run coc "Errand Room"
 wait loaded
 run player->SetPos x -400
 run player->SetPos y -700
-wait at -400 -700 0 262 test_npc_traveller
+wait at -400 -700 0 485 test_npc_traveller
 wait playing idle test_npc_traveller
 wait 200
-expect at -400 -700 1 262 test_npc_traveller
+expect at -400 -700 1 485 test_npc_traveller
 
 log also after the world is saved and loaded
 run ws save
 run "test_npc_traveller"->AIWander 0 0 0
 run player->SetPos y 600
 wait 120
-expect at -400 -700 1 262 test_npc_traveller
+expect at -400 -700 1 485 test_npc_traveller
 run ws load
-wait at -400 600 0 262 test_npc_traveller
+wait at -400 600 0 485 test_npc_traveller
 
 log told to go somewhere, they're done once they're there: GetAIPackageDone
 log stays 1 with nothing left to do
@@ -90,6 +91,18 @@ wait loaded
 run coc "Walk Room"
 wait loaded
 run set actors.think 1
+wait 900
+expect at 800 800 0 330 test_walker
+
+log and once the world is loaded, round where it was then, not round where it
+log was told to since
+run ws save
+run "test_walker"->SetPos x 300
+run "test_walker"->SetPos y 300
+wait 5
+run "test_walker"->AIWander 200 5 0 0 0 0 0 0 0 0 0 0
+wait 60
+run ws load
 wait 900
 expect at 800 800 0 330 test_walker
 exit

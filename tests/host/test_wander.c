@@ -52,11 +52,13 @@ static bool no_one(void *ctx, V3 place, float radius)
 }
 
 static uint16_t s_room[16];
+static int s_asked; /* times room was asked for */
 
 static uint16_t *room(void *ctx, int places)
 {
     (void)ctx;
     CHECK(places <= 16);
+    s_asked++;
     return s_room;
 }
 
@@ -157,7 +159,7 @@ static int reactions(float step)
  * for its way back up (or down), and gets there. */
 static void test_height(float from)
 {
-    AiSequence w;
+    AiSequence w = { 0 };
     AiTask task = { .what = { .kind = AI_WANDER, .distance = 600 } };
     AiBody body = { .position = { 0.0f, 0.0f, 0.0f },
                     .half_x = 20.0f,
@@ -213,6 +215,12 @@ int main(void)
     CHECK(w.idles == 0 && !w.over);
     CHECK(w.east > 700.0f && w.east < 900.0f); /* the third point, not the fourth */
     CHECK(w.west > -100.0f && w.off < 100.0f); /* nor the one on its own */
+
+    printf("set up again, it uses the room it has\n");
+    const int asked = s_asked;
+    ai_sequence_init(&w.ai, &w.task, 1, &s_dice);
+    live(&w, 10.0f);
+    CHECK(asked > 0 && s_asked == asked);
 
     printf("one that wanders 0 stays, and plays its idles\n");
     begin(&w, (AiPackage){ .distance = 0, .idles = { 60, 0, 0, 30 } }, 0.0f);

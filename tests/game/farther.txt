@@ -52,4 +52,31 @@ wait loaded
 run clear
 run ws
 expect console 0 away from their cells
+
+log loaded with shy at home and alive: shy is out there then, and does what
+log they're told, not the one at home
+run coe 21 20
+wait loaded
+wait playing idle test_npc_shy
+run ws load
+wait 5
+expect at 180900 167936 0 320 test_npc_shy
+run "test_npc_shy"->AIWander 0 0 0
+wait 300
+expect at 180900 167936 0 320 test_npc_shy
+
+log told to travel, shy goes on wherever the player is, but not where nothing's
+log loaded, in a cell that isn't one of the nine round the player: there shy
+log stands and doesn't fall, till the player comes
+run ws clear
+run coe 20 20
+wait loaded
+wait playing idle test_npc_shy
+run "test_npc_shy"->SetPos x 190512
+run "test_npc_shy"->AITravel 189000 167936 0
+wait 200
+expect at 190512 167936 0 5 test_npc_shy
+run coe 23 20
+wait loaded
+wait at 189000 167936 0 70 test_npc_shy
 exit

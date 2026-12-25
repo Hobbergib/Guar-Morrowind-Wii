@@ -3,8 +3,8 @@
  * saves: the AI package a script gave one (AIWander, AITravel, AIFollow,
  * AIEscort), which it keeps to wherever it is, or how far it has got with
  * its own (those of its record). OpenMW keeps every actor's AiSequence;
- * here only those that say something else than the actor's record have an
- * order.
+ * here only those that say something else than the actor's record, or that
+ * follow someone, have an order.
  *
  * Objects are named as in the world state (world/worldstate.h). An order
  * stays where it is in memory until all are forgotten, so what a live actor
@@ -36,6 +36,7 @@ typedef struct WorldOrder {
      * the texts here. */
     AiPackage package;
     float hours_left; /* of the package it's at */
+    uint32_t number;  /* AiTask's, of who follows; 0: none. Not saved: OpenMW counts anew too */
     bool spotted;     /* it has seen whom it follows */
     char target[33];  /* an ID has up to 32 characters */
     char cell[65];    /* and a cell's name 63 */
@@ -57,9 +58,9 @@ const WorldOrder *orders_find(WorldRef ref);
 const WorldOrder *orders_tell(WorldRef ref, const AiPackage *package);
 
 /* How far it is: with what it was told, if it was (over: it has done it), or
- * with its own. False: no room. */
+ * with its own. number: as above. False: no room. */
 bool orders_progress(WorldRef ref, bool over, uint8_t first, uint16_t gone, float hours_left,
-                     bool spotted);
+                     bool spotted, uint32_t number);
 
 /* Writes the orders to buf in a fixed big-endian format (docs/formats.md,
  * "Orders"), returning the size, or 0 if buf is too small (NULL asks for the

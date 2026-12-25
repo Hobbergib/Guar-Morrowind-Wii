@@ -44,7 +44,8 @@ typedef struct AiSequence {
 } AiSequence;
 
 /* AiSequence::fill: the packages in order, each task's what set by the
- * caller; the rest is set here. */
+ * caller; the rest is set here. seq keeps the room for its places (all 0 the
+ * first time). */
 void ai_sequence_init(AiSequence *seq, AiTask *tasks, int count, Dice *dice);
 
 /* AiSequence::stack, for a script's package: it's all the actor has to do

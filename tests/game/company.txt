@@ -24,27 +24,28 @@ run clear
 run ws
 expect console 2 away from their cells
 
-log a friend's script runs there, and they walk: a friend keeps 448 away, as
-log shy began to follow first, give or take 30, and pal 256 more from there
+log a friend's script runs there, and they walk: the friend, who began to
+log follow before shy, keeps 256 away, give or take 30, and pal 256 from there
 run set TestFriendRuns to 0
 run set actors.think 1
 wait 5
 expect global TestFriendRuns above 3
 run player->SetPos x 168936
 wait playing runforward test_npc_friend
-wait at 168936 167936 0 480 test_npc_friend
-wait at 168936 167936 0 770 test_npc_pal
+wait at 168936 167936 0 290 test_npc_friend
+wait at 168936 167936 0 580 test_npc_pal
 
-log shy only follows who has been near; back in by the door, the friends are at
-log home again, and shy stays outside
+log shy only follows who has been near, and as the second keeps 448 away; back
+log in by the door, the friends are at home again, and shy stays outside
 run player->SetPos x 171432
-wait at 171432 167936 0 280 test_npc_shy
+wait 60
+expect at 171432 167936 0 480 test_npc_shy
 run player->SetPos x 169936
-wait at 169936 167936 0 280 test_npc_shy
+wait at 169936 167936 0 480 test_npc_shy
 run player->SetPos x 167936
-wait at 167936 167936 0 280 test_npc_shy
-wait at 167936 167936 0 480 test_npc_friend
-wait at 167936 167936 0 770 test_npc_pal
+wait at 167936 167936 0 480 test_npc_shy
+wait at 167936 167936 0 290 test_npc_friend
+wait at 167936 167936 0 580 test_npc_pal
 run set actors.think 0
 expect facing Company Room
 press activate

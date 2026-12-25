@@ -23,7 +23,7 @@ static void make_task(AiTask *t, const AiPackage *p, Dice *dice)
                    .left = TRAVEL_LEFT,
                    .behind = ESCORT_BEHIND };
     if (p->kind == AI_FOLLOW)
-        t->number = s_followers++;
+        t->number = ++s_followers;
 }
 
 /* The first task's turn begins. */
@@ -39,8 +39,12 @@ static void begin(AiSequence *seq)
 
 void ai_sequence_init(AiSequence *seq, AiTask *tasks, int count, Dice *dice)
 {
-    *seq =
-        (AiSequence){ .tasks = tasks, .count = (uint8_t)count, .last = AI_NONE, .keeps = AI_NONE };
+    *seq = (AiSequence){ .tasks = tasks,
+                         .count = (uint8_t)count,
+                         .last = AI_NONE,
+                         .keeps = AI_NONE,
+                         .wander = { .allowed = seq->wander.allowed,
+                                     .allowed_max = seq->wander.allowed_max } };
     for (int i = 0; i < count; i++) {
         AiPackage p = tasks[i].what;
         make_task(&tasks[i], &p, dice);

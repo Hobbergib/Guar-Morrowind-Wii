@@ -25,9 +25,8 @@ void actorai_frame(const guVector *player);
 
 /* Gives an actor, standing at home, what it has to do: what a script told it
  * last (world/orders.h), else its record's packages, from where it had got
- * to. actorai_begin: the first time, taking the memory. */
+ * to. It takes the memory the first time. */
 void actorai_begin(Actor *actor, CellSlot *slot, Dice *dice);
-void actorai_resume(Actor *actor, const CellSlot *slot, Dice *dice);
 
 /* Its cell is going, or the world is saved: how far it is, for then. False:
  * no room to remember it. */

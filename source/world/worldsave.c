@@ -61,7 +61,7 @@ static void report(const char *done)
                    (unsigned)count, (unsigned)worldstate_capacity(),
                    (unsigned)((worldstate_write(NULL, 0) + 1023) / 1024),
                    (unsigned)worldstate_longest_probe());
-    console_printf("%u actors at something else than they began with, %u away from their cells",
+    console_printf("what %u actors are at is remembered, and %u away from their cells",
                    (unsigned)orders_count(), (unsigned)away_count());
     log_info("world", "%s%u objects changed", done, (unsigned)count);
 }

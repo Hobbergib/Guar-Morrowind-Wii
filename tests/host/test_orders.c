@@ -40,15 +40,17 @@ int main(void)
           !strcmp(o->package.cell, "Balmora, Guild of Mages"));
 
     printf("how far it is\n");
-    CHECK(orders_progress(a, false, 3, 5, 2.5f, true));
+    CHECK(orders_progress(a, false, 3, 5, 2.5f, true, 8));
     CHECK(o->told && o->hours_left == 2.5f && o->spotted && o->first == 0 && o->gone == 0);
-    CHECK(orders_progress(b, false, 3, 5, 0.0f, false)); /* with its own */
+    CHECK(o->number == 8);
+    CHECK(orders_progress(b, false, 3, 5, 0.0f, false, 0)); /* with its own */
     const WorldOrder *own = orders_find(b);
     CHECK(own && !own->told && own->first == 3 && own->gone == 5 && orders_count() == 2);
 
     printf("told something else: that instead\n");
     const AiPackage wander = { .kind = AI_WANDER, .distance = -1, .idles = { 60, 0, 0, 1 } };
     CHECK(orders_tell(a, &wander) == o && o->package.kind == AI_WANDER && !o->spotted);
+    CHECK(o->number == 0);
     CHECK(o->package.target[0] == '\0' && orders_count() == 2);
     AiPackage again = follow; /* one of an order's own texts */
     again.target = "caius cosades";
@@ -60,9 +62,10 @@ int main(void)
 
     printf("no room: refused, and nothing lost\n");
     CHECK(orders_tell(c, &follow) != NULL);
-    CHECK(orders_tell(d, &follow) == NULL && !orders_progress(d, false, 1, 0, 0.0f, false));
+    CHECK(orders_tell(d, &follow) == NULL && !orders_progress(d, false, 1, 0, 0.0f, false, 1));
     CHECK(orders_count() == 3 && orders_tell(a, &wander) != NULL);
-    CHECK(orders_progress(c, true, 0, 0, 0.0f, false) && orders_find(c)->package.kind == AI_NONE);
+    CHECK(orders_progress(c, true, 0, 0, 0.0f, false, 0));
+    CHECK(orders_find(c)->package.kind == AI_NONE);
 
     printf("saved and loaded\n");
     size_t size = orders_write(NULL, 0);

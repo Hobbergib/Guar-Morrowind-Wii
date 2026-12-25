@@ -226,7 +226,8 @@ static u16 *room(void *ctx, int places)
 
 static AiPackage package_of(const Cell *c, const GclPackage *p)
 {
-    static const s8 k_kinds[] = { [GCL_PACKAGE_WANDER] = AI_WANDER,
+    static const s8 k_kinds[] = { [0] = AI_NONE,
+                                  [GCL_PACKAGE_WANDER] = AI_WANDER,
                                   [GCL_PACKAGE_TRAVEL] = AI_TRAVEL,
                                   [GCL_PACKAGE_FOLLOW] = AI_FOLLOW,
                                   [GCL_PACKAGE_ESCORT] = AI_ESCORT,
@@ -258,7 +259,8 @@ static int own_packages(const Actor *a, const Cell *c, const WorldOrder *o, AiTa
     return n;
 }
 
-void actorai_resume(Actor *a, const CellSlot *slot, Dice *dice)
+/* What a script told it last, else its own packages, from where it had got to. */
+static void resume(Actor *a, const CellSlot *slot, Dice *dice)
 {
     const Cell *c = &slot->cell;
     const WorldOrder *o = orders_find(actor_ref(c, a));
@@ -280,6 +282,9 @@ void actorai_resume(Actor *a, const CellSlot *slot, Dice *dice)
         tasks[0].hours_left = o->hours_left;
         tasks[0].spotted = o->spotted;
     }
+    AiTask *follows = ai_sequence_follows(&a->ai);
+    if (follows && o && o->number)
+        follows->number = o->number;
     if (tasks[0].what.kind == AI_WANDER) {
         tasks[0].home = a->home;
         tasks[0].has_home = true;
@@ -293,24 +298,23 @@ void actorai_begin(Actor *a, CellSlot *slot, Dice *dice)
     if (a->thinks && !a->ai.tasks)               /* it has them already if it was here before */
         a->ai.tasks = arena_alloc(&slot->arena, sizeof(AiTask) * room, 4);
     a->thinks = a->thinks && a->ai.tasks;
-    actorai_resume(a, slot, dice);
+    resume(a, slot, dice);
 }
 
 bool actorai_keep(const Actor *a, const Cell *c)
 {
     const WorldRef ref = actor_ref(c, a);
     const WorldOrder *o = orders_find(ref);
-    const AiTask *now = ai_sequence_now(&a->ai);
+    const AiTask *now = ai_sequence_now(&a->ai), *follows = ai_sequence_follows(&a->ai);
     if (!a->thinks)
         return true;
-    if (!o && a->ai.count == a->entry->package_count &&
-        (!now || (now->index == 0 && (now->what.kind == AI_WANDER || !now->spotted))))
+    if (!o && !follows && a->ai.count == a->entry->package_count && (!now || now->index == 0))
         return true; /* as its record begins */
     u16 gone = (u16)((1u << a->entry->package_count) - 1);
     for (int i = 0; i < a->ai.count; i++)
         gone &= (u16) ~(1u << a->ai.tasks[i].index);
     return orders_progress(ref, !now, now ? now->index : 0, gone, now ? now->hours_left : 0.0f,
-                           now && now->spotted);
+                           now && now->spotted, follows ? follows->number : 0);
 }
 
 void actorai_avoid(Actor *a, const CellSlot *slot, u32 door)

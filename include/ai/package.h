@@ -54,7 +54,7 @@ typedef struct AiTask {
     V3 home;         /* wander: where it began, once has_home */
     float left;      /* travel: seconds until near its place is near enough */
     float behind;    /* escort: how far behind the other may be */
-    uint32_t number; /* follow: who began first keeps closest */
+    uint32_t number; /* follow: who began first (from 1 on) keeps closest */
 } AiTask;
 
 #endif

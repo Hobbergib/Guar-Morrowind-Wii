@@ -660,7 +660,7 @@ namespace
     struct Ours
     {
         Body body;
-        AiSequence ai;
+        AiSequence ai{};
         std::vector<AiTask> tasks;
         Dice dice;
         std::vector<uint16_t> room;

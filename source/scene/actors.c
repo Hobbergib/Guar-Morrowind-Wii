@@ -701,7 +701,7 @@ void actors_carry(const CellSlot *from, u32 i, CellSlot *to)
 }
 
 /* The live actor with this identity in the active cells, or NULL. */
-static Actor *find_live(WorldRef ref, const CellSlot **where)
+static Actor *find_live(WorldRef ref)
 {
     CellSlot *cells[CELLSLOTS_ACTIVE];
     int n = cellview_active_cells(cells, CELLSLOTS_ACTIVE);
@@ -711,8 +711,6 @@ static Actor *find_live(WorldRef ref, const CellSlot **where)
             const WorldRef id = actor_ref(c, &c->live[i]);
             if (id.number != ref.number || id.file != ref.file || !c->live[i].started)
                 continue; /* or gone from its own cell: a stray's comes later */
-            if (where)
-                *where = cells[k];
             return &c->live[i];
         }
     }
@@ -727,7 +725,7 @@ bool actors_tell(WorldRef ref, const AiPackage *package)
                  (unsigned)orders_count());
         return false;
     }
-    Actor *a = find_live(ref, NULL);
+    Actor *a = find_live(ref);
     if (a && a->alive && a->thinks) {
         ai_sequence_give(&a->ai, &order->package, &s_dice);
         a->told_at = s_frame;
@@ -740,7 +738,7 @@ bool actors_tell(WorldRef ref, const AiPackage *package)
 
 AiKind actors_ai_kind(WorldRef ref)
 {
-    const Actor *a = find_live(ref, NULL);
+    const Actor *a = find_live(ref);
     if (!a || !a->alive || !a->thinks)
         return AI_NONE;
     /* OpenMW's would have begun what it was told a frame ago. */
@@ -751,7 +749,7 @@ AiKind actors_ai_kind(WorldRef ref)
 
 bool actors_ai_done(WorldRef ref)
 {
-    const Actor *a = find_live(ref, NULL);
+    const Actor *a = find_live(ref);
     /* It's so until OpenMW's next frame, unless nothing's left to do then. */
     return a && a->alive && a->thinks && a->ai.done && (!a->ai.count || s_frame - a->done_at <= 1);
 }
@@ -790,10 +788,11 @@ void actors_avoid_door(Actor *who, const CellSlot *slot, u32 door)
 void actors_resume(void)
 {
     for (int k = 0; k < cellslots_count(); k++) {
-        const CellSlot *s = cellslots_slot(k);
-        for (u32 i = 0; s->state == SLOT_SHOWN && s->cell.live && i < s->cell.actor_count; i++)
-            if (s->cell.live[i].started && s->cell.live[i].alive)
-                actorai_resume(&s->cell.live[i], s, &s_dice);
+        CellSlot *s = cellslots_slot(k);
+        for (u32 i = 0; s->state == SLOT_SHOWN && s->cell.live && i < s->cell.actor_count; i++) {
+            s->cell.live[i].started = false;
+            s->cell.actor_settled[i] = 0;
+        }
     }
 }
 

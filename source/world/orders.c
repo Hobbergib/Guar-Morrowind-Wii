@@ -77,7 +77,7 @@ const WorldOrder *orders_tell(WorldRef ref, const AiPackage *package)
 }
 
 bool orders_progress(WorldRef ref, bool over, uint8_t first, uint16_t gone, float hours_left,
-                     bool spotted)
+                     bool spotted, uint32_t number)
 {
     WorldOrder *o = find_or_add(ref);
     if (!o)
@@ -90,6 +90,7 @@ bool orders_progress(WorldRef ref, bool over, uint8_t first, uint16_t gone, floa
     }
     o->hours_left = hours_left;
     o->spotted = spotted;
+    o->number = number;
     return true;
 }
 
