@@ -5,22 +5,24 @@ Guar is a homebrew engine that plays *The Elder Scrolls III: Morrowind* on the N
 **Pre-alpha: a world to walk, not yet a game.**
 
 <p align="center">
-  <img src="docs/images/seyda-neen.png" alt="Seyda Neen" width="32%">
-  <img src="docs/images/balmora.png" alt="Balmora" width="32%">
-  <img src="docs/images/ald-ruhn.png" alt="Ald-ruhn" width="32%">
+  <img src="docs/images/seyda-neen.png" alt="Seyda Neen: Fargoth, and an Imperial guard on patrol" width="32%">
+  <img src="docs/images/balmora.png" alt="Balmora's market square, a Hlaalu guard walking across it" width="32%">
+  <img src="docs/images/ald-ruhn.png" alt="Ald-ruhn: a Redoran guard on the steps up to Skar" width="32%">
   <br>
-  <img src="docs/images/bitter-coast.png" alt="The Bitter Coast" width="32%">
-  <img src="docs/images/molag-mar.png" alt="Near Molag Mar" width="32%">
+  <img src="docs/images/vivec.png" alt="Vivec: an Ordinator coming off a bridge, a canton in the mist" width="32%">
+  <img src="docs/images/sadrith-mora.png" alt="Sadrith Mora's market, a Telvanni guard passing a trader" width="32%">
+  <img src="docs/images/skaal-village.png" alt="Skaal Village in the snow, Hagrad the Stone in his furs" width="32%">
   <br>
-  <img src="docs/images/guar.png" alt="A guar near Seyda Neen" width="48%">
-  <img src="docs/images/bamz-amschend.png" alt="Steam centurions in Bamz-Amschend" width="48%">
+  <img src="docs/images/netches.png" alt="A netch herder under her herd" width="32%">
+  <img src="docs/images/guar.png" alt="A pack guar at the Ahemmusa camp" width="32%">
+  <img src="docs/images/mournhold.png" alt="Mournhold's throne room and the king's bodyguard" width="32%">
 </p>
-<p align="center"><sub>Seyda Neen, Balmora, Ald-ruhn, the Bitter Coast and near Molag Mar; a guar in its idle near Seyda Neen and steam centurions in Bamz-Amschend; drawn by Guar in Dolphin from the maintainer's own copy of the game (the first five with the recommended mods).</sub></p>
+<p align="center"><sub>Seyda Neen, Balmora and Ald-ruhn; Vivec, Sadrith Mora and Skaal Village; a netch herder and her herd, a pack guar at an Ashlander camp, and Mournhold's throne room. Drawn by Guar in Dolphin, at the Wii's own resolution, from the maintainer's own copy of the game with the recommended mods.</sub></p>
 
 | Works | Not yet |
 |---|---|
-| The whole map: a 3×3 of exterior cells streams around you, the cells ahead load early; interiors | People |
-| Creatures, standing on the ground in their idle; the dead lying dead | Creatures moving and fighting |
+| The whole map: a 3×3 of exterior cells streams around you, the cells ahead load early; interiors | People greeting you, following, travelling |
+| People and creatures, walking, swimming and flying about as OpenMW's do; the dead lying dead | People and creatures fighting |
 | Models, land, lights, fog, the exploration music | Water, sky, weather, effects |
 | Models that move by themselves: banners in the wind, spouts, machinery | Sound effects |
 | Walking, jumping, stairs and slopes: OpenMW's movement code, ported | Items, combat, magic |
@@ -58,7 +60,7 @@ python3 tools/converter/guarconv.py install   # Guar and your converted game ont
 
 ## License
 
-GPL-3.0-only, like OpenMW, apart from Bullet's contact code (`third_party/bullet/`, zlib license), the Homebrew Channel icon (`hbc/icon.png`) and the screenshots of the game in `docs/images/` (`seyda-neen.png`, `balmora.png`, `ald-ruhn.png`, `bitter-coast.png`, `molag-mar.png`, `guar.png`, `bamz-amschend.png`), which show the game. Guar contains none of the game's files and isn't affiliated with Bethesda Softworks; you need your own copy of Morrowind.
+GPL-3.0-only, like OpenMW, apart from Bullet's contact code (`third_party/bullet/`, zlib license), the Homebrew Channel icon (`hbc/icon.png`) and the screenshots of the game in `docs/images/` (`seyda-neen.png`, `balmora.png`, `ald-ruhn.png`, `vivec.png`, `sadrith-mora.png`, `skaal-village.png`, `netches.png`, `guar.png`, `mournhold.png`), which show the game. Guar contains none of the game's files and isn't affiliated with Bethesda Softworks; you need your own copy of Morrowind.
 
 ## AI disclosure
 

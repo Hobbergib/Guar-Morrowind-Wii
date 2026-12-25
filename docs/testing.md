@@ -311,7 +311,7 @@ cd ~/Guar-Morrowind-Wii && make sdlog SD=/run/media/user/WIIUSB
 
 shows the log, then moves the pictures to `~/Guar-Morrowind-Wii/shots/`, each listed with what it shows, numbered on from those already there, and removes them from the drive (and the old `guar/logs/shots.bin`, which earlier builds saved raw pictures into). Attach the PNGs to your message. They're pictures of the game, so they stay out of git (`shots/` is ignored).
 
-**Clean pictures** (for the README, or to show someone): hide the debug overlay first (**Z + D-pad Down** on a GameCube controller, **1 + 2** on a Wii Remote, **ZL + ZR** on a Classic Controller). On the cell page that hides all the text too, apart from a door's name, messages, and the dot mid-view. In Dolphin, **F9** takes a picture at Dolphin's own resolution (sharper than the Wii's), saved in `~/.local/share/dolphin-emu/ScreenShots/`. To play the real game in Dolphin, tick **Config > Wii > SD Card Settings > Enable Folder Synchronization** once, then:
+**Clean pictures** (for the README, or to show someone): hide the debug overlay first (**Z + D-pad Down** on a GameCube controller, **1 + 2** on a Wii Remote, **ZL + ZR** on a Classic Controller). On the cell page that hides all the text too, apart from a door's name, messages, and the dot mid-view. In Dolphin, **F9** takes a picture at Dolphin's own resolution (sharper than the Wii's), saved in `~/.local/share/dolphin-emu/ScreenShots/`; the README's are at the Wii's own, as `shot` saves them. The light comes from the south, so a view to the north is the bright one, and flying (`tcl`) hides the dot. To play the real game in Dolphin, tick **Config > Wii > SD Card Settings > Enable Folder Synchronization** once, then:
 
 ```sh
 cd ~/Guar-Morrowind-Wii
