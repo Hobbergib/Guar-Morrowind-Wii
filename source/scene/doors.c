@@ -90,6 +90,14 @@ void doors_use(CellSlot *slot, u32 ref)
     s_moving[s_count++] = (Moving){ slot, ref, id, now.rot[2] == shut.rot[2] };
 }
 
+bool doors_moving(const CellSlot *slot, u32 ref)
+{
+    for (int i = 0; i < s_count; i++)
+        if (s_moving[i].slot == slot && s_moving[i].ref == ref)
+            return true;
+    return false;
+}
+
 void doors_update(f32 dt, bool walking)
 {
     for (int i = 0; i < s_count;) {

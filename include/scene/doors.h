@@ -22,6 +22,9 @@
 /* Uses the swinging door ref of the cell in slot. */
 void doors_use(CellSlot *slot, u32 ref);
 
+/* Whether it's turning now (DoorState: not Idle). */
+bool doors_moving(const CellSlot *slot, u32 ref);
+
 /* Turns the moving doors for dt seconds; walking, they stop short of the
  * player. */
 void doors_update(f32 dt, bool walking);

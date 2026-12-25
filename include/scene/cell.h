@@ -260,6 +260,9 @@ void cell_ray(const Cell *cell, const f32 from[3], const f32 dir[3], f32 max, Ce
  * asked for, and only by their collision. scene/cellcollide.c. */
 f32 cell_nearest(const Cell *cell, const f32 from[3], const f32 dir[3], f32 max, bool doors);
 
+/* The same of one placed object alone, as it's placed now. */
+f32 cell_ref_nearest(const Cell *cell, u32 index, const f32 from[3], const f32 dir[3], f32 max);
+
 /* For finding why something can't be faced: logs each of the cell's
  * placed objects whose sphere the line crosses within max, with its model,
  * whether it's a door, and where the line hits its collision (or why not).

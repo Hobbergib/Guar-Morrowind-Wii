@@ -114,6 +114,7 @@ GCL_DOOR = struct.Struct(">I3f3fHHIII")
 DOOR_EXTERIOR = 0x0001  # leads outside: the cell is the one the position is in
 DOOR_LOCKED = 0x0002  # locked (a lock level, or a key): it won't open
 DOOR_SWINGS = 0x0004  # leads nowhere: it swings open (OpenMW turns it 90 degrees)
+DOOR_TRAPPED = 0x0008  # actors leave it alone
 
 # A placed object whose record has a script (its local script, OpenMW's
 # LocalScripts): its identity (number, file), flags, its index in the drawn
@@ -257,6 +258,7 @@ class Door:
     lock: int  # 0: not locked
     name: str  # the door's name (FNAM)
     label: str  # the destination's name, as OpenMW shows it ("to ...")
+    trapped: bool = False
 
 
 @dataclass
@@ -969,6 +971,7 @@ def write_gcl(
             else:
                 door_flags = DOOR_SWINGS
             door_flags |= DOOR_LOCKED if d.lock else 0
+            door_flags |= DOOR_TRAPPED if d.trapped else 0
             body += GCL_DOOR.pack(
                 index,
                 *d.position,

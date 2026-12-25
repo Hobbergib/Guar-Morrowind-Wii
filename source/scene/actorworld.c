@@ -5,6 +5,7 @@
 #include "scene/actorworld.h"
 #include "scene/cell.h"
 #include "scene/cellview.h"
+#include "scene/doors.h"
 #include "scene/gcl.h"
 #include "scene/player.h"
 #include "scene/terrain.h"
@@ -14,7 +15,8 @@
 #define BELOW      1000.0f
 
 static PhysTri s_land[LAND_TRIS];
-static f32 s_swim_height = 0.9f; /* fSwimHeightScale; the pack's is read at start-up */
+static f32 s_swim_height = 0.9f; /* fSwimHeightScale; the pack's are read at start-up */
+static f32 s_reach = 192.0f;     /* iMaxActivateDist */
 
 /* How far along a line the land is, or max. */
 static f32 land_nearest(const Terrain *t, const f32 from[3], const f32 dir[3], f32 max)
@@ -153,21 +155,60 @@ static bool occupied(void *ctx, V3 place, f32 radius)
     return any_actor(ctx, in_ball, &ball);
 }
 
-/* Its own cell's doors that are shut and still (getNearbyDoor): where the
- * cell file turned them. */
-static bool door_near(void *ctx, V3 at, f32 yaw, f32 distance)
+bool actorworld_clear(V3 from, V3 to)
 {
-    const ActorWorld *w = ctx;
-    const Cell *c = &w->slot->cell;
+    const V3 way = { to.x - from.x, to.y - from.y, to.z - from.z };
+    f32 a[3] = { from.x, from.y, from.z }, d[3] = { way.x, way.y, way.z };
+    f32 length = sqrtf(way.x * way.x + way.y * way.y + way.z * way.z);
+    if (length < 1e-3f)
+        return true;
+    for (int k = 0; k < 3; k++)
+        d[k] /= length;
+    return nearest_hit(a, d, length, true, true) >= length;
+}
+
+/* getNearbyDoor: the first of its cell's doors that's this near in front of
+ * it, shut (where the cell file turned it) and still. NULL: none. */
+static const GclDoor *door_before(const CellSlot *in, V3 at, f32 yaw, f32 distance)
+{
+    const Cell *c = &in->cell;
     for (u32 i = 0; i < c->door_count; i++) {
         u32 r = c->doors[i].ref;
         const f32(*m)[4] = c->refs[r].matrix, (*placed)[4] = c->file_refs[r].matrix;
         if (c->ref_hidden[r] || m[0][0] != placed[0][0] || m[0][1] != placed[0][1])
             continue;
-        if (ai_faces_door(at, yaw, (V3){ m[0][3], m[1][3], m[2][3] }, distance))
-            return true;
+        if (ai_faces_door(at, yaw, (V3){ m[0][3], m[1][3], m[2][3] }, distance) &&
+            !doors_moving(in, r))
+            return &c->doors[i];
     }
-    return false;
+    return NULL;
+}
+
+static bool door_near(void *ctx, V3 at, f32 yaw, f32 distance)
+{
+    return door_before(((const ActorWorld *)ctx)->in, at, yaw, distance) != NULL;
+}
+
+/* openDoors: one that leads nowhere, neither locked nor trapped (nobody has
+ * a key yet), with the line from the actor's middle to the next point's
+ * going through it. */
+static void open_door(void *ctx, V3 at, f32 yaw, V3 next)
+{
+    const ActorWorld *w = ctx;
+    const GclDoor *door = door_before(w->in, at, yaw, s_reach);
+    if (!door || !(door->flags & GCL_DOOR_SWINGS) ||
+        (door->flags & (GCL_DOOR_LOCKED | GCL_DOOR_TRAPPED)))
+        return;
+    const f32 middle = w->slot->cell.actors[w->self].half[2];
+    const f32 from[3] = { at.x, at.y, at.z + middle };
+    f32 way[3] = { next.x - at.x, next.y - at.y, next.z - at.z };
+    f32 length = sqrtf(way[0] * way[0] + way[1] * way[1] + way[2] * way[2]);
+    if (length < 1e-3f)
+        return;
+    for (int k = 0; k < 3; k++)
+        way[k] /= length;
+    if (cell_ref_nearest(&w->in->cell, door->ref, from, way, length) < length)
+        doors_use(w->in, door->ref);
 }
 
 static bool near_edge(void *ctx, V3 at)
@@ -180,27 +221,45 @@ static bool near_edge(void *ctx, V3 at)
 static bool wet(void *ctx, V3 place)
 {
     const ActorWorld *w = ctx;
-    if (!w->slot->cell.has_water)
+    if (!w->in->cell.has_water)
         return false;
     const f32 from[3] = { place.x, place.y, place.z }, down[3] = { 0.0f, 0.0f, -1.0f };
     f32 d = nearest_hit(from, down, BELOW, true, true);
-    return ai_over_water(place.z, d < BELOW ? place.z - d : -FLT_MAX, w->slot->cell.water);
+    return ai_over_water(place.z, d < BELOW ? place.z - d : -FLT_MAX, w->in->cell.water);
 }
 
 void actorworld_answer(AiWorld *world, ActorWorld *ctx)
 {
     world->ctx = ctx;
-    world->grid = ctx->slot->cell.has_grid ? &ctx->slot->cell.grid : NULL;
+    world->cell = ctx->in;
+    world->grid = ctx->in->cell.has_grid ? &ctx->in->cell.grid : NULL;
+    world->outside = !ctx->in->interior;
+    world->activate_distance = s_reach;
     world->blocked = blocked;
     world->door = door_near;
     world->edge = near_edge;
     world->occupied = occupied;
     world->wet = wet;
+    world->open = open_door;
+}
+
+CellSlot *actorworld_cell_at(CellSlot *slot, V3 at)
+{
+    if (slot->interior)
+        return slot;
+    CellSlot *in =
+        cellslots_find_exterior((int)floorf(at.x / 8192.0f), (int)floorf(at.y / 8192.0f));
+    return in && in->state == SLOT_SHOWN && in->cell_ok ? in : slot;
 }
 
 void actorworld_set_swim_height(f32 scale)
 {
     s_swim_height = scale;
+}
+
+void actorworld_set_reach(f32 distance)
+{
+    s_reach = distance;
 }
 
 f32 actorworld_half_height(const Cell *c, const GclActor *a, f32 scale)

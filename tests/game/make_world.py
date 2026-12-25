@@ -127,6 +127,17 @@ picks a place in water to go to: she hangs where she is, 20 higher each time
 the room loads, as OpenMW's do. test_beast_dead, 100 up, floats there in its
 SwimDeath's last pose, its upper half folded the other way.
 
+Errand Room (coc only; tests/game/errands.txt) has people with somewhere to
+go. On the left test_npc_traveller goes between -800 800 and -800 -800 (AI_T,
+twice, repeating), past -800 0. On the right a wall runs along y 0 from 300
+on, with a gap from 645 to 755 and door_errand in it, whose hinge is on the
+left and which opens to the south; test_npc_doorman, south of it at 700 -600,
+goes to 700 600 and back, so the first time it opens on him. In the middle
+test_npc_follower (at 0 250) and test_npc_second (at 150 400) follow the
+player (AI_F), and test_npc_guide (at -300 -500) leads them to -300 800, once
+(AI_E), along the path grid's points at x -300. NPCs walk 140 units a second
+and run 259.
+
 Usage: python3 tests/game/make_world.py OUT_DIR
 """
 
@@ -740,19 +751,35 @@ def wanders(distance, *idles):
     return sub("AI_W", struct.pack("<hhB", distance, 5, 0) + chances + b"\1")
 
 
+def travels(x, y, z):
+    """An AI_T that repeats."""
+    return sub("AI_T", struct.pack("<3fB3x", x, y, z, 1))
+
+
+NOWHERE = (3.4028234663852886e38,) * 3  # FLT_MAX: a package without a place
+
+
+def follows(who, tag="AI_F", to=NOWHERE):
+    """An AI_F (or an AI_E: leads), for as long as it takes, once."""
+    return sub(tag, struct.pack("<3fh32sBx", *to, 0, who.encode(), 0))
+
+
 def walk_groups(at, stride):
     """Text keys and tracks for the groups who walks needs, from time at: a
-    bow (idle2), a step stride units long (and a second), and turning. Returns
-    (keys, Bip01's translations, the lower bone's turns)."""
-    names = ("Idle2", "WalkForward", "TurnLeft", "TurnRight")
+    bow (idle2), a step stride units long (and a second), turning, a step two
+    and a half times as long, running, and another bow (idle3): 12 seconds.
+    Returns (keys, Bip01's translations, the lower bone's turns)."""
+    names = ("Idle2", "WalkForward", "TurnLeft", "TurnRight", "RunForward", "Idle3")
     keys = [
         (at + 2.0 * i + end, f"{name}: {what}")
         for i, name in enumerate(names)
         for end, what in ((0.0, "Start"), (1.0, "Stop"))
     ]
     moves = [(at, 0, 0, 0), (at + 2, 0, 0, 0), (at + 3, 0, stride, 0), (at + 3.5, 0, 0, 0)]
+    moves += [(at + 8, 0, 0, 0), (at + 9, 0, 2.5 * stride, 0), (at + 9.5, 0, 0, 0)]
     turns = [(at, 0), (at + 0.5, 50), (at + 1, 0), (at + 2, -25), (at + 2.5, 25), (at + 3, -25)]
-    return keys, moves, turns + [(at + 4, 0)]
+    turns += [(at + 4, 0), (at + 8, -40), (at + 8.5, 40), (at + 9, -40), (at + 10, 0)]
+    return keys, moves, turns + [(at + 10.5, -50), (at + 11, 0)]
 
 
 def npc_record(obj, health, *extra):
@@ -832,6 +859,9 @@ def main(out: Path) -> None:
         # Step Room's, placed at its middle (tests/game/physics.txt)
         "step30": box("Step30", (-60, 150, 0), (60, 450, 30), texture="tx_slab.tga"),
         "step50": box("Step50", (150, -60, 0), (450, 60, 50), texture="tx_nc.tga"),
+        # Errand Room's wall, as placed there
+        "wall_left": box("WallLeft", (300, -8, 0), (645, 8, 300), texture="tx_slab.tga"),
+        "wall_right": box("WallRight", (755, -8, 0), (1024, 8, 300), texture="tx_slab.tga"),
         "ramp30": ramp(
             "Ramp30", (0, -150), (0, -450), 60, 300 * math.tan(math.radians(30)), "tx_dense.tga"
         ),
@@ -889,7 +919,7 @@ def main(out: Path) -> None:
     biped_keys = [(0.0, "Idle: Start"), (2.0, "Idle: Stop")]
     biped_keys += [(3.0, "Death1: Start"), (4.0, "Death1: Stop"), *walk_keys]
     (out / "meshes" / "xbase_anim.kf").write_bytes(
-        kf_nif(biped_keys, [("Bip01", biped_root), ("Bone Low", biped_swing)], stop=12.0)
+        kf_nif(biped_keys, [("Bip01", biped_root), ("Bone Low", biped_swing)], stop=17.0)
     )
 
     # Walk Room's creature (the docstring): as test_beast, with a walk
@@ -907,7 +937,7 @@ def main(out: Path) -> None:
                 ("Bip01", keyframe_data(translations=[(0, 0, 0, 0), *walk_moves])),
                 ("Bone Low", keyframe_data(rotations=[(t,) + y_turn(a) for t, a in walk_turns])),
             ],
-            stop=9.0,
+            stop=14.0,
         )
     )
 
@@ -1132,11 +1162,19 @@ def main(out: Path) -> None:
         npc_record("test_npc_walker", 50, wanders(3000)),
         npc_record("test_npc_stander", 50, wanders(0, 100)),
         npc_record("test_npc_diver", 50, wanders(600)),
+        npc_record("test_npc_traveller", 50, travels(-800, 800, 0), travels(-800, -800, 0)),
+        npc_record("test_npc_doorman", 50, travels(700, 600, 0), travels(700, -600, 0)),
+        npc_record("test_npc_follower", 50, follows("player")),
+        npc_record("test_npc_second", 50, follows("player")),
+        npc_record("test_npc_guide", 50, follows("player", "AI_E", (-300, 800, 0))),
         door_record("door_in", "t\\door.nif", "Front Door"),
         door_record("door_out", "t\\door.nif", "Way Out"),
         door_record("door_locked", "t\\door.nif", "Locked Door"),
         door_record("door_nowhere", "t\\door.nif", "Door to Nowhere"),
         door_record("door_swing", "t\\slab.nif", "Swinging Door"),
+        door_record("door_errand", "t\\slab.nif", "Errand Door"),
+        named("STAT", "wall_left", sub("MODL", zstring("t\\wall_left.nif"))),
+        named("STAT", "wall_right", sub("MODL", zstring("t\\wall_right.nif"))),
         door_record("door_nc", "t\\nc_door.nif", "No Collision Door"),
         door_record("door_dense", "t\\door.nif", "Dense Door"),
         door_record("door_border", "t\\door.nif", "Border Door"),
@@ -1231,6 +1269,30 @@ def main(out: Path) -> None:
                 *((-300, -500, 0), (300, -500, 0)),
             ],
             [[1], [0, 2], [1], [4], [3], [6], [5]],
+        ),
+        interior_with_light(
+            "Errand Room",
+            0x00404040,
+            0x00FFFFFF,
+            placed(510, "test_floor"),  # the first static: where coc puts you
+            placed(511, "wall_left"),
+            placed(512, "wall_right"),
+            placed(513, "door_errand", (647.0, 0.0, 0.0), scale=1.55),
+            placed(514, "test_npc_traveller", (-800.0, 0.0, 0.0)),
+            placed(515, "test_npc_doorman", (700.0, -600.0, 0.0)),
+            placed(516, "test_npc_follower", (0.0, 250.0, 0.0), rot=(0.0, 0.0, math.pi)),
+            placed(517, "test_npc_second", (150.0, 400.0, 0.0), rot=(0.0, 0.0, math.pi)),
+            placed(518, "test_npc_guide", (-300.0, -500.0, 0.0)),
+        ),
+        path_grid(
+            "Errand Room",
+            [
+                *((-800, 800, 0), (-800, 0, 0), (-800, -800, 0)),
+                *((700, -600, 0), (700, -150, 0), (700, 150, 0), (700, 600, 0)),
+                *((-300, -600, 0), (-300, 0, 0), (-300, 800, 0)),
+                *((200, -600, 0), (200, 0, 0), (200, 800, 0)),
+            ],
+            [[1], [0, 2], [1], [4], [3, 5], [4, 6], [5], [8], [7, 9, 11], [8], [11], [10, 12, 8], [11]],
         ),
         # DATA's 0x02: it has water, at WHGT's height
         named(

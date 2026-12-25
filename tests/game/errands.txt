@@ -1,0 +1,53 @@
+# People with somewhere to go (scene/actorai.c, ai/travel.c, ai/follow.c), in
+# Errand Room (tests/game/make_world.py): a traveller, one with a door in his
+# way, two who follow the player and one who leads them somewhere. OpenMW's
+# own code decides all this beside Guar's in tools/airef; here they do it in a
+# room, by the game's records.
+
+run coc "Errand Room"
+wait loaded
+view 0 0
+
+log the traveller goes to one place, then the other, and again
+wait at -800 800 0 70 test_npc_traveller
+wait at -800 -800 0 70 test_npc_traveller
+
+log one with a shut door in his way opens it, and goes through and back
+wait at 700 600 0 70 test_npc_doorman
+run clear
+run "door_errand"->GetAngle z
+expect console 89.99
+wait at 700 -600 0 70 test_npc_doorman
+
+log who follows keeps their distance: 256 units, give or take 30, and the
+log second to begin 64 and 128 more
+expect at 0 250 1 5 test_npc_follower
+expect at 150 400 1 5 test_npc_second
+
+log left behind, they run, then walk, then stand
+run player->SetPos y -900
+run player->SetPos x 200
+wait playing runforward test_npc_follower
+wait playing walkforward test_npc_follower
+wait playing idle test_npc_follower
+wait 120
+expect at 200 -900 1 262 test_npc_follower
+expect at 200 -900 1 485 test_npc_second
+
+log the guide only leads who's near, and waits when they fall behind
+expect at -300 -500 1 60 test_npc_guide
+run player->SetPos x -300
+run player->SetPos y -700
+wait at -300 -200 0 90 test_npc_guide
+wait playing idle3 test_npc_guide
+log and goes on once they're near again
+run player->SetPos x -100
+run player->SetPos y 0
+wait at -300 300 0 90 test_npc_guide
+run player->SetPos y 500
+wait at -300 800 0 100 test_npc_guide
+wait 120
+run clear
+run actors list
+expect said 1 has done
+exit
