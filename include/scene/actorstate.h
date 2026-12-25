@@ -45,6 +45,7 @@ struct Actor {
     bool put;        /* it was put where it is, and its body hasn't had a step since */
     u16 envelopes;
     u8 pose_age;          /* frames since it was posed; 0xFF: never */
+    u8 hello;             /* its Hello setting: from how near it greets the player */
     u16 took;             /* its last thought (microseconds) */
     WorldPlacement known; /* where the world state (or its cell) has it */
     Mover body;

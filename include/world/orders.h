@@ -4,7 +4,8 @@
  * AIEscort), which it keeps to wherever it is, or how far it has got with
  * its own (those of its record). OpenMW keeps every actor's AiSequence;
  * here only those that say something else than the actor's record, or that
- * follow someone, have an order.
+ * follow someone, have an order. SetHello's setting (how near they greet the
+ * player) is kept with them.
  *
  * Objects are named as in the world state (world/worldstate.h). An order
  * stays where it is in memory until all are forgotten, so what a live actor
@@ -28,7 +29,9 @@
 
 typedef struct WorldOrder {
     WorldRef ref;
-    bool told; /* a script's package, below; else its own */
+    uint16_t hello; /* its Hello setting, plus 1, if a script gave it one; 0: its record's */
+    bool waiting;   /* only that is known: it's as its record begins */
+    bool told;      /* a script's package, below; else its own */
     /* Its own: whose turn it is, and those it's done with for good (bits). */
     uint8_t first;
     uint16_t gone;
@@ -56,6 +59,9 @@ const WorldOrder *orders_find(WorldRef ref);
 /* A script gives it a package: the order, whose package has its texts kept
  * here. NULL: no room. */
 const WorldOrder *orders_tell(WorldRef ref, const AiPackage *package);
+
+/* A script gives it another Hello setting. False: no room. */
+bool orders_set_hello(WorldRef ref, int hello);
 
 /* How far it is: with what it was told, if it was (over: it has done it), or
  * with its own. number: as above. False: no room. */

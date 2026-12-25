@@ -42,6 +42,7 @@ typedef struct AiBody {
     bool runs;                   /* as it was last told (AiOrders.run) */
     bool opens_doors;            /* on two legs, or with an inventory */
     bool by_z;                   /* flies, or swims where it is */
+    bool swims;                  /* it's in the water (isSwimming) */
     bool only_swims, only_flies; /* isPureWaterCreature, isPureFlyingCreature */
     uint16_t idles;              /* which idles its animations have: bit n, idle n */
     uint8_t idle;                /* the random idle it plays: 2 to 9, or 0 */
@@ -82,6 +83,12 @@ typedef struct AiWorld {
     float idle_chance;       /* fIdleChanceMultiplier */
     float activate_distance; /* iMaxActivateDist */
     float hours_a_second;    /* of game time */
+    /* Greeting (ai/greeting.h): where the player's feet are; how near they
+     * have to come (0: this actor doesn't greet), how many seconds it takes
+     * (iGreetDuration), and from how far off they can be greeted again
+     * (fGreetDistanceReset). */
+    V3 player;
+    float greets_within, greets_for, greets_again;
     /* castRay: something is between two places. */
     bool (*blocked)(void *ctx, V3 from, V3 to, AiRay ray);
     /* A closed door of the cell's this near, in front of it (getNearbyDoor). */
@@ -99,7 +106,7 @@ typedef struct AiWorld {
     bool (*turns)(void *ctx, const void *door, uint32_t index);
     /* Finds whom a task is about (getTarget): false if they aren't here. */
     bool (*find)(void *ctx, AiTask *task, AiOther *other);
-    /* Nothing is between their eyes (getLOS). */
+    /* Nothing is between their eyes (getLOS); without a handle, the player's. */
     bool (*sees)(void *ctx, const AiOther *other);
     /* The actor is in the interior of that name, or in the exterior cell a
      * place is in. */
@@ -145,6 +152,7 @@ typedef struct AiStep {
     PathWalk *walk;
     float dt;
     AiOrders *orders;
+    bool greets; /* it's greeting the player: what it's at waits */
 } AiStep;
 
 /* What the world's answers are made of, as OpenMW reckons them: */

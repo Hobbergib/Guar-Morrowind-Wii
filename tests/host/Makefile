@@ -172,7 +172,7 @@ $(OUT)/test_pathgrid: test_pathgrid.c gridmaker.h $(ROOT)/source/ai/pathgrid.c $
 	@mkdir -p $(OUT)
 	$(CC) $(CFLAGS) -o $@ test_pathgrid.c $(ROOT)/source/ai/pathgrid.c -lm
 
-AI := $(addprefix $(ROOT)/source/,ai/sequence.c ai/wander.c ai/travel.c ai/follow.c \
+AI := $(addprefix $(ROOT)/source/,ai/sequence.c ai/greeting.c ai/wander.c ai/travel.c ai/follow.c \
 	ai/pathwalk.c ai/pathgrid.c core/dice.c)
 $(OUT)/test_wander: test_wander.c gridmaker.h $(AI) $(wildcard $(ROOT)/include/ai/*.h)
 	@mkdir -p $(OUT)

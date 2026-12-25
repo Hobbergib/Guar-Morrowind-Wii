@@ -37,6 +37,7 @@ import actorstats
 import anim
 from budget import model_pack_name
 from esm import FLAG_PERSISTENT
+from greetings import Hellos
 
 XBASE_ANIM_KF = "meshes\\xbase_anim.kf"  # OpenMW's xbaseanimkf setting
 CREATURE_BIPEDAL = 0x01  # ESM::Creature::Bipedal, in FLAG's low byte
@@ -137,11 +138,11 @@ class Creatures:
             lasting = bool(rec.flags & FLAG_PERSISTENT)
             self.by_id[key[1]] = Creature(model, plain, scale, flags, dead, files, lasting)
         self._boxes: dict[tuple[str, str], tuple | None] = {}
-        speeds = actorstats.settings(world)
-        self.stats = {
-            obj: actorstats.creature_stats(world, speeds, world.get("CREA", obj), obj)
-            for obj in self.by_id
-        }
+        speeds, hellos = actorstats.settings(world), Hellos(world)
+        self.stats = {}
+        for obj in self.by_id:
+            rec = world.get("CREA", obj)
+            self.stats[obj] = hellos.add(actorstats.creature_stats(world, speeds, rec, obj), rec)
 
     def box(self, obj: str):
         """(half extents, center) of the creature's collision box, unscaled,

@@ -193,7 +193,7 @@ Written by `guarconv pack build` (`tools/converter/cells.py`); read by `scene/ce
 | Offset | Size | Field |
 |---|---|---|
 | 0 | 4 | Magic `GCEL` |
-| 4 | 2 | Version: 8 (7 had no path grids, AI, water or tree of solid objects, 6 no own scale in the creatures' table, 5 no creatures' table, 4 no scales for scripted objects, 3 no scripted objects or names, 2 no identities, 1 no lights; the engine needs a rebuilt pack) |
+| 4 | 2 | Version: 9 (8 had nobody's Hello setting, and is still read: nobody greets the player; 7 had no path grids, AI, water or tree of solid objects, 6 no own scale in the creatures' table, 5 no creatures' table, 4 no scales for scripted objects, 3 no scripted objects or names, 2 no identities, 1 no lights; the engine needs a rebuilt pack) |
 | 6 | 2 | Flags: 1 interior, 2 the start is where OpenMW puts the player in an interior (World::findInteriorPosition: a door's destination, or the first static), 4 has its own lighting, 8 an exterior in a snowy region (its region's weather has snow or blizzards: Solstheim's), where the engine sees less far, 16 it has water, at the height below |
 | 8 | 4 | Number of models |
 | 12 | 4 | Number of placed objects |
@@ -297,8 +297,9 @@ The placed creatures and NPCs, for putting them on the ground as OpenMW's `World
 | Offset | Size | Field |
 |---|---|---|
 | 0 | 4 | The actor: an index into the placed objects |
-| 4 | 2 | Flags: 1 traced down onto the ground (it has a box, and doesn't fly or swim where it's placed; the Wii works it out again for the living, wherever they've got to, and goes by this for the dead); 2 it starts dead (no health in its record), so nothing collides with it (OpenMW turns a dead actor's collision off once its death has played); 4 on two legs; 8 it walks, 16 swims, 32 flies (ESM::Creature's flags; an NPC walks and swims on two legs); 64 an NPC; 128 its box turns with it |
-| 6 | 2 | Its AI packages |
+| 4 | 2 | Flags: 1 traced down onto the ground (it has a box, and doesn't fly or swim where it's placed; the Wii works it out again for the living, wherever they've got to, and goes by this for the dead); 2 it starts dead (no health in its record), so nothing collides with it (OpenMW turns a dead actor's collision off once its death has played); 4 on two legs; 8 it walks, 16 swims, 32 flies (ESM::Creature's flags; an NPC walks and swims on two legs); 64 an NPC; 128 its box turns with it; 256 it always has something to say hello with, whatever the game's state (`tools/converter/greetings.py`): the others never greet the player |
+| 6 | 1 | Its Hello setting (`AIDT`): the player has to come this near for it to greet them, times `iGreetDistanceMultiplier` |
+| 7 | 1 | Its AI packages |
 | 8 | 12 | Its collision box's half extents (f32), as placed: scaled by its reference's and a creature's record's scale (an NPC's isn't scaled by its race: OpenMW's `Npc::adjustScale` leaves collision alone), but not turned |
 | 20 | 12 | The box's center from the actor's origin (f32), likewise |
 | 32 | 4 | The reference's own scale (f32, `XSCL`; 1 without one), what `GetScale` says. Moving it (`scene/cellstate.c`) keeps what its matrix has beyond this: the record's scale, the race's proportions |
@@ -495,7 +496,7 @@ Written and read by `world/worldstate.c` (`worldstate_write`, `worldstate_read`)
 
 ### Orders
 
-After the world state in the same file (`world/orders.c`): what actors are at, when that isn't how their record begins, or they follow someone (who began first isn't kept: as in OpenMW, a loaded world counts anew). Big-endian: magic `GWSO`, version u16 (1), reserved u16, count u32; then 148 bytes an actor: its number u32 and file u16; flags u8 (1 a script told it, 2 it has seen whom it follows, 4 the script's package repeats); of its own packages, whose turn it is (u8) and which are over for good (u16, a bit each); then the script's package: its kind (s8: -1 none left, 0 wander, 1 travel, 2 escort, 3 follow), a reserved byte, the chances of `idle2` to `idle9` (8 × u8), how far it wanders (s32), its hours and the hours left of what it's at (2 × f32), the place (3 × f32), whom it's about (33 bytes, NUL-terminated), the interior the place is in (65 bytes) and 6 reserved bytes.
+After the world state in the same file (`world/orders.c`): what actors are at, when that isn't how their record begins, or they follow someone (who began first isn't kept: as in OpenMW, a loaded world counts anew). Big-endian: magic `GWSO`, version u16 (1), reserved u16, count u32; then 148 bytes an actor: its number u32 and file u16; flags u8 (1 a script told it, 2 it has seen whom it follows, 4 the script's package repeats, 8 only its Hello setting is known: it's as its record begins); of its own packages, whose turn it is (u8) and which are over for good (u16, a bit each); then the script's package: its kind (s8: -1 none left, 0 wander, 1 travel, 2 escort, 3 follow), a reserved byte, the chances of `idle2` to `idle9` (8 × u8), how far it wanders (s32), its hours and the hours left of what it's at (2 × f32), the place (3 × f32), whom it's about (33 bytes, NUL-terminated), the interior the place is in (65 bytes), its Hello setting plus 1 if a script gave it one (u16) and 4 reserved bytes.
 
 ### Away
 

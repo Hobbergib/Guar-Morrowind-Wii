@@ -45,6 +45,7 @@ import actors
 import actorstats
 from actorstats import NPC_FEMALE, _f32, _float32, _i32, inventory, npc_skills
 from esm import FLAG_PERSISTENT
+from greetings import Hellos
 
 # ESM::PartReferenceType
 PRT_HEAD, PRT_HAIR, PRT_NECK, PRT_CUIRASS, PRT_GROIN, PRT_SKIRT = range(6)
@@ -322,11 +323,11 @@ class Npcs:
             if npc is not None:
                 self.by_id[key[1]] = npc
         self._boxes: dict[tuple[str, str], tuple | None] = {}
-        speeds = actorstats.settings(world)
-        self.stats = {
-            obj: actorstats.npc_stats(world, speeds, world.get("NPC_", obj), obj)
-            for obj in self.by_id
-        }
+        speeds, hellos = actorstats.settings(world), Hellos(world)
+        self.stats = {}
+        for obj in self.by_id:
+            rec = world.get("NPC_", obj)
+            self.stats[obj] = hellos.add(actorstats.npc_stats(world, speeds, rec, obj), rec)
 
     def skin(self, race: str, female: bool) -> list:
         key = (race.lower(), female)

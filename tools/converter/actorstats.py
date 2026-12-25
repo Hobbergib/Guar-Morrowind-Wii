@@ -1,6 +1,7 @@
 """What a creature or NPC needs to move by itself, worked out as OpenMW does
 when it's first put in the world: how fast it walks, runs, swims and flies,
-and the AI packages it starts with.
+the AI packages it starts with, and how near it greets the player
+(greetings.py).
 
 The speeds are OpenMW's formulas (apps/openmw/mwclass/npc.cpp and
 creature.cpp: getWalkSpeed, getRunSpeed, getSwimSpeed, getMaxSpeed) from the
@@ -97,6 +98,8 @@ class Stats:
     flags: int
     packages: tuple[Package, ...]
     fall: float = 1.0  # what its speed is multiplied by in the air
+    hello: int = 0  # its Hello setting: from how near it greets the player
+    speaks: bool = False  # it has something to say to that (greetings.Hellos)
 
 
 def _f32(data: bytes, at: int) -> float:

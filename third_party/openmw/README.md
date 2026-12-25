@@ -62,7 +62,9 @@ things), with the headers `aitimer`, `aistate`, `aistatefwd`,
 `aitemporarybase`, `typedaipackage`, `aipackagetypeid`, `movement` and
 `greetingstate`; `mwworld/movementdirection.hpp`; `components/misc/` `rng`,
 `timer.hpp`, `coordinateconverter.hpp` and `pathgridutils.hpp`; and
-`components/detournavigator/` `flags.hpp` and `status.hpp`. What else they
+`components/detournavigator/` `flags.hpp` and `status.hpp`. And of
+`actors.cpp` two functions, unchanged, in a file of their own
+(`actors_greeting.cpp`: how actors greet the player). What else they
 include is stood in for by `tools/airef/openmw_world.hpp` (a flat world of
 points, walls, doors and other actors, and no navigation mesh) and
 `openmw_combat.hpp` (AiCombat, AiPursue and the like, which `aisequence`

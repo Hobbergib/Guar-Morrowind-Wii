@@ -19,6 +19,9 @@
 
 static f32 s_idle_chance = 0.75f; /* fIdleChanceMultiplier, till the pack's is read */
 static f32 s_hours_a_second;      /* of game time */
+/* Greeting the player: units a point of the Hello setting, for how many
+ * seconds, and how far off they have to go before it does again. */
+static f32 s_greet_distance = 6.0f, s_greet_seconds = 4.0f, s_greet_again = 512.0f;
 static V3 s_player;
 
 /* What the AI's questions are asked with. */
@@ -33,6 +36,12 @@ void actorai_set(const char *name, f32 value)
         s_idle_chance = value;
     else if (strcasecmp(name, "iMaxActivateDist") == 0)
         actorworld_set_reach(value);
+    else if (strcasecmp(name, "iGreetDistanceMultiplier") == 0)
+        s_greet_distance = value;
+    else if (strcasecmp(name, "iGreetDuration") == 0)
+        s_greet_seconds = value;
+    else if (strcasecmp(name, "fGreetDistanceReset") == 0)
+        s_greet_again = value;
 }
 
 void actorai_frame(const guVector *player)
@@ -266,6 +275,7 @@ static void resume(Actor *a, const CellSlot *slot, Dice *dice)
     const WorldOrder *o = orders_find(actor_ref(c, a));
     AiTask *tasks = a->ai.tasks;
     int count = 0;
+    a->hello = o && o->hello ? (u8)(o->hello - 1) : a->entry->hello;
     if (!a->thinks)
         return;
     if (o && o->told) {
@@ -278,7 +288,7 @@ static void resume(Actor *a, const CellSlot *slot, Dice *dice)
     if (!count)
         return;
     a->ai.last = tasks[0].what.kind; /* what scripts see till it thinks: it did that before */
-    if (o) {
+    if (o && !o->waiting) {
         tasks[0].hours_left = o->hours_left;
         tasks[0].spotted = o->spotted;
     }
@@ -346,6 +356,12 @@ void actorai_think(Actor *a, CellSlot *slot, bool far, f32 dt, Dice *dice, Chara
     AiWorld world = { .dice = dice,
                       .idle_chance = s_idle_chance,
                       .hours_a_second = s_hours_a_second,
+                      .player = s_player,
+                      .greets_within = a->entry->flags & GCL_ACTOR_SPEAKS
+                                           ? (f32)a->hello * s_greet_distance
+                                           : 0.0f,
+                      .greets_for = s_greet_seconds,
+                      .greets_again = s_greet_again,
                       .find = find,
                       .sees = sees,
                       .in_cell = in_cell,
@@ -370,6 +386,7 @@ void actorai_think(Actor *a, CellSlot *slot, bool far, f32 dt, Dice *dice, Chara
     const V3 agent = slot->interior ? a->body.half : AGENT_OUTSIDE;
     body.agent_height = agent.z;
     body.agent_reach = fmaxf(agent.x, fmaxf(agent.y, agent.z));
+    body.swims = swims;
     body.only_swims = a->body.only_swims;
     body.only_flies = actor_abilities(a) == GCL_ACTOR_FLIES;
     /* canActorMoveByZAxis; canSwim: on two legs too. */
@@ -417,6 +434,8 @@ const char *actorai_doing(const Actor *a)
 {
     static const char *const k_wandering[] = { "chooses", "idles", "sets off", "walks" };
     const AiTask *now = ai_sequence_now(&a->ai);
+    if (a->ai.greeting.state == GREETING_NOW)
+        return "greets";
     if (!now)
         return "has done";
     switch ((AiKind)now->what.kind) {

@@ -1,6 +1,6 @@
 /* A port of OpenMW's AiWander, as the header says. The comments are
  * OpenMW's where they explain a step. Left out until there's something to
- * need them: greeting the player, and going on where a fight interrupted. */
+ * need it: going on where a fight interrupted. */
 #include <float.h>
 #include <math.h>
 #include <stddef.h>
@@ -15,6 +15,7 @@
 #define STUCK_FRAMES          10.0f /* countBeforeReset */
 #define FRAMES_A_SECOND       60.0f
 #define MANUAL_ATTEMPTS       10
+#define GREETS                2 /* the idle it greets the player with (ai/greeting.c) */
 
 static float distance2(V3 a, V3 b)
 {
@@ -193,11 +194,24 @@ static int random_idle(const AiStep *s)
     return idle;
 }
 
+/* checkIdle: whether it plays that idle (one just asked for only begins if no
+ * other is playing). */
+static bool plays(const AiStep *s, int idle)
+{
+    const int now = s->body->idle ? s->body->idle : s->orders->idle;
+    return idle && now == idle;
+}
+
 /* onIdleStatePerFrameActions. */
 static void idle_on(Wander *w, const AiStep *s)
 {
     const AiWorld *world = s->world;
     const AiBody *body = s->body;
+    if (w->greeting) {
+        if (s->greets || plays(s, GREETS))
+            return;
+        w->greeting = false;
+    }
     /* Check if an idle actor is too far from all allowed positions or too
      * close to a door - if so start walking. */
     w->idle_place += s->dt;
@@ -213,9 +227,8 @@ static void idle_on(Wander *w, const AiStep *s)
             return;
         }
     }
-    /* Check if idle animation finished (one just asked for only begins if no
-     * other is playing) */
-    if (w->idle && (body->idle == w->idle || (s->orders->idle == w->idle && !body->idle)))
+    /* Check if idle animation finished */
+    if (plays(s, w->idle))
         return;
     if (pathwalk_going(s->walk))
         set_state(w, WANDER_WALK, !w->by_grid);
@@ -357,13 +370,14 @@ static void wander_near_start(Wander *w, const AiStep *s)
     for (int i = 0; i < MANUAL_ATTEMPTS; i++) {
         /* Determine a random location within radius of original position */
         float radius = (0.2f + dice_unit(world->dice) * 0.8f) * (float)s->task->what.distance;
-        V3 to = random_place(s->task->home, world->dice, radius);
+        /* It's where it goes to, whether or not it can: for one that was on
+         * its way when it greeted the player. */
+        const V3 to = w->destination = random_place(s->task->home, world->dice, radius);
         /* Check if land creature will walk onto water */
         if (!s->body->only_swims && world->wet(world->ctx, to))
             continue;
         if (place_taken(s, to))
             continue;
-        w->destination = to;
         w->has_destination = true;
         w->by_grid = false;
         pathwalk_straight(s->walk, to);
@@ -458,6 +472,14 @@ bool wander_step(Wander *w, const AiStep *s)
 {
     s->task->hours_left -= s->dt * s->world->hours_a_second;
     s->orders->run = false;
+    /* The greeting temporarily interrupts wandering until it and its forced
+     * animation are finished */
+    if (!w->greeting && s->greets) {
+        w->greeting = true;
+        if (w->state == WANDER_WALK)
+            pathwalk_calm(s->walk);
+        set_state(w, WANDER_IDLE, false);
+    }
     act(w, s);
     bool over = false;
     for (int due = ai_reactions(&w->reaction, s->dt, s->world->dice); due > 0 && !over; due--)

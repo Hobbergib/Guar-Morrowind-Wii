@@ -78,6 +78,10 @@ bool actors_keep(Cell *cell, u32 i, const WorldChange *change);
  * that's alive here. False: no room to remember it, and it isn't done. */
 bool actors_tell(WorldRef actor, const AiPackage *package);
 
+/* A script's SetHello: how near the player comes before it greets them. False:
+ * no room to remember it. */
+bool actors_set_hello(WorldRef actor, int hello);
+
 /* What scripts ask about it, once a frame: the kind of package it did last
  * (GetCurrentAIPackage; AI_NONE too for one that isn't alive here), and
  * whether one ended since they last asked (GetAIPackageDone; it stays so

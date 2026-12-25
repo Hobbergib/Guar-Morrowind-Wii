@@ -7,6 +7,7 @@
 #define FILE_VER    1
 #define FILE_HEADER 12
 #define FILE_ORDER  148
+#define HELLO_MOST  255
 
 static WorldOrder *s_orders;
 static uint32_t s_capacity, s_count;
@@ -68,12 +69,25 @@ const WorldOrder *orders_tell(WorldRef ref, const AiPackage *package)
     char target[sizeof o->target], cell[sizeof o->cell];
     snprintf(target, sizeof target, "%s", p.target ? p.target : "");
     snprintf(cell, sizeof cell, "%s", p.cell ? p.cell : "");
-    *o = (WorldOrder){ .ref = ref, .told = true, .package = p, .hours_left = p.hours };
+    *o = (WorldOrder){
+        .ref = ref, .hello = o->hello, .told = true, .package = p, .hours_left = p.hours
+    };
     memcpy(o->target, target, sizeof target);
     memcpy(o->cell, cell, sizeof cell);
     o->package.target = o->target;
     o->package.cell = o->cell;
     return o;
+}
+
+bool orders_set_hello(WorldRef ref, int hello)
+{
+    const bool known = find(ref);
+    WorldOrder *o = find_or_add(ref);
+    if (!o)
+        return false;
+    o->waiting |= !known;
+    o->hello = (uint16_t)(1 + (hello < 0 ? 0 : hello > HELLO_MOST ? HELLO_MOST : hello));
+    return true;
 }
 
 bool orders_progress(WorldRef ref, bool over, uint8_t first, uint16_t gone, float hours_left,
@@ -82,6 +96,7 @@ bool orders_progress(WorldRef ref, bool over, uint8_t first, uint16_t gone, floa
     WorldOrder *o = find_or_add(ref);
     if (!o)
         return false;
+    o->waiting = false;
     if (o->told && over)
         o->package.kind = AI_NONE;
     if (!o->told) {
@@ -144,7 +159,10 @@ size_t orders_write(void *buf, size_t size)
         memset(p, 0, FILE_ORDER);
         p = put(p, o->ref.number, 4);
         p = put(p, o->ref.file, 2);
-        p = put(p, (o->told ? 1u : 0) | (o->spotted ? 2u : 0) | (k->repeats ? 4u : 0), 1);
+        p = put(p,
+                (o->told ? 1u : 0) | (o->spotted ? 2u : 0) | (k->repeats ? 4u : 0) |
+                    (o->waiting ? 8u : 0),
+                1);
         p = put(p, o->first, 1);
         p = put(p, o->gone, 2);
         p = put(p, (uint8_t)k->kind, 1);
@@ -158,6 +176,7 @@ size_t orders_write(void *buf, size_t size)
         p = put_float(p, k->to.z);
         memcpy(p, o->target, sizeof o->target);
         memcpy(p + sizeof o->target, o->cell, sizeof o->cell);
+        put(p + sizeof o->target + sizeof o->cell, o->hello, 2);
         p = start + FILE_ORDER;
     }
     return need;
@@ -186,6 +205,7 @@ bool orders_read(const void *buf, size_t size)
         o->told = flags & 1;
         o->spotted = flags & 2;
         o->package.repeats = flags & 4;
+        o->waiting = flags & 8;
         o->first = (uint8_t)get(&p, 1);
         o->gone = (uint16_t)get(&p, 2);
         o->package.kind = (int8_t)get(&p, 1);
@@ -200,6 +220,8 @@ bool orders_read(const void *buf, size_t size)
         o->package.to.z = get_float(&p);
         memcpy(o->target, p, sizeof o->target - 1);
         memcpy(o->cell, p + sizeof o->target, sizeof o->cell - 1);
+        p += sizeof o->target + sizeof o->cell;
+        o->hello = (uint16_t)get(&p, 2);
         o->package.target = o->target;
         o->package.cell = o->cell;
         p = start + FILE_ORDER;

@@ -443,7 +443,7 @@ class PackCellsTest(unittest.TestCase):
 
     def test_interior(self):
         gcl = cells.read_gcl(self.reader.read("cells/int/seyda neen, shop.gcl"))
-        self.assertEqual(gcl["version"], 8)
+        self.assertEqual(gcl["version"], 9)
         self.assertEqual(gcl["display_name"], "Seyda Neen, Shop")
         self.assertEqual(
             gcl["flags"],

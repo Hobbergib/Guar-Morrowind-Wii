@@ -58,7 +58,7 @@ static const struct {
 #define POSE_NEAR   900.0f
 #define POSE_OLDEST 6 /* frames */
 
-_Static_assert(sizeof(Actor) <= 832, "the budget report allows 832 bytes (budget.py's SLOT_ACTOR)");
+_Static_assert(sizeof(Actor) <= 848, "the budget report allows 848 bytes (budget.py's SLOT_ACTOR)");
 _Static_assert(sizeof(AiTask) <= 88, "and 88 for each of its packages (SLOT_TASK)");
 
 static Dice s_dice;
@@ -733,6 +733,16 @@ bool actors_tell(WorldRef ref, const AiPackage *package)
     } else {
         worldstate_set_flags(ref, WS_HOME, false);
     }
+    return true;
+}
+
+bool actors_set_hello(WorldRef ref, int hello)
+{
+    if (!orders_set_hello(ref, hello))
+        return false;
+    Actor *a = find_live(ref);
+    if (a)
+        a->hello = (u8)(orders_find(ref)->hello - 1);
     return true;
 }
 

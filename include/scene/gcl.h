@@ -14,6 +14,9 @@
 #define GCL_FLAG_SNOWY        0x0008
 #define GCL_FLAG_WATER        0x0010 /* it has water, at GclHeader.water */
 
+#define GCL_VERSION 9
+#define GCL_OLDEST  8 /* read too: nobody in it greets the player */
+
 struct GclHeader {
     char magic[4];
     u16 version;
@@ -52,7 +55,8 @@ struct GclHeader {
 struct GclActor {
     u32 ref;   /* its index in the placed objects */
     u16 flags; /* GCL_ACTOR_... */
-    u16 package_count;
+    u8 hello;  /* its Hello setting: how near the player comes before it greets them */
+    u8 package_count;
     /* The box's half extents and its center from the creature's origin:
      * scaled as placed, but not turned (cell_actor_box turns them). */
     f32 half[3];
@@ -80,6 +84,9 @@ struct GclActor {
 #define GCL_ACTOR_NPC   0x0040
 /* Its box isn't square, or not centered with it: OpenMW turns it with it. */
 #define GCL_ACTOR_BOX_TURNS 0x0080
+/* It always has something to say to the player (tools/converter/greetings.py):
+ * else it never greets them. */
+#define GCL_ACTOR_SPEAKS 0x0100
 
 /* An AI package (tools/converter/actorstats.py). An actor's are in a row,
  * the first the one it begins with. */
