@@ -5,6 +5,7 @@
 
 typedef struct Name {
     uint32_t key; /* segment << 26 | opcode */
+    int takes;    /* values, or -1 */
     const char *name;
 } Name;
 
@@ -49,7 +50,8 @@ bool scriptnames_load(char *text)
         return false;
     }
     s_text = text;
-    /* "segment<TAB>opcode<TAB>name" a line */
+    /* "segment<TAB>opcode<TAB>name" a line, and for an instruction
+     * "<TAB>how many values it takes" */
     for (char *line = text; line && *line;) {
         char *end = strchr(line, '\n');
         if (end)
@@ -58,8 +60,13 @@ bool scriptnames_load(char *text)
         long segment = strtol(line, &rest, 10);
         if (*rest == '\t') {
             unsigned long opcode = strtoul(rest + 1, &rest, 16);
-            if (*rest == '\t' && rest[1] && (segment == 3 || segment == 5))
-                s_names[s_count++] = (Name){ key_of((int)segment, (uint32_t)opcode), rest + 1 };
+            if (*rest == '\t' && rest[1] && (segment == 3 || segment == 5)) {
+                char *name = rest + 1, *takes = strchr(name, '\t');
+                if (takes)
+                    *takes++ = '\0';
+                s_names[s_count++] = (Name){ key_of((int)segment, (uint32_t)opcode),
+                                             takes ? (int)strtol(takes, NULL, 10) : -1, name };
+            }
         }
         line = end ? end + 1 : NULL;
     }
@@ -67,12 +74,22 @@ bool scriptnames_load(char *text)
     return s_count > 0;
 }
 
+static const Name *find(int segment, uint32_t opcode)
+{
+    Name want = { key_of(segment, opcode), 0, NULL };
+    return s_count ? bsearch(&want, s_names, (size_t)s_count, sizeof *s_names, by_key) : NULL;
+}
+
 const char *scriptnames_find(int segment, uint32_t opcode)
 {
-    Name want = { key_of(segment, opcode), NULL };
-    const Name *found =
-        s_count ? bsearch(&want, s_names, (size_t)s_count, sizeof *s_names, by_key) : NULL;
+    const Name *found = find(segment, opcode);
     return found ? found->name : NULL;
+}
+
+int scriptnames_takes(int segment, uint32_t opcode)
+{
+    const Name *found = find(segment, opcode);
+    return found ? found->takes : -1;
 }
 
 void scriptnames_count_missing(int segment, uint32_t opcode)

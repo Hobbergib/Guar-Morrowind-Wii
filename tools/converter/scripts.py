@@ -325,6 +325,7 @@ class Function:
     segment: int  # 3 or 5
     opcode: int
     explicit: int | None  # with an explicit reference ("x"->Enable), if it has one
+    takes: int | None = None  # values, besides that reference and optional ones
 
 
 def functions(scriptc: Path) -> list[Function]:
@@ -334,7 +335,7 @@ def functions(scriptc: Path) -> list[Function]:
         raise RuntimeError(f"{scriptc} doesn't list functions (--functions): rebuild it")
     table = []
     for line in run.stdout.decode().splitlines():
-        kind, name, segment, opcode, explicit = line.split("\t")
+        kind, name, segment, opcode, explicit, *takes = line.split("\t")
         table.append(
             Function(
                 name,
@@ -342,6 +343,7 @@ def functions(scriptc: Path) -> list[Function]:
                 int(segment),
                 int(opcode, 16),
                 None if explicit == "-" else int(explicit, 16),
+                int(takes[0]) if takes else None,
             )
         )
     return table
@@ -349,13 +351,18 @@ def functions(scriptc: Path) -> list[Function]:
 
 def functions_list(table: list[Function]) -> bytes:
     """pack/functions.txt: a line per opcode, segment, opcode (hexadecimal)
-    and the function's name, so the Wii can name one it doesn't have."""
-    lines = set()
+    and the function's name, so the Wii can name one it doesn't have; and for
+    an instruction how many values it takes, so it can go on past one."""
+    lines: dict[tuple[int, int], str] = {}
     for f in table:
-        lines.add((f.segment, f.opcode, f.name))
-        if f.explicit is not None:
-            lines.add((f.segment, f.explicit, f.name))
-    return "".join(f"{seg}\t{op:#x}\t{name}\n" for seg, op, name in sorted(lines)).encode()
+        for opcode, reference in ((f.opcode, 0), (f.explicit, 1)):
+            if opcode is None:
+                continue
+            takes = f.kind == "instruction" and f.takes is not None
+            lines[(f.segment, opcode)] = f.name + (f"\t{f.takes + reference}" if takes else "")
+    return "".join(
+        f"{seg}\t{op:#x}\t{rest}\n" for (seg, op), rest in sorted(lines.items())
+    ).encode()
 
 
 def opcodes_used(gsc: bytes) -> set[tuple[int, int]]:

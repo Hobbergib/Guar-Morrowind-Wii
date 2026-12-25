@@ -17,6 +17,8 @@
 #include "script/scriptmove.h"
 #include "script/scriptops.h"
 #include "script/scriptrun.h"
+#include "script/scripttalk.h"
+#include "ui/guimode.h"
 #include "ui/msgbox.h"
 #include "world/worldsave.h"
 
@@ -172,12 +174,11 @@ static void op_on_activate_explicit(ScriptRuntime *rt, uint32_t arg)
     on_activate(rt, scriptops_explicit);
 }
 
-/* WindowManager::isGuiMode: the console and a message box with buttons
- * are the windows that let scripts run (the menu pauses them). */
+/* WindowManager::isGuiMode (ui/guimode.h). */
 static void op_menu_mode(ScriptRuntime *rt, uint32_t arg)
 {
     (void)arg;
-    scriptvm_push_int(rt, console_is_open() || msgbox_is_open());
+    scriptvm_push_int(rt, console_is_open() || guimode_window());
 }
 
 /* OpGetButtonPressed: MessageBoxManager::readPressedButton. */
@@ -342,15 +343,6 @@ static void op_get_pc_cell(ScriptRuntime *rt, uint32_t arg)
     scriptvm_push_int(rt, current && strlen(current) >= n && strncasecmp(current, name, n) == 0);
 }
 
-/* No journal yet: every quest is at 0, as at the start of a game. */
-static void op_get_journal_index(ScriptRuntime *rt, uint32_t arg)
-{
-    (void)arg;
-    scriptops_pop_string(rt);
-    if (!rt->failed)
-        scriptvm_push_int(rt, 0);
-}
-
 /* OpenMW's OpGetDistance: from the object (the implicit one isn't
  * required: its absence is reported) to the first instance of an ID. */
 static void get_distance(ScriptRuntime *rt, ScriptGetRef get, bool implicit)
@@ -482,7 +474,6 @@ void scriptops_init(void)
         { OP_COC, op_coc },
         { OP_COE, op_coe },
         { OP_TOGGLE_COLLISION, op_toggle_collision },
-        { OP_GET_JOURNAL_INDEX, op_get_journal_index },
         { OP_ON_ACTIVATE, op_on_activate },
         { OP_ON_ACTIVATE_EXPLICIT, op_on_activate_explicit },
         { OP_MENU_MODE, op_menu_mode },
@@ -516,4 +507,5 @@ void scriptops_init(void)
     s_random = (u32)gettime() | 1u;
     scriptmove_init();
     scriptai_init();
+    scripttalk_init();
 }

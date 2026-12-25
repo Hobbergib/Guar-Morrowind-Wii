@@ -18,7 +18,7 @@ from scripts import compile_results, find_scriptc, id_hash  # noqa: E402
 Head = namedtuple(
     "Head",
     "magic version race cls faction gold rank flags level disposition reputation lines conditions "
-    "services fight flee alarm hello strings attributes skills",
+    "services fight flee alarm hello strings attributes skills points",
 )
 
 
@@ -100,7 +100,7 @@ class Files:
         ((offset, size),) = found
         blob = self.speakers[offset : offset + size]
         got = d.SPEAKER.unpack_from(blob)
-        head = Head(*got[:18], got[18:23], got[23:31], got[31:58])
+        head = Head(*got[:18], got[18:23], got[23:31], got[31:58], got[58:61])
         lines_at = d.SPEAKER.size
         asks_at = lines_at + d.LINE.size * head.lines
         strings = blob[asks_at + d.CONDITION.size * head.conditions :]
@@ -251,8 +251,10 @@ class DialogueTests(unittest.TestCase):
         self.assertEqual((head.services, *head[14:18]), (0x4001, 20, 40, 60, 30))
         self.assertEqual(head.attributes, (40, 41, 42, 43, 44, 45, 46, 47))
         self.assertEqual(head.skills, tuple(range(27)))
+        self.assertEqual(head.points, (60, 50, 100))  # health, magicka, fatigue
         grr = f.speaker("beast")
         self.assertEqual((grr["head"].flags, grr["head"].level, len(grr["lines"])), (0, 9, 1))
+        self.assertEqual(grr["head"].points, (8, 9, 10))
         self.assertIsNone(f.speaker("mute"))  # a creature with nothing to say
 
         offset, count = f.parts["factions"]
@@ -268,6 +270,52 @@ class DialogueTests(unittest.TestCase):
             a[22] : a[22] + a[23]
         ]
         self.assertEqual(towards, [("guild a", 4), ("guild b", -3)])  # the lowest of two
+
+    def test_quests(self):
+        def entry(number, index, said, status=None):
+            rec = info(number, said, disposition=index)
+            if status:
+                rec.subrecords.append(Subrecord(status, b"\1"))
+            return rec
+
+        topics = [
+            ("B_Quest", 4, [entry(1, 0, "The Ring", "QSTN"), entry(2, 10, "I found it.")]),
+            ("a_quest", 4, [entry(3, 5, "Done.", "QSTF"), entry(4, 0, "the ring", "QSTN")]),
+            ("C_Quest", 4, [entry(5, 1, "Again.", "QSTR"), entry(6, 7, "")]),
+            ("Topic", 0, [info(7, "Done.")]),
+        ]
+        files, report = d.build(world(topics))
+        f, data = Files(files), files[d.QUESTS_NAME]
+        magic, version, count = d.HEADER.unpack_from(data)
+        self.assertEqual((magic, version, count), (b"GDLQ", 1, 3))
+        entries, size = struct.unpack_from(">II", data, 8)
+        at = 16 + d.QUEST.size * count
+        strings = data[at + d.ENTRY.size * entries :]
+        self.assertEqual((entries, len(strings)), (6, size))
+        quests = [d.QUEST.unpack_from(data, 16 + d.QUEST.size * i) for i in range(count)]
+        self.assertEqual([q[0] for q in quests], sorted(name_hash(t[0]) for t in topics[:3]))
+        by_id = {f.string(q[1], strings): q for q in quests}
+        self.assertEqual(set(by_id), {"a_quest", "b_quest", "c_quest"})
+        a, b, c = (by_id[name] for name in ("a_quest", "b_quest", "c_quest"))
+        self.assertEqual([f.string(q[2], strings) for q in (a, b, c)], ["the ring", "The Ring", ""])
+        self.assertEqual(a[5], b[5])  # of the same name
+        self.assertNotEqual(a[5], c[5])
+        rows = [d.ENTRY.unpack_from(data, at + d.ENTRY.size * i) for i in range(entries)]
+
+        def of(quest):
+            out = []
+            for index, number, where, long, status in rows[quest[3] : quest[3] + quest[4]]:
+                said = f.answer((0,) * 13 + (long, where))[0] if long else ""
+                out.append((index, number, said, status))
+            return out
+
+        self.assertEqual(
+            of(a),
+            [(5, name_hash("3"), "Done.", d.FINISHED), (0, name_hash("4"), "the ring", d.NAME)],
+        )
+        self.assertEqual(of(b)[1], (10, name_hash("2"), "I found it.", d.PLAIN))
+        self.assertEqual([(e[2], e[3]) for e in of(c)], [("Again.", d.RESTART), ("", d.PLAIN)])
+        self.assertEqual((report.quests, report.entries), (3, 6))
 
     def test_results(self):
         script = b"begin AnnScript\r\nshort x ; a comment\r\n  float timer\r\nend"

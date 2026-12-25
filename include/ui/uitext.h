@@ -19,6 +19,12 @@ typedef enum {
     UI_DISABLED, /* color_disabled */
     UI_BORDER,   /* its frame: color_normal */
     UI_FOCUS,    /* behind the focused item: color_normal, faint */
+    UI_LINK,     /* a talk's: color_link, a topic one can ask about */
+    UI_LINK_OVER,
+    UI_ANSWER, /* color_answer: a choice */
+    UI_ANSWER_OVER,
+    UI_NOTIFY, /* color_notify: a message in it */
+    UI_LIKING, /* color_magic: how much someone likes the player */
     UI_COLOR_COUNT
 } UiColor;
 
@@ -29,6 +35,14 @@ void uitext_load_colors(void);
 
 f32 uitext_line_height(void);
 f32 uitext_width(const char *text);
+
+/* The first line of text wrapped at max_width: how many bytes it shows, and
+ * where the next begins (as font layout does: gfx/fontlayout.h). Then a
+ * piece of a line, drawn from its top left corner, and its width: both
+ * return the width. For text in more than one colour. */
+size_t uitext_line(const char *text, f32 max_width, size_t *next);
+f32 uitext_draw_part(f32 x, f32 y, GXColor color, const char *text, size_t length);
+f32 uitext_part_width(const char *text, size_t length);
 
 /* How big text is when drawn at max_width (as uitext_draw). */
 void uitext_size(const char *text, f32 max_width, f32 *width, f32 *height);

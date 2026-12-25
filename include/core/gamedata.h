@@ -27,6 +27,15 @@ bool gamedata_from_pack(void);
  * arena is unchanged then). */
 void *gamedata_load(const char *name, Arena *arena, size_t *size_out);
 
+/* Reads size bytes of a file, from offset on, into dst, for a big one that's
+ * read a piece at a time. False, with a line in the log, if it's missing or
+ * hasn't that many. */
+bool gamedata_read(const char *name, u32 offset, void *dst, u32 size);
+
+/* A whole file in a block of MEM2 of its own, kept for the run and named so
+ * in the memory report. NULL if it's missing or there's no room. */
+void *gamedata_load_kept(const char *name, const char *what, size_t *size_out);
+
 /* A file's size in bytes; 0 if it's missing. */
 u32 gamedata_size(const char *name);
 

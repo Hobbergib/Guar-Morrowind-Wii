@@ -512,6 +512,13 @@ static void execute_game(ScriptRuntime *rt, int segment, uint32_t opcode, uint32
 {
     int at = find_opcode(key_of(segment, opcode));
     if (at < 0) {
+        ScriptContext *c = rt->context;
+        int values = c->pass_over ? c->pass_over(c->user, segment, opcode) : -1;
+        if (values >= 0) {
+            for (values += (int)arg; values > 0 && !rt->failed; values--)
+                scriptvm_pop(rt);
+            return;
+        }
         if (!rt->failed) {
             s_unknown = true;
             s_unknown_segment = segment;

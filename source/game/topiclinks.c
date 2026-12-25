@@ -120,6 +120,23 @@ static TopicLink marked(const DialogueFile *file, const uint8_t *only, const cha
                         (int16_t)topic };
 }
 
+void topiclinks_unmark(char *text)
+{
+    char *to = text;
+    const char *end = NULL; /* of the mark it's in */
+    for (const char *from = text; *from; from++) {
+        if (!end && *from == '@' && (end = strchr(from, '#')) != NULL)
+            continue;
+        if (from == end) {
+            end = NULL;
+            continue;
+        }
+        if (!end || (unsigned char)*from != PSEUDO_STAR)
+            *to++ = *from;
+    }
+    *to = '\0';
+}
+
 int topiclinks_find(const DialogueFile *file, const uint8_t *only, const char *text, TopicLink *out,
                     int max)
 {

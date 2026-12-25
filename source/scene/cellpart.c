@@ -60,7 +60,7 @@ u32 cellpart_write(const Cell *c, u32 i, void *out, u32 room)
     const GclScripted *script = script_of(c, r);
     const u32 tables = sizeof(GclHeader) + sizeof(GclModel) + sizeof(GclRef) + sizeof(GclRefId) +
                        sizeof(GclRefName) + 8 + sizeof(GclScripted) + 8 + sizeof(GclActor) +
-                       packages * sizeof(GclPackage);
+                       sizeof(u32) + packages * sizeof(GclPackage);
     if (model < 0 || room < tables)
         return 0;
     Part p = { out, room & ~3u, 0, false };
@@ -100,11 +100,19 @@ u32 cellpart_write(const Cell *c, u32 i, void *out, u32 room)
     GclPackage *own = (GclPackage *)(p.out + a->packages);
     if (packages)
         memcpy(own, c->file + actor->packages, packages * sizeof(GclPackage));
+    u32 *called = NULL;
+    if (c->actor_names) {
+        const u32 at = add(&p, sizeof *called);
+        *(u32 *)(p.out + h->actors_offset + 4) = at;
+        called = (u32 *)(p.out + at);
+    }
 
     /* The tables are in: the texts, as far as there's room. */
     m->name_offset = copy_text(&p, c, c->model_table[model].name_offset);
     if (name)
         name->name = copy_text(&p, c, c->ref_names[r].name);
+    if (called)
+        *called = copy_text(&p, c, c->actor_names[i]);
     if (s) {
         s->object = copy_text(&p, c, script->object);
         s->script = copy_text(&p, c, script->script);

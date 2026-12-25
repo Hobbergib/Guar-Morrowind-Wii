@@ -22,6 +22,11 @@ typedef struct TopicLink {
     int16_t topic;                   /* -1: marked, but there's no such topic */
 } TopicLink;
 
+/* Takes the marks out of a text, for showing it: the topics it names are
+ * found in it all the same, but for those a translation marks in another
+ * form. */
+void topiclinks_unmark(char *text);
+
 /* The links in a text, in order; at most max. only: a bit per topic (topic /
  * 8, 1 << topic % 8) of those looked for, or NULL for all of them. */
 int topiclinks_find(const DialogueFile *file, const uint8_t *only, const char *text, TopicLink *out,

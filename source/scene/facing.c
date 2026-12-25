@@ -1,6 +1,7 @@
 #include <math.h>
 
 #include "physics/ray.h"
+#include "scene/actors.h"
 #include "scene/facing.h"
 #include "scene/terrain.h"
 
@@ -65,9 +66,15 @@ bool facing_find(const guVector *eye, const guVector *dir, f32 max, Faced *out)
             any_door = true;
         }
     }
+    ActorHit who;
+    const bool behind = any_door && door <= block + DOOR_RECESS;
+    if (actors_ray(from, along, behind ? door : block, &who)) {
+        *out = (Faced){ who.slot, who.ref, who.distance };
+        return true;
+    }
     /* A door set back in its frame: the frame's collision often spans the
      * doorway in front of it, where OpenMW's rendered frame has a hole. */
-    if (any_door && door <= block + DOOR_RECESS) {
+    if (behind) {
         *out = nearest_door;
         return true;
     }

@@ -4,15 +4,16 @@ When you talk to someone, OpenMW runs its filter (apps/openmw/mwdialogue/
 filter.cpp) over every response in the game to find their greeting and what
 they'll talk about. Most of them name the one person who says them, so here
 each speaker has their own, and only the 6,000 that don't are looked through
-for everyone. Read when a talk opens, dropped when it ends (docs/formats.md,
-"Dialogue"):
+for everyone (docs/formats.md, "Dialogue"):
 
 - dialogue/common.gdl: the topics, the responses that don't name their
   speaker, what each asks for, and the factions;
 - dialogue/speakers.bin: what each NPC (and each creature with something to
   say) is, and the responses that name them;
 - dialogue/answers.bin: each response's text and what it does (its result,
-  compiled as OpenMW compiles it), read when it's said.
+  compiled as OpenMW compiles it), read when it's said;
+- dialogue/quests.bin: the quests and their journal entries (whose texts are
+  in answers.bin too).
 
 The voice topics (Hello, Idle, Attack...) aren't in them yet: they come with
 the voices.
@@ -34,7 +35,8 @@ from scripts import id_hash
 COMMON_NAME = "dialogue/common.gdl"
 SPEAKERS_NAME = "dialogue/speakers.bin"
 ANSWERS_NAME = "dialogue/answers.bin"
-COMMON_MAGIC, SPEAKER_MAGIC, VERSION = b"GDLC", b"GDLS", 1
+QUESTS_NAME = "dialogue/quests.bin"
+COMMON_MAGIC, SPEAKER_MAGIC, QUESTS_MAGIC, VERSION = b"GDLC", b"GDLS", b"GDLQ", 1
 
 TOPIC, VOICE, GREETING, PERSUASION, JOURNAL = 0, 1, 2, 3, 4  # ESM::Dialogue::Type
 TALKED = (TOPIC, GREETING, PERSUASION)
@@ -52,10 +54,13 @@ FACTION = struct.Struct(">HBB7bBI10IHH")  # its ranks' RANKs follow
 RANK = struct.Struct(">BBBBh")
 REACTION = struct.Struct(">Hh")
 SPEAKER_INDEX = struct.Struct(">QII")
-SPEAKER = struct.Struct(">4sHHHHHbBhBBHHI4BHHHHH8B27B3x")
+SPEAKER = struct.Struct(">4sHHHHHbBhBBHHI4BHHHHH8B27BxHHH")
 NPC, FEMALE, TRAVELS = 1, 2, 4  # a speaker's flags
 ANSWER = struct.Struct(">HBx")
 PROGRAM = struct.Struct(">IHH")  # the speaker's script (0: any other), offset, size
+QUEST = struct.Struct(">IIIHHHH")  # its ID's hash, ID, name, first entry, entries, namesakes, 0
+ENTRY = struct.Struct(">iIIHBx")  # its index, its ID's hash, its answer: where, size; what it is
+PLAIN, NAME, FINISHED, RESTART = 0, 1, 2, 3  # ESM::DialInfo::QuestStatus
 
 # ESM::DialogueCondition's functions after the numbered ones (0 to 73)
 LAST_NUMBERED = 73
@@ -139,6 +144,8 @@ class Report:
     speakers: int = 0
     answers: int = 0
     longest_answer: int = 0
+    quests: int = 0
+    entries: int = 0  # in the journal
     results: int = 0  # responses that do something
     failed: int = 0  # whose result doesn't compile (OpenMW ignores those too)
     messages: list[str] = field(default_factory=list)
@@ -282,6 +289,7 @@ def _speaker(world, rec, names, strings_of, own: bytes, asks: bytes) -> bytes:
     if aidt is not None and len(aidt.data) >= 12:
         hello, fight, flee, alarm, services = struct.unpack_from("<HBBB3xI", aidt.data)
     level = disposition = reputation = gold = 0
+    health = magicka = fatigue = 0  # 0 for an NPC whose stats the game works out
     rank, flags = -1, 0
     attributes, skills = [0] * 8, [0] * 27
     if npc:
@@ -295,6 +303,7 @@ def _speaker(world, rec, names, strings_of, own: bytes, asks: bytes) -> bytes:
                 npdt[45],
                 struct.unpack_from("<b", npdt, 46)[0],
             )
+            health, magicka, fatigue = struct.unpack_from("<HHH", npdt, 38)
             (gold,) = struct.unpack_from("<i", npdt, 48)
         elif len(npdt) >= 12:
             level, disposition, reputation, rank = struct.unpack_from("<hBBb", npdt)
@@ -306,6 +315,8 @@ def _speaker(world, rec, names, strings_of, own: bytes, asks: bytes) -> bytes:
     elif len(npdt) >= 96:  # CREA: type, level, 8 attributes, health... gold last
         level = max(-32768, min(32767, struct.unpack_from("<i", npdt, 4)[0]))
         attributes = [max(0, min(255, a)) for a in struct.unpack_from("<8i", npdt, 8)]
+        points = struct.unpack_from("<3i", npdt, 40)
+        health, magicka, fatigue = (max(0, min(0xFFFF, v)) for v in points)
         (gold,) = struct.unpack_from("<i", npdt, 92)
     if any(s.tag == "DODT" for s in rec.subrecords):
         flags |= TRAVELS
@@ -339,6 +350,9 @@ def _speaker(world, rec, names, strings_of, own: bytes, asks: bytes) -> bytes:
         *at,
         *attributes,
         *skills,
+        health,
+        magicka,
+        fatigue,
     )
     body = head + own + asks + bytes(strings.data)
     return body + bytes(-len(body) % 4)
@@ -382,6 +396,46 @@ def _faction(rec, names, text: _Strings, reactions: bytearray) -> bytes:
 
 def _raw_sub(sub) -> bytes:
     return sub.data.split(b"\0")[0]
+
+
+def _status(rec) -> int:
+    """What a journal entry is, as OpenMW's DialInfo::load reads it."""
+    status = PLAIN
+    for sub in rec.subrecords:
+        status = {"QSTN": NAME, "QSTF": FINISHED, "QSTR": RESTART}.get(sub.tag, status)
+    return status
+
+
+def _quests(ordered, answers: _Answers, report: Report) -> bytes:
+    """dialogue/quests.bin: the journal topics, sorted by their IDs' hashes.
+    Quests of one name (whatever its case) are told apart by nobody who reads
+    the journal: OpenMW begins them all again together (Journal::addEntry)."""
+    text, entries, rows = _Strings(), bytearray(), {}
+    namesakes: dict[bytes, int] = {}
+    for key, dialogue in ordered:
+        first, name = len(entries) // ENTRY.size, None
+        for info in dialogue.infos:
+            rec, data = info.record, info.record.first("DATA")
+            index = struct.unpack_from("<i", data.data, 4)[0] if data and len(data.data) >= 8 else 0
+            status, said = _status(rec), _raw(rec, "NAME")
+            if status == NAME and name is None:
+                name = said
+            at, size = answers.add(said, [])
+            number = name_hash(rec.string("INAM") or "")
+            # An entry without text isn't shown, which its size alone doesn't say.
+            entries += ENTRY.pack(index, number, at if said else 0, size if said else 0, status)
+        name = name or b""
+        same = namesakes.setdefault(name.translate(_LOWER), len(namesakes))
+        count = len(entries) // ENTRY.size - first
+        rows[name_hash(key)] = QUEST.pack(
+            name_hash(key), text.add(_bytes(key)), text.add(name), first, count, same, 0
+        )
+    report.quests, report.entries = len(rows), len(entries) // ENTRY.size
+    if report.entries > 0xFFFF:
+        raise ValueError(f"{report.entries} journal entries: more than the format has room for")
+    head = HEADER.pack(QUESTS_MAGIC, VERSION, len(rows))
+    head += struct.pack(">II", report.entries, len(text.data))
+    return head + b"".join(rows[k] for k in sorted(rows)) + bytes(entries) + bytes(text.data)
 
 
 def _names(world, dialogues) -> dict[str, int]:
@@ -500,6 +554,9 @@ def build(world, compile_: Compile | None = None) -> tuple[dict[str, bytes], Rep
     table = b"".join(SECTION.pack(offsets[name], sections[name][1]) for name in SECTIONS)
     common = HEADER.pack(COMMON_MAGIC, VERSION, 0) + table + bytes(body)
 
+    journals = [(k, dialogue) for (k, dialogue), kind in zip(ordered, kinds) if kind == JOURNAL]
+    quests = _quests(journals, answers, report)
+
     report.topics = sum(kind in TALKED for kind in kinds)
     report.general = sections["lines"][1]
     report.own = sum(len(v) for v in own.values()) // LINE.size
@@ -509,4 +566,5 @@ def build(world, compile_: Compile | None = None) -> tuple[dict[str, bytes], Rep
         COMMON_NAME: common,
         SPEAKERS_NAME: bytes(speakers),
         ANSWERS_NAME: bytes(answers.data),
+        QUESTS_NAME: quests,
     }, report

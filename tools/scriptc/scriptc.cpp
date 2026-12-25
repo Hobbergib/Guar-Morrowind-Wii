@@ -40,8 +40,9 @@
 //
 // scriptc --functions lists the game's functions the compiler knows (its
 // extensions), a line each: "function" or "instruction", the keyword, the
-// segment, the opcode, and the opcode with an explicit reference ("-" if
-// there's none), opcodes in hexadecimal, tab-separated.
+// segment, the opcode, the opcode with an explicit reference ("-" if there's
+// none), opcodes in hexadecimal, and how many values it takes besides that
+// reference and those that are optional, tab-separated.
 //
 // Built with the host's C++ compiler: make scriptc.
 
@@ -305,6 +306,21 @@ namespace
 {
     // The segment and opcode of the last instruction OpenMW generates for a
     // keyword (with an explicit reference, the ID's literal comes first).
+    // How many of a function's arguments the compiler leaves on the stack for
+    // it, not counting optional ones (extensions.hpp's letters: those it
+    // ignores leave nothing).
+    int valuesOf(const Compiler::ScriptArgs& arguments)
+    {
+        int count = 0;
+        for (const char c : arguments)
+        {
+            if (c == '/')
+                break;
+            count += std::strchr("xXzj", c) == nullptr;
+        }
+        return count;
+    }
+
     std::string opcodeOf(const std::vector<Interpreter::Type_Code>& code, int* segment)
     {
         const Interpreter::Type_Code c = code.back();
@@ -361,7 +377,7 @@ namespace
                     explicitCode = opcodeOf(code, &unused);
                 }
                 std::cout << (kind == 0 ? "function" : "instruction") << "\t" << name << "\t" << segment
-                          << "\t" << implicitCode << "\t" << explicitCode << "\n";
+                          << "\t" << implicitCode << "\t" << explicitCode << "\t" << valuesOf(arguments) << "\n";
             }
         }
         return 0;

@@ -22,7 +22,8 @@ typedef struct UiRect {
  * and 0 when current is out of range (nothing focused yet). */
 int focus_move(const UiRect *items, int count, int current, int dx, int dy, bool wrap);
 
-/* The item at (x, y), or -1. */
+/* Whether (x, y) is in the item; and the item at (x, y), or -1. */
+bool focus_at_rect(const UiRect *item, float x, float y);
 int focus_at(const UiRect *items, int count, float x, float y);
 
 #endif

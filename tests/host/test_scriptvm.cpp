@@ -764,6 +764,37 @@ int main()
             s_failures++;
         }
     }
+    {
+        // Guar's own: a run can go on past an instruction nobody added, which
+        // takes its values with it (a segment 3 one its optional ones too).
+        const uint32_t code[] = { push | 7, push | 1, push | 2, 0xC0000000u | (7u << 8) | 1, push | 3,
+            seg5 | 9, push | 0, seg5 | 0x1ffff };
+        const ScriptProgram program{ .code = code, .code_count = 6 };
+        ScriptContext context{};
+        char error[128];
+        static int s_passed;
+        if (scriptvm_run(&program, &context, error, sizeof error))
+        {
+            std::cout << "passing over: went on without being let\n";
+            s_failures++;
+        }
+        context.pass_over = [](void*, int segment, uint32_t opcode) {
+            s_passed++;
+            return segment == 3 && opcode == 7 ? 1 : -1;
+        };
+        // 7 is left, and 3 is added to it: an underflow would fail the run.
+        if (!scriptvm_run(&program, &context, error, sizeof error) || s_passed != 1)
+        {
+            std::cout << "passing over: " << error << ", " << s_passed << " times\n";
+            s_failures++;
+        }
+        const ScriptProgram more{ .code = code, .code_count = 8 };
+        if (scriptvm_run(&more, &context, error, sizeof error))
+        {
+            std::cout << "passing over: went on past what it wasn't let\n";
+            s_failures++;
+        }
+    }
     checkProgram("store short then stop", { push | 2, push | 70000, seg5 | 0 });
     checkProgram("report", { push | 5, push | 0, seg5 | 58 }, {}, {}, { "report %d and ^PCName" });
     checkProgram("report with too little", { push | 0, seg5 | 58 }, {}, {}, { "report %d" });

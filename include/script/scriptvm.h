@@ -87,6 +87,10 @@ typedef struct ScriptContext {
     void (*set_member_long)(void *user, const char *id, const char *name, int value, bool global);
     void (*set_member_float)(void *user, const char *id, const char *name, float value,
                              bool global);
+    /* NULL: a run stops at a game opcode nobody added. Else it may go on past
+     * an instruction: how many values that one takes (its optional ones are
+     * counted by its argument), or -1 to stop all the same. */
+    int (*pass_over)(void *user, int segment, uint32_t opcode);
 } ScriptContext;
 
 typedef union ScriptData {

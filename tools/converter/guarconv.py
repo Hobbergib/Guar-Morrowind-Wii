@@ -53,6 +53,7 @@ import dialogue  # noqa: E402
 import drivesetup  # noqa: E402
 import farrefs  # noqa: E402
 import font  # noqa: E402
+import gamesettings  # noqa: E402
 import ini  # noqa: E402
 import music  # noqa: E402
 import npccheck  # noqa: E402
@@ -1691,6 +1692,7 @@ def build_pack(resolved: Resolved, out: Path, models: list[str] | None, max_size
         talk_files, talk = dialogue.build(world)
     for pack_name, data in talk_files.items():
         writer.add(pack_name, data)
+    writer.add(gamesettings.GMST_NAME, gamesettings.settings(world))
     writer.add(scripts.GLOBALS_NAME, scripts.globals_list(world))
     starts = scripts.start_scripts(world)
     writer.add(scripts.START_SCRIPTS_NAME, starts)
@@ -1828,7 +1830,8 @@ def build_pack(resolved: Resolved, out: Path, models: list[str] | None, max_size
     print(
         f"  dialogue: {talk.topics} topics, {talk.speakers} people and creatures who talk; "
         f"{talk.general} responses for whoever fits, {talk.own} for someone by name, "
-        f"{human_size(sum(len(d) for d in talk_files.values()))}"
+        f"{human_size(sum(len(d) for d in talk_files.values()))}; "
+        f"{talk.quests} quests, {talk.entries} journal entries"
     )
     if talk_error is not None:
         print(f"  dialogue: what it does isn't in the pack: {talk_error}")

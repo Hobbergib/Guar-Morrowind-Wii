@@ -42,7 +42,9 @@ uint64_t pack_hash(const char *name);
 /* The entry for a name, or NULL if the pack doesn't have it. */
 const PackEntry *pack_find(const char *name);
 
-/* Reads an entry's size bytes into dst. */
+/* Reads an entry's size bytes into dst; or size bytes of it, from offset on
+ * (false if it hasn't that many). */
 bool pack_read(const PackEntry *entry, void *dst);
+bool pack_read_part(const PackEntry *entry, uint32_t offset, void *dst, uint32_t size);
 
 #endif

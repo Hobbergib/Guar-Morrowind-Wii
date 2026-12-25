@@ -185,7 +185,8 @@ typedef struct SpeakerRecord {
     uint16_t name, cls_name, race_name, rank_name, script; /* in its strings */
     uint8_t attributes[8];
     uint8_t skills[27];
-    uint8_t reserved[3];
+    uint8_t reserved;
+    uint16_t health, magicka, fatigue; /* 0 for an NPC whose stats the game works out */
 } SpeakerRecord;
 
 typedef struct SpeakerFile {

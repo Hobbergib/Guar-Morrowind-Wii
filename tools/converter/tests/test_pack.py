@@ -128,7 +128,7 @@ class BuildTest(unittest.TestCase):
             # with pack/cells.txt (empty), actors.txt, globals.txt (empty), startscripts.txt
             # and startedscripts.txt (empty)
             self.assertIn(
-                "20 files", report.getvalue()
+                "22 files", report.getvalue()
             )  # with farrefs.bin, extnames.txt, 3 dialogue files, 3 menu fonts, MysticCards
             self.assertIn("meshes/o/barrel.gmd", report.getvalue())
 

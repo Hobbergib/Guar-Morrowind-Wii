@@ -38,6 +38,15 @@ bool scriptrun_run(const LoadedScript *script, ScriptTarget *target, char *error
 bool scriptrun_program(const ScriptProgram *program, const char *name, ScriptTarget *target,
                        char *error, size_t error_size);
 
+/* What an answer in a talk does (game/talking.h), run on whoever says it: it
+ * goes on past an instruction Guar doesn't have. */
+bool scriptrun_result(const ScriptProgram *program, const char *name, ScriptTarget *target,
+                      char *error, size_t error_size);
+
+/* A dialogue's text as who says it, its %Names filled in (OpenMW's
+ * fixDefinesDialog). */
+void scriptrun_fill_in(ScriptTarget *who, const char *text, char *out, size_t size);
+
 /* The console's line ("the line" in errors): its reports (an expression's
  * value, a function's complaint) go to the console and the log every time,
  * and a function Guar lacks isn't counted for the scripts command (the

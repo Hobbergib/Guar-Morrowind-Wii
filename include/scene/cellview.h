@@ -62,8 +62,8 @@ u32 cellview_3x3_triangles(void);
 
 /* For scripted runs (scene/autotest.h): whether a cell is loading (or the
  * player waits to be placed); look along yaw (0 north, clockwise) and pitch,
- * in radians; the cell's name; the door faced, and where it leads, if any;
- * the message on screen ("" if none). */
+ * in radians; the cell's name; the door faced, and where it leads, or who's
+ * faced ("to" is empty then), if any; the message on screen ("" if none). */
 bool cellview_busy(void);
 void cellview_set_view(f32 yaw, f32 pitch);
 const char *cellview_label(void);

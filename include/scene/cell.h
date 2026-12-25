@@ -77,8 +77,9 @@ typedef struct Cell {
     u32 scripted_count;
     const GclActor *actors; /* the placed creatures and NPCs */
     u32 actor_count;
-    u8 *actor_settled;   /* per actor: 1 once put on the ground since the cell loaded
-                          * (scene/actorsettle.c) */
+    const u32 *actor_names; /* per actor: its name, in the file; NULL: an older pack's */
+    u8 *actor_settled;      /* per actor: 1 once put on the ground since the cell loaded
+                             * (scene/actorsettle.c) */
     Actor *live;         /* per actor: what it's doing, once shown (scene/actors.c); NULL: none */
     bool actors_refused; /* no room for live: they stand still */
     u16 *ref_actor;      /* per ref: its actor's index + 1, or 0; NULL without actors */
@@ -240,6 +241,9 @@ const GclDoor *cell_door(const Cell *cell, u32 ref);
 /* The creature or NPC placed object ref is: its index in cell->actors, or
  * -1. */
 int cell_actor(const Cell *cell, u32 ref);
+
+/* The name of the cell's actor of that index ("Fargoth"), or "". */
+const char *cell_actor_name(const Cell *cell, int actor);
 
 /* Which model draws a placed object: an index into model_ids, or -1. */
 int cell_ref_model(const Cell *cell, u32 ref);

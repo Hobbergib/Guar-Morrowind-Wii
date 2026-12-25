@@ -10,8 +10,8 @@
  *   GetDistance, GetPos, GetAngle,  where objects are now, how they're
  *   GetStartingPos, GetStartingAngle  turned, where their cells placed them
  *   GetSecondsPassed, Random,       the frame's time; [0, n); the console
- *   MenuMode, CellChanged           is open; the player changed cells
- *   GetJournalIndex                 0: no journal yet (Phase 9)
+ *   MenuMode, CellChanged           or a window is open; the player
+ *                                   changed cells
  *   OnActivate                      0: activating scripted objects comes
  *                                   with the game's activation (Phase 10)
  *
@@ -20,7 +20,7 @@
  * (localscripts_find).
  *
  * Moving, turning and scaling them: script/scriptmove.h. Telling actors
- * what to do: script/scriptai.h.
+ * what to do: script/scriptai.h. Talks and quests: script/scripttalk.h.
  *
  * Memory: none of its own.
  */

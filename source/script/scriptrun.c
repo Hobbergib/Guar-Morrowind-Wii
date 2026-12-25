@@ -5,21 +5,20 @@
 
 #include "core/console.h"
 #include "core/log.h"
+#include "game/talking.h"
 #include "input/input.h"
 #include "scene/cellview.h"
 #include "script/scriptrun.h"
 #include "script/consolescript.h"
 #include "script/farrefs.h"
 #include "script/localscripts.h"
+#include "script/scriptfmt.h"
 #include "script/scriptnames.h"
 #include "script/scriptops.h"
 #include "script/scriptstore.h"
 #include "ui/msgbox.h"
 #include "world/globals.h"
-
-/* Morrowind.esm's fMessageTimePerChar (the GMST OpenMW times message boxes
- * by); from the pack once its GMSTs are. */
-#define MESSAGE_TIME_PER_CHAR 0.1f
+#include "world/gmst.h"
 
 typedef struct Locals {
     int16_t shorts[SCRIPTRUN_LOCALS];
@@ -99,7 +98,8 @@ static void set_local_float(void *user, int i, float v)
 }
 
 /* InterpreterContext::messageBox: with buttons, a box to answer
- * (ui/msgbox.h); without, a message that goes after a while. */
+ * (ui/msgbox.h); without, a message that goes after a while, or in a talk
+ * one of the things said there (WindowManager::messageBox). */
 static void message_box(void *user, const char *message, const char *const *buttons, int count)
 {
     (void)user;
@@ -109,8 +109,9 @@ static void message_box(void *user, const char *message, const char *const *butt
     console_printf("MessageBox: %s", message);
     if (count > 0)
         msgbox_show(message, buttons, count);
-    else
-        cellview_show_message(message, (float)strlen(message) * MESSAGE_TIME_PER_CHAR);
+    else if (!talking_message(message))
+        cellview_show_message(message,
+                              (float)strlen(message) * gmst_float("fMessageTimePerChar", 0.1f));
 }
 
 static void report(void *user, const char *message)
@@ -187,11 +188,22 @@ static void action_binding(void *user, const char *action, char *out, size_t siz
             snprintf(out, size, "%s", input_button_name(input_last_device(), k_actions[i].action));
 }
 
-static const char *nothing(void *user)
-{
-    (void)user;
-    return ""; /* no actor, and no character yet (character creation, Phase 10) */
-}
+/* The words about who runs it and the player. */
+#define WORD(name, word)                                       \
+    static const char *name(void *user)                        \
+    {                                                          \
+        return talking_word((const ScriptTarget *)user, word); \
+    }
+WORD(actor_name, WORD_NAME)
+WORD(npc_race, WORD_RACE)
+WORD(npc_class, WORD_CLASS)
+WORD(npc_faction, WORD_FACTION)
+WORD(npc_rank, WORD_RANK)
+WORD(pc_name, WORD_PC_NAME)
+WORD(pc_race, WORD_PC_RACE)
+WORD(pc_class, WORD_PC_CLASS)
+WORD(pc_rank, WORD_PC_RANK)
+WORD(pc_next_rank, WORD_PC_NEXT_RANK)
 
 static const char *cell_name(void *user)
 {
@@ -253,16 +265,16 @@ static ScriptContext context_for(ScriptTarget *target)
         .global_name = global_name,
         .get_global_type = global_type,
         .get_action_binding = action_binding,
-        .get_actor_name = nothing,
-        .get_npc_race = nothing,
-        .get_npc_class = nothing,
-        .get_npc_faction = nothing,
-        .get_npc_rank = nothing,
-        .get_pc_name = nothing,
-        .get_pc_race = nothing,
-        .get_pc_class = nothing,
-        .get_pc_rank = nothing,
-        .get_pc_next_rank = nothing,
+        .get_actor_name = actor_name,
+        .get_npc_race = npc_race,
+        .get_npc_class = npc_class,
+        .get_npc_faction = npc_faction,
+        .get_npc_rank = npc_rank,
+        .get_pc_name = pc_name,
+        .get_pc_race = pc_race,
+        .get_pc_class = pc_class,
+        .get_pc_rank = pc_rank,
+        .get_pc_next_rank = pc_next_rank,
         .get_pc_bounty = bounty,
         .get_current_cell_name = cell_name,
         .get_member_short = no_member_int,
@@ -280,10 +292,26 @@ bool scriptrun_run(const LoadedScript *script, ScriptTarget *target, char *error
     return scriptrun_program(&script->program, script->name, target, error, error_size);
 }
 
-bool scriptrun_program(const ScriptProgram *program, const char *name, ScriptTarget *target,
-                       char *error, size_t error_size)
+/* An answer's result goes on past what Guar doesn't have, if that gives
+ * nothing back: it's said once, and counted like what stops a script. */
+static int pass_over(void *user, int segment, uint32_t opcode)
+{
+    const int takes = scriptnames_takes(segment, opcode);
+    if (takes < 0)
+        return -1;
+    char message[96];
+    scriptnames_count_missing(segment, opcode);
+    snprintf(message, sizeof message, "Guar doesn't have %s yet: it goes on past it",
+             scriptnames_find(segment, opcode));
+    report(user, message);
+    return takes;
+}
+
+static bool run_program(const ScriptProgram *program, const char *name, ScriptTarget *target,
+                        bool passes_over, char *error, size_t error_size)
 {
     ScriptContext c = context_for(target);
+    c.pass_over = passes_over ? pass_over : NULL;
     char why[128];
     const char *outer = s_running;
     s_running = name;
@@ -306,6 +334,24 @@ bool scriptrun_program(const ScriptProgram *program, const char *name, ScriptTar
     else
         snprintf(error, error_size, "%s stopped: %s", name, why);
     return false;
+}
+
+bool scriptrun_program(const ScriptProgram *program, const char *name, ScriptTarget *target,
+                       char *error, size_t error_size)
+{
+    return run_program(program, name, target, false, error, error_size);
+}
+
+bool scriptrun_result(const ScriptProgram *program, const char *name, ScriptTarget *target,
+                      char *error, size_t error_size)
+{
+    return run_program(program, name, target, true, error, error_size);
+}
+
+void scriptrun_fill_in(ScriptTarget *who, const char *text, char *out, size_t size)
+{
+    ScriptContext c = context_for(who);
+    scriptfmt_defines(&c, text, true, out, size);
 }
 
 bool scriptrun_line(const ScriptProgram *program, ScriptTarget *target, char *error,

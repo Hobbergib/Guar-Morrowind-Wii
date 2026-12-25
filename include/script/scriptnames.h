@@ -32,6 +32,11 @@ bool scriptnames_load(char *text);
 /* A function's name by its opcode, or NULL. */
 const char *scriptnames_find(int segment, uint32_t opcode);
 
+/* How many values an instruction takes off the stack besides optional ones
+ * (an explicit reference's ID counts), or -1: a function, which gives one, or
+ * the list doesn't say (an older pack's). */
+int scriptnames_takes(int segment, uint32_t opcode);
+
 /* A script stopped at this function, which Guar doesn't have. */
 void scriptnames_count_missing(int segment, uint32_t opcode);
 

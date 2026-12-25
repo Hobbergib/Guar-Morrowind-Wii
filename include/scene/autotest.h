@@ -43,8 +43,9 @@
  *   expect airborne              the player is in the air (jumping, falling)
  *   expect cell <text>           the cell's name contains text
  *   expect cells <n>             n cells are in (the 3x3 outside, or the interior)
- *   expect facing <text>         the door faced is named, or leads to, text
- *   expect facing nothing        no door is faced
+ *   expect facing <text>         the door faced is named, or leads to, text; or
+ *                                whoever is faced is called so
+ *   expect facing nothing        neither a door nor anybody is faced
  *   expect message <text>        the message on screen contains text
  *   expect near <x> <y> <z> <within>  the feet are that close to there
  *   expect in <x0> <y0> <z0> <x1> <y1> <z1>  the feet are in that box
@@ -91,7 +92,16 @@
  *   expect msgbox <label>        a message box with buttons is open, on that button
  *   expect msgbox closed         ...isn't open
  *   expect missing <function> <n>  a function Guar doesn't have stopped n
- *                                scripts
+ *                                scripts, or was passed over
+ *   expect talk <text>           what a talk's window has picked contains text
+ *                                ("Fargoth: latest rumors", "Fargoth asks: Yes",
+ *                                "Fargoth says goodbye")
+ *   expect talk closed           nobody's talking
+ *   expect told <text>           one of the last four things said in it, or its
+ *                                title, contains text
+ *   expect topic <name>          the topic can be asked about
+ *   expect notopic <name>        ...or can't
+ *   expect journal <quest> <index>  how far the player is in a quest
  *   shot <label>                 a screenshot (gfx/screenshot.h), labeled; waits
  *                                until it's saved
  *   log <text>                   a line in the log, to find a place in it

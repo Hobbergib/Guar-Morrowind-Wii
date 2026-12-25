@@ -10,6 +10,8 @@
 #include "core/log.h"
 #include "core/settings.h"
 #include "core/storage.h"
+#include "game/journal.h"
+#include "game/talking.h"
 #include "gfx/font.h"
 #include "gfx/screenshot.h"
 #include "input/input.h"
@@ -24,6 +26,7 @@
 #include "ui/menu.h"
 #include "ui/msgbox.h"
 #include "ui/msgboxview.h"
+#include "ui/talkview.h"
 #include "ui/uitext.h"
 #include "script/localscripts.h"
 #include "script/scriptnames.h"
@@ -173,10 +176,66 @@ static bool object_does(const char *what, char *text, size_t size)
     return false;
 }
 
+/* "talk closed", "talk <text>": what the talk's window has picked; "told
+ * <text>": one of the last things said in it; "topic <name>", "notopic
+ * <name>": whether that can be asked about; "journal <quest> <index>". False:
+ * it's none of these. */
+static bool expect_talk(const char *what)
+{
+    char text[320];
+    if (strcmp(what, "talk closed") == 0) {
+        snprintf(text, sizeof text, "nobody's talking (\"%.80s\")", talkview_focus_text());
+        result(!talking_is_open(), text);
+    } else if (strncmp(what, "talk ", 5) == 0) {
+        const char *focus = talkview_focus_text();
+        snprintf(text, sizeof text, "the talk at \"%.60s\" (\"%.90s\")", what + 5, focus);
+        result(focus[0] && contains(focus, what + 5), text);
+    } else if (strncmp(what, "told ", 5) == 0) {
+        const TalkLog *log = talking_is_open() ? talking_log() : NULL;
+        const char *found = NULL, *last = "";
+        for (int i = log ? log->count - 1 : -1; i >= 0 && i >= log->count - 4; i--) {
+            const char *title = log->text + log->entries[i].title;
+            const char *said = log->text + log->entries[i].text;
+            last = i == log->count - 1 ? said : last;
+            if (contains(said, what + 5) || contains(title, what + 5))
+                found = said;
+        }
+        snprintf(text, sizeof text, "told \"%.80s\" (\"%.120s\")", what + 5, found ? found : last);
+        result(found != NULL, text);
+    } else if (strncmp(what, "topic ", 6) == 0 || strncmp(what, "notopic ", 8) == 0) {
+        const bool want = what[0] == 't';
+        const char *name = what + (want ? 6 : 8);
+        int count = 0, topic = -1;
+        const uint8_t *topics = talking_is_open() ? talking_topics(&count) : NULL;
+        if (topics)
+            topic = dialoguefile_topic(talking_talk()->who.file, name);
+        const bool have = topic >= 0 && (topics[topic / 8] >> (topic % 8) & 1);
+        snprintf(text, sizeof text, "%s about \"%.60s\" (%s; %d topics)",
+                 want ? "can ask" : "can't ask", name, have ? "can" : "can't", count);
+        result(topics && have == want, text);
+    } else if (strncmp(what, "journal ", 8) == 0) {
+        char quest[64];
+        int want = 0;
+        if (sscanf(what + 8, "%63s %d", quest, &want) != 2) {
+            result(false, "expect journal <quest> <index>");
+            return true;
+        }
+        const int q = journal_quest(quest), have = journal_index(q);
+        snprintf(text, sizeof text, "the quest %.60s at %d (%s%d)", quest, want,
+                 q < 0 ? "no such quest: " : "", have);
+        result(q >= 0 && have == want, text);
+    } else {
+        return false;
+    }
+    return true;
+}
+
 static void expect(char *what)
 {
     char text[320];
-    if (about_object(what)) {
+    if (expect_talk(what)) {
+        ;
+    } else if (about_object(what)) {
         bool ok = object_does(what, text, sizeof text);
         result(ok, text);
     } else if (strcmp(what, "standing") == 0) {
@@ -191,13 +250,13 @@ static void expect(char *what)
     } else if (strcmp(what, "facing nothing") == 0) {
         char name[64], to[96];
         bool facing = cellview_facing(name, sizeof name, to, sizeof to);
-        snprintf(text, sizeof text, "facing no door (facing \"%.60s\")", facing ? name : "");
+        snprintf(text, sizeof text, "facing nothing (facing \"%.60s\")", facing ? name : "");
         result(!facing, text);
     } else if (strncmp(what, "facing ", 7) == 0) {
         char name[64], to[96];
         bool facing = cellview_facing(name, sizeof name, to, sizeof to);
-        snprintf(text, sizeof text, "facing a door like \"%.60s\" (\"%.60s\" to \"%.90s\")",
-                 what + 7, facing ? name : "", facing ? to : "");
+        snprintf(text, sizeof text, "facing one like \"%.60s\" (\"%.60s\" to \"%.90s\")", what + 7,
+                 facing ? name : "", facing ? to : "");
         result(facing && (contains(name, what + 7) || contains(to, what + 7)), text);
     } else if (strncmp(what, "message ", 8) == 0) {
         const char *message = cellview_message();

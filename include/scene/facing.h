@@ -26,8 +26,10 @@ typedef struct Faced {
     f32 distance;
 } Faced;
 
-/* The placed object the line from eye along dir (a unit vector) hits first
- * within max units, unless the land is nearer. False if none. */
+/* The placed object, or someone, the line from eye along dir (a unit vector)
+ * hits first within max units, unless the land is nearer. False if none.
+ * People and creatures are met by their boxes: OpenMW looks for their drawn
+ * bodies, which are thinner. */
 bool facing_find(const guVector *eye, const guVector *dir, f32 max, Faced *out);
 
 #endif
