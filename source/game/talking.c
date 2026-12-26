@@ -54,6 +54,9 @@ static bool s_talked_to; /* before this talk */
 static int s_topic_count;
 static uint32_t s_changes = 1, s_number;
 
+static SpeakerFile s_quoted; /* talking_quote's, whose stand-in is this */
+static ScriptTarget s_quote;
+
 static bool s_asked; /* a talk with s_next begins */
 static ScriptTarget s_next;
 
@@ -308,10 +311,37 @@ void talking_choose(int choice)
 
 const char *talking_word(const ScriptTarget *target, TalkersWord word)
 {
+    if (target == &s_quote)
+        return talkers_word(s_quoted.record ? &s_quoted : NULL, word);
     const bool speaks = s_open && target && target->has_ref && !target->is_player &&
                         target->ref.number == s_who.ref.number &&
                         target->ref.file == s_who.ref.file;
     return talkers_word(speaks ? &s_speaker : NULL, word);
+}
+
+/* ---- what was said before ------------------------------------------------ */
+
+const DialogueFile *talking_file(void)
+{
+    return s_ready ? &s_file : NULL;
+}
+
+const char *talking_answer_text(const DialogueLine *line)
+{
+    DialogueAnswer answer;
+    return s_ready &&
+                   gamedata_read(ANSWERS_NAME, line->answer, s_room->answer, line->answer_size) &&
+                   dialoguefile_answer(s_room->answer, line->answer_size, 0, &answer)
+               ? answer.text
+               : NULL;
+}
+
+void talking_quote(const SpeakerFile *who, const char *text, char *out, size_t size)
+{
+    s_quoted = who ? *who : (SpeakerFile){ .record = NULL };
+    memset(&s_quote, 0, sizeof s_quote);
+    scriptrun_fill_in(&s_quote, text, out, size);
+    topiclinks_unmark(out);
 }
 
 /* ---- what scripts do ----------------------------------------------------- */
@@ -327,7 +357,7 @@ bool talking_add_topic(const char *id)
     return true;
 }
 
-bool talking_journal(const char *quest, int index)
+bool talking_journal(const char *quest, int index, const ScriptTarget *who)
 {
     const int q = journal_quest(quest);
     const GameTime *now = globals_time();
@@ -335,7 +365,7 @@ bool talking_journal(const char *quest, int index)
         return false;
     const JournalDay when = { now ? now->days_passed : 0, now ? now->month : 0,
                               now ? now->day : 0 };
-    if (!journal_add(q, index, when))
+    if (!journal_add(q, index, when, pack_hash(who && who->has_ref ? who->object : "player")))
         return true;
     log_info("journal", "%s is at %d", quest, journal_index(q));
     const char *text = gmst_string("sJournalEntry", "Your journal has been updated.");

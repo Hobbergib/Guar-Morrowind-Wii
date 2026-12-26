@@ -1871,7 +1871,7 @@ def build_pack(resolved: Resolved, out: Path, models: list[str] | None, max_size
     print(
         f"  ui: {len(ui_pieces)} window pieces, "
         f"{human_size(sum(len(g) for _n, g in ui_pieces))}"
-        + (f"; missing {len(ui_missing)}: menus drawn plain" if ui_missing else "")
+        + (f"; {len(ui_missing)} the game hasn't, drawn plain" if ui_missing else "")
     )
     if missing:
         print(f"  textures named by models but missing from the game: {len(missing)}")

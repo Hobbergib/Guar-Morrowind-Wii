@@ -1,0 +1,187 @@
+# The journal worked with Dolphin's own controllers (ui/journalview.c), in
+# Talk Room (tests/game/make_world.py): a GameCube controller, and a Wii
+# Remote pointing at the words written on the book, its lists and its text.
+
+run coc "Talk Room"
+wait loaded
+view 0 -20
+wait 5
+run Journal TestErrand 10
+run StartScript WriteMany
+wait 10
+pad gamecube tap A
+wait 3
+expect told Good day
+pad gamecube tap A
+wait 3
+pad gamecube tap Down
+wait 3
+pad gamecube tap A
+wait 3
+expect told It's under the loose board.
+pad gamecube tap B
+wait 3
+expect talk closed
+
+log a GameCube controller: L opens it and then turns back, R on
+pad gamecube tap L
+wait 5
+expect page Old Sera told me where to look.
+expect book Journal: page
+pad gamecube tap L
+wait 5
+expect nopage Old Sera told me where to look.
+pad gamecube tap R
+wait 5
+expect page Old Sera told me where to look.
+pad gamecube tap Left
+wait 5
+expect nopage Old Sera told me where to look.
+
+log X its quests, Z those that are over too, Y its topics
+pad gamecube tap X
+wait 5
+expect book Journal, quests: An Errand
+pad gamecube tap Down
+wait 5
+expect book Journal, quests: Many Things
+run Journal TestErrand 20
+pad gamecube tap Z
+wait 5
+expect book Journal, quests: Many Things
+pad gamecube tap Up
+wait 5
+expect book Journal, quests: An Errand, over
+pad gamecube tap Y
+wait 5
+expect book Journal: ( A )
+pad gamecube tap Up
+pad gamecube tap Up
+wait 5
+expect book Journal: ( L )
+pad gamecube tap A
+wait 5
+expect book Journal, topics: little secret
+pad gamecube tap A
+wait 5
+expect page Old Sera, "Can you keep one?"
+pad gamecube tap B
+wait 5
+expect book Journal: page
+pad gamecube tap Start
+wait 5
+expect book closed
+expect menu closed
+
+log a Wii Remote: - opens it and shuts it, 1 its quests, 2 its topics
+pad wiimote tap -
+wait 5
+expect book Journal: page
+pad wiimote tap 1
+wait 5
+expect book Journal, quests:
+pad wiimote tap -
+wait 5
+expect book Journal, quests:
+pad wiimote tap 2
+wait 5
+expect book Journal: ( L )
+pad wiimote tap B
+wait 5
+expect book Journal: page
+pad wiimote tap -
+wait 5
+expect book closed
+
+log pointing at the words on the book: Prev, Next, Options, Topics, a letter
+pad wiimote tap -
+wait 5
+expect page Old Sera told me where to look.
+pad wiimote point -0.1 -0.7
+wait 100
+expect book Journal, word: Prev
+pad wiimote tap A
+wait 5
+expect nopage Old Sera told me where to look.
+pad wiimote point 0.1 -0.7
+wait 60
+expect book Journal, word: Next
+pad wiimote tap A
+wait 5
+expect page Old Sera told me where to look.
+pad wiimote point -0.45 -0.7
+wait 100
+expect book Journal, word: Options
+pad wiimote tap A
+wait 5
+pad wiimote point 0.43 -0.42
+wait 100
+expect book Journal, word: Quests
+pad wiimote tap A
+pad wiimote point 0.26 0.55
+wait 100
+expect book Journal, word: Show A
+pad wiimote point 0.15 -0.42
+wait 100
+expect book Journal, word: Topics
+pad wiimote tap A
+pad wiimote point 0.165 -0.21
+wait 100
+expect book Journal: ( L )
+pad wiimote tap A
+wait 5
+expect book Journal, topics: little secret
+
+log at a topic in the list, and back to the journal by the word for it
+pad wiimote point 0.18 0.45
+wait 100
+pad wiimote tap A
+wait 5
+expect page Old Sera, "Can you keep one?"
+pad wiimote point 0.42 -0.7
+wait 100
+expect book Journal, word: Journal
+pad wiimote tap A
+wait 5
+expect page Old Sera told me where to look.
+
+log at a topic named in the text, on the first page
+pad wiimote tap Left
+wait 3
+pad wiimote tap Left
+wait 3
+pad wiimote tap Left
+wait 3
+pad wiimote tap Left
+wait 3
+pad wiimote tap Left
+wait 3
+pad wiimote tap Left
+wait 3
+expect book page 1 of
+pad wiimote point -0.4 0.36
+wait 100
+expect book Journal, link: little secret
+pad wiimote tap A
+wait 5
+expect page Old Sera, "Can you keep one?"
+
+log with Cancel there's no list, and Close is what it says
+pad wiimote tap 2
+wait 5
+pad wiimote point 0.29 -0.5
+wait 100
+expect book Journal, word: Cancel
+pad wiimote tap A
+wait 5
+expect page Old Sera, "Can you keep one?"
+pad wiimote tap B
+wait 5
+pad wiimote point 0.42 -0.7
+wait 100
+expect book Journal, word: Close
+pad wiimote tap A
+wait 5
+expect book closed
+pad wiimote point 0 0
+exit

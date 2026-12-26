@@ -52,6 +52,7 @@
 #include "ui/buttonicon.h"
 #include "ui/consolepad.h"
 #include "ui/guimode.h"
+#include "ui/journalview.h"
 #include "ui/loadscreen.h"
 #include "ui/uiskin.h"
 #include "ui/uitext.h"
@@ -205,6 +206,7 @@ int main(int argc, char **argv)
     worldsave_init();
     talking_init();
     talkview_init();
+    journalview_init();
     console_add_command("memcheck", "memcheck          check that loaded models haven't changed",
                         cmd_memcheck);
     console_add_command("gxreset", "gxreset           set the GPU's start-up state again",
@@ -237,8 +239,8 @@ int main(int argc, char **argv)
         frametime_begin();
         hitch_begin(frametime_get()->cpu_ms, frametime_get()->gpu_ms,
                     video_frame_seconds() * 1000.0f);
-        if (page == PAGE_CELL && (loadscreen_active() || talking_is_open()))
-            hitch_skip(); /* behind the loading screen or in a talk nothing moves to see stutter */
+        if (page == PAGE_CELL && (loadscreen_active() || guimode_covered()))
+            hitch_skip(); /* behind the loading screen or a window nothing moves to see stutter */
         arena_reset(&frame_arena);
         font_update(); /* a menu font just chosen in Options */
         input_update();
@@ -251,7 +253,7 @@ int main(int argc, char **argv)
         assets_maintain(); /* the GPU is idle: video_end_frame() waited for it */
         hitch_mark("assets");
         wireframe_begin_frame();
-        if (!menu_is_open() && !talking_is_open())
+        if (!menu_is_open() && !guimode_covered())
             debugoverlay_update(); /* these hide it, so its buttons do nothing in them */
 
         /* Not while typing on the console's keyboard: Dolphin's default
@@ -274,11 +276,17 @@ int main(int argc, char **argv)
             msgboxview_update(); /* takes the controller until it's answered */
         } else if (talking_is_open() && !consolepad_is_open()) {
             talkview_update(); /* and so does a talk, until it's over */
+        } else if (journalview_is_open() && !consolepad_is_open()) {
+            journalview_update();
         } else if (consolepad_is_open()) {
             consolepad_update(); /* takes the controller: the game goes on without it */
         } else if (input_pressed(ACTION_MENU) && !console_is_open()) {
             offer_pages(page);
             menu_open();
+        } else if (input_pressed(ACTION_JOURNAL) && page == PAGE_CELL && !console_is_open() &&
+                   cellview_playing()) {
+            journalview_open();
+            input_consume(); /* the same button turns its pages */
         }
         video_set_in_world(page == PAGE_CELL);
         video_pace(frametime_get()->busy_ms, frametime_get()->frame_ms);
@@ -327,12 +335,14 @@ int main(int argc, char **argv)
          * there; the splash command's previews show on either page. */
         if (page == PAGE_CELL || !loadscreen_active())
             loadscreen_draw();
-        /* The menus and a talk hide the debug text too: nothing shows through
-         * them. */
-        if (!menu_is_open() && !talking_is_open())
+        /* The menus and the game's windows hide the debug text too: nothing
+         * shows through them. */
+        if (!menu_is_open() && !guimode_covered())
             debugoverlay_draw();
-        if (page == PAGE_CELL)
-            talkview_draw(); /* the console goes over it */
+        if (page == PAGE_CELL) { /* the console goes over them */
+            journalview_draw();
+            talkview_draw();
+        }
         consoleview_draw();
         consolepad_draw();
         msgboxview_draw(); /* over the console: it has the controller */

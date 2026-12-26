@@ -64,9 +64,18 @@ void talking_choose(int choice);
  * the run's. */
 const char *talking_word(const ScriptTarget *target, TalkersWord word);
 
-/* For scripts. False: there's no such topic, or quest. */
+/* For the journal, which shows what was said before (game/journaltext.h): the
+ * dialogue (NULL: the pack has none), an answer's text as the pack has it
+ * (NULL: it can't be read; valid until the next), and a text filled in with
+ * the names of whoever said it (NULL: nobody known). */
+const DialogueFile *talking_file(void);
+const char *talking_answer_text(const DialogueLine *line);
+void talking_quote(const SpeakerFile *who, const char *text, char *out, size_t size);
+
+/* For scripts. False: there's no such topic, or quest. who: whom the script
+ * runs on. */
 bool talking_add_topic(const char *id);
-bool talking_journal(const char *quest, int index);
+bool talking_journal(const char *quest, int index, const ScriptTarget *who);
 void talking_add_choice(const char *text, int value);
 void talking_say_goodbye(void);
 void talking_clear_info(const ScriptTarget *who);

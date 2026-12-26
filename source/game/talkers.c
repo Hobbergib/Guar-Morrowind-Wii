@@ -27,11 +27,20 @@ static const LoadedScript *s_script; /* the speaker's */
 static ScriptLocalsView s_locals;
 
 /* The Wii's numbers are the file's, so opening one again changes nothing. */
-bool talkers_open(const char *id, SpeakerFile *out)
+static bool open_at(const SpeakerIndex *at, SpeakerFile *out)
 {
-    const SpeakerIndex *at = s_file ? dialoguefile_speaker(s_file, pack_hash(id)) : NULL;
     return at && at->offset <= s_speakers_size && at->size <= s_speakers_size - at->offset &&
            dialoguefile_open_speaker(s_speakers + at->offset, at->size, s_file, out);
+}
+
+bool talkers_open(const char *id, SpeakerFile *out)
+{
+    return open_at(s_file ? dialoguefile_speaker(s_file, pack_hash(id)) : NULL, out);
+}
+
+bool talkers_open_half(uint32_t half, SpeakerFile *out)
+{
+    return open_at(s_file && half ? dialoguefile_speaker_half(s_file, half) : NULL, out);
 }
 
 /* ---- the player ---------------------------------------------------------- */

@@ -29,6 +29,7 @@ static const struct {
     { ACTION_BACK, "Back" },
     { ACTION_JUMP, "Jump" },
     { ACTION_ATTACK, "Attack" },
+    { ACTION_JOURNAL, "Journal" },
     { ACTION_TAB_PREV, "Previous tab" },
     { ACTION_TAB_NEXT, "Next tab" },
     { ACTION_UI_UP, "D-pad" },

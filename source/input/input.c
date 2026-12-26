@@ -36,6 +36,10 @@ static const u32 k_gamecube_map[ACTION_COUNT] = {
     [ACTION_UI_LEFT] = PAD_BUTTON_LEFT,
     [ACTION_UI_RIGHT] = PAD_BUTTON_RIGHT,
     [ACTION_ATTACK] = PAD_TRIGGER_R,
+    [ACTION_JOURNAL] = PAD_TRIGGER_L,
+    [ACTION_QUESTS] = PAD_BUTTON_X,
+    [ACTION_TOPICS] = PAD_BUTTON_Y,
+    [ACTION_SHOW_ALL] = PAD_TRIGGER_Z,
     [ACTION_SYSTEM_EXIT] = PAD_BUTTON_START | PAD_TRIGGER_Z,
     [ACTION_DEBUG_OVERLAY] = PAD_TRIGGER_Z | PAD_BUTTON_DOWN,
 };
@@ -47,6 +51,8 @@ static const u32 k_wiimote_map[ACTION_COUNT] = {
     [ACTION_UI_UP] = WPAD_BUTTON_UP,         [ACTION_UI_DOWN] = WPAD_BUTTON_DOWN,
     [ACTION_UI_LEFT] = WPAD_BUTTON_LEFT,     [ACTION_UI_RIGHT] = WPAD_BUTTON_RIGHT,
     [ACTION_ATTACK] = WPAD_BUTTON_B, /* for players who turn motion attacks off */
+    [ACTION_JOURNAL] = WPAD_BUTTON_MINUS,    [ACTION_SHOW_ALL] = WPAD_BUTTON_MINUS,
+    [ACTION_QUESTS] = WPAD_BUTTON_1,         [ACTION_TOPICS] = WPAD_BUTTON_2,
     [ACTION_SYSTEM_EXIT] = WPAD_BUTTON_HOME, [ACTION_DEBUG_OVERLAY] = WPAD_BUTTON_1 | WPAD_BUTTON_2,
 };
 
@@ -57,6 +63,8 @@ static const u32 k_nunchuk_map[ACTION_COUNT] = {
     [ACTION_UI_UP] = WPAD_BUTTON_UP,         [ACTION_UI_DOWN] = WPAD_BUTTON_DOWN,
     [ACTION_UI_LEFT] = WPAD_BUTTON_LEFT,     [ACTION_UI_RIGHT] = WPAD_BUTTON_RIGHT,
     [ACTION_ATTACK] = WPAD_BUTTON_B, /* for players who turn motion attacks off */
+    [ACTION_JOURNAL] = WPAD_BUTTON_MINUS,    [ACTION_SHOW_ALL] = WPAD_BUTTON_MINUS,
+    [ACTION_QUESTS] = WPAD_BUTTON_1,         [ACTION_TOPICS] = WPAD_BUTTON_2,
     [ACTION_SYSTEM_EXIT] = WPAD_BUTTON_HOME, [ACTION_DEBUG_OVERLAY] = WPAD_BUTTON_1 | WPAD_BUTTON_2,
 };
 
@@ -72,6 +80,10 @@ static const u32 k_classic_map[ACTION_COUNT] = {
     [ACTION_UI_LEFT] = WPAD_CLASSIC_BUTTON_LEFT,
     [ACTION_UI_RIGHT] = WPAD_CLASSIC_BUTTON_RIGHT,
     [ACTION_ATTACK] = WPAD_CLASSIC_BUTTON_FULL_R,
+    [ACTION_JOURNAL] = WPAD_CLASSIC_BUTTON_MINUS,
+    [ACTION_QUESTS] = WPAD_CLASSIC_BUTTON_X,
+    [ACTION_TOPICS] = WPAD_CLASSIC_BUTTON_Y,
+    [ACTION_SHOW_ALL] = WPAD_CLASSIC_BUTTON_MINUS,
     [ACTION_SYSTEM_EXIT] = WPAD_CLASSIC_BUTTON_HOME,
     [ACTION_DEBUG_OVERLAY] = WPAD_CLASSIC_BUTTON_ZL | WPAD_CLASSIC_BUTTON_ZR,
 };
@@ -594,6 +606,10 @@ const char *input_action_name(InputAction action)
         [ACTION_UI_LEFT] = "Left",
         [ACTION_UI_RIGHT] = "Right",
         [ACTION_ATTACK] = "Attack",
+        [ACTION_JOURNAL] = "Journal",
+        [ACTION_QUESTS] = "Quests",
+        [ACTION_TOPICS] = "Topics",
+        [ACTION_SHOW_ALL] = "ShowAll",
         [ACTION_SYSTEM_EXIT] = "Exit",
         [ACTION_DEBUG_OVERLAY] = "Overlay",
     };
@@ -619,21 +635,24 @@ const char *input_button_name(InputDevice device, InputAction action)
         [ACTION_JUMP] = "X", [ACTION_TAB_PREV] = "L", [ACTION_TAB_NEXT] = "R",
         [ACTION_UI_UP] = "Up", [ACTION_UI_DOWN] = "Down", [ACTION_UI_LEFT] = "Left",
         [ACTION_UI_RIGHT] = "Right", [ACTION_ATTACK] = "R", [ACTION_SYSTEM_EXIT] = "Start+Z",
-        [ACTION_DEBUG_OVERLAY] = "Z+Down",
+        [ACTION_DEBUG_OVERLAY] = "Z+Down", [ACTION_JOURNAL] = "L", [ACTION_QUESTS] = "X",
+        [ACTION_TOPICS] = "Y", [ACTION_SHOW_ALL] = "Z",
     };
     static const char *const k_wiimote[ACTION_COUNT] = {
         [ACTION_ACTIVATE] = "A", [ACTION_BACK] = "B", [ACTION_MENU] = "+",
         [ACTION_JUMP] = "", [ACTION_TAB_PREV] = "1", [ACTION_TAB_NEXT] = "2",
         [ACTION_UI_UP] = "Up", [ACTION_UI_DOWN] = "Down", [ACTION_UI_LEFT] = "Left",
         [ACTION_UI_RIGHT] = "Right", [ACTION_ATTACK] = "B", [ACTION_SYSTEM_EXIT] = "HOME",
-        [ACTION_DEBUG_OVERLAY] = "1+2",
+        [ACTION_DEBUG_OVERLAY] = "1+2", [ACTION_JOURNAL] = "-", [ACTION_QUESTS] = "1",
+        [ACTION_TOPICS] = "2", [ACTION_SHOW_ALL] = "-",
     };
     static const char *const k_classic[ACTION_COUNT] = {
         [ACTION_ACTIVATE] = "a", [ACTION_BACK] = "b", [ACTION_MENU] = "+",
         [ACTION_JUMP] = "x", [ACTION_TAB_PREV] = "ZL", [ACTION_TAB_NEXT] = "ZR",
         [ACTION_UI_UP] = "Up", [ACTION_UI_DOWN] = "Down", [ACTION_UI_LEFT] = "Left",
         [ACTION_UI_RIGHT] = "Right", [ACTION_ATTACK] = "R", [ACTION_SYSTEM_EXIT] = "HOME",
-        [ACTION_DEBUG_OVERLAY] = "ZL+ZR",
+        [ACTION_DEBUG_OVERLAY] = "ZL+ZR", [ACTION_JOURNAL] = "-", [ACTION_QUESTS] = "x",
+        [ACTION_TOPICS] = "y", [ACTION_SHOW_ALL] = "-",
     };
     /* clang-format on */
     if (action < 0 || action >= ACTION_COUNT)

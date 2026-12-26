@@ -1,0 +1,279 @@
+# The journal's window (ui/journalview.c, game/journalbook.c), in Talk Room
+# (tests/game/make_world.py). What's in it is compared with OpenMW's own by
+# tools/dialref; here it's opened, read and worked with the controller.
+
+run coc "Talk Room"
+wait loaded
+view 0 -20
+wait 5
+
+log with nothing written down it says so, and the world waits
+expect book closed
+press journal
+wait 3
+expect book Journal: page 1 of 1
+expect page You have no journal entries!
+run clear
+run MenuMode
+expect console 1
+press quests
+wait 3
+expect book Journal, quests: none
+press back
+wait 3
+expect book Journal: page 1 of 1
+press back
+wait 3
+expect book closed
+run clear
+run MenuMode
+expect console 0
+
+log what a talk brings is there, by its date, and what was said about topics
+press activate
+wait 3
+press activate
+wait 3
+press down
+wait 3
+press activate
+wait 3
+expect told It's under the loose board.
+press journal
+wait 3
+expect book closed
+press back
+wait 3
+expect talk closed
+press journal
+wait 3
+expect page 16 Last Seed (Day 1) Old Sera told me where to look.
+press topics
+wait 3
+expect book Journal: ( A )
+press up
+wait 3
+expect book Journal: ( M )
+press right
+wait 3
+expect book Journal: ( Z )
+press left
+press up
+wait 3
+expect book Journal: ( L )
+press activate
+wait 3
+expect book Journal, topics: little secret
+press activate
+wait 3
+expect book Journal, over it: page 1 of 1
+expect page little secret Old Sera, "Can you keep one?" Old Sera, "It's under the loose board."
+press back
+wait 3
+expect page Old Sera told me where to look.
+press back
+wait 3
+expect book closed
+
+log a letter nothing begins with; B goes back to the letters, then the pages
+press journal
+wait 3
+press topics
+wait 3
+press up
+wait 3
+press activate
+wait 3
+expect book Journal, topics: none
+press activate
+wait 3
+expect book Journal, topics: none
+press back
+wait 3
+expect book Journal: (
+press topics
+wait 3
+expect book Journal: page 1 of 1
+press menu
+wait 3
+expect book closed
+expect menu closed
+
+log a quest's entries, without dates; whom one names; quests of one name are one
+run "test_npc_gruff"->Journal TestErrand 10
+run Journal TestErrand2 5
+run Journal TestQuiet 1
+press journal
+wait 3
+expect page Gruff Nob sent me on an errand about the little secret.
+expect page Nothing came of it.
+press quests
+wait 3
+expect book Journal, quests: An Errand
+press down
+wait 3
+expect book Journal, quests: The Loose Board
+press down
+wait 3
+expect book Journal, quests: An Errand
+press activate
+wait 3
+expect page An Errand Gruff Nob sent me on an errand about the little secret. There was more to the errand.
+expect nopage Last Seed
+expect nopage Nothing came of it.
+
+log back to the list it was picked from, and from there to the journal
+press back
+wait 3
+expect book Journal, quests: An Errand
+press back
+wait 3
+expect book Journal: page
+press back
+wait 3
+expect book closed
+
+log one that's over is only listed when asked for; begun again, it's back
+run Journal TestErrand 20
+press journal
+wait 3
+press quests
+wait 3
+expect book Journal, quests: The Loose Board
+press down
+wait 3
+expect book Journal, quests: The Loose Board
+press showall
+wait 3
+expect book Journal, quests: An Errand, over
+press showall
+wait 3
+expect book Journal, quests: The Loose Board
+press quests
+wait 3
+expect book Journal: page
+press journal
+wait 3
+expect book closed
+run Journal TestErrand2 30
+press journal
+wait 3
+press quests
+wait 3
+expect book Journal, quests: An Errand
+press back
+press back
+wait 3
+expect book closed
+
+log many pages: it opens at the last, and turns two at a time to the first
+run StartScript WriteMany
+wait 60
+expect journal TestMany 12
+press journal
+wait 3
+expect page Thing number 12.
+expect nopage Old Sera told me
+press tabnext
+wait 3
+expect page Thing number 12.
+press left
+wait 3
+expect nopage Thing number 12.
+expect page Thing number
+press tabprev
+press tabprev
+press tabprev
+press tabprev
+press tabprev
+press tabprev
+press tabprev
+wait 3
+expect book Journal: page 1 of
+expect page Old Sera told me where to look.
+press left
+wait 3
+expect book Journal: page 1 of
+press right
+wait 3
+expect book Journal: page 3 of
+
+log its pages are where they were when a quest's are closed, and in the lists
+log the triggers go five at a time
+press quests
+wait 3
+press tabnext
+wait 3
+expect book Journal, quests: The Loose Board
+press tabprev
+wait 3
+expect book Journal, quests: An Errand
+press down
+press activate
+wait 3
+expect page Many Things Thing number 1.
+press back
+press back
+wait 3
+expect book Journal: page 3 of
+
+log someone who speaks up goes over it, and it's still there afterwards
+run "test_npc_gruff"->ForceGreeting
+wait 5
+expect talk Gruff Nob
+press back
+wait 5
+expect talk closed
+expect book Journal: page 3 of
+press back
+wait 3
+expect book closed
+
+log another font: its pages are laid out again, and it's open at the same place
+press journal
+wait 3
+press tabprev
+press tabprev
+wait 3
+expect page Thing number 7.
+run set ui.font gothiclarge
+wait 5
+expect page Thing number 7.
+run set ui.font fira
+wait 5
+expect page Thing number 7.
+press back
+wait 3
+expect book closed
+
+log what's written down is saved, with whom it names
+run ws save
+run ws clear
+press journal
+wait 3
+expect page You have no journal entries!
+press back
+run ws load
+press journal
+wait 3
+press tabprev
+press tabprev
+press tabprev
+press tabprev
+press tabprev
+press tabprev
+press tabprev
+wait 3
+expect page Gruff Nob sent me on an errand
+expect page Old Sera told me where to look.
+press back
+wait 3
+expect book closed
+
+log flying through walls the same button goes down instead
+run tcl
+press journal
+wait 3
+expect book closed
+run tcl
+exit

@@ -12,8 +12,8 @@ for everyone (docs/formats.md, "Dialogue"):
   say) is, and the responses that name them;
 - dialogue/answers.bin: each response's text and what it does (its result,
   compiled as OpenMW compiles it), read when it's said;
-- dialogue/quests.bin: the quests and their journal entries (whose texts are
-  in answers.bin too).
+- dialogue/quests.bin: the quests and their journal entries, texts and all:
+  the journal lays out every page it has as it's opened.
 
 The voice topics (Hello, Idle, Attack...) aren't in them yet: they come with
 the voices.
@@ -37,6 +37,7 @@ SPEAKERS_NAME = "dialogue/speakers.bin"
 ANSWERS_NAME = "dialogue/answers.bin"
 QUESTS_NAME = "dialogue/quests.bin"
 COMMON_MAGIC, SPEAKER_MAGIC, QUESTS_MAGIC, VERSION = b"GDLC", b"GDLS", b"GDLQ", 1
+QUESTS_VERSION = 2
 
 TOPIC, VOICE, GREETING, PERSUASION, JOURNAL = 0, 1, 2, 3, 4  # ESM::Dialogue::Type
 TALKED = (TOPIC, GREETING, PERSUASION)
@@ -59,7 +60,7 @@ NPC, FEMALE, TRAVELS, DEAD = 1, 2, 4, 8  # a speaker's flags
 ANSWER = struct.Struct(">HH")  # its text's length, programs
 PROGRAM = struct.Struct(">IHH")  # the speaker's script (0: any other), offset, size
 QUEST = struct.Struct(">IIIHHHH")  # its ID's hash, ID, name, first entry, entries, namesakes, 0
-ENTRY = struct.Struct(">iIIHBx")  # its index, its ID's hash, its answer: where, size; what it is
+ENTRY = struct.Struct(">iIIBxxx")  # its index, its ID's hash, its text, what it is
 PLAIN, NAME, FINISHED, RESTART = 0, 1, 2, 3  # ESM::DialInfo::QuestStatus
 
 # ESM::DialogueCondition's functions after the numbered ones (0 to 73)
@@ -451,7 +452,7 @@ def _status(rec) -> int:
     return status
 
 
-def _quests(ordered, answers: _Answers, report: Report) -> bytes:
+def _quests(ordered, report: Report) -> bytes:
     """dialogue/quests.bin: the journal topics, sorted by their IDs' hashes.
     Quests of one name (whatever its case) are told apart by nobody who reads
     the journal: OpenMW begins them all again together (Journal::addEntry)."""
@@ -465,10 +466,8 @@ def _quests(ordered, answers: _Answers, report: Report) -> bytes:
             status, said = _status(rec), _raw(rec, "NAME")
             if status == NAME and name is None:
                 name = said
-            at, size = answers.add(said, [])
             number = name_hash(rec.string("INAM") or "")
-            # An entry without text isn't shown, which its size alone doesn't say.
-            entries += ENTRY.pack(index, number, at if said else 0, size if said else 0, status)
+            entries += ENTRY.pack(index, number, text.add(said), status)  # 0, "": isn't shown
         name = name or b""
         same = namesakes.setdefault(name.translate(_LOWER), len(namesakes))
         count = len(entries) // ENTRY.size - first
@@ -478,7 +477,7 @@ def _quests(ordered, answers: _Answers, report: Report) -> bytes:
     report.quests, report.entries = len(rows), len(entries) // ENTRY.size
     if report.entries > 0xFFFF:
         raise DialogueError(f"{report.entries} journal entries: more than the format has room for")
-    head = HEADER.pack(QUESTS_MAGIC, VERSION, len(rows))
+    head = HEADER.pack(QUESTS_MAGIC, QUESTS_VERSION, len(rows))
     head += struct.pack(">II", report.entries, len(text.data))
     return head + b"".join(rows[k] for k in sorted(rows)) + bytes(entries) + bytes(text.data)
 
@@ -604,7 +603,7 @@ def build(world, compile_: Compile | None = None) -> tuple[dict[str, bytes], Rep
     common = HEADER.pack(COMMON_MAGIC, VERSION, 0) + table + bytes(body)
 
     journals = [(k, dialogue) for (k, dialogue), kind in zip(ordered, kinds) if kind == JOURNAL]
-    quests = _quests(journals, answers, report)
+    quests = _quests(journals, report)
 
     report.topics = sum(kind in TALKED for kind in kinds)
     report.general = sections["lines"][1]

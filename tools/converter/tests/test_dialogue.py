@@ -321,7 +321,7 @@ class DialogueTests(unittest.TestCase):
         files, report = d.build(world(topics))
         f, data = Files(files), files[d.QUESTS_NAME]
         magic, version, count = d.HEADER.unpack_from(data)
-        self.assertEqual((magic, version, count), (b"GDLQ", 1, 3))
+        self.assertEqual((magic, version, count), (b"GDLQ", 2, 3))
         entries, size = struct.unpack_from(">II", data, 8)
         at = 16 + d.QUEST.size * count
         strings = data[at + d.ENTRY.size * entries :]
@@ -338,9 +338,8 @@ class DialogueTests(unittest.TestCase):
 
         def of(quest):
             out = []
-            for index, number, where, long, status in rows[quest[3] : quest[3] + quest[4]]:
-                said = f.answer((0,) * 13 + (long, where))[0] if long else ""
-                out.append((index, number, said, status))
+            for index, number, text, status in rows[quest[3] : quest[3] + quest[4]]:
+                out.append((index, number, f.string(text, strings), status))
             return out
 
         self.assertEqual(

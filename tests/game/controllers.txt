@@ -7,7 +7,7 @@
 run coc "Test Room"
 wait loaded
 
-log GameCube: X jumps, Y does nothing (it's for the inventory)
+log GameCube: X jumps, Y does nothing here (it's the journal's, for its topics)
 pad gamecube press X
 expect held jump
 expect button jump X
@@ -17,7 +17,7 @@ pad gamecube release X
 wait 60
 expect standing
 pad gamecube press Y
-expect held nothing
+expect held topics
 wait 10
 expect standing
 pad gamecube release Y
@@ -79,7 +79,7 @@ pad gamecube release R
 expect setting debug.overlay on
 pad gamecube press Z
 pad gamecube press Down
-expect menu Input test: Down Overlay
+expect menu Input test: Down ShowAll Overlay
 expect setting debug.overlay on
 pad gamecube release Z
 pad gamecube release Down
@@ -130,7 +130,7 @@ expect menu Input test: Back Attack
 pad wiimote release B
 pad wiimote press 1
 pad wiimote press 2
-expect menu Input test: TabPrev TabNext Overlay
+expect menu Input test: TabPrev TabNext Quests Topics Overlay
 pad wiimote release 1
 pad wiimote release 2
 pad wiimote tap +

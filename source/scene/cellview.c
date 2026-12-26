@@ -1374,6 +1374,11 @@ bool cellview_in_world(void)
     return s_mode != MODE_NONE && !s_place_camera;
 }
 
+bool cellview_playing(void)
+{
+    return cellview_in_world() && s_walking && !loadscreen_active();
+}
+
 bool cellview_in_interior(void)
 {
     return s_mode == MODE_INTERIOR;
@@ -1702,8 +1707,8 @@ void cellview_draw_2d(f32 x, f32 y)
     }
     if (s_place_camera && s_mode != MODE_NONE)
         return; /* the loading screen (ui/loadscreen.h) */
-    if (talking_is_open())
-        return; /* its window hides the page's text, as OpenMW's hides the HUD */
+    if (guimode_covered())
+        return; /* the window hides the page's text, as OpenMW's hides the HUD */
     draw_facing();
     if (!debugoverlay_visible())
         return; /* a clean view: only what belongs to playing */

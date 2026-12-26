@@ -22,6 +22,7 @@
 #include "scene/perfprobe.h"
 #include "scene/player.h"
 #include "ui/consolepad.h"
+#include "ui/journalview.h"
 #include "ui/loadscreen.h"
 #include "ui/menu.h"
 #include "ui/msgbox.h"
@@ -176,6 +177,33 @@ static bool object_does(const char *what, char *text, size_t size)
     return false;
 }
 
+/* "book closed", "book <text>": what the journal's window is at; "page
+ * <text>", "nopage <text>": whether that's on the two pages it's open at.
+ * False: it's none of these. */
+static bool expect_book(const char *what)
+{
+    static char s_text[4096];
+    char text[320];
+    if (strcmp(what, "book closed") == 0) {
+        snprintf(text, sizeof text, "the journal's closed (\"%.80s\")", journalview_focus_text());
+        result(!journalview_is_open(), text);
+    } else if (strncmp(what, "book ", 5) == 0) {
+        const char *focus = journalview_focus_text();
+        snprintf(text, sizeof text, "the journal at \"%.60s\" (\"%.90s\")", what + 5, focus);
+        result(focus[0] && contains(focus, what + 5), text);
+    } else if (strncmp(what, "page ", 5) == 0 || strncmp(what, "nopage ", 7) == 0) {
+        const bool want = what[0] == 'p';
+        journalview_text(s_text, sizeof s_text);
+        const char *of = what + (want ? 5 : 7);
+        snprintf(text, sizeof text, "%s on the pages \"%.80s\" (\"%.160s\")",
+                 want ? "reads" : "doesn't read", of, s_text);
+        result(journalview_is_open() && contains(s_text, of) == want, text);
+    } else {
+        return false;
+    }
+    return true;
+}
+
 /* "talk closed", "talk <text>": what the talk's window has picked; "told
  * <text>": one of the last things said in it; "topic <name>", "notopic
  * <name>": whether that can be asked about; "journal <quest> <index>". False:
@@ -233,7 +261,7 @@ static bool expect_talk(const char *what)
 static void expect(char *what)
 {
     char text[320];
-    if (expect_talk(what)) {
+    if (expect_talk(what) || expect_book(what)) {
         ;
     } else if (about_object(what)) {
         bool ok = object_does(what, text, sizeof text);

@@ -215,6 +215,8 @@ int dialoguefile_topic(const DialogueFile *file, const char *id);
 int dialoguefile_find_name(const DialogueFile *file, const char *name);
 const DialogueFaction *dialoguefile_faction(const DialogueFile *file, int name);
 const SpeakerIndex *dialoguefile_speaker(const DialogueFile *file, uint64_t id);
+/* The same by the first half of the hash, which is all the journal keeps. */
+const SpeakerIndex *dialoguefile_speaker_half(const DialogueFile *file, uint32_t half);
 
 /* An answer (dialogue/answers.bin): its text, and the compiled result for a
  * speaker with this script (its hash as scriptlocals_hash, 0 for none), or

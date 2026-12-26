@@ -859,6 +859,7 @@ TOLD = "03sX0told"  # NOB_SCRIPT's variable
 # Other scripts' variables, which an answer sets: those of someone there, of
 # someone in another room, and of a script that isn't running yet.
 SPREADS = f'\r\nset "{NOB}".told to 1\r\nset "test_npc_orderly".step to 7\r\nset Hearsay.heard to 3'
+MANY = 12
 TALKS = [
     *topic(
         "Greeting 1",
@@ -926,6 +927,32 @@ TALKS = [
         says(161, "The Loose Board", "", "", (), 0, sub("QSTN", b"\1")),
         says(162, "Old Sera told me where to look.", liking=10),
         says(163, "I found it.", "", "", (), 100, sub("QSTF", b"\1")),
+    ),
+    # Two quests of one name, one without, and one with much to read
+    # (tests/game/journal.txt).
+    *topic(
+        "TestErrand",
+        4,
+        says(181, "An Errand", "", "", (), 0, sub("QSTN", b"\1")),
+        says(182, "%Name sent me on an errand about the little secret.", liking=10),
+        says(183, "The errand is done.", "", "", (), 20, sub("QSTF", b"\1")),
+    ),
+    *topic(
+        "TestErrand2",
+        4,
+        says(184, "an errand", "", "", (), 0, sub("QSTN", b"\1")),
+        says(185, "There was more to the errand.", liking=5),
+        says(186, "The errand begins again.", "", "", (), 30, sub("QSTR", b"\1")),
+    ),
+    *topic("TestQuiet", 4, says(187, "Nothing came of it.", liking=1)),
+    *topic(
+        "TestMany",
+        4,
+        says(190, "Many Things", "", "", (), 0, sub("QSTN", b"\1")),
+        *[
+            says(190 + i, f"Thing number {i}. {LONG_STORY[: 90 * (i % 5)].strip()}", liking=i)
+            for i in range(1, MANY + 1)
+        ],
     ),
 ]
 
@@ -1028,6 +1055,17 @@ SEND_AFAR = """begin SendAfar
 "test_npc_shy"->PositionCell -300 200 0 0 "Hello Room"
 "test_npc_orderly"->PositionCell 450 500 0 0 "Errand Room"
 StopScript SendAfar
+end
+"""
+
+
+WRITE_MANY = f"""begin WriteMany
+short n
+while ( n < {MANY} )
+    set n to n + 1
+    Journal TestMany n
+endwhile
+StopScript WriteMany
 end
 """
 
@@ -1260,6 +1298,7 @@ def main(out: Path) -> None:
         script("OrderlyScript", ORDERLY_SCRIPT),
         script("FarOrder", FAR_ORDER),
         script("SendAfar", SEND_AFAR),
+        script("WriteMany", WRITE_MANY),
         script("FriendScript", FRIEND_SCRIPT),
         script("ShyScript", SHY_SCRIPT),
         script("NobScript", NOB_SCRIPT),

@@ -329,6 +329,21 @@ const SpeakerIndex *dialoguefile_speaker(const DialogueFile *file, uint64_t id)
     return NULL;
 }
 
+const SpeakerIndex *dialoguefile_speaker_half(const DialogueFile *file, uint32_t half)
+{
+    int low = 0, high = file->speaker_count;
+    while (low < high) { /* the first whose half isn't less */
+        const int middle = (low + high) / 2;
+        if ((uint32_t)(file->speakers[middle].id >> 32) < half)
+            low = middle + 1;
+        else
+            high = middle;
+    }
+    return low < file->speaker_count && (uint32_t)(file->speakers[low].id >> 32) == half
+               ? &file->speakers[low]
+               : NULL;
+}
+
 static uint32_t be16(const uint8_t *p)
 {
     return (uint32_t)(p[0] << 8 | p[1]);
