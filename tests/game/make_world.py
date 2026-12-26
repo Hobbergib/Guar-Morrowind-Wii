@@ -848,6 +848,7 @@ LONG_STORY = (
     "went out until the night she died. The guar was never the same either."
 )
 SERA, NOB, PARROT = "test_npc_sera", "test_npc_gruff", "test_parrot"
+EDGE = "test_npc_edge"  # a step over the border of 20, 20, which is in Test Region
 CHOICE, TALKED = "01500", "01630"  # what a line asks: = 1 or 2; have they talked?
 TOLD = "03sX0told"  # NOB_SCRIPT's variable
 # Other scripts' variables, which an answer sets: those of someone there, of
@@ -867,6 +868,9 @@ TALKS = [
         says(107, "So she told you.", who=NOB, rules=[(TOLD, 1)]),
         says(103, "What.", who=NOB),
         says(104, "Squawk! Little secret! Little secret!", who=PARROT),
+        says(105, "It's wild out here.", who=EDGE, rules=[("0BXX0Test Region", 1)]),
+        says(106, "It's a fine region.", who=EDGE),
+        says(108, "I'm dead.", "set TestHearsay to 42", who="test_npc_dead"),
     ),
     *topic(
         "little secret",
@@ -897,6 +901,18 @@ TALKS = [
     ),
     *topic("loose board", 0, says(131, "The one by the wall.", who=SERA)),
     *topic("hidden thing", 0, says(141, "Nobody speaks of it: a script told you.", who=SERA)),
+    # Its choices don't fit in the window with it.
+    *topic(
+        "patience",
+        0,
+        says(171, "So you had it.", who=NOB, rules=[("01500", 6)]),
+        says(
+            172,
+            LONG_STORY + " " + LONG_STORY,
+            'Choice "One" 1 "Two" 2 "Three" 3 "Four" 4 "Five" 5 "Six" 6',
+            NOB,
+        ),
+    ),
     *topic("Info Refusal", 3, says(151, "Not for the likes of you.")),
     *topic(
         "TestSecret",
@@ -1478,6 +1494,7 @@ def main(out: Path) -> None:
         npc_record("test_npc_pal", 50, follows("test_npc_friend")),
         npc_record("test_npc_late", 50, follows("player")),
         npc_record("test_npc_shy", 50, follows("player"), sub("SCRI", zstring("ShyScript"))),
+        npc_record(EDGE, 50, wanders(0)),
         npc_record("test_npc_nowhere", 50, sub("SCRI", zstring("NobScript"))),  # isn't anywhere
         door_record("door_in", "t\\door.nif", "Front Door"),
         door_record("door_out", "t\\door.nif", "Way Out"),
@@ -1729,9 +1746,13 @@ def main(out: Path) -> None:
         door_to("door_in", 540, (ROW_X, ROW_Y + 150.0, 0.0), "Company Room", (0, 0, 0), 0.0),
         placed(541, "test_npc_shy", (21 * 8192.0 - 300.0, ROW_Y, 0.0)),
     ]
+    rows = {
+        20: [[sub("RGNN", zstring("test_region"))], *company],
+        21: [placed(542, EDGE, (21 * 8192.0 + 100.0, ROW_Y + 2000.0, 0.0))],
+    }
     for cx in range(20, 25):
         records.append(land(cx, 20, vtex=[1] * 256))
-        records.append(exterior(cx, 20, *(company if cx == 20 else [])))
+        records.append(exterior(cx, 20, *rows.get(cx, [])))
     ridge_x, ridge_y = 4.5 * 8192.0, -8.5 * 8192.0
     records.append(
         exterior(

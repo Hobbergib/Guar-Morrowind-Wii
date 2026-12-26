@@ -251,8 +251,8 @@ int main(int argc, char **argv)
         assets_maintain(); /* the GPU is idle: video_end_frame() waited for it */
         hitch_mark("assets");
         wireframe_begin_frame();
-        if (!menu_is_open())
-            debugoverlay_update(); /* the menus hide it, so its buttons do nothing in them */
+        if (!menu_is_open() && !talking_is_open())
+            debugoverlay_update(); /* these hide it, so its buttons do nothing in them */
 
         /* Not while typing on the console's keyboard: Dolphin's default
          * keys put the Wii Remote's HOME on Enter. */

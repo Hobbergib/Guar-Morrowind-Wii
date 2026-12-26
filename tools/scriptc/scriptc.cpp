@@ -440,7 +440,9 @@ int main(int argc, char** argv)
         compiled++;
         if (outPath.empty())
             return;
-        std::string file = gsc(program, locals);
+        // A result's variables are its speaker's script's, in that one's file: so results that are the
+        // same for different scripts are the same here too.
+        std::string file = gsc(program, results ? Compiler::Locals() : locals);
         put16(bundle, static_cast<uint32_t>(name.size()));
         bundle += name;
         put32(bundle, static_cast<uint32_t>(file.size()));

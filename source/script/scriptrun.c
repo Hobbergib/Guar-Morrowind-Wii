@@ -210,7 +210,8 @@ WORD(pc_next_rank, WORD_PC_NEXT_RANK)
 static const char *cell_name(void *user)
 {
     (void)user;
-    return cellview_label();
+    const char *name = cellview_cell_name(); /* World::getCellName */
+    return name ? name : "";
 }
 
 static int bounty(void *user)

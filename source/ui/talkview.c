@@ -7,6 +7,7 @@
 #include "gfx/video.h"
 #include "input/input.h"
 #include "ui/focus.h"
+#include "ui/loadscreen.h"
 #include "ui/menu.h"
 #include "ui/talkrows.h"
 #include "ui/talkview.h"
@@ -235,12 +236,31 @@ static void point(const Panes *p, f32 x, f32 y)
     }
 }
 
-static void move(int by)
+/* Scrolls just as far as it takes to show all of a choice, or its beginning
+ * if it's taller than the window. True: it had to. */
+static bool show_choice(const Panes *p, int choice)
+{
+    f32 top = -1.0f, end = 0.0f;
+    for (int i = 0; i < talkrows_count(); i++) {
+        const TalkRow *r = talkrows_at(i);
+        if (r->kind != ROW_CHOICE || r->choice != choice)
+            continue;
+        top = top < 0.0f ? r->y : top;
+        end = r->y + uitext_line_height();
+    }
+    const f32 before = s_scroll;
+    if (top >= 0.0f)
+        scroll_to(p, fminf(top, fmaxf(s_scroll, end - p->text.h)));
+    return fabsf(s_scroll - before) > 0.5f;
+}
+
+static void move(const Panes *p, int by)
 {
     const Talk *t = talking_talk();
     if (t->choice_count) {
         s_choice += by;
         s_choice = s_choice < 0 ? 0 : s_choice >= t->choice_count ? t->choice_count - 1 : s_choice;
+        show_choice(p, s_choice);
         return;
     }
     /* The topics and Goodbye, going round. */
@@ -254,7 +274,7 @@ static void jump(int by)
     s_focus = s_focus < 0 ? 0 : s_focus > s_topic_count ? s_topic_count : s_focus;
 }
 
-static void press(void)
+static void press(const Panes *p)
 {
     const Talk *t = talking_talk();
     if (s_link >= 0) {
@@ -263,7 +283,7 @@ static void press(void)
         talking_end();
     } else if (t->choice_count) {
         const int choice = t->choice_count == 1 ? 0 : s_choice;
-        if (choice >= 0)
+        if (choice >= 0 && !show_choice(p, choice)) /* unseen, it's shown first */
             talking_choose(choice);
     } else if (s_focus >= s_topic_count) {
         talking_end();
@@ -291,6 +311,10 @@ void talkview_update(void)
         talking_end(); /* nothing to show it with */
         return;
     }
+    if (loadscreen_active()) { /* what was said sent the player elsewhere */
+        input_consume();
+        return;
+    }
     Panes p = panes();
     catch_up(&p);
     const Talk *t = talking_talk();
@@ -299,9 +323,9 @@ void talkview_update(void)
     if (menu_pointer(&x, &y))
         point(&p, x, y);
     if (menu_repeat(ACTION_UI_UP))
-        move(-1);
+        move(&p, -1);
     if (menu_repeat(ACTION_UI_DOWN))
-        move(1);
+        move(&p, 1);
     if (!t->choice_count && menu_repeat(ACTION_TAB_PREV))
         jump(-1);
     if (!t->choice_count && menu_repeat(ACTION_TAB_NEXT))
@@ -315,7 +339,7 @@ void talkview_update(void)
     scroll_to(&p, to);
     keep_focus_in_view(&p);
     if (input_pressed(ACTION_ACTIVATE)) {
-        press();
+        press(&p);
     } else if ((input_pressed(ACTION_BACK) || input_pressed(ACTION_MENU)) &&
                (t->goodbye || (!t->in_choice && !t->choice_count))) {
         talking_end();
@@ -422,9 +446,10 @@ static void draw_goodbye(const Panes *p)
 
 void talkview_draw(void)
 {
-    if (!talking_is_open() || !s_ready || menu_is_open())
+    if (!talking_is_open() || !s_ready || menu_is_open() || loadscreen_active())
         return;
     const Panes p = panes();
+    catch_up(&p); /* the talk can have begun, or gone on, since its update */
     const Talk *t = talking_talk();
     uiskin_window(p.window.x, p.window.y, p.window.w, p.window.h);
     uiskin_caption(p.window.x + UISKIN_BORDER, p.window.y + UISKIN_BORDER,
@@ -449,6 +474,23 @@ void talkview_draw(void)
     menu_draw_hints(hints);
 }
 
+/* Whether all of a choice's rows are drawn (draw_said's rule). */
+static bool in_sight(int choice)
+{
+    const Panes p = panes();
+    int rows = 0;
+    for (int i = 0; i < talkrows_count(); i++) {
+        const TalkRow *r = talkrows_at(i);
+        if (r->kind != ROW_CHOICE || r->choice != choice)
+            continue;
+        const f32 y = r->y - s_scroll;
+        if (y < -0.5f || y + uitext_line_height() > p.text.h + 0.5f)
+            return false;
+        rows++;
+    }
+    return rows > 0;
+}
+
 const char *talkview_focus_text(void)
 {
     if (!talking_is_open()) {
@@ -460,7 +502,8 @@ const char *talkview_focus_text(void)
     if (t->goodbye)
         snprintf(s_focus_text, sizeof s_focus_text, "%s says goodbye", name);
     else if (t->choice_count)
-        snprintf(s_focus_text, sizeof s_focus_text, "%s asks: %.90s", name,
+        snprintf(s_focus_text, sizeof s_focus_text, "%s asks%s: %.90s", name,
+                 s_choice < 0 || in_sight(s_choice) ? "" : ", out of sight",
                  s_choice >= 0          ? t->choices[s_choice].text
                  : t->choice_count == 1 ? t->choices[0].text
                                         : "nothing picked");

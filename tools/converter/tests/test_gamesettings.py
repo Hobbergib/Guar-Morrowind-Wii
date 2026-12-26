@@ -27,6 +27,12 @@ def world(**values):
 
 
 class GameSettingsTests(unittest.TestCase):
+    def test_another_code_page(self):
+        w = world(sOne="")
+        rec, _file = w.records[("GMST", "sone")]
+        rec.first("STRV").data = b"Chu\x9d"  # Windows-1250's t with caron: not in 1252
+        self.assertIn(b"Chu?\0", g.settings(w))
+
     def test_every_kind(self):
         data = g.settings(
             world(

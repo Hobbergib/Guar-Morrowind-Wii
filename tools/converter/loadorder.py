@@ -89,6 +89,10 @@ class MergedDialogue:
     record: Record
     source: int
     infos: list[MergedInfo] = field(default_factory=list)
+    name: str = ""  # as the first file spells it, which OpenMW shows
+
+    def __post_init__(self):
+        self.name = self.name or self.record.string("NAME") or ""
 
     def index_of(self, info_id: str) -> int:
         for i, info in enumerate(self.infos):
@@ -170,6 +174,8 @@ def merge(files: list[ContentFile], allow_missing_masters: bool = False) -> Merg
         index_by_name[cf.name.lower()] = index
         _merge_file(world, index, cf, master_indices)
 
+    for dial in world.dialogues.values():
+        dial.infos = [info for info in dial.infos if not info.record.deleted]
     return world
 
 
@@ -284,11 +290,14 @@ def _merge_info(
     world.history[("INFO", topic, info_id)].append(index)
     pos = dial.index_of(info_id)
 
+    # A deleted one keeps its place until every file is in, for responses that
+    # come after it by its name (OpenMW's InfoOrder).
     if rec.deleted:
-        if pos >= 0:
-            del dial.infos[pos]
         stats.infos_deleted += 1
-        return
+    elif pos >= 0:
+        stats.infos_changed += 1
+    else:
+        stats.infos_added += 1
 
     info = MergedInfo(rec, index)
     if pos >= 0:
@@ -298,12 +307,8 @@ def _merge_info(
         old_prev = (dial.infos[pos].record.string("PNAM") or "").lower()
         if old_prev == prev_id:
             dial.infos[pos] = info
-            stats.infos_changed += 1
             return
         del dial.infos[pos]
-        stats.infos_changed += 1
-    else:
-        stats.infos_added += 1
 
     if prev_id == "":
         dial.infos.insert(0, info)

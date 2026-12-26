@@ -12,6 +12,7 @@
 #include "game/talking.h"
 #include "game/topiclinks.h"
 #include "scene/cellview.h"
+#include "script/farrefs.h"
 #include "script/localscripts.h"
 #include "script/scriptmembers.h"
 #include "script/scriptrun.h"
@@ -50,7 +51,6 @@ static Arena s_strings;
 static bool s_open;
 static ScriptTarget s_who; /* whom the player talks to; their cell and variables: this frame's */
 static const LoadedScript *s_script;
-static bool s_was_here; /* they've been in the active cells */
 static SpeakerFile s_speaker;
 static bool s_talked_to; /* before this talk */
 static int s_topic_count;
@@ -61,12 +61,21 @@ static ScriptTarget s_next;
 
 /* ---- the talk's host ----------------------------------------------------- */
 
-/* Where they are, and their variables, as they are now. */
+/* Where they are, and their variables, as they are now: in the active cells
+ * or, called on from afar or sent off by what they said, elsewhere. */
 static void find_speaker(void)
 {
     ScriptTarget now;
-    if (localscripts_find_own(s_who.ref, &now, &s_script))
+    if (localscripts_find_own(s_who.ref, &now, &s_script)) {
         s_who = now;
+        return;
+    }
+    if (farrefs_find(s_who.object, &now) && now.ref.number == s_who.ref.number &&
+        now.ref.file == s_who.ref.file)
+        s_who = now;
+    else
+        s_who.cell = NULL; /* its name was the cell's that's gone */
+    s_script = scriptmembers_own(&s_who);
 }
 
 static void refresh(void *of)
@@ -193,25 +202,32 @@ static void begin(const ScriptTarget *who)
     s_who = *who;
     s_script = NULL;
     s_open = false;
-    s_was_here = localscripts_find_own(who->ref, &s_who, &s_script);
+    find_speaker();
     if (!at) {
         log_info("talk", "%s has nothing to say", who->object);
     } else if (at->size > s_speaker_most ||
                !gamedata_read(SPEAKERS_NAME, at->offset, s_speaker_file, at->size) ||
                !dialoguefile_open_speaker(s_speaker_file, at->size, &s_file, &s_speaker)) {
         log_warn("talk", "%s: their part of %s can't be read", who->object, SPEAKERS_NAME);
+    } else if (s_speaker.record->flags & SPEAKER_DEAD) { /* DialogueManager::startDialogue */
+        log_info("talk", "%s is dead", s_who.object);
     } else {
         const DialogueTalk talk = { .file = &s_file, .speaker = &s_speaker, .choice = -1 };
         s_talked_to = relations_have_talked(s_who.ref);
         s_open = true; /* messages that come up belong to it */
         s_number++;
         if (talk_start(&s_room->talk, &k_host, &talk)) {
+            /* A message from just before (a script's Journal, then its
+             * ForceGreeting) would be hidden by the window: it's in it. */
+            const char *before = cellview_take_message();
+            if (before)
+                talking_message(before);
             look_at_topics();
             log_info("talk", "talking to %s (%s): %d topics, ready in %u ms", talking_name(),
-                     who->object, s_topic_count, (unsigned)ticks_to_millisecs(gettime() - start));
+                     s_who.object, s_topic_count, (unsigned)ticks_to_millisecs(gettime() - start));
             return;
         }
-        log_info("talk", "%s has no greeting", who->object);
+        log_info("talk", "%s has no greeting", s_who.object);
         s_open = false;
     }
     talking_end();
@@ -235,11 +251,12 @@ void talking_update(void)
     }
     if (!s_open)
         return;
-    ScriptTarget now;
-    const bool here = localscripts_find_ref(s_who.ref, &now);
-    if (s_was_here && !here) /* a result sent one of the two elsewhere */
+    /* As OpenMW's window, it's there till goodbye, wherever what was said
+     * sends the two; not when the one who speaks is no more
+     * (ReferenceInterface::checkReferenceAvailable). */
+    const WorldChange *change = worldstate_find(s_who.ref);
+    if (change && (change->flags & WS_DELETED))
         talking_end();
-    s_was_here = s_was_here || here;
 }
 
 const Talk *talking_talk(void)
@@ -336,14 +353,18 @@ bool talking_journal(const char *quest, int index)
 
 void talking_add_choice(const char *text, int value)
 {
-    if (s_open)
-        talk_add_choice(&s_room->talk, text, value);
+    if (!s_open)
+        return;
+    talk_add_choice(&s_room->talk, text, value);
+    s_changes++;
 }
 
 void talking_say_goodbye(void)
 {
-    if (s_open)
-        talk_goodbye(&s_room->talk);
+    if (!s_open)
+        return;
+    talk_goodbye(&s_room->talk);
+    s_changes++;
 }
 
 /* DialogueManager::clearInfoActor: only of the one talked to last. */

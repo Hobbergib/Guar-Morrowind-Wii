@@ -8,8 +8,10 @@
 #include "script/scriptrun.h"
 #include "script/scriptstore.h"
 
-#define ROOM_SCRIPTS 2
-#define ROOM_BYTES   (16 * 1024) /* the game's biggest compiled script has 7 KB */
+/* The script that's to run, and those it names: five others at most in the
+ * game, and 7 KB the biggest. */
+#define ROOM_SCRIPTS 8
+#define ROOM_BYTES   (48 * 1024)
 
 /* GlobalScripts::getLocals: one that hasn't been started has them too, and
  * keeps them for when it is. */
@@ -85,6 +87,14 @@ void *scriptmembers_find(const char *id, const char *name, char type, bool globa
     return type == 's'   ? (void *)&own.shorts[i]
            : type == 'l' ? (void *)&own.longs[i]
                          : &own.floats[i];
+}
+
+const LoadedScript *scriptmembers_own(ScriptTarget *who)
+{
+    bool is_script = false;
+    const char *id = who->is_player ? NULL : scriptids_script(who->object, &is_script);
+    const LoadedScript *script = id && !is_script ? scriptstore_get(id) : NULL;
+    return script && of_object(script, who->ref, &who->locals) ? script : NULL;
 }
 
 void scriptmembers_make_room(void)

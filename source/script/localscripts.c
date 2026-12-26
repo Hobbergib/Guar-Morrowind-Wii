@@ -492,7 +492,9 @@ static void cmd_scripts(int argc, char **argv)
     if (n == 0)
         return;
     char line[512]; /* the console wraps it */
-    int used = snprintf(line, sizeof line, "missing functions that stopped scripts:");
+    int used =
+        snprintf(line, sizeof line,
+                 "missing functions, by the scripts they stopped or that went on past them:");
     for (int i = 0; i < n && used < (int)sizeof line; i++) {
         const char *name = scriptnames_find(missing[i].segment, missing[i].opcode);
         char number[24];

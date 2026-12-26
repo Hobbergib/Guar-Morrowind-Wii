@@ -68,14 +68,17 @@ def script_for(places: list[tuple[str, list[str]]]) -> str:
 
 
 def talk(dolphin: str, pack: Path, places, timeout: float) -> tuple[str, bool]:
-    """The whole log of a run through these places, and whether it finished."""
+    """The whole log of a run through these places, with what Dolphin said of
+    reads and writes the Wii would crash on, and whether it finished."""
     with tempfile.TemporaryDirectory(prefix="guar-talks-") as tmp:
         script, user = Path(tmp) / "talks.txt", Path(tmp) / "dolphin"
         script.write_text(script_for(places), encoding="cp1252")
         card = autotest.prepare(user, pack, script, "Null")
-        _lines, done = autotest.run(dolphin, user, ROOT / "guar.dol", timeout)
+        lines, done = autotest.run(dolphin, user, ROOT / "guar.dol", timeout)
         log = card / "logs" / "guar.log"
-        return log.read_text("cp1252") if log.is_file() else "", done
+        crashes = [f" error {line}" for line in lines if "FAILED: Dolphin" in line]
+        said = log.read_text("cp1252") if log.is_file() else ""
+        return "\n".join([said, *crashes]), done
 
 
 def main(argv=None) -> int:

@@ -6,7 +6,7 @@
  *
  * While a talk is open the world waits, as for every window of OpenMW's
  * (isGuiMode): nobody moves and no time passes, but scripts run. It ends when
- * the player says goodbye, or the one they talk to isn't there any more.
+ * the player says goodbye, or the one they talk to is deleted.
  *
  * An answer's result is a script run on whoever says it. OpenMW stops one at
  * a function it doesn't have; Guar hasn't all of the game's yet, and goes on

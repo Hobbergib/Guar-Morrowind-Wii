@@ -238,7 +238,10 @@ void talkers_meet(DialogueTalk *talk, const ScriptTarget *who, const LoadedScrip
     const SpeakerRecord *r = talk->speaker->record;
     const char *here = cellview_cell_name();
     snprintf(player_cell, sizeof player_cell, "%s", here ? here : "");
-    snprintf(cell, sizeof cell, "%s", who->interior && who->cell ? who->cell : player_cell);
+    /* Outside it's the cell they stand in: not the player's, over a border. */
+    const char *there =
+        who->interior ? who->cell : cellview_exterior_name(who->pos[0], who->pos[1]);
+    snprintf(cell, sizeof cell, "%s", there ? there : "");
     s_player.cell = player_cell;
     s_player.outside = !cellview_in_interior();
     s_player.weather = 0; /* clear: it's always that, so far */

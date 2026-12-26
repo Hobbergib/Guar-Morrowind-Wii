@@ -164,6 +164,7 @@ static char s_facing_name[64];
 /* A short message in the middle of the screen ("Locked"). */
 static char s_message[SCRIPTVM_TEXT]; /* as long as a script's MessageBox can be */
 static f32 s_message_time;
+static bool s_message_said; /* by the game (a script, the journal), not the page */
 
 static guVector s_eye;
 static f32 s_yaw, s_pitch;
@@ -770,12 +771,22 @@ static void show_message(const char *text)
 {
     snprintf(s_message, sizeof s_message, "%s", text);
     s_message_time = 2.0f;
+    s_message_said = false;
 }
 
 void cellview_show_message(const char *text, float seconds)
 {
     snprintf(s_message, sizeof s_message, "%s", text);
     s_message_time = seconds;
+    s_message_said = true;
+}
+
+const char *cellview_take_message(void)
+{
+    if (s_message_time <= 0.0f || !s_message_said)
+        return NULL;
+    s_message_time = 0.0f;
+    return s_message;
 }
 
 /* Goes to dest (the feet) facing yaw, as OpenMW's teleports (doors,
@@ -1464,6 +1475,15 @@ static const char *exterior_name(int x, int y)
     return last;
 }
 
+const char *cellview_exterior_name(f32 east, f32 north)
+{
+    const int x = (int)floorf(east / CELL_SIZE), y = (int)floorf(north / CELL_SIZE);
+    CellSlot *s = cellslots_find_exterior(x, y);
+    if (!s || s->state != SLOT_SHOWN)
+        return NULL; /* still loading */
+    return s->cell_ok ? s->cell.display_name : exterior_name(x, y);
+}
+
 const char *cellview_cell_name(void)
 {
     if (!cellview_in_world())
@@ -1476,11 +1496,7 @@ const char *cellview_cell_name(void)
      * name; one with no file (land or sea only) has it in extnames.txt. */
     guVector feet;
     cellview_player_position(&feet);
-    int x = (int)floorf(feet.x / CELL_SIZE), y = (int)floorf(feet.y / CELL_SIZE);
-    CellSlot *s = cellslots_find_exterior(x, y);
-    if (!s || s->state != SLOT_SHOWN)
-        return NULL; /* still loading */
-    return s->cell_ok ? s->cell.display_name : exterior_name(x, y);
+    return cellview_exterior_name(feet.x, feet.y);
 }
 
 bool cellview_facing(char *name, size_t name_size, char *to, size_t to_size)

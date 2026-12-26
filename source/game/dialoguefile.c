@@ -340,7 +340,7 @@ bool dialoguefile_answer(const void *data, size_t size, uint32_t script, Dialogu
     *out = (DialogueAnswer){ "", NULL, 0 };
     if (size < 4)
         return false;
-    const size_t length = be16(p), programs = p[2], text = 4 + 8 * programs;
+    const size_t length = be16(p), programs = be16(p + 2), text = 4 + 8 * programs;
     if (text + length >= size || p[text + length] != '\0')
         return false;
     out->text = (const char *)p + text;

@@ -49,7 +49,8 @@ OMW_OBJ  := $(addprefix $(OUT)/,filter.o selectwrapper.o keywordsearch.o dialogu
               $(wildcard $(OPENMW)/components/compiler/*.cpp))
 GUAR_OBJ := $(addprefix $(OUT)/,dialoguefile.o dialoguefilter.o topiclinks.o talk.o journal.o pack.o \
             scriptvm.o scriptfmt.o scripttalk.o scriptlocals.o)
-HEADERS  := openmw_world.hpp dialref.hpp Makefile $(wildcard $(GUAR)/include/game/*.h)
+HEADERS  := openmw_world.hpp dialref.hpp Makefile $(wildcard $(GUAR)/include/game/*.h \
+              $(GUAR)/include/script/*.h $(GUAR)/include/core/*.h $(GUAR)/include/world/*.h)
 EXE      := $(OUT)/dialref
 DIRS     := $(sort $(dir $(EMPTY))) $(STAND)/apps/openmw/mwdialogue
 

@@ -68,6 +68,16 @@ def world(topics, *records):
     return w
 
 
+def _odd_rule():
+    """A line whose rule's number is in superscript, which int() refuses."""
+    rec = info(1, "x")
+    rec.subrecords += [
+        Subrecord("SCVR", b"01\xb2\xb30"),
+        Subrecord("INTV", struct.pack("<i", 0)),
+    ]
+    return rec
+
+
 class Files:
     """The files, read back."""
 
@@ -292,6 +302,9 @@ class DialogueTests(unittest.TestCase):
         self.assertEqual(f.speaker("player")["head"].clothes, 4 + 9 + 30)  # one of each kind
         self.assertEqual(f.speaker("bob")["head"].clothes, 0)
 
+    def test_a_damaged_condition(self):
+        self.assertEqual(d.conditions(_odd_rule()), [])
+
     def test_quests(self):
         def entry(number, index, said, status=None):
             rec = info(number, said, disposition=index)
@@ -368,6 +381,69 @@ class DialogueTests(unittest.TestCase):
                 self.assertEqual((line[14] + at) % 4, 0)
         # Without the compiler the texts are there all the same.
         self.assertEqual(Files(d.build(w)[0]).answer(a)[0], "a")
+
+    def test_a_variable_hundreds_of_scripts_have(self):
+        # As a mod's response for anyone, that sets one like Morrowind.esm's
+        # NoLore: a program for each, the same ones there once.
+        records = []
+        for i in range(700):
+            name = f"Script{i}"
+            text_ = f"begin {name}\nshort nolore\nend".encode()
+            head = Subrecord("SCHD", name.encode().ljust(52, b"\0"))
+            records.append(Record("SCPT", 0, [head, Subrecord("SCTX", text_)]))
+            records.append(npc(f"npc{i}", script=name))
+
+        def alike(jobs):
+            return [b"GSC" * 100 if script else None for script, _text in jobs], []
+
+        w = world([("Topic", 0, [info(1, "a", does="set nolore to 1")])], *records)
+        f = Files(d.build(w, alike)[0])
+        programs = f.answer(f.lines[0])[1]
+        self.assertEqual((len(programs), set(programs.values())), (700, {b"GSC" * 100}))
+        self.assertLess(len(f.answers), 700 * 9 + 400)
+
+        def different(jobs):
+            return [script.encode() * 50 for script, _text in jobs], []
+
+        with self.assertRaisesRegex(d.DialogueError, "too much"):  # said, not struct.error
+            d.build(w, different)
+
+    def test_names_that_arent_words(self):
+        # Those OpenMW's scanner takes: digits first, a comma after, a quirk
+        script = b"begin OddScript\nshort 2ndTime\nshort done,\nshort x-y\nend"
+        subs = [Subrecord("SCHD", b"OddScript".ljust(52, b"\0")), Subrecord("SCTX", script)]
+        does = ["set 2ndtime to 1", "set done to 1", "set X-Y to 1", "set other to 1"]
+        lines = [info(i, str(i), does=what) for i, what in enumerate(does)]
+        w = world([("Topic", 0, lines)], npc("odd", script="oddscript"), Record("SCPT", 0, subs))
+        f = Files(d.build(w, compiled)[0])
+        odd = name_hash("oddscript")
+        self.assertEqual([odd in f.answer(line)[1] for line in f.lines], [True] * 3 + [False])
+
+    def test_other_languages(self):
+        # Topics in the order the Wii looks them up in: only A to Z are the
+        # same as a to z. And a letter Windows-1252 hasn't doesn't stop it.
+        titles = ["\u00e9p\u00e9e", "\u00c9pave", "Zebra", "\u00d6l", "alpha", "\u00e2ge"]
+        lost = info(1, "x")
+        lost.subrecords.append(Subrecord("ANAM", b"Chu\x9d\0"))
+        w = world([(t, 0, [lost] if t == "alpha" else [info(1, "x")]) for t in titles])
+        f = Files(d.build(w)[0])
+        self.assertEqual(
+            [t[0] for t in f.topics],
+            ["alpha", "Zebra", "\u00c9pave", "\u00d6l", "\u00e2ge", "\u00e9p\u00e9e"],
+        )
+        w = world([("\u00c9TUDE", 4, [info(1, "x")])])
+        quests = d.build(w)[0][d.QUESTS_NAME]
+        (hashed,) = struct.unpack_from(">I", quests, d.HEADER.size + 8)
+        self.assertEqual(hashed, name_hash("\u00c9TUDE"))
+
+    def test_the_dead(self):
+        dead = npc("dead")
+        stats = bytearray(dead.first("NPDT").data)
+        struct.pack_into("<H", stats, 38, 0)
+        dead.first("NPDT").data = bytes(stats)
+        f = Files(d.build(world([], dead, npc("ann")))[0])
+        flags = [f.speaker(name)["head"].flags for name in ("dead", "ann")]
+        self.assertEqual([bool(x & d.DEAD) for x in flags], [True, False])
 
     @unittest.skipIf(find_scriptc() is None, "needs scriptc (make scriptc)")
     def test_openmws_compiler(self):

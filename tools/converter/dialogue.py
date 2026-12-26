@@ -55,8 +55,8 @@ RANK = struct.Struct(">BBBBh")
 REACTION = struct.Struct(">Hh")
 SPEAKER_INDEX = struct.Struct(">QII")
 SPEAKER = struct.Struct(">4sHHHHHbBhBBHHI4BHHHHH8B27BxHHHH2x")
-NPC, FEMALE, TRAVELS = 1, 2, 4  # a speaker's flags
-ANSWER = struct.Struct(">HBx")
+NPC, FEMALE, TRAVELS, DEAD = 1, 2, 4, 8  # a speaker's flags
+ANSWER = struct.Struct(">HH")  # its text's length, programs
 PROGRAM = struct.Struct(">IHH")  # the speaker's script (0: any other), offset, size
 QUEST = struct.Struct(">IIIHHHH")  # its ID's hash, ID, name, first entry, entries, namesakes, 0
 ENTRY = struct.Struct(">iIIHBx")  # its index, its ID's hash, its answer: where, size; what it is
@@ -74,8 +74,14 @@ NAMED = {
 Compile = Callable[[list[tuple[str, bytes]]], tuple[list[Optional[bytes]], list[str]]]
 
 _LOWER = bytes(c + 32 if 65 <= c <= 90 else c for c in range(256))
-_DECLARATION = re.compile(rb'^\s*(?:short|long|float)\s+"?([^\s;"]+)', re.I | re.M)
+# OpenMW's scanner: commas and colons are spaces too, and a name can begin
+# with a digit or have other characters in it (_names_one_of).
+_DECLARATION = re.compile(rb'^[\s,:]*(?:short|long|float)[\s,:]+"?([^\s;",:]+)', re.I | re.M)
 _WORD = re.compile(rb"[a-z_][a-z0-9_]*")
+
+
+class DialogueError(Exception):
+    """The dialogue doesn't fit the pack's format."""
 
 
 def lower(text: str) -> str:
@@ -122,7 +128,7 @@ def conditions(rec) -> list[Condition]:
         if len(rule) < 5 or rule[4] not in "012345":
             continue
         if rule[1] == "1":
-            function = int(rule[2:4]) if rule[2:4].isdigit() else -1
+            function = int(rule[2:4]) if rule[2:4].isdecimal() else -1
             if not 0 <= function <= LAST_NUMBERED:
                 continue
         elif rule[1] in NAMED and len(rule) > 5:
@@ -177,16 +183,31 @@ class _Answers:
         body = text + b"\0"
         at = ANSWER.size + PROGRAM.size * len(programs)
         body += bytes(-(at + len(body)) % 4)
-        table = b""
+        table, places = b"", {}  # the same for several scripts is there once
         for script, gsc in programs:
-            table += PROGRAM.pack(script, at + len(body), len(gsc))
-            body += gsc + bytes(-len(gsc) % 4)
+            if gsc not in places:
+                places[gsc] = at + len(body)
+                body += gsc + bytes(-len(gsc) % 4)
+            if places[gsc] + len(gsc) > 0xFFFF:
+                break
+            table += PROGRAM.pack(script, places[gsc], len(gsc))
+        if at + len(body) > 0xFFFF:
+            raise DialogueError(
+                f"a response that begins {text[:40].decode(ENCODING, 'replace')!r} does too much "
+                f"for the format: {at + len(body)} bytes, for {len(programs)} scripts"
+            )
         blob = ANSWER.pack(len(text), len(programs)) + table + body
         self.longest = max(self.longest, len(blob))
         if blob not in self.at:
             self.at[blob] = len(self.data)
             self.data += blob
         return self.at[blob], len(blob)
+
+
+def _names_one_of(variables: set[bytes], words: set[bytes], text: bytes) -> bool:
+    """Whether a result may use one of a script's variables: by its words,
+    or for a name that isn't an ordinary word, by its being in the text."""
+    return bool(variables & words) or any(v in text for v in variables if not _WORD.fullmatch(v))
 
 
 class _Results:
@@ -218,7 +239,10 @@ class _Results:
                 continue
             if speaker is None:
                 words = set(_WORD.findall(text.translate(_LOWER)))
-                named = [n for n, variables in scripts.items() if variables & words]
+                low = text.translate(_LOWER)
+                named = [
+                    n for n, variables in scripts.items() if _names_one_of(variables, words, low)
+                ]
                 wanted[key] = ["", *sorted(named)]
             else:
                 wanted[key] = [speaker]
@@ -338,6 +362,8 @@ def _speaker(world, rec, names, strings_of, own: bytes, asks: bytes) -> bytes:
         (gold,) = struct.unpack_from("<i", npdt, 92)
     if any(s.tag == "DODT" for s in rec.subrecords):
         flags |= TRAVELS
+    if len(npdt) >= (52 if npc else 96) and health == 0:
+        flags |= DEAD  # as cells.py has them
 
     def index(tag: str) -> int:
         text = _id(rec, tag) if npc else ""
@@ -447,11 +473,11 @@ def _quests(ordered, answers: _Answers, report: Report) -> bytes:
         same = namesakes.setdefault(name.translate(_LOWER), len(namesakes))
         count = len(entries) // ENTRY.size - first
         rows[name_hash(key)] = QUEST.pack(
-            name_hash(key), text.add(_bytes(key)), text.add(name), first, count, same, 0
+            name_hash(key), text.add(_bytes(lower(key))), text.add(name), first, count, same, 0
         )
     report.quests, report.entries = len(rows), len(entries) // ENTRY.size
     if report.entries > 0xFFFF:
-        raise ValueError(f"{report.entries} journal entries: more than the format has room for")
+        raise DialogueError(f"{report.entries} journal entries: more than the format has room for")
     head = HEADER.pack(QUESTS_MAGIC, VERSION, len(rows))
     head += struct.pack(">II", report.entries, len(text.data))
     return head + b"".join(rows[k] for k in sorted(rows)) + bytes(entries) + bytes(text.data)
@@ -473,7 +499,7 @@ def _names(world, dialogues) -> dict[str, int]:
     found.discard("")
     ordered = sorted(found, key=_bytes)
     if len(ordered) >= NO_FACTION:
-        raise ValueError(
+        raise DialogueError(
             f"the dialogue names {len(ordered)} things: more than the format has room for"
         )
     return {name: i for i, name in enumerate(ordered)}
@@ -484,7 +510,9 @@ def build(world, compile_: Compile | None = None) -> tuple[dict[str, bytes], Rep
     results (scripts.compile_results); without it they're left out."""
     report = Report()
     # OpenMW's store has them sorted by their ID: greetings are looked for in that order.
-    ordered = sorted(world.dialogues.items(), key=lambda kv: _bytes(lower(kv[0])))
+    # Only ASCII letters count as the same in both cases, as the Wii looks them up.
+    named = [(d.name, d) for d in world.dialogues.values()]
+    ordered = sorted(named, key=lambda kv: _bytes(lower(kv[0])))
     kinds = [topic_type(d) for _id_, d in ordered]
     talked = [d for (_id_, d), kind in zip(ordered, kinds) if kind in TALKED]
     names = _names(world, talked)
@@ -495,7 +523,7 @@ def build(world, compile_: Compile | None = None) -> tuple[dict[str, bytes], Rep
     topics, general, asks = bytearray(), bytearray(), bytearray()
     own: dict[str, bytearray] = {}
     own_asks: dict[str, bytearray] = {}
-    for number, ((_key, dialogue), kind) in enumerate(zip(ordered, kinds)):
+    for number, ((name, dialogue), kind) in enumerate(zip(ordered, kinds)):
         first = len(general) // LINE.size
         for order, info in enumerate(dialogue.infos if kind in TALKED else []):
             rec = info.record
@@ -505,10 +533,12 @@ def build(world, compile_: Compile | None = None) -> tuple[dict[str, bytes], Rep
             rules = conditions(rec)
             answer = answers.add(_raw(rec, "NAME"), results.programs(actor, rec))
             at = len(rules_into) // CONDITION.size
+            if at > 0xFFFF:
+                raise DialogueError(f"{at} conditions in the dialogue: more than fit the format")
             into += _line(number, order, rec, names, at, len(rules), answer)
             for rule in rules:
                 rules_into += _condition(rule, names)
-        title = text.add(_raw(dialogue.record, "NAME"))
+        title = text.add(_bytes(name))
         count = len(general) // LINE.size - first
         topics += TOPIC_ENTRY.pack(title, first, count, kind)
 

@@ -26,8 +26,8 @@ unsigned farrefs_count(void);
 /* The first object with this ID (any case) the load order has, not deleted:
  * where it is now and how it's turned (moved, or as its cell placed it), its
  * cell's name (kept with the file) and whether that's an interior; one that
- * has left its cell only if it's known where it went (world/away.h). Its
- * variables are left empty. */
+ * has left its cell is where it went (world/away.h), or, if that isn't
+ * known, in an interior without a name. Its variables are left empty. */
 bool farrefs_find(const char *id, ScriptTarget *out);
 
 #endif

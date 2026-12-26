@@ -111,11 +111,13 @@ int main(void)
     assert(farrefs_find("far box", &t) && t.ref.number == 5 && !t.interior);
     assert(strcmp(t.cell, "6,6") == 0);
 
-    /* gone to another cell: found only if it's known which (world/away.h) */
+    /* gone to another cell: found all the same, in none that's known unless
+     * there's a record of it (world/away.h) */
     static AwayActor away[2];
     WorldRef npc = { 3, 0 };
     assert(away_init(away, sizeof away, 2) && worldstate_move(npc, &p) == WS_OK);
-    assert(worldstate_set_flags(npc, WS_ELSEWHERE, true) == WS_OK && !farrefs_find("far_npc", &t));
+    assert(worldstate_set_flags(npc, WS_ELSEWHERE, true) == WS_OK && farrefs_find("far_npc", &t));
+    assert(t.interior && !t.cell && t.pos[0] == 7.0f && t.start_pos[0] == 1.0f);
     AwayActor *who = away_add(npc);
     who->at = (AwayPlace){ .inside = true, .name = "Near Room" };
     assert(farrefs_find("far_npc", &t) && t.interior && strcmp(t.cell, "Near Room") == 0);

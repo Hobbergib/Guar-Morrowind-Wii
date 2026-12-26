@@ -4,7 +4,7 @@
  * have it yet, and how many scripts each missing one has stopped (the
  * "scripts" console command lists them: which to do next).
  *
- * Memory: the file's text and a table of its lines (8 bytes each), from
+ * Memory: the file's text and a table of its lines (12 bytes each), from
  * the heap once at start-up, kept; the counts in .bss (SCRIPTNAMES_MISSING
  * functions; more are left uncounted).
  *
@@ -22,7 +22,7 @@
 typedef struct ScriptMissing {
     int segment;
     uint32_t opcode;
-    uint32_t count; /* scripts it stopped */
+    uint32_t count; /* scripts it stopped, or that went on past it */
 } ScriptMissing;
 
 /* Takes pack/functions.txt's text (malloc'd; kept, cut up in place). False

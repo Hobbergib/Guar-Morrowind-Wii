@@ -794,9 +794,9 @@ int main()
     {
         // Guar's own: a run can go on past an instruction nobody added, which
         // takes its values with it (a segment 3 one its optional ones too).
-        const uint32_t code[] = { push | 7, push | 1, push | 2, 0xC0000000u | (7u << 8) | 1, push | 3,
-            seg5 | 9, push | 0, seg5 | 0x1ffff };
-        const ScriptProgram program{ .code = code, .code_count = 6 };
+        const uint32_t code[] = { push | 0, push | 7, push | 1, push | 2, 0xC0000000u | (7u << 8) | 1,
+            push | 3, seg5 | 9, seg5 | 0, push | 0, seg5 | 0x1ffff };
+        const ScriptProgram program{ .code = code, .code_count = 8 };
         ScriptContext context{};
         char error[128];
         static int s_passed;
@@ -809,13 +809,16 @@ int main()
             s_passed++;
             return segment == 3 && opcode == 7 ? 1 : -1;
         };
-        // 7 is left, and 3 is added to it: an underflow would fail the run.
-        if (!scriptvm_run(&program, &context, error, sizeof error) || s_passed != 1)
+        // Only 7 is left, 3 is added to it, and that's kept: with less left the
+        // run fails, with more it isn't 10.
+        static int s_sum;
+        context.set_local_short = [](void*, int, int value) { s_sum = value; };
+        if (!scriptvm_run(&program, &context, error, sizeof error) || s_passed != 1 || s_sum != 10)
         {
             std::cout << "passing over: " << error << ", " << s_passed << " times\n";
             s_failures++;
         }
-        const ScriptProgram more{ .code = code, .code_count = 8 };
+        const ScriptProgram more{ .code = code, .code_count = 10 };
         if (scriptvm_run(&more, &context, error, sizeof error))
         {
             std::cout << "passing over: went on past what it wasn't let\n";

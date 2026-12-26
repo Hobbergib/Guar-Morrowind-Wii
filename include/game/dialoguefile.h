@@ -168,6 +168,7 @@ typedef struct DialogueFile {
 #define SPEAKER_NPC     1
 #define SPEAKER_FEMALE  2
 #define SPEAKER_TRAVELS 4 /* takes people to other places */
+#define SPEAKER_DEAD    8 /* from the start: no health in their record */
 
 /* What an NPC or creature is, to those it talks to. */
 typedef struct SpeakerRecord {

@@ -178,9 +178,13 @@ press activate
 wait 3
 expect told You know it already.
 
-log and a talk ends when you're sent elsewhere; the next one starts at its
-log list's top
+log a talk stays till goodbye, wherever the two are sent meanwhile; the next
+log one starts at its list's top
 run player->PositionCell 0 0 0 0 "Test Room"
+wait 60
+expect talk Old Sera
+expect told You know it already.
+press back
 wait loaded
 expect talk closed
 expect cell Test Room
@@ -197,4 +201,91 @@ wait 5
 press activate
 wait 3
 expect talk Old Sera: hidden thing
+
+log a choice of a script's own shows in it too
+run Choice "Alpha" 1 "Beta" 2
+wait 2
+expect talk asks: nothing picked
+press down
+wait 2
+expect talk asks: Alpha
+press activate
+wait 3
+press back
+wait 3
+expect talk closed
+
+log the next talk's window is its own from the start, a question before it too
+run AddTopic "patience"
+run talk test_npc_gruff
+run MessageBox "Well?" "Yes" "No"
+wait 5
+expect msgbox Yes
+expect talk Gruff Nob: little secret
+press activate
+wait 3
+expect msgbox closed
+
+log the choice picked is in sight, though the answer fills the window
+press down
+wait 2
+press activate
+wait 3
+expect talk asks: nothing picked
+press down
+wait 2
+expect talk asks: One
+press down
+press down
+press down
+press down
+press down
+wait 2
+expect talk asks: Six
+press activate
+wait 3
+expect told So you had it.
+press back
+wait 3
+
+log a message from just before a talk is in it
+run Journal "TestSecret" 100
+run "test_npc_sera"->ForceGreeting
+wait 5
+expect told Your journal has been updated.
+press back
+wait 3
+
+log who's sent off from afar can still be told things
+run "test_npc_orderly"->PositionCell 0 0 0 0 "Test Room"
+run set TestHearsay to 0
+run set TestHearsay to "test_npc_orderly".step
+expect global TestHearsay 7
+
+log the dead don't talk
+run coc "NPC Room"
+wait loaded
+run "test_npc_dead"->ForceGreeting
+wait 5
+expect talk closed
+expect global TestHearsay 7
+
+log someone called on from another room has their own variables
+run coc "Test Room"
+wait loaded
+run "test_npc_gruff"->ForceGreeting
+wait 5
+expect told So she told you.
+press back
+wait 3
+
+log outside, it's the speaker's cell that counts, not yours
+run coe 20 20
+wait loaded
+run player->Position 171932 169936 10 0
+wait loaded
+wait 10
+run talk test_npc_edge
+wait 5
+expect told It's wild out here.
 exit

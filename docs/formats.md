@@ -479,7 +479,7 @@ A **condition** (`SCVR`): what it asks (u8: `ESM::DialogueCondition`'s functions
 | 0 | 6 | Magic `GDLS`, version u16 (1) |
 | 6 | 6 | Race, class, faction (names, 3 × u16) |
 | 12 | 2 | Gold for bartering (u16) |
-| 14 | 2 | Rank in the faction (s8, -1 none); flags (u8): 1 an NPC, 2 a woman, 4 takes people to other places |
+| 14 | 2 | Rank in the faction (s8, -1 none); flags (u8): 1 an NPC, 2 a woman, 4 takes people to other places, 8 dead from the start |
 | 16 | 4 | Level (s16), disposition and reputation (2 × u8) |
 | 20 | 4 | How many responses and conditions follow (2 × u16) |
 | 24 | 8 | Services (u32, `ESM::NPC::Services`); fight, flee, alarm and hello (4 × u8) |
@@ -488,7 +488,7 @@ A **condition** (`SCVR`): what it asks (u8: `ESM::DialogueCondition`'s functions
 | 78 | 6 | Health, magicka and fatigue (3 × u16; 0 for those the game works out) |
 | 84 | 4 | What the clothes and armor they have on are worth (u16), which people remark on; a reserved u16 |
 
-**`dialogue/answers.bin`** has each different answer once, read when it's said: its text's length (u16), how many programs (u8), a reserved byte; for each program 8 bytes: whose it is (the speaker's script's name's hash, u32; 0 for anyone else), its offset from the answer's start and its size (2 × u16); then the text, then the programs, each a [`.gsc`](#gsc-compiled-script), on 4-byte boundaries. A result has more than one program when some speakers' scripts have a variable it names: OpenMW compiles it with the speaker's own variables.
+**`dialogue/answers.bin`** has each different answer once, read when it's said: its text's length and how many programs (2 × u16); for each program 8 bytes: whose it is (the speaker's script's name's hash, u32; 0 for anyone else), its offset from the answer's start and its size (2 × u16); then the text, then the programs, each a [`.gsc`](#gsc-compiled-script), on 4-byte boundaries. A result has more than one program when some speakers' scripts have a variable it names: OpenMW compiles it with the speaker's own variables; those that come out the same are there once, and a result's program leaves out the variables' names (they're the script's).
 
 **`dialogue/quests.bin`** has the quests and their journal entries. Magic `GDLQ`, version u16 (1), how many quests (u16), how many entries and the texts' size (2 × u32). Then 20 bytes a quest, sorted by the 32-bit hash of its ID: the hash, and its ID's and its name's offsets in the texts (3 × u32), its first entry, how many it has, and a number that quests of the same name share (3 × u16; beginning one of them again reopens the others, `Journal::addEntry`), a reserved u16. Then 16 bytes an entry: its index (s32), its ID's hash (u32), its text's place in `answers.bin` (offset u32, size u16; size 0 when there's no text), what it is (u8: 0 an entry, 1 the quest's name, 2 it ends the quest, 3 it begins it again), a reserved byte. Then the texts.
 

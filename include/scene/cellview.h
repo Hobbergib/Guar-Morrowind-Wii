@@ -72,6 +72,9 @@ const char *cellview_message(void);
 
 /* Shows a message (a script's MessageBox) for so many seconds. */
 void cellview_show_message(const char *text, float seconds);
+/* The message shown by the last one, if it's still up: not any more, as the
+ * caller shows it. NULL: none. */
+const char *cellview_take_message(void);
 /* For scripts (script/localscripts.h). The cells whose objects' scripts
  * run, as OpenMW's active cells: the interior, or the 3x3 around the
  * player, shown (a cell's scripts start when it's in); none while a place
@@ -95,6 +98,8 @@ bool cellview_walking(void);
  * cell's file, or for an exterior with no file, into pack/extnames.txt).
  * NULL while loading. */
 const char *cellview_cell_name(void);
+/* The same for the exterior round a place, one of those loaded. */
+const char *cellview_exterior_name(f32 east, f32 north);
 int cellview_active_cells(struct CellSlot **out, int max);
 /* Where the player stands (the feet, flying too), and how they're turned
  * as OpenMW keeps it: radians about x (positive looking down), y (0) and
