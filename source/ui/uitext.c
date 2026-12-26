@@ -13,12 +13,15 @@
 #define FONT_COLORS "pack/fontcolors.txt"
 
 /* OpenMW's defaults (files/openmw.cfg's fallback values) until the pack's
- * are read. Static: 32 bytes. */
+ * are read. Static: 52 bytes. */
 static GXColor s_colors[UI_COLOR_COUNT] = {
-    [UI_NORMAL] = { 202, 165, 96, 255 },    [UI_OVER] = { 223, 201, 159, 255 },
-    [UI_PRESSED] = { 243, 237, 221, 255 },  [UI_HEADER] = { 223, 201, 159, 255 },
-    [UI_DISABLED] = { 179, 168, 135, 255 }, [UI_BORDER] = { 202, 165, 96, 255 },
-    [UI_FOCUS] = { 202, 165, 96, 48 },
+    [UI_NORMAL] = { 202, 165, 96, 255 },       [UI_OVER] = { 223, 201, 159, 255 },
+    [UI_PRESSED] = { 243, 237, 221, 255 },     [UI_HEADER] = { 223, 201, 159, 255 },
+    [UI_DISABLED] = { 179, 168, 135, 255 },    [UI_BORDER] = { 202, 165, 96, 255 },
+    [UI_FOCUS] = { 202, 165, 96, 48 },         [UI_LINK] = { 112, 126, 207, 255 },
+    [UI_LINK_OVER] = { 143, 155, 218, 255 },   [UI_ANSWER] = { 150, 50, 30, 255 },
+    [UI_ANSWER_OVER] = { 223, 201, 159, 255 }, [UI_NOTIFY] = { 223, 201, 159, 255 },
+    [UI_LIKING] = { 53, 69, 159, 255 },
 };
 
 /* pack/fontcolors.txt's names (the converter's, color_ dropped). */
@@ -26,8 +29,10 @@ static const struct {
     const char *name;
     UiColor color;
 } k_color_names[] = {
-    { "normal", UI_NORMAL }, { "normal_over", UI_OVER },  { "normal_pressed", UI_PRESSED },
-    { "header", UI_HEADER }, { "disabled", UI_DISABLED },
+    { "normal", UI_NORMAL },       { "normal_over", UI_OVER },  { "normal_pressed", UI_PRESSED },
+    { "header", UI_HEADER },       { "disabled", UI_DISABLED }, { "link", UI_LINK },
+    { "link_over", UI_LINK_OVER }, { "answer", UI_ANSWER },     { "answer_over", UI_ANSWER_OVER },
+    { "notify", UI_NOTIFY },       { "magic", UI_LIKING },
 };
 
 GXColor uitext_color(UiColor which)
@@ -94,6 +99,40 @@ f32 uitext_line_height(void)
 {
     const Font *f = font_menu();
     return f ? font_line_height(f) : debugtext_crisp_height();
+}
+
+size_t uitext_line(const char *text, f32 max_width, size_t *next)
+{
+    const Font *f = font_menu();
+    if (f)
+        return fontlayout_line(font_data(f), text, max_width, next);
+    /* The debug font: as many characters as fit, back to the last space. */
+    size_t most = (size_t)(max_width / debugtext_crisp_advance()), at = 0, space = 0;
+    most = most > 0 ? most : 1;
+    while (text[at] && text[at] != '\n' && (at < most || !space)) {
+        if (text[at] == ' ')
+            space = at;
+        at++;
+    }
+    if (text[at] && text[at] != '\n' && text[at] != ' ')
+        at = space;
+    *next = at + (text[at] != '\0');
+    return at;
+}
+
+f32 uitext_part_width(const char *text, size_t length)
+{
+    const Font *f = font_menu();
+    return f ? fontlayout_width(font_data(f), text, length)
+             : (f32)length * debugtext_crisp_advance();
+}
+
+f32 uitext_draw_part(f32 x, f32 y, GXColor color, const char *text, size_t length)
+{
+    char part[256];
+    snprintf(part, sizeof part, "%.*s", (int)length, text);
+    uitext_draw(x, y, -1.0f, color, part);
+    return uitext_part_width(text, length);
 }
 
 f32 uitext_width(const char *text)

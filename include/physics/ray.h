@@ -24,4 +24,8 @@ bool ray_hits_triangle(V3 dir, const PhysTri *t, float *distance);
  * it looks. */
 bool ray_hits_sphere(V3 dir, V3 center, float radius, float *distance);
 
+/* Whether the line from the origin along dir meets the box at center, half
+ * its size each way, and where it goes in (0 from inside it). */
+bool ray_hits_box(V3 dir, V3 center, V3 half, float *distance);
+
 #endif

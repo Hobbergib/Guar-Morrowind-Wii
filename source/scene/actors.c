@@ -11,6 +11,7 @@
 #include "core/log.h"
 #include "core/dice.h"
 #include "core/settings.h"
+#include "physics/ray.h"
 #include "scene/actorai.h"
 #include "scene/actors.h"
 #include "scene/actorstate.h"
@@ -44,8 +45,11 @@ static const struct {
 #define PATIENCE     4.0f
 /* A standing actor's idle sways it: only once it has gone this far (units)
  * is it worth a step of physics. */
-#define SWAY       4.0f
-#define CELL_OF(x) ((int)floorf((x) / 8192.0f)) /* the exterior cell a coordinate is in */
+#define SWAY 4.0f
+/* No box reaches farther than this from its feet (units; the game's widest,
+ * a kwama queen's, some 400). */
+#define REACH_ROUND 1024.0f
+#define CELL_OF(x)  ((int)floorf((x) / 8192.0f)) /* the exterior cell a coordinate is in */
 /* Its lights are looked at again this often (seconds). */
 #define RELIGHT 0.5f
 /* It has fallen this far, and there's nothing below for this much more: a
@@ -764,6 +768,41 @@ bool actors_ai_done(WorldRef ref)
     return a && a->alive && a->thinks && a->ai.done && (!a->ai.count || s_frame - a->done_at <= 1);
 }
 
+/* It's alive here, and has a box to be met by. */
+static bool stands(const Cell *c, const Actor *a)
+{
+    return a->started && a->alive && !a->stays && !c->ref_hidden[a->entry->ref];
+}
+
+bool actors_ray(const f32 from[3], const f32 dir[3], f32 max, ActorHit *out)
+{
+    CellSlot *cells[CELLSLOTS_ACTIVE];
+    int n = cellview_active_cells(cells, CELLSLOTS_ACTIVE);
+    const V3 along = { dir[0], dir[1], dir[2] };
+    bool found = false;
+    for (int k = 0; k < n; k++) {
+        const Cell *c = &cells[k]->cell;
+        for (u32 i = 0; c->live && i < c->actor_count; i++) {
+            const Actor *a = &c->live[i];
+            const f32 far = max + REACH_ROUND;
+            if (!stands(c, a) || fabsf(a->body.feet.x - from[0]) > far ||
+                fabsf(a->body.feet.y - from[1]) > far)
+                continue;
+            f32 half[3], middle[3], d;
+            cell_actor_box(a->entry, a->yaw, half, middle);
+            const V3 to = { a->body.feet.x + middle[0] - from[0],
+                            a->body.feet.y + middle[1] - from[1],
+                            a->body.feet.z + middle[2] - from[2] };
+            if (!ray_hits_box(along, to, (V3){ half[0], half[1], half[2] }, &d) || d >= max)
+                continue;
+            max = d;
+            *out = (ActorHit){ cells[k], a->entry->ref, d };
+            found = true;
+        }
+    }
+    return found;
+}
+
 int actors_in_box(const f32 lo[3], const f32 hi[3], ActorBox *out, int max)
 {
     CellSlot *cells[CELLSLOTS_ACTIVE];
@@ -772,7 +811,7 @@ int actors_in_box(const f32 lo[3], const f32 hi[3], ActorBox *out, int max)
         const Cell *c = &cells[k]->cell;
         for (u32 i = 0; c->live && i < c->actor_count && found < max; i++) {
             Actor *a = &c->live[i];
-            if (!a->started || !a->alive || a->stays || c->ref_hidden[a->entry->ref])
+            if (!stands(c, a))
                 continue;
             ActorBox *b = &out[found];
             const f32 feet[3] = { a->body.feet.x, a->body.feet.y, a->body.feet.z };

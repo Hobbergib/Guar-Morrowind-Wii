@@ -295,17 +295,21 @@ class CompileTest(unittest.TestCase):
         enable = by_name[("enable", "instruction")]
         self.assertEqual((enable.opcode, enable.explicit), (0x2000317, 0x200031A))
         text = scripts.functions_list(table).decode()
-        self.assertIn("5\t0x2000317\tenable\n", text)
-        self.assertIn("5\t0x200031a\tenable\n", text)  # the explicit one too
-        keys = [
-            (int(seg), int(op, 16)) for seg, op, _ in (n.split("\t") for n in text.splitlines())
-        ]
+        # An instruction's with how many values it takes; the explicit one has
+        # the object's ID too, and optional ones aren't counted.
+        self.assertIn("5\t0x2000317\tenable\t0\n", text)
+        self.assertIn("5\t0x200031a\tenable\t1\n", text)
+        self.assertIn("5\t0x2000077\tadditem\t3\n", text)
+        self.assertIn("3\t0x20016\tmodpcfacrep\t1\n", text)
+        self.assertIn("5\t0x2000135\tgetjournalindex\n", text)  # a function: none
+        rows = [line.split("\t") for line in text.splitlines()]
+        keys = [(int(row[0]), int(row[1], 16)) for row in rows]
         self.assertEqual(keys, sorted(keys))  # by opcode, for the Wii's binary search
         # Guar's: those in include/script/opcodes.h
         have = scripts.guar_functions(table)
         self.assertIn("enable", have)
         self.assertIn("getdistance", have)
-        self.assertNotIn("getdisposition", have)
+        self.assertNotIn("startcombat", have)
         with tempfile.TemporaryDirectory() as tmp:
             header = Path(tmp) / "opcodes.h"
             header.write_text("#define OP_X 0x200031a /* EnableExplicit */\n")

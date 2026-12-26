@@ -10,6 +10,7 @@
 #include "core/console.h"
 #include "core/gamedata.h"
 #include "core/log.h"
+#include "core/mem2.h"
 #include "core/pack.h"
 #include "core/storage.h"
 
@@ -126,6 +127,50 @@ GamedataStats gamedata_take_stats(void)
     GamedataStats stats = *mine;
     memset(mine, 0, sizeof *mine);
     return stats;
+}
+
+static bool read_part(const char *name, u32 offset, void *dst, u32 size)
+{
+    if (pack_is_open()) {
+        const PackEntry *entry = pack_find(name);
+        lock_pack();
+        bool ok = entry && pack_read_part(entry, offset, dst, size);
+        unlock_pack();
+        return ok;
+    }
+    char relative[256], path[256];
+    snprintf(relative, sizeof relative, "data/%s", name);
+    FILE *f = storage_path(path, sizeof path, relative) ? fopen(path, "rb") : NULL;
+    if (!f)
+        return false;
+    bool ok = fseek(f, (long)offset, SEEK_SET) == 0 && fread(dst, 1, size, f) == size;
+    fclose(f);
+    return ok;
+}
+
+bool gamedata_read(const char *name, u32 offset, void *dst, u32 size)
+{
+    u64 start = gettime();
+    bool ok = read_part(name, offset, dst, size);
+    GamedataStats *stats = thread_stats();
+    stats->microseconds += (u32)ticks_to_microsecs(gettime() - start);
+    stats->reads++;
+    stats->bytes += ok ? size : 0;
+    if (!ok)
+        log_warn("data", "%s: couldn't read %u bytes at %u", name, (unsigned)size,
+                 (unsigned)offset);
+    return ok;
+}
+
+void *gamedata_load_kept(const char *name, const char *what, size_t *size_out)
+{
+    const u32 size = gamedata_size(name);
+    void *memory = size ? mem2_take(size, what) : NULL;
+    if (!memory || !gamedata_read(name, 0, memory, size))
+        return NULL;
+    if (size_out)
+        *size_out = size;
+    return memory;
 }
 
 static void *load(const char *name, Arena *arena, size_t *size_out);

@@ -17,10 +17,11 @@
 #include "script/farrefs.h"
 #include "script/globalscripts.h"
 #include "script/localscripts.h"
+#include "script/scriptmembers.h"
 #include "script/scriptnames.h"
 #include "script/scriptrun.h"
 #include "script/scriptstore.h"
-#include "ui/msgbox.h"
+#include "ui/guimode.h"
 #include "world/cellslots.h"
 #include "world/globals.h"
 
@@ -225,6 +226,7 @@ static void run_object(const CellSlot *slot, const GclScripted *s)
     if (gone(c, change))
         return; /* OpenMW: no longer among the active cells' scripts */
     const char *name = cell_string(c, s->script);
+    scriptmembers_make_room();
     const LoadedScript *script = scriptstore_get(name);
     int none[3] = { 0, 0, 0 };
     ScriptInstance *instance =
@@ -280,6 +282,7 @@ int localscripts_variable(const Cell *c, u32 ref, const char *name)
 static bool run_global(const char *name, ScriptTarget *target, void *user)
 {
     (void)user;
+    scriptmembers_make_room();
     const LoadedScript *script = scriptstore_get(name);
     if (!script)
         return false;
@@ -336,9 +339,9 @@ void localscripts_update(void)
         globalscripts_run(run_global, NULL);
     }
     cellview_mark_cell_unchanged();
-    /* Engine::frame: then game time moves on, unless paused (the console,
-     * a message box with buttons: isGuiMode) */
-    if (!console_is_open() && !msgbox_is_open())
+    /* Engine::frame: then game time moves on, unless paused (the console, or
+     * a window: isGuiMode) */
+    if (!console_is_open() && !guimode_window())
         globals_advance_time(fminf(video_elapsed_seconds(), 0.2f));
     s_last_us = (u32)ticks_to_microsecs(gettime() - start);
     if (s_last_us > s_peak_us)
@@ -408,6 +411,33 @@ bool localscripts_find_ref(WorldRef ref, ScriptTarget *out)
     return false;
 }
 
+bool localscripts_find_own(WorldRef ref, ScriptTarget *out, const LoadedScript **script)
+{
+    *script = NULL;
+    if (!localscripts_find_ref(ref, out))
+        return false;
+    CellSlot *cells[CELLSLOTS_ACTIVE];
+    int n = cellview_active_cells(cells, CELLSLOTS_ACTIVE);
+    for (int i = 0; i < n; i++) {
+        const Cell *c = &cells[i]->cell;
+        for (u32 k = 0; k < c->scripted_count; k++) {
+            const GclScripted *s = &c->scripted[k];
+            if (s->number != ref.number || s->file != ref.file)
+                continue;
+            const char *id = cell_string(c, s->script);
+            const LoadedScript *own = scriptstore_get(id);
+            const ScriptInstance *instance =
+                own ? scriptlocals_get(s->number, s->file, id, own->locals) : NULL;
+            if (instance) {
+                scriptlocals_view(instance, &out->locals);
+                *script = own;
+            }
+            return true;
+        }
+    }
+    return true;
+}
+
 bool localscripts_start_global(const char *name, const ScriptTarget *target, char *error,
                                size_t error_size)
 {
@@ -462,7 +492,9 @@ static void cmd_scripts(int argc, char **argv)
     if (n == 0)
         return;
     char line[512]; /* the console wraps it */
-    int used = snprintf(line, sizeof line, "missing functions that stopped scripts:");
+    int used =
+        snprintf(line, sizeof line,
+                 "missing functions, by the scripts they stopped or that went on past them:");
     for (int i = 0; i < n && used < (int)sizeof line; i++) {
         const char *name = scriptnames_find(missing[i].segment, missing[i].opcode);
         char number[24];

@@ -14,6 +14,21 @@
 #define OP_GET_INTERIOR                0x2000131
 #define OP_GET_PC_CELL                 0x2000136
 #define OP_GET_JOURNAL_INDEX           0x2000135 /* Dialogue */
+#define OP_SET_JOURNAL_INDEX           0x2000134
+#define OP_JOURNAL                     0x2000133
+#define OP_JOURNAL_EXPLICIT            0x200030b
+#define OP_ADD_TOPIC                   0x200013a
+#define OP_GOODBYE                     0x2000152
+#define OP_FORCE_GREETING              0x200014f
+#define OP_FORCE_GREETING_EXPLICIT     0x2000150
+#define OP_CLEAR_INFO_ACTOR            0x2000245
+#define OP_CLEAR_INFO_ACTOR_EXPLICIT   0x2000246
+#define OP_GET_DISPOSITION             0x20001a6 /* Stats */
+#define OP_GET_DISPOSITION_EXPLICIT    0x20001a7
+#define OP_SET_DISPOSITION             0x20001a4
+#define OP_SET_DISPOSITION_EXPLICIT    0x20001a5
+#define OP_MOD_DISPOSITION             0x200014d
+#define OP_MOD_DISPOSITION_EXPLICIT    0x200014e
 #define OP_GET_BUTTON_PRESSED          0x2000137 /* Gui */
 #define OP_ON_ACTIVATE                 0x200000d /* Misc */
 #define OP_ON_ACTIVATE_EXPLICIT        0x2000306
@@ -63,6 +78,7 @@
 #define OP_GET_DISTANCE                0x200031e
 #define OP_GET_DISTANCE_EXPLICIT       0x200031f
 
+#define OP3_CHOICE                         0x2000a /* Dialogue */
 #define OP3_AI_TRAVEL                      0x20000 /* Ai */
 #define OP3_AI_TRAVEL_EXPLICIT             0x20001
 #define OP3_AI_ESCORT                      0x20002

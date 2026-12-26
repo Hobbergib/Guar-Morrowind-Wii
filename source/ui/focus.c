@@ -64,12 +64,15 @@ int focus_move(const UiRect *items, int count, int current, int dx, int dy, bool
     return next >= 0 ? next : current;
 }
 
+bool focus_at_rect(const UiRect *r, float x, float y)
+{
+    return x >= r->x && x < r->x + r->w && y >= r->y && y < r->y + r->h;
+}
+
 int focus_at(const UiRect *items, int count, float x, float y)
 {
-    for (int i = 0; i < count; i++) {
-        const UiRect *r = &items[i];
-        if (x >= r->x && x < r->x + r->w && y >= r->y && y < r->y + r->h)
+    for (int i = 0; i < count; i++)
+        if (focus_at_rect(&items[i], x, y))
             return i;
-    }
     return -1;
 }

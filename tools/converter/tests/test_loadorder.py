@@ -289,6 +289,18 @@ class DialogueTests(TempFiles):
         self.assertEqual(info_ids(world, "greeting"), ["1", "2"])
         self.assertEqual(world.dialogues["greeting"].infos[1].record.first("NAME").data, b"new")
 
+    def test_a_deleted_response_keeps_its_place(self):
+        # The plugin's own comes in its place, before the catch-all after it.
+        p = self.content(
+            "P.esp",
+            [dial("GREETING"), info("2", "1", "3", deleted=True), info("9", "2", "3")],
+            masters=["M.esm"],
+        )
+        world = merge([self.master(), p])
+        self.assertEqual(info_ids(world, "greeting"), ["1", "9", "3"])
+        # And the topic is spelled as the first file has it, as OpenMW shows it.
+        self.assertEqual(world.dialogues["greeting"].name, "greeting")
+
     def test_two_plugins_interleave(self):
         a = self.content("A.esp", [dial("greeting"), info("a", "1", "2")], masters=["M.esm"])
         # B edits response 2 without knowing about A; A's response stays put.

@@ -49,9 +49,11 @@ import attach  # noqa: E402
 import budget  # noqa: E402
 import canvas  # noqa: E402
 import cells  # noqa: E402
+import dialogue  # noqa: E402
 import drivesetup  # noqa: E402
 import farrefs  # noqa: E402
 import font  # noqa: E402
+import gamesettings  # noqa: E402
 import ini  # noqa: E402
 import music  # noqa: E402
 import npccheck  # noqa: E402
@@ -1677,6 +1679,20 @@ def build_pack(resolved: Resolved, out: Path, models: list[str] | None, max_size
             writer.add(scripts.FUNCTIONS_NAME, scripts.functions_list(function_table))
         except (RuntimeError, OSError):
             function_table = []  # an older scriptc: the Wii names functions by number
+    # The dialogue, by who can say it, and what the responses do, compiled.
+    talk_files, talk, talk_error = {}, None, None
+    if compiled_scripts:
+        try:
+            talk_files, talk = dialogue.build(
+                world, lambda jobs: scripts.compile_results(world, scriptc, jobs)
+            )
+        except (RuntimeError, OSError) as e:
+            talk_error = str(e)
+    if talk is None:
+        talk_files, talk = dialogue.build(world)
+    for pack_name, data in talk_files.items():
+        writer.add(pack_name, data)
+    writer.add(gamesettings.GMST_NAME, gamesettings.settings(world))
     writer.add(scripts.GLOBALS_NAME, scripts.globals_list(world))
     starts = scripts.start_scripts(world)
     writer.add(scripts.START_SCRIPTS_NAME, starts)
@@ -1811,6 +1827,19 @@ def build_pack(resolved: Resolved, out: Path, models: list[str] | None, max_size
                 f"{c['complete']} of {c['scripts']} scripts call only those"
                 + (" (guarconv scripts check lists the rest)" if c["missing"] else "")
             )
+    print(
+        f"  dialogue: {talk.topics} topics, {talk.speakers} people and creatures who talk; "
+        f"{talk.general} responses for whoever fits, {talk.own} for someone by name, "
+        f"{human_size(sum(len(d) for d in talk_files.values()))}; "
+        f"{talk.quests} quests, {talk.entries} journal entries"
+    )
+    if talk_error is not None:
+        print(f"  dialogue: what it does isn't in the pack: {talk_error}")
+    elif compiled_scripts:
+        print(
+            f"  dialogue: {talk.results} responses do something; {talk.failed} of those "
+            "don't compile, as in OpenMW"
+        )
     far_count = struct.unpack_from(">I", far, 8)[0]
     print(
         f"  objects scripts name, for finding them outside the active cells: {far_count} "
@@ -2752,6 +2781,7 @@ def _run(args: argparse.Namespace) -> int:
         return 0
     except (
         BsaError,
+        dialogue.DialogueError,
         EsmError,
         InstallError,
         LoadOrderError,

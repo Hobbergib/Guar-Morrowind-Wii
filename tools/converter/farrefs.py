@@ -56,6 +56,9 @@ def script_words(world) -> set[str]:
             word = (quoted or bare.rstrip("-")).strip().lower()
             if word:
                 words.add(word)
+            # id.variable, without quotes: the ID ends at the dot
+            if bare and "." in word:
+                words.add(word.rpartition(".")[0])
     return words
 
 

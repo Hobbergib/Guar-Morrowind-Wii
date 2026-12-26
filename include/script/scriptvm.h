@@ -78,15 +78,16 @@ typedef struct ScriptContext {
     const char *(*get_pc_next_rank)(void *user);
     int (*get_pc_bounty)(void *user);
     const char *(*get_current_cell_name)(void *user);
-    /* Another script's variable: in the script named id, or (global false)
-     * in the script of the object id. */
-    int (*get_member_short)(void *user, const char *id, const char *name, bool global);
-    int (*get_member_long)(void *user, const char *id, const char *name, bool global);
-    float (*get_member_float)(void *user, const char *id, const char *name, bool global);
-    void (*set_member_short)(void *user, const char *id, const char *name, int value, bool global);
-    void (*set_member_long)(void *user, const char *id, const char *name, int value, bool global);
-    void (*set_member_float)(void *user, const char *id, const char *name, float value,
-                             bool global);
+    /* Where another script's variable is, an int16_t, int32_t or float for
+     * type 's', 'l' or 'f': in the script named id, or (global false) in the
+     * script of the object id. NULL: there's none, and the run stops, for the
+     * reason put in why. */
+    void *(*member)(void *user, const char *id, const char *name, char type, bool global, char *why,
+                    size_t why_size);
+    /* NULL: a run stops at a game opcode nobody added. Else it may go on past
+     * an instruction: how many values that one takes (its optional ones are
+     * counted by its argument), or -1 to stop all the same. */
+    int (*pass_over)(void *user, int segment, uint32_t opcode);
 } ScriptContext;
 
 typedef union ScriptData {

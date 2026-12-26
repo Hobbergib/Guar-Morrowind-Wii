@@ -16,6 +16,7 @@
 #include "gfx/font.h"
 #include "gfx/fontlayout.h"
 #include "gfx/video.h"
+#include "game/talking.h"
 #include "input/input.h"
 #include "scene/cell.h"
 #include "scene/cellpick.h"
@@ -30,9 +31,10 @@
 #include "scene/terrain.h"
 #include "scene/actors.h"
 #include "scene/actorsettle.h"
+#include "script/localscripts.h"
 #include "script/scriptvm.h"
+#include "ui/guimode.h"
 #include "ui/loadscreen.h"
-#include "ui/msgbox.h"
 #include "ui/uitext.h"
 #include "world/cellslots.h"
 
@@ -157,9 +159,12 @@ static f32 s_dest_yaw;
 static bool s_facing_door;
 static char s_door_name[64], s_door_label[96];
 static bool s_door_locked;
+/* Whom it faces, instead: their name, or "" for nobody. */
+static char s_facing_name[64];
 /* A short message in the middle of the screen ("Locked"). */
 static char s_message[SCRIPTVM_TEXT]; /* as long as a script's MessageBox can be */
 static f32 s_message_time;
+static bool s_message_said; /* by the game (a script, the journal), not the page */
 
 static guVector s_eye;
 static f32 s_yaw, s_pitch;
@@ -766,12 +771,22 @@ static void show_message(const char *text)
 {
     snprintf(s_message, sizeof s_message, "%s", text);
     s_message_time = 2.0f;
+    s_message_said = false;
 }
 
 void cellview_show_message(const char *text, float seconds)
 {
     snprintf(s_message, sizeof s_message, "%s", text);
     s_message_time = seconds;
+    s_message_said = true;
+}
+
+const char *cellview_take_message(void)
+{
+    if (s_message_time <= 0.0f || !s_message_said)
+        return NULL;
+    s_message_time = 0.0f;
+    return s_message;
 }
 
 /* Goes to dest (the feet) facing yaw, as OpenMW's teleports (doors,
@@ -941,10 +956,22 @@ void cellview_turn_player(f32 pitch, f32 yaw)
     eye_over(&feet); /* the eye turns about the neck */
 }
 
-/* What the view faces, for the prompt; A uses a door. */
+/* Someone the view faces: their name shows, as OpenMW's tooltip has it, and A
+ * talks to them (Npc::activate, Creature::activate). */
+static void face_someone(const Cell *c, u32 ref, int actor)
+{
+    snprintf(s_facing_name, sizeof s_facing_name, "%s", cell_actor_name(c, actor));
+    ScriptTarget who;
+    const WorldRef id = { c->ref_ids[ref].number, c->ref_ids[ref].file };
+    if (input_pressed(ACTION_ACTIVATE) && localscripts_find_ref(id, &who))
+        talking_to(&who);
+}
+
+/* What the view faces, for the prompt; A uses a door, or talks to someone. */
 static void update_facing(void)
 {
     s_facing_door = false;
+    s_facing_name[0] = '\0';
     if (!s_walking || console_is_open()) /* no prompt over the console */
         return;
     guVector forward;
@@ -952,6 +979,11 @@ static void update_facing(void)
     Faced f;
     if (!facing_find(&s_eye, &forward, FACING_REACH, &f))
         return;
+    const int actor = cell_actor(&f.slot->cell, f.ref);
+    if (actor >= 0) {
+        face_someone(&f.slot->cell, f.ref, actor);
+        return;
+    }
     const GclDoor *door = cell_door(&f.slot->cell, f.ref);
     if (!door)
         return;
@@ -1120,10 +1152,10 @@ void cellview_update(void)
     }
     f32 dt = video_elapsed_seconds();
     s_message_time = fmaxf(0.0f, s_message_time - dt);
-    /* A message box with buttons is a window (OpenMW's isGuiMode): the
-     * world waits while it's open, doors and the player too
+    /* A message box with buttons, or a talk, is a window (OpenMW's
+     * isGuiMode): the world waits while it's open, doors and the player too
      * (World::update and updatePhysics, paused). Cells still load. */
-    bool window = msgbox_is_open();
+    bool window = guimode_window();
     doors_update(window ? 0.0f : dt, s_walking);
     hitch_mark("doors");
     if (!window && s_mode != MODE_NONE && !s_place_camera) {
@@ -1137,6 +1169,7 @@ void cellview_update(void)
     }
     hitch_mark("actors");
     s_facing_door = false;
+    s_facing_name[0] = '\0';
     update_short_view(dt);
     if (s_mode == MODE_NONE || s_hold_camera || window)
         return;
@@ -1442,6 +1475,15 @@ static const char *exterior_name(int x, int y)
     return last;
 }
 
+const char *cellview_exterior_name(f32 east, f32 north)
+{
+    const int x = (int)floorf(east / CELL_SIZE), y = (int)floorf(north / CELL_SIZE);
+    CellSlot *s = cellslots_find_exterior(x, y);
+    if (!s || s->state != SLOT_SHOWN)
+        return NULL; /* still loading */
+    return s->cell_ok ? s->cell.display_name : exterior_name(x, y);
+}
+
 const char *cellview_cell_name(void)
 {
     if (!cellview_in_world())
@@ -1454,15 +1496,16 @@ const char *cellview_cell_name(void)
      * name; one with no file (land or sea only) has it in extnames.txt. */
     guVector feet;
     cellview_player_position(&feet);
-    int x = (int)floorf(feet.x / CELL_SIZE), y = (int)floorf(feet.y / CELL_SIZE);
-    CellSlot *s = cellslots_find_exterior(x, y);
-    if (!s || s->state != SLOT_SHOWN)
-        return NULL; /* still loading */
-    return s->cell_ok ? s->cell.display_name : exterior_name(x, y);
+    return cellview_exterior_name(feet.x, feet.y);
 }
 
 bool cellview_facing(char *name, size_t name_size, char *to, size_t to_size)
 {
+    if (s_facing_name[0]) {
+        snprintf(name, name_size, "%s", s_facing_name);
+        snprintf(to, to_size, "%s", "");
+        return true;
+    }
     if (!s_facing_door)
         return false;
     snprintf(name, name_size, "%s", s_door_name);
@@ -1625,6 +1668,8 @@ static void draw_facing(void)
         f32 middle = (draw2d_left() + draw2d_right()) * 0.5f;
         draw2d_rect(middle - 1.0f, UI_HEIGHT * 0.5f - 1.0f, 2.0f, 2.0f, k_text);
     }
+    if (s_facing_name[0])
+        draw_text_in(world_font(), UI_HEIGHT * 0.5f + 16.0f, 2, k_text, s_facing_name);
     if (s_facing_door) {
         const Font *font = world_font();
         f32 y = UI_HEIGHT * 0.5f + 16.0f;
@@ -1649,6 +1694,8 @@ void cellview_draw_2d(f32 x, f32 y)
     }
     if (s_place_camera && s_mode != MODE_NONE)
         return; /* the loading screen (ui/loadscreen.h) */
+    if (talking_is_open())
+        return; /* its window hides the page's text, as OpenMW's hides the HUD */
     draw_facing();
     if (!debugoverlay_visible())
         return; /* a clean view: only what belongs to playing */

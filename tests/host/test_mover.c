@@ -127,6 +127,17 @@ static void test_ray(void)
     CHECK(ray_hits_sphere(p(0, 1, 0), p(0, 30, 0), 50, &d) && d == 0.0f); /* inside, at it */
     CHECK(!ray_hits_sphere(p(0, -1, 0), p(0, 30, 0), 50, &d));            /* inside, looking away */
     CHECK(!ray_hits_sphere(p(1, 0, 0), p(0, 30, 0), 50, &d)); /* inside, looking aside */
+
+    /* Boxes: ahead, behind, beside, aslant through a corner, along a side and
+     * just outside it; from inside. */
+    const V3 half = p(20, 10, 60);
+    CHECK(ray_hits_box(p(0, 1, 0), p(5, 100, 0), half, &d) && fabsf(d - 90.0f) < 1e-3f);
+    CHECK(!ray_hits_box(p(0, -1, 0), p(5, 100, 0), half, &d));
+    CHECK(!ray_hits_box(p(0, 1, 0), p(21, 100, 0), half, &d));
+    CHECK(ray_hits_box(p(0, 1, 0), p(20, 100, 0), half, &d));
+    CHECK(ray_hits_box(p(0.6f, 0.8f, 0), p(60, 80, 0), half, &d) && fabsf(d - 87.5f) < 1e-3f);
+    CHECK(!ray_hits_box(p(0.6f, 0.8f, 0), p(20, 80, 0), half, &d));
+    CHECK(ray_hits_box(p(0, 1, 0), p(0, 5, 0), half, &d) && d == 0.0f);
 }
 
 static void test_traced_down(void)

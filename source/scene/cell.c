@@ -193,6 +193,17 @@ bool cell_open(Cell *c, const char *pack_name, void *file, size_t size, Arena *a
             }
             c->ref_actor[c->actors[i].ref] = (u16)(i + 1);
         }
+        const u32 names = *(const u32 *)(c->file + h->actors_offset + 4);
+        if (names) {
+            bool ok = !(names & 3) && in_file(c, names, count * (u32)sizeof(u32));
+            c->actor_names = ok ? (const u32 *)(c->file + names) : NULL;
+            for (u32 i = 0; ok && i < count; i++)
+                ok = cell_string(c, c->actor_names[i]);
+            if (!ok) {
+                c->header = NULL;
+                return fail(pack_name, "damaged (a creature's name)");
+            }
+        }
     }
     if (!celltree_open(c)) {
         c->header = NULL;
@@ -259,6 +270,12 @@ bool cell_open(Cell *c, const char *pack_name, void *file, size_t size, Arena *a
 int cell_actor(const Cell *c, u32 ref)
 {
     return c->ref_actor && ref < c->ref_count ? (int)c->ref_actor[ref] - 1 : -1;
+}
+
+const char *cell_actor_name(const Cell *c, int actor)
+{
+    const bool named = c->actor_names && actor >= 0 && (u32)actor < c->actor_count;
+    return named ? cell_string(c, c->actor_names[actor]) : "";
 }
 
 int cell_ref_model(const Cell *c, u32 ref)

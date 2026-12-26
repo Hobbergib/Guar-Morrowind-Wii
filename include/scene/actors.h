@@ -97,6 +97,15 @@ typedef struct ActorBox {
 } ActorBox;
 int actors_in_box(const f32 lo[3], const f32 hi[3], ActorBox *out, int max);
 
+/* The one whose box the line from there along dir (a unit vector) goes into
+ * first, within max: false if none. For whom the player faces. */
+typedef struct ActorHit {
+    CellSlot *slot;
+    u32 ref; /* its placed object */
+    f32 distance;
+} ActorHit;
+bool actors_ray(const f32 from[3], const f32 dir[3], f32 max, ActorHit *out);
+
 /* A door swings into one: it makes way (OpenMW's AiAvoidDoor), and so do
  * those round it. */
 void actors_avoid_door(Actor *who, const CellSlot *slot, u32 door);

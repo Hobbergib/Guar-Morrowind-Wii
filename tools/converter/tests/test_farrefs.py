@@ -91,6 +91,11 @@ class FarRefsTest(unittest.TestCase):
         self.assertIn("far_rock", words)
         self.assertNotIn("far_npc-", words)
 
+    def test_unquoted_variables(self):
+        # set far_lever.pulled to 1: the object's ID ends at the dot
+        world = world_of([script("Puller", "begin Puller\nset far_lever.pulled to 1\nend")])
+        self.assertIn("far_lever", farrefs.script_words(world))
+
     def test_dialogue_results_name_objects_too(self):
         # OpenMW runs a response's result (INFO BNAM) as a script
         response = info("1")

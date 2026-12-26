@@ -51,7 +51,8 @@ struct GclHeader {
  * for putting it on the ground as OpenMW's World::adjustPosition does
  * (scene/actorsettle.c), for walking into (scene/cellcollide.c) and for
  * walking with (scene/actors.c); what it can do and how fast, and what it
- * does. The table is a u32 count and a reserved u32, then these. */
+ * does. The table is a u32 count and the offset of their names' offsets (a
+ * u32 each, in the same order; 0 in older packs), then these. */
 struct GclActor {
     u32 ref;   /* its index in the placed objects */
     u16 flags; /* GCL_ACTOR_... */

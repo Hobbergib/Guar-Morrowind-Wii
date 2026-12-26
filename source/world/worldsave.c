@@ -6,10 +6,12 @@
 #include "core/log.h"
 #include "core/mem2.h"
 #include "core/storage.h"
+#include "game/journal.h"
 #include "scene/actors.h"
 #include "scene/strays.h"
 #include "world/away.h"
 #include "world/orders.h"
+#include "world/relations.h"
 #include "world/worldsave.h"
 
 #define SAVE_FOLDER "saves"
@@ -33,6 +35,9 @@ void worldsave_init(void)
     size = away_memory_size(AWAY_CAPACITY);
     if (!away_init(mem2_take((u32)size, "actors away"), size, AWAY_CAPACITY))
         log_warn("world", "no room to remember who has left their cell");
+    size = relations_memory_size(RELATIONS_CAPACITY);
+    if (!relations_init(mem2_take((u32)size, "people's feelings"), size, RELATIONS_CAPACITY))
+        log_warn("world", "no room to remember what people think of the player");
     console_add_command("ws", "ws [clear|save|load]  the world state: changed objects (debug)",
                         cmd_ws);
 }
@@ -63,22 +68,39 @@ static void report(const char *done)
                    (unsigned)worldstate_longest_probe());
     console_printf("what %u actors are at is remembered, and %u away from their cells",
                    (unsigned)orders_count(), (unsigned)away_count());
+    console_printf("%u people have talked to you, or feel otherwise than they did; the journal "
+                   "has %d entries",
+                   (unsigned)relations_count(), journal_written());
     log_info("world", "%s%u objects changed", done, (unsigned)count);
 }
+
+/* What comes after the world state in a file, one after another. */
+static const struct {
+    size_t (*write)(void *buf, size_t size);
+    bool (*read)(const void *buf, size_t size);
+    void (*clear)(void);
+} k_parts[] = {
+    { orders_write, orders_read, orders_clear },
+    { away_write, away_read, away_clear },
+    { relations_write, relations_read, relations_clear },
+    { journal_write, journal_read, journal_clear },
+};
+#define PARTS (sizeof k_parts / sizeof k_parts[0])
 
 static void save(void)
 {
     actors_store_all(); /* where they've walked to, and what they're at */
-    const size_t changes = worldstate_write(NULL, 0), orders = orders_write(NULL, 0),
-                 size = changes + orders + away_write(NULL, 0);
-    void *buf = malloc(size);
+    size_t size = worldstate_write(NULL, 0);
+    for (size_t i = 0; i < PARTS; i++)
+        size += k_parts[i].write(NULL, 0);
+    char *buf = malloc(size);
     if (!buf) {
         console_print("ws save: no memory for the buffer");
         return;
     }
-    worldstate_write(buf, changes);
-    orders_write((char *)buf + changes, orders);
-    away_write((char *)buf + changes + orders, size - changes - orders);
+    size_t at = worldstate_write(buf, size);
+    for (size_t i = 0; i < PARTS; i++)
+        at += k_parts[i].write(buf + at, size - at);
     storage_make_folder(SAVE_FOLDER);
     if (storage_write_safely(SAVE_NAME, buf, size))
         report("saved to " SAVE_NAME ": ");
@@ -87,17 +109,17 @@ static void save(void)
     free(buf);
 }
 
-/* What comes after the world state in a file, as it was written: a file from
- * before there was more has less. */
+/* What comes after the world state, as it was written: a file from before
+ * there was more has less. */
 static void load_rest(const char *file, size_t size)
 {
     size_t at = worldstate_write(NULL, 0);
-    if (size < at || !orders_read(file + at, size - at))
-        orders_clear();
-    else
-        at += orders_write(NULL, 0);
-    if (size < at || !away_read(file + at, size - at))
-        away_clear();
+    for (size_t i = 0; i < PARTS; i++) {
+        if (at < size && k_parts[i].read(file + at, size - at))
+            at += k_parts[i].write(NULL, 0);
+        else
+            k_parts[i].clear();
+    }
     actors_resume();
 }
 
@@ -138,8 +160,8 @@ static void cmd_ws(int argc, char **argv)
     if (!strcmp(what, "clear")) {
         strays_put_away(false);
         worldstate_clear();
-        orders_clear();
-        away_clear();
+        for (size_t i = 0; i < PARTS; i++)
+            k_parts[i].clear();
         actors_resume();
         s_warned_nearly_full = false;
         report("cleared: ");

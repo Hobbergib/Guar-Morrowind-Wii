@@ -135,10 +135,15 @@ const PackEntry *pack_find(const char *name)
     return (lo < s_count && s_entries[lo].hash == h) ? &s_entries[lo] : NULL;
 }
 
+bool pack_read_part(const PackEntry *entry, uint32_t offset, void *dst, uint32_t size)
+{
+    if (!s_file || !entry || offset > entry->size || size > entry->size - offset)
+        return false;
+    return fseek(s_file, (long)(entry->offset + offset), SEEK_SET) == 0 &&
+           fread(dst, 1, size, s_file) == size;
+}
+
 bool pack_read(const PackEntry *entry, void *dst)
 {
-    if (!s_file || !entry)
-        return false;
-    return fseek(s_file, (long)entry->offset, SEEK_SET) == 0 &&
-           fread(dst, 1, entry->size, s_file) == entry->size;
+    return entry && pack_read_part(entry, 0, dst, entry->size);
 }

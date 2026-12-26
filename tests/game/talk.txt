@@ -1,0 +1,291 @@
+# Talking to people (game/talk.c, ui/talkview.c), in Talk Room
+# (tests/game/make_world.py). OpenMW's own code decides what's said beside
+# Guar's in tools/dialref; here it's done by the game's files and controller.
+
+run coc "Talk Room"
+wait loaded
+view 0 -20
+wait 5
+
+log looking at someone shows their name; A talks to them
+expect facing Old Sera
+expect talk closed
+press activate
+wait 3
+expect told Good day, Test Race. I'm Old Sera, Storyteller and Keeper of the Guild of Tests.
+expect talk Old Sera: little secret
+expect topic long story
+expect notopic loose board
+expect notopic hidden thing
+
+log time stands still, and nobody else is faced
+expect facing nothing
+run clear
+run MenuMode
+expect console 1
+
+log a topic that asks: nothing's picked till one is, and there's no leaving
+press activate
+wait 3
+expect told Can you keep one?
+expect talk asks: nothing picked
+press activate
+press back
+wait 3
+expect talk asks: nothing picked
+press down
+wait 3
+expect talk asks: I can
+press down
+press down
+wait 3
+expect talk asks: No
+press up
+press activate
+wait 3
+expect told It's under the loose board.
+expect told Your journal has been updated.
+expect journal TestSecret 10
+expect topic loose board
+run clear
+run "test_npc_sera"->GetDisposition
+expect console 35
+
+log what an answer does reaches other scripts' variables: those of someone here,
+log of someone in a room that was never loaded, and of a script that isn't running
+run set TestHearsay to "test_npc_gruff".told
+expect global TestHearsay 1
+run set TestHearsay to "test_npc_orderly".step
+expect global TestHearsay 7
+run StartScript Hearsay
+wait 3
+expect global TestHearsay 3
+run set TestHearsay to "test_npc_nowhere".told
+expect console failed to find an instance of object 'test_npc_nowhere'
+press activate
+wait 3
+expect told You know it already.
+
+log up and down go round, and skip nothing
+press up
+wait 3
+expect talk Old Sera: Goodbye
+press up
+wait 3
+expect talk Old Sera: loose board
+press down
+press down
+wait 3
+expect talk Old Sera: little secret
+
+log an answer goes on past what Guar doesn't have
+press up
+press up
+press up
+wait 3
+expect talk Old Sera: long story
+press activate
+wait 3
+expect told It began on a day like any other
+expect told She sighs.
+expect topic hidden thing
+expect missing showmap 1
+
+log B says goodbye, and she remembers
+press back
+wait 3
+expect talk closed
+expect facing Old Sera
+press activate
+wait 3
+expect told Back again, Test Race?
+expect topic hidden thing
+press up
+press activate
+wait 3
+expect talk closed
+
+log someone who doesn't like you enough
+view 90 -20
+wait 5
+expect facing Gruff Nob
+press activate
+wait 3
+expect told So she told you.
+expect topic little secret
+press activate
+wait 3
+expect told Not for the likes of you.
+press back
+wait 3
+run "test_npc_gruff"->SetDisposition 90
+press activate
+wait 3
+press activate
+wait 3
+expect told There's none I'd tell.
+press back
+wait 3
+
+log no greeting: no talk
+view -90 -20
+wait 5
+expect facing Silent Joe
+press activate
+wait 3
+expect talk closed
+
+log a creature talks too, and doesn't say how much it likes you
+view 180 -20
+wait 5
+expect facing Parrot
+press activate
+wait 3
+expect told Squawk! Little secret!
+press activate
+wait 3
+expect told Squawk!
+press back
+wait 3
+
+log a script has someone speak up, wherever you look
+view 0 -20
+run "test_npc_gruff"->ForceGreeting
+wait 5
+expect talk Gruff Nob
+press back
+wait 3
+expect talk closed
+
+log what's known is saved
+run ws save
+run ws clear
+expect journal TestSecret 0
+press activate
+wait 3
+expect told Good day
+expect notopic hidden thing
+press back
+wait 3
+run ws load
+expect journal TestSecret 10
+press activate
+wait 3
+expect told Back again
+expect talk Old Sera: hidden thing
+press down
+press activate
+wait 3
+expect told You know it already.
+
+log a talk stays till goodbye, wherever the two are sent meanwhile; the next
+log one starts at its list's top
+run player->PositionCell 0 0 0 0 "Test Room"
+wait 60
+expect talk Old Sera
+expect told You know it already.
+press back
+wait loaded
+expect talk closed
+expect cell Test Room
+run coc "Errand Room"
+wait loaded
+wait 20
+expect cell Errand Room
+run set TestHearsay to "test_npc_orderly".step
+expect global TestHearsay 7
+run coc "Talk Room"
+wait loaded
+view 0 -20
+wait 5
+press activate
+wait 3
+expect talk Old Sera: hidden thing
+
+log a choice of a script's own shows in it too
+run Choice "Alpha" 1 "Beta" 2
+wait 2
+expect talk asks: nothing picked
+press down
+wait 2
+expect talk asks: Alpha
+press activate
+wait 3
+press back
+wait 3
+expect talk closed
+
+log the next talk's window is its own from the start, a question before it too
+run AddTopic "patience"
+run talk test_npc_gruff
+run MessageBox "Well?" "Yes" "No"
+wait 5
+expect msgbox Yes
+expect talk Gruff Nob: little secret
+press activate
+wait 3
+expect msgbox closed
+
+log the choice picked is in sight, though the answer fills the window
+press down
+wait 2
+press activate
+wait 3
+expect talk asks: nothing picked
+press down
+wait 2
+expect talk asks: One
+press down
+press down
+press down
+press down
+press down
+wait 2
+expect talk asks: Six
+press activate
+wait 3
+expect told So you had it.
+press back
+wait 3
+
+log a message from just before a talk is in it
+run Journal "TestSecret" 100
+run "test_npc_sera"->ForceGreeting
+wait 5
+expect told Your journal has been updated.
+press back
+wait 3
+
+log who's sent off from afar can still be told things
+run "test_npc_orderly"->PositionCell 0 0 0 0 "Test Room"
+run set TestHearsay to 0
+run set TestHearsay to "test_npc_orderly".step
+expect global TestHearsay 7
+
+log the dead don't talk
+run coc "NPC Room"
+wait loaded
+run "test_npc_dead"->ForceGreeting
+wait 5
+expect talk closed
+expect global TestHearsay 7
+
+log someone called on from another room has their own variables
+run coc "Test Room"
+wait loaded
+run "test_npc_gruff"->ForceGreeting
+wait 5
+expect told So she told you.
+press back
+wait 3
+
+log outside, it's the speaker's cell that counts, not yours
+run coe 20 20
+wait loaded
+run player->Position 171932 169936 10 0
+wait loaded
+wait 10
+run talk test_npc_edge
+wait 5
+expect told It's wild out here.
+exit

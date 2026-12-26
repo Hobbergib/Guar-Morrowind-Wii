@@ -128,13 +128,22 @@ namespace
         float f = 0.0f;
     };
 
+    // Another script's variable, as OpenMW's Locals keep them.
+    struct Member
+    {
+        char type;
+        int16_t s = 0;
+        int32_t l = 0;
+        float f = 0.0f;
+    };
+
     // What a run did, in a form both interpreters fill the same way.
     struct World
     {
         std::vector<int> shorts = std::vector<int>(8), longs = std::vector<int>(8);
         std::vector<float> floats = std::vector<float>(8);
         std::map<std::string, Global> globals;
-        std::map<std::string, std::string> members; // "id.name" -> value as text
+        std::map<std::string, Member> members; // "id.name", once asked for
         std::vector<std::string> events; // message boxes and reports, in order
         bool failed = false;
 
@@ -189,9 +198,22 @@ namespace
             else
                 it->second.i = static_cast<int>(v);
         }
-        std::string memberKey(std::string_view id, std::string_view name, bool global) const
+        // What it is before anything sets it says whose it is. There's no "missing" anywhere:
+        // OpenMW's InterpreterContext throws then (findLocalVariableIndex).
+        Member& member(std::string_view id, std::string_view name, char type, bool global)
         {
-            return lowerCase(id) + "." + lowerCase(name) + (global ? "/g" : "/r");
+            if (lowerCase(name) == "missing")
+                throw std::runtime_error("no such variable");
+            const std::string key
+                = lowerCase(id) + "." + lowerCase(name) + (global ? "/g" : "/r");
+            auto [it, added] = members.try_emplace(key, Member{ type });
+            if (added)
+            {
+                it->second.s = static_cast<int16_t>(3 + name.size() + (global ? 100 : 0));
+                it->second.l = static_cast<int32_t>(50000 + id.size() + (global ? 100 : 0));
+                it->second.f = 0.5f + (global ? 1 : 0);
+            }
+            return it->second;
         }
         std::string text() const
         {
@@ -200,8 +222,8 @@ namespace
                 out << shorts[i] << " " << longs[i] << " " << floats[i] << "; ";
             for (const auto& [name, g] : globals)
                 out << name << "=" << g.i << "/" << g.f << " ";
-            for (const auto& [key, value] : members)
-                out << key << "=" << value << " ";
+            for (const auto& [key, m] : members)
+                out << key << "=" << m.type << m.s << "/" << m.l << "/" << m.f << " ";
             for (const auto& e : events)
                 out << "[" << e << "] ";
             out << (failed ? "FAILED" : "ok");
@@ -223,9 +245,9 @@ namespace
 
     class OpenMWContext : public Interpreter::Context
     {
+    public:
         World& w;
 
-    public:
         explicit OpenMWContext(World& world)
             : w(world)
         {
@@ -289,29 +311,27 @@ namespace
         std::string_view getCurrentCellName() const override { return "Seyda Neen"; }
         int getMemberShort(ESM::RefId id, std::string_view name, bool global) const override
         {
-            return 3 + static_cast<int>(name.size()) + (global ? 100 : 0);
+            return w.member(id.getRefIdString(), name, 's', global).s;
         }
         int getMemberLong(ESM::RefId id, std::string_view name, bool global) const override
         {
-            return 50000 + static_cast<int>(id.getRefIdString().size()) + (global ? 100 : 0);
+            return w.member(id.getRefIdString(), name, 'l', global).l;
         }
         float getMemberFloat(ESM::RefId id, std::string_view name, bool global) const override
         {
-            return 0.5f + (global ? 1 : 0);
+            return w.member(id.getRefIdString(), name, 'f', global).f;
         }
         void setMemberShort(ESM::RefId id, std::string_view name, int value, bool global) override
         {
-            w.members[w.memberKey(id.getRefIdString(), name, global)] = "s" + std::to_string(value);
+            w.member(id.getRefIdString(), name, 's', global).s = static_cast<int16_t>(value);
         }
         void setMemberLong(ESM::RefId id, std::string_view name, int value, bool global) override
         {
-            w.members[w.memberKey(id.getRefIdString(), name, global)] = "l" + std::to_string(value);
+            w.member(id.getRefIdString(), name, 'l', global).l = value;
         }
         void setMemberFloat(ESM::RefId id, std::string_view name, float value, bool global) override
         {
-            std::ostringstream v;
-            v << "f" << value;
-            w.members[w.memberKey(id.getRefIdString(), name, global)] = v.str();
+            w.member(id.getRefIdString(), name, 'f', global).f = value;
         }
     };
 
@@ -374,23 +394,17 @@ namespace
         c.get_pc_next_rank = [](void*) { return textOf(cctx->getPCNextRank()); };
         c.get_pc_bounty = [](void*) { return cctx->getPCBounty(); };
         c.get_current_cell_name = [](void*) { return textOf(cctx->getCurrentCellName()); };
-        c.get_member_short = [](void*, const char* id, const char* n, bool g) {
-            return cctx->getMemberShort(ESM::RefId::stringRefId(id), n, g);
-        };
-        c.get_member_long = [](void*, const char* id, const char* n, bool g) {
-            return cctx->getMemberLong(ESM::RefId::stringRefId(id), n, g);
-        };
-        c.get_member_float = [](void*, const char* id, const char* n, bool g) {
-            return cctx->getMemberFloat(ESM::RefId::stringRefId(id), n, g);
-        };
-        c.set_member_short = [](void*, const char* id, const char* n, int v, bool g) {
-            cctx->setMemberShort(ESM::RefId::stringRefId(id), n, v, g);
-        };
-        c.set_member_long = [](void*, const char* id, const char* n, int v, bool g) {
-            cctx->setMemberLong(ESM::RefId::stringRefId(id), n, v, g);
-        };
-        c.set_member_float = [](void*, const char* id, const char* n, float v, bool g) {
-            cctx->setMemberFloat(ESM::RefId::stringRefId(id), n, v, g);
+        c.member = [](void*, const char* id, const char* n, char type, bool g, char* why, size_t size) -> void* {
+            try
+            {
+                Member& m = cctx->w.member(id, n, type, g);
+                return type == 's' ? static_cast<void*>(&m.s) : type == 'l' ? static_cast<void*>(&m.l) : &m.f;
+            }
+            catch (const std::exception& e)
+            {
+                std::snprintf(why, size, "%s", e.what());
+                return nullptr;
+            }
         };
         return c;
     }
@@ -425,7 +439,7 @@ namespace
         {
             // "fargothscript" is a script; "fargoth" an object with a script.
             std::string n = lowerCase(name);
-            char type = n == "count" ? 's' : n == "total" ? 'l' : n == "mood" ? 'f' : ' ';
+            char type = n == "count" || n == "missing" ? 's' : n == "total" ? 'l' : n == "mood" ? 'f' : ' ';
             return { type, !(id == "fargothscript") };
         }
         bool isId(const ESM::RefId& name) const override
@@ -645,6 +659,19 @@ set fargoth.count to a + 1
 set fargoth.total to 123456
 set fargothscript.mood to 0.75
 set "fargoth".count to 5
+set fargoth.count to 70000
+set a to fargoth.count
+set l to "fargoth".total
+end)" },
+        { "a member that isn't there", R"(begin nomember
+short a
+set a to fargoth.missing
+set a to 2
+end)" },
+        { "setting one that isn't", R"(begin nomember2
+short a
+set fargoth.missing to 5
+set a to 2
 end)" },
         { "game opcodes", R"(begin gameopcodes
 float f
@@ -761,6 +788,40 @@ int main()
         if (scriptvm_unknown(&segment, &opcode))
         {
             std::cout << "scriptvm_unknown: still set after a run that didn't meet one\n";
+            s_failures++;
+        }
+    }
+    {
+        // Guar's own: a run can go on past an instruction nobody added, which
+        // takes its values with it (a segment 3 one its optional ones too).
+        const uint32_t code[] = { push | 0, push | 7, push | 1, push | 2, 0xC0000000u | (7u << 8) | 1,
+            push | 3, seg5 | 9, seg5 | 0, push | 0, seg5 | 0x1ffff };
+        const ScriptProgram program{ .code = code, .code_count = 8 };
+        ScriptContext context{};
+        char error[128];
+        static int s_passed;
+        if (scriptvm_run(&program, &context, error, sizeof error))
+        {
+            std::cout << "passing over: went on without being let\n";
+            s_failures++;
+        }
+        context.pass_over = [](void*, int segment, uint32_t opcode) {
+            s_passed++;
+            return segment == 3 && opcode == 7 ? 1 : -1;
+        };
+        // Only 7 is left, 3 is added to it, and that's kept: with less left the
+        // run fails, with more it isn't 10.
+        static int s_sum;
+        context.set_local_short = [](void*, int, int value) { s_sum = value; };
+        if (!scriptvm_run(&program, &context, error, sizeof error) || s_passed != 1 || s_sum != 10)
+        {
+            std::cout << "passing over: " << error << ", " << s_passed << " times\n";
+            s_failures++;
+        }
+        const ScriptProgram more{ .code = code, .code_count = 10 };
+        if (scriptvm_run(&more, &context, error, sizeof error))
+        {
+            std::cout << "passing over: went on past what it wasn't let\n";
             s_failures++;
         }
     }

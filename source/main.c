@@ -35,6 +35,7 @@
 #include "gfx/font.h"
 #include "gfx/screenshot.h"
 #include "gfx/video.h"
+#include "game/talking.h"
 #include "input/input.h"
 #include "input/keyboard.h"
 #include "scene/actors.h"
@@ -50,15 +51,19 @@
 #include "script/scriptstore.h"
 #include "ui/buttonicon.h"
 #include "ui/consolepad.h"
+#include "ui/guimode.h"
 #include "ui/loadscreen.h"
 #include "ui/uiskin.h"
 #include "ui/uitext.h"
 #include "ui/msgbox.h"
 #include "ui/menu.h"
 #include "ui/msgboxview.h"
+#include "ui/talkview.h"
+#include "world/gmst.h"
 #include "world/worldsave.h"
 
 #define FRAME_ARENA_SIZE (256 * 1024)
+#define GMST_NAME        "pack/gmst.bin"
 
 static const GXColor k_cursor = { 0xff, 0xff, 0xff, 0xff };
 
@@ -109,6 +114,14 @@ static void cmd_gxreset(int argc, char **argv)
     video_restore_state();
     log_info("guar", "gxreset: the GPU's start-up state is set again");
     console_print("the GPU's start-up state is set again");
+}
+
+static void load_game_settings(void)
+{
+    size_t size = 0;
+    const void *file = gamedata_load_kept(GMST_NAME, "game settings", &size);
+    if (!file || !gmst_open(file, size))
+        log_info("guar", "no " GMST_NAME " in the pack: Morrowind.esm's settings instead");
 }
 
 /* Guar's pages; the main menu (Start or +) goes to the other. */
@@ -174,7 +187,8 @@ int main(int argc, char **argv)
     uitext_load_colors(); /* the menus' colours, from the pack */
     loadscreen_init();    /* before cellview_init(): the start shows a splash */
     uiskin_init();        /* the game's window textures, from the pack */
-    scriptrun_init();     /* the game's globals and compiled scripts */
+    load_game_settings();
+    scriptrun_init(); /* the game's globals and compiled scripts */
 
     input_init();
     keyboard_init();
@@ -189,6 +203,8 @@ int main(int argc, char **argv)
     screenshot_init();
     music_init();
     worldsave_init();
+    talking_init();
+    talkview_init();
     console_add_command("memcheck", "memcheck          check that loaded models haven't changed",
                         cmd_memcheck);
     console_add_command("gxreset", "gxreset           set the GPU's start-up state again",
@@ -221,8 +237,8 @@ int main(int argc, char **argv)
         frametime_begin();
         hitch_begin(frametime_get()->cpu_ms, frametime_get()->gpu_ms,
                     video_frame_seconds() * 1000.0f);
-        if (page == PAGE_CELL && loadscreen_active())
-            hitch_skip(); /* behind the loading screen: nothing to see stutter */
+        if (page == PAGE_CELL && (loadscreen_active() || talking_is_open()))
+            hitch_skip(); /* behind the loading screen or in a talk nothing moves to see stutter */
         arena_reset(&frame_arena);
         font_update(); /* a menu font just chosen in Options */
         input_update();
@@ -235,8 +251,8 @@ int main(int argc, char **argv)
         assets_maintain(); /* the GPU is idle: video_end_frame() waited for it */
         hitch_mark("assets");
         wireframe_begin_frame();
-        if (!menu_is_open())
-            debugoverlay_update(); /* the menus hide it, so its buttons do nothing in them */
+        if (!menu_is_open() && !talking_is_open())
+            debugoverlay_update(); /* these hide it, so its buttons do nothing in them */
 
         /* Not while typing on the console's keyboard: Dolphin's default
          * keys put the Wii Remote's HOME on Enter. */
@@ -256,6 +272,8 @@ int main(int argc, char **argv)
                 consolepad_open();
         } else if (msgbox_is_open()) {
             msgboxview_update(); /* takes the controller until it's answered */
+        } else if (talking_is_open() && !consolepad_is_open()) {
+            talkview_update(); /* and so does a talk, until it's over */
         } else if (consolepad_is_open()) {
             consolepad_update(); /* takes the controller: the game goes on without it */
         } else if (input_pressed(ACTION_MENU) && !console_is_open()) {
@@ -271,10 +289,10 @@ int main(int argc, char **argv)
             perfprobe_stop();
         /* Engine::go: the rendering simulation time moves on by the frame
          * (at most 0.2 s) unless the game is paused (the menu; the console
-         * and a message box with buttons, as game time) or a place is
+         * and the game's windows, as game time) or a place is
          * loading (OpenMW's loading screen holds its main loop): animations
          * models play by themselves run by it (scene/animkeys.h). */
-        if (!paused && !console_is_open() && !msgbox_is_open() &&
+        if (!paused && !console_is_open() && !guimode_window() &&
             (page != PAGE_CELL || cellview_in_world()))
             s_play_seconds += fminf(video_elapsed_seconds(), 0.2f);
         model_set_clock(s_play_seconds);
@@ -285,6 +303,7 @@ int main(int argc, char **argv)
             cellview_update();
             hitch_mark("moving");
             localscripts_update(); /* the objects' scripts, then the global ones */
+            talking_update();
             hitch_mark("scripts");
         }
 
@@ -308,9 +327,12 @@ int main(int argc, char **argv)
          * there; the splash command's previews show on either page. */
         if (page == PAGE_CELL || !loadscreen_active())
             loadscreen_draw();
-        /* The menus hide the debug text too: nothing shows through them. */
-        if (!menu_is_open())
+        /* The menus and a talk hide the debug text too: nothing shows through
+         * them. */
+        if (!menu_is_open() && !talking_is_open())
             debugoverlay_draw();
+        if (page == PAGE_CELL)
+            talkview_draw(); /* the console goes over it */
         consoleview_draw();
         consolepad_draw();
         msgboxview_draw(); /* over the console: it has the controller */

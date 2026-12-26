@@ -55,6 +55,11 @@ bool localscripts_find(const char *id, ScriptTarget *out);
 /* Where the object is now, if it's in the active cells. */
 bool localscripts_find_ref(WorldRef ref, ScriptTarget *out);
 
+/* The same with its own script's variables, as its script runs with, and
+ * that script (NULL: it has none), until the next frame. */
+struct LoadedScript;
+bool localscripts_find_own(WorldRef ref, ScriptTarget *out, const struct LoadedScript **script);
+
 /* A variable of the script on one of a cell's objects, by name, as OpenMW's
  * Locals::getIntVar: 0 if it has none. */
 struct Cell;

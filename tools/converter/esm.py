@@ -47,7 +47,8 @@ class Subrecord:
 
     def zstring(self) -> str:
         """Decode as a NUL-terminated (or fixed-width, NUL-padded) string."""
-        return self.data.split(b"\0", 1)[0].decode(ENCODING)
+        # Bytes Windows-1252 leaves undefined are other code pages' letters.
+        return self.data.split(b"\0", 1)[0].decode(ENCODING, "replace")
 
 
 @dataclass

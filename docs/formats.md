@@ -292,7 +292,7 @@ The objects whose records have a script (`SCRI`): their local scripts, which run
 
 ### Actors
 
-The placed creatures and NPCs, for putting them on the ground as OpenMW's `World::adjustPosition` does (`scene/actorsettle.c`), for the player and each other to walk into (`scene/cellcollide.c`), and for their own lives (`scene/actors.c`): a u32 count and a reserved u32, then 64 bytes for each, then their AI packages, then those' strings.
+The placed creatures and NPCs, for putting them on the ground as OpenMW's `World::adjustPosition` does (`scene/actorsettle.c`), for the player and each other to walk into (`scene/cellcollide.c`), and for their own lives (`scene/actors.c`): a u32 count and the offset of their names (u32; 0 in a pack from before them), then 64 bytes for each, then their AI packages, then strings, then at that offset where each one's name is (u32 each, in the same order: what you see over them, their record's `FNAM`).
 
 | Offset | Size | Field |
 |---|---|---|
@@ -413,9 +413,11 @@ GUARSCRIPTS 1
 global	<name>	<s|l|f>        a global variable (GLOB) and its type (FNAM)
 object	<id>	<script>       a record scripts can name (isId's types), its script (SCRI), or "-"
 script	<id>	<bytes>        a script (SCHD's name); its text (SCTX) is the next <bytes> bytes
+result	<key>	<script>	<bytes>   what a dialogue response does (INFO's BNAM): the next <bytes> bytes, for a
+                             speaker with this script ("-" for none), whose variables it can use
 ```
 
-`scriptc` answers, a tab-separated line a script: `ok <script> <instructions> <shorts> <longs> <floats> <warnings>` or `failed <script> <errors>`, each after the compiler's own messages about it (`Error: <script> line L, column C (text): message`), then `total <scripts> <compiled> <failed> <warnings>`.
+`scriptc` answers, a tab-separated line a script: `ok <script> <instructions> <shorts> <longs> <floats> <warnings>` or `failed <script> <errors>`, each after the compiler's own messages about it (`Error: <script> line L, column C (text): message`), then `total <scripts> <compiled> <failed> <warnings>`. With `--results` it compiles the results instead of the scripts, as OpenMW's `DialogueManager::compile` does (no `begin` or `end`), each named after its key.
 
 ## `.gsc`: compiled script
 
@@ -437,6 +439,62 @@ Written by `tools/scriptc` (OpenMW's compiler; `pack build` puts each as `script
 | 34 | 14 | Reserved, zero |
 
 Then, each 4 bytes: the instructions (OpenMW's 32-bit codes: segment, opcode and argument), the integer literals (s32), the float literals (f32), the offset of each string literal into the text; then the text (each literal ending in NUL); then the local variables' names, each ending in NUL: the shorts', then the longs', then the floats', in the order the script declares them.
+
+## Dialogue: `dialogue/*`
+
+Written by `tools/converter/dialogue.py` (its results compiled by `tools/scriptc`); read by `game/dialoguefile.c` and `game/journal.c`. When you talk to someone, OpenMW runs its filter over every response in the game to find their greeting and what they'll talk about. Most responses name the one person who says them, so here each speaker has their own, and only the 6,000 or so that don't are gone through for everyone. The voice topics (Hello, Idle, Attack, ...) aren't in these files yet: they come with the voices. All big-endian; texts are NUL-terminated Windows-1252; IDs are lowercased (ASCII letters only, as OpenMW compares them).
+
+**`dialogue/common.gdl`** stays in memory. Magic `GDLC`, version u16 (1), reserved u16; then where each of its eight parts is and how many it has (u32 each), in this order:
+
+| Part | Each | What |
+|---|---|---|
+| Names | u32 | Everything a response can ask for by name (races, classes, factions, cells, items, quests, variables), sorted: its offset in the text. A name below is its place here; `0xFFFF` is none, or anyone |
+| Topics | 12 bytes | Every topic, greeting, persuasion, voice and journal topic, sorted by ID: its title's offset (u32), its first response and how many it has among those below (2 × u16), its type (u8: 0 topic, 1 voice, 2 greeting, 3 persuasion, 4 journal), 3 reserved bytes |
+| Responses | 32 bytes | Those that don't name their speaker, by topic, in the topic's order (below) |
+| Conditions | 8 bytes | What the responses ask for besides (below) |
+| Factions | 120 bytes | Sorted by name: its name (u16), the two attributes and the seven skills its ranks ask for (2 × u8, 7 × s8, -1 for none), whether it's hidden (u8), its title's and its ten ranks' titles' offsets (11 × u32), its first reaction and how many (2 × u16), then for each rank the two attributes, the main skill and the favoured skills it asks for (4 × u8) and the reputation (s16) |
+| Reactions | 4 bytes | Towards another faction (its name, u16) and how it feels about its members (s16; the lowest where a faction names one twice, as OpenMW) |
+| Speakers | 16 bytes | Every NPC, and each creature with something to say, sorted by the 64-bit hash of its ID (as `pack_hash`): the hash (u64), and where its part of `speakers.bin` is and its size (2 × u32) |
+| Text | 1 byte | The titles and names |
+
+A **response** (OpenMW's `ESM::DialInfo`):
+
+| Offset | Size | Field |
+|---|---|---|
+| 0 | 2 | Its topic: the topic's place in the topics |
+| 2 | 2 | Its place among all of that topic's responses, those of named speakers too: which comes first |
+| 4 | 10 | The speaker's race, class and faction, the player's faction, and the cell, whose name only has to begin so (names, 5 × u16); the speaker's faction can also be `0xFFFE`: none at all (`FNAM` "FFFF") |
+| 14 | 3 | The speaker's rank at least, their sex (0 a man, 1 a woman), the player's rank at least (s8 each; -1: any) |
+| 17 | 3 | How many conditions (u8), and the first (u16) |
+| 20 | 2 | How much the speaker has to like the player, at least (s16) |
+| 22 | 6 | Its answer in `answers.bin`: its size (u16) and offset (u32) |
+| 28 | 4 | Its ID's hash (32-bit FNV-1a, as `scriptlocals_hash`), for the journal |
+
+A **condition** (`SCVR`): what it asks (u8: `ESM::DialogueCondition`'s functions, 0 to 73 as numbered in the game's files, then the ones with a variable: a global, a local, how far a quest is, an item, the dead, and not: this ID, faction, class, race, cell, local), how it compares (u8: 0 =, 1 !=, 2 >, 3 >=, 4 <, 5 <=; 128 more when the value is a float), its variable (a name, u16), and the value (s32 or f32).
+
+**`dialogue/speakers.bin`** has a part for each speaker, read when you talk to them (14 KB at most, 128 bytes for half of the game's 3,085): 88 bytes of what they are, then the responses that name them and those' conditions (as above; the first condition counts from their own), then their texts.
+
+| Offset | Size | Field |
+|---|---|---|
+| 0 | 6 | Magic `GDLS`, version u16 (1) |
+| 6 | 6 | Race, class, faction (names, 3 × u16) |
+| 12 | 2 | Gold for bartering (u16) |
+| 14 | 2 | Rank in the faction (s8, -1 none); flags (u8): 1 an NPC, 2 a woman, 4 takes people to other places, 8 dead from the start |
+| 16 | 4 | Level (s16), disposition and reputation (2 × u8) |
+| 20 | 4 | How many responses and conditions follow (2 × u16) |
+| 24 | 8 | Services (u32, `ESM::NPC::Services`); fight, flee, alarm and hello (4 × u8) |
+| 32 | 10 | Their name, class, race, rank and script: offsets in the texts (5 × u16) |
+| 42 | 36 | Attributes (8 × u8) and skills (27 × u8), worked out by OpenMW's rules for those whose record leaves that to the game; a reserved byte |
+| 78 | 6 | Health, magicka and fatigue (3 × u16; 0 for those the game works out) |
+| 84 | 4 | What the clothes and armor they have on are worth (u16), which people remark on; a reserved u16 |
+
+**`dialogue/answers.bin`** has each different answer once, read when it's said: its text's length and how many programs (2 × u16); for each program 8 bytes: whose it is (the speaker's script's name's hash, u32; 0 for anyone else), its offset from the answer's start and its size (2 × u16); then the text, then the programs, each a [`.gsc`](#gsc-compiled-script), on 4-byte boundaries. A result has more than one program when some speakers' scripts have a variable it names: OpenMW compiles it with the speaker's own variables; those that come out the same are there once, and a result's program leaves out the variables' names (they're the script's).
+
+**`dialogue/quests.bin`** has the quests and their journal entries. Magic `GDLQ`, version u16 (1), how many quests (u16), how many entries and the texts' size (2 × u32). Then 20 bytes a quest, sorted by the 32-bit hash of its ID: the hash, and its ID's and its name's offsets in the texts (3 × u32), its first entry, how many it has, and a number that quests of the same name share (3 × u16; beginning one of them again reopens the others, `Journal::addEntry`), a reserved u16. Then 16 bytes an entry: its index (s32), its ID's hash (u32), its text's place in `answers.bin` (offset u32, size u16; size 0 when there's no text), what it is (u8: 0 an entry, 1 the quest's name, 2 it ends the quest, 3 it begins it again), a reserved byte. Then the texts.
+
+## `pack/gmst.bin`: game settings
+
+Written by `tools/converter/gamesettings.py`; read by `world/gmst.c`. Every game setting (`GMST`) of the load order, by name: the numbers OpenMW's formulas use and the interface's words ("sGoodbye"), so that mods and translations count. Big-endian: magic `GGMS`, version u16 (1), reserved u16, how many (u32), the texts' size (u32); then 12 bytes each, sorted by the 32-bit hash of the name (FNV-1a, ASCII letters lowercased): the hash, its type (`s`, `i` or `f`, u8), 3 reserved bytes, and its value (an s32, an f32, or a text's offset in the texts); then the texts, NUL-terminated.
 
 ## `pack/fontcolors.txt`: text colours
 
@@ -477,6 +535,7 @@ Written by `guarconv pack build` (`tools/converter/pack.py`); read by `core/pack
 - `pack/cells.txt`: every cell in the pack (see `.gcl` above): those with something to draw or a script to run.
 - `pack/extnames.txt`: the names scripts see (GetPCCell, as OpenMW's World::getCellName) for the exterior cells that have no `.gcl` (only land or sea there): a line `default`, a tab and sDefaultCellname, for any exterior not listed; then one line per such cell whose name isn't that: x, a tab, y, a tab and its name (its region's). Windows-1252; the Wii reads it once at start-up and keeps it.
 - `pack/actors.txt`: what the player is made of, a line each (read by `scene/player.c`): `player <x> <y> <z>`, the collision box's half extents (`base_anim.nif`'s "Bounding Box"); `eye <neck x y z> <eye x y z>`, the first-person eye and the neck joint it turns about, from the feet (x right, y forward, z up), scaled by the race's height (`tools/converter/firstperson.py`); `gmst <name> <value>`, a game setting movement or the AI (`scene/actors.c`) uses. A line the Wii doesn't know is skipped.
+- `pack/gmst.bin`: the game's settings (see above); `dialogue/*`: what people say, and the quests (see "Dialogue" above).
 - `anims/*.gan`: the animation sets actors share (see `.gan` above).
 - `terrain/<x>,<y>.gtr`: each exterior cell's land (see `.gtr` above).
 - `fonts/default.gfn`, `fonts/scroll.gfn`: the game's fonts (see `.gfn` above), when the data has them.
@@ -486,7 +545,7 @@ Written by `guarconv pack build` (`tools/converter/pack.py`); read by `core/pack
 - `pack/startedscripts.txt`: the compiled scripts the start scripts name in a string, and those they name in turn, a line each: what `StartScript` brings in on a game's first frame. The Wii reads them at start-up (`tools/converter/scripts.py`, `script/localscripts.c`). Empty when there are none.
 - `pack/scriptids.bin`: what the Wii's console compiler asks the game, as OpenMW's CompilerContext answers it: every ID a script can name (the records of the types `isId` searches, and the scripts), with the script each carries, for other scripts' variables. Big-endian: `GSID`, version u16 (1), reserved u16, number of IDs u32, size of the names u32; then for each ID, sorted by hash, the hash of its name (u64: 64-bit FNV-1a over its Windows-1252 bytes with ASCII letters lowercased, `\` as `/`, leading slashes dropped, as `pack_hash`) and its script (u32: the offset of the script's name in the names, `0x7FFFFFFF` for none; the top bit set when the ID is itself a script); then the scripts' names, NUL-terminated, each once.
 - `pack/farrefs.bin`: the placed objects scripts name, wherever they are, for explicit references outside the active cells (OpenMW's World::searchPtr looks in any cell; `tools/converter/farrefs.py`, `script/farrefs.c`): every placed object (not deleted) whose ID appears in a script's text (the scripts' and the dialogue responses' results, INFO BNAM), as a word or between quotes. Big-endian: `GFAR`, version u16 (1), reserved u16, count u32, size of the names u32; then 48 bytes an object, sorted by the hash of its ID (32-bit FNV-1a, ASCII lowercased, as `scriptlocals_hash`) and then in the load order's order (by the file that placed it, then its number in that file; the first is the one found): the hash u32, its number u32 and file u16 (its identity in the world state), flags u16 (1 an actor, 2 in an interior), position 3 × f32, rotation 3 × f32, scale f32, its cell's name's offset u32 (an interior's name, or `x,y`) and its ID's offset u32, in the names; then the names, NUL-terminated.
-- `pack/functions.txt`: the game's functions OpenMW's compiler knows (`scriptc --functions`), a line per opcode, tab-separated: the segment (3 or 5), the opcode (hexadecimal, `0x2000317`) and the function's name as the compiler knows it (lowercase); a function with an explicit reference has a line for each opcode. Sorted by segment and opcode. The Wii names the function a script stops at when it doesn't have it (`script/scriptnames.c`). Written when the pack has compiled scripts.
+- `pack/functions.txt`: the game's functions OpenMW's compiler knows (`scriptc --functions`), a line per opcode, tab-separated: the segment (3 or 5), the opcode (hexadecimal, `0x2000317`) and the function's name as the compiler knows it (lowercase); a function with an explicit reference has a line for each opcode. For an instruction (which leaves no value), a fourth column: how many values it takes from the stack, besides optional ones, so that a dialogue response's result can go on past one the Wii doesn't have. Sorted by segment and opcode. The Wii names the function a script stops at when it doesn't have it (`script/scriptnames.c`). Written when the pack has compiled scripts.
 
 The converter writes `<name>.tmp` and renames it only when the pack is complete, so a failed build leaves no half-written pack.
 
@@ -501,6 +560,14 @@ After the world state in the same file (`world/orders.c`): what actors are at, w
 ### Away
 
 After the orders (`world/away.c`): the creatures and people that have left the cell that placed them. Big-endian: magic `GWSA`, version u16 (1), reserved u16, count u32; then for each: its number u32 and file u16, the size of its part of its cell's file u16; its own cell and the one it's in (134 bytes each: 1 for an interior u16, an exterior's x and y as s16, an interior's name in 128 bytes, NUL-terminated); then that part: a [`.gcl`](#gcl-cell) with one placed object, as `scene/cellpart.c` writes it (its model, its ID, its script, its body and its packages). Where it is in that cell is the world state's. One whose part can't be read, or whose model isn't in the pack any more (a person's is named after their looks), is dropped: its own cell has it, where that placed it.
+
+### Relations
+
+After those away (`world/relations.c`): what's between the player and each person or creature something has happened with. Big-endian: magic `GWSR`, version u16 (1), reserved u16, count u32; then 10 bytes each: its number u32 and file u16, how much it likes the player of its own accord (s16: OpenMW's base disposition, before race, factions and fame), and flags u16 (1 they've talked, 2 that number counts: otherwise it's as the record says).
+
+### Journal
+
+Last (`game/journal.c`): what the player has come to know. Everything is by its ID's hash, so a save holds after the pack is built again; what the new pack hasn't any more is left out. Big-endian: magic `GWSJ`, version u16 (1), reserved u16; how many quests have begun, entries are written, topics are known and answers heard (4 × u32). Then 12 bytes a quest: its ID's 32-bit hash, how far it is (s32), whether it's over (u32). 16 bytes an entry, in the order they were written: its quest's and its own ID's hashes (2 × u32), the days since the game began (s32), the month and the day (2 × u8), a reserved u16. 8 bytes a topic: its ID's 64-bit hash. 16 bytes an answer: the first halves of its topic's ID's and its speaker's ID's 64-bit hashes, first and third; second, its response's ID's 32-bit hash; and last, that of what the speaker is called, which `ClearInfoActor` goes by.
 
 ## Screenshots: PNG
 

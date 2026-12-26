@@ -227,6 +227,7 @@ class Placed:
     obj: str = ""  # its object's ID, as the cell spells it
     actor: bool = False
     npc: bool = False  # an actor, not a creature
+    name: str = ""  # an actor's name (FNAM)
     item: bool = False  # can be picked up: no collision (ITEM_TYPES)
     box: tuple | None = None  # an actor's: (half extents, center offset, whether it turns)
     settles: bool = False  # an actor traced down onto the ground (World::adjustPosition)
@@ -857,6 +858,9 @@ def build_cells(
             placed.actor = actor
             placed.item = kind in ITEM_TYPES
             placed.ref_scale = ref_scale
+            if actor:
+                rec = world.get(kind, obj)
+                placed.name = (rec.string("FNAM") if rec is not None else None) or ""
             if kind == "DOOR":
                 placed.door = door_of(world, ref, obj)
             if not actor and not placed.item:
@@ -1074,13 +1078,18 @@ def write_gcl(
                 strings.extend(value.encode(ENCODING, "replace") + b"\0")
             return seen[value]
 
-        body += struct.pack(">II", len(placed_actors), 0) + b"".join(rows)
-        for a in every:
-            body += GCL_PACKAGE.pack(
+        packed = b"".join(
+            GCL_PACKAGE.pack(
                 a.kind, a.repeats, *a.idles, a.duration, a.distance, a.time, *a.position,
                 text(a.target) if a.target else 0, text(a.cell) if a.cell else 0,
-            )  # fmt: skip
-        body += strings
+            )
+            for a in every
+        )  # fmt: skip
+        names = [text(p.name) for _i, p in placed_actors]
+        strings += bytes(-(strings_at + len(strings)) % 4)
+        names_at = strings_at + len(strings)
+        body += struct.pack(">II", len(placed_actors), names_at) + b"".join(rows)
+        body += packed + strings + struct.pack(f">{len(names)}I", *names)
 
     # The path grid they walk along.
     grid_offset = 0

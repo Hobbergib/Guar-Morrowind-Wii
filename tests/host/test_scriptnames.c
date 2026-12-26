@@ -21,7 +21,7 @@ int main(void)
 
     /* pack/functions.txt, as the converter writes it (sorted, but needn't be) */
     assert(scriptnames_load(copy("5\t0x200031a\tenable\n"
-                                 "3\t0x20000\tsomething\n"
+                                 "3\t0x20000\tsomething\t3\n"
                                  "5\t0x2000317\tenable\n"
                                  "bad line\n"
                                  "5\t0x2000076\tadditem")));
@@ -29,6 +29,9 @@ int main(void)
     assert(strcmp(scriptnames_find(5, 0x200031a), "enable") == 0);
     assert(strcmp(scriptnames_find(5, 0x2000076), "additem") == 0); /* no newline at the end */
     assert(strcmp(scriptnames_find(3, 0x20000), "something") == 0);
+    /* how many values an instruction takes; an older pack doesn't say */
+    assert(scriptnames_takes(3, 0x20000) == 3 && scriptnames_takes(5, 0x2000317) == -1);
+    assert(scriptnames_takes(5, 0x20000) == -1);
     assert(scriptnames_find(5, 0x20000) == NULL); /* another segment */
     assert(scriptnames_find(5, 0x2000318) == NULL);
 

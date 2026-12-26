@@ -154,6 +154,13 @@ with his back to you, who stands there, and test_npc_passer, who goes between
 -800 -600 and 800 -600. The voice topic Hello has one line, for those of the
 class Talker, as they are; test_npc_mute, at -700 500, isn't.
 
+Talk Room (coc only; tests/game/talk.txt) has four to talk to, 150 from where
+you start, facing you (TALKS): north test_npc_sera, "Old Sera", who greets a
+stranger otherwise than someone she knows and has a secret, a long story and
+more; east test_npc_gruff, "Gruff Nob", who only talks about it to those he
+likes; west test_npc_joe, "Silent Joe", who has no greeting; south
+test_parrot, a creature with a few words of its own.
+
 Usage: python3 tests/game/make_world.py OUT_DIR
 """
 
@@ -803,6 +810,120 @@ HELLO_LINE = Record(
 )
 
 
+def topic(title, kind, *infos):
+    """A topic of the dialogue (ESM::Dialogue::Type) and what's said on it,
+    each line after the one before (PNAM; without one it would go first)."""
+    ids = ["", *(info.string("INAM") for info in infos), ""]
+    for i, info in enumerate(infos):
+        info.subrecords[1:3] = [sub("PNAM", zstring(ids[i])), sub("NNAM", zstring(ids[i + 2]))]
+    return [named("DIAL", title, sub("DATA", bytes([kind]))), *infos]
+
+
+def says(number, text, does="", who="", rules=(), liking=0, *extra):
+    """A line of a topic: its number, its text, what it does (a script), who
+    says it, what it asks for (SCVR rules and their values), how much they
+    must like the player."""
+    subs = [
+        sub("INAM", zstring(str(number))),
+        sub("PNAM", zstring("")),
+        sub("NNAM", zstring("")),
+        sub("DATA", struct.pack("<iibbbb", 0, liking, -1, -1, -1, 0)),
+    ]
+    if who:
+        subs.append(sub("ONAM", zstring(who)))
+    subs.append(sub("NAME", text.encode("cp1252")))
+    for rule, value in rules:
+        subs += [sub("SCVR", rule.encode()), sub("INTV", struct.pack("<i", value))]
+    if does:
+        subs.append(sub("BNAM", does.encode("cp1252")))
+    return Record("INFO", 0, subs + list(extra))
+
+
+LONG_STORY = (
+    "It began on a day like any other, as these things do. My grandmother, who kept guars on the "
+    "slopes above the town, went out before dawn to look for one that had strayed, and found it "
+    "by the water, with its nose in the reeds, staring at something that shone. She was not a "
+    "fearful woman. She walked right up to it, and what do you think it was? A ring? No. A "
+    "lantern, still lit, and nobody near it for miles. She kept it all her life, and it never "
+    "went out until the night she died. The guar was never the same either."
+)
+SERA, NOB, PARROT = "test_npc_sera", "test_npc_gruff", "test_parrot"
+EDGE = "test_npc_edge"  # a step over the border of 20, 20, which is in Test Region
+CHOICE, TALKED = "01500", "01630"  # what a line asks: = 1 or 2; have they talked?
+TOLD = "03sX0told"  # NOB_SCRIPT's variable
+# Other scripts' variables, which an answer sets: those of someone there, of
+# someone in another room, and of a script that isn't running yet.
+SPREADS = f'\r\nset "{NOB}".told to 1\r\nset "test_npc_orderly".step to 7\r\nset Hearsay.heard to 3'
+TALKS = [
+    *topic(
+        "Greeting 1",
+        2,
+        says(101, "Back again, %PCRace?", who=SERA, rules=[(TALKED, 1)]),
+        says(
+            102,
+            "Good day, %PCRace. I'm %Name, %Class and %Rank of the %Faction. Ask me about the "
+            "little secret, or for a long story.",
+            who=SERA,
+        ),
+        says(107, "So she told you.", who=NOB, rules=[(TOLD, 1)]),
+        says(103, "What.", who=NOB),
+        says(104, "Squawk! Little secret! Little secret!", who=PARROT),
+        says(105, "It's wild out here.", who=EDGE, rules=[("0BXX0Test Region", 1)]),
+        says(106, "It's a fine region.", who=EDGE),
+        says(108, "I'm dead.", "set TestHearsay to 42", who="test_npc_dead"),
+    ),
+    *topic(
+        "little secret",
+        0,
+        says(111, "You know it already.", who=SERA, rules=[("04JX3TestSecret", 10)]),
+        says(
+            112,
+            "It's under the loose board.",
+            'Journal "TestSecret" 10\r\nModDisposition 10' + SPREADS,
+            SERA,
+            [(CHOICE, 1)],
+        ),
+        says(113, "Then don't ask.", "Goodbye", SERA, [(CHOICE, 2)]),
+        says(114, "Can you keep one?", 'Choice "I can" 1 "No" 2', SERA),
+        says(115, "There's none I'd tell.", who=NOB, liking=50),
+        says(116, "Squawk!", who=PARROT),
+    ),
+    # ShowMap is one Guar doesn't have yet: the rest is done all the same.
+    *topic(
+        "long story",
+        0,
+        says(
+            121,
+            LONG_STORY,
+            'ShowMap "Talk Room"\r\nMessageBox "She sighs."\r\nAddTopic "hidden thing"',
+            SERA,
+        ),
+    ),
+    *topic("loose board", 0, says(131, "The one by the wall.", who=SERA)),
+    *topic("hidden thing", 0, says(141, "Nobody speaks of it: a script told you.", who=SERA)),
+    # Its choices don't fit in the window with it.
+    *topic(
+        "patience",
+        0,
+        says(171, "So you had it.", who=NOB, rules=[("01500", 6)]),
+        says(
+            172,
+            LONG_STORY + " " + LONG_STORY,
+            'Choice "One" 1 "Two" 2 "Three" 3 "Four" 4 "Five" 5 "Six" 6',
+            NOB,
+        ),
+    ),
+    *topic("Info Refusal", 3, says(151, "Not for the likes of you.")),
+    *topic(
+        "TestSecret",
+        4,
+        says(161, "The Loose Board", "", "", (), 0, sub("QSTN", b"\1")),
+        says(162, "Old Sera told me where to look.", liking=10),
+        says(163, "I found it.", "", "", (), 100, sub("QSTF", b"\1")),
+    ),
+]
+
+
 def walk_groups(at, stride):
     """Text keys and tracks for the groups who walks needs, from time at: a
     bow (idle2), a step stride units long (and a second), turning, a step two
@@ -821,10 +942,11 @@ def walk_groups(at, stride):
     return keys, moves, turns + [(at + 10.5, -50), (at + 11, 0)]
 
 
-def npc_record(obj, health, *extra):
+def npc_record(obj, health, *extra, liking=0, rank=0):
     """An NPC of Test Race wearing test_head; NPDT (52 bytes): level,
-    attributes, skills, then health (0: it starts dead)."""
-    npdt = struct.pack("<h8B27BxHHH4xi", 1, *[40] * 8, *[10] * 27, health, 0, 0, 0)
+    attributes, skills, health (0: it starts dead), then how much they like
+    people, and their rank in their faction."""
+    npdt = struct.pack("<h8B27BxHHHBxbxi", 1, *[40] * 8, *[10] * 27, health, 0, 0, liking, rank, 0)
     return named(
         "NPC_",
         obj,
@@ -901,6 +1023,18 @@ end
 SHY_SCRIPT = """begin ShyScript
 short stayoutside
 set stayoutside to 1
+end
+"""
+
+NOB_SCRIPT = """begin NobScript
+short told
+end
+"""
+
+HEARSAY = """begin Hearsay
+short heard
+set TestHearsay to heard
+StopScript Hearsay
 end
 """
 
@@ -1110,6 +1244,8 @@ def main(out: Path) -> None:
         script("FarOrder", FAR_ORDER),
         script("FriendScript", FRIEND_SCRIPT),
         script("ShyScript", SHY_SCRIPT),
+        script("NobScript", NOB_SCRIPT),
+        script("Hearsay", HEARSAY),
         *[
             global_record(name, kind, 0.0)
             for name, kind in (
@@ -1153,6 +1289,7 @@ def main(out: Path) -> None:
                 ("TestButtonFell", "f"),
                 ("TestOrdersDone", "s"),
                 ("TestOrdersKind", "s"),
+                ("TestHearsay", "s"),
             )
         ],
         # The calendar, as Morrowind.esm starts it: 9 in the morning,
@@ -1313,6 +1450,42 @@ def main(out: Path) -> None:
         npc_record("test_npc_mute", 50, *says_hello(30, "Mute"), wanders(0)),
         named("DIAL", "Hello", sub("DATA", b"\1")),
         HELLO_LINE,
+        *TALKS,
+        named("CLAS", "Talker", sub("FNAM", zstring("Storyteller"))),
+        named(
+            "FACT",
+            "Test Guild",
+            sub("FNAM", zstring("Guild of Tests")),
+            sub("RNAM", zstring("Listener")),
+            sub("RNAM", zstring("Keeper")),
+            sub("FADT", bytes(240)),
+        ),
+        npc_record(
+            SERA,
+            50,
+            sub("FNAM", zstring("Old Sera")),
+            sub("CNAM", zstring("Talker")),
+            sub("ANAM", zstring("Test Guild")),
+            wanders(0),
+            liking=45,
+            rank=1,
+        ),
+        npc_record(
+            NOB,
+            50,
+            sub("FNAM", zstring("Gruff Nob")),
+            wanders(0),
+            sub("SCRI", zstring("NobScript")),
+        ),
+        npc_record("test_npc_joe", 50, sub("FNAM", zstring("Silent Joe")), wanders(0)),
+        named(
+            "CREA",
+            PARROT,
+            sub("MODL", zstring("r\\test_walker.nif")),
+            sub("FNAM", zstring("Parrot")),
+            sub("FLAG", struct.pack("<I", 0x48)),
+            sub("NPDT", struct.pack("<24i", 0, 1, *[50] * 8, 50, *[0] * 13)),
+        ),
         npc_record("test_npc_follower", 50, follows("player")),
         npc_record("test_npc_second", 50, follows("player")),
         npc_record("test_npc_guide", 50, follows("player", "AI_E", (-300, 800, 0))),
@@ -1321,6 +1494,8 @@ def main(out: Path) -> None:
         npc_record("test_npc_pal", 50, follows("test_npc_friend")),
         npc_record("test_npc_late", 50, follows("player")),
         npc_record("test_npc_shy", 50, follows("player"), sub("SCRI", zstring("ShyScript"))),
+        npc_record(EDGE, 50, wanders(0)),
+        npc_record("test_npc_nowhere", 50, sub("SCRI", zstring("NobScript"))),  # isn't anywhere
         door_record("door_in", "t\\door.nif", "Front Door"),
         door_record("door_out", "t\\door.nif", "Way Out"),
         door_record("door_locked", "t\\door.nif", "Locked Door"),
@@ -1473,6 +1648,16 @@ def main(out: Path) -> None:
             placed(553, "test_npc_mute", (-700.0, 500.0, 0.0)),
         ),
         interior_with_light(
+            "Talk Room",
+            0x00404040,
+            0x00FFFFFF,
+            placed(560, "test_floor"),  # the first static: where coc puts you
+            placed(561, SERA, (0.0, 150.0, 0.0), rot=(0.0, 0.0, math.pi)),
+            placed(562, NOB, (150.0, 0.0, 0.0), rot=(0.0, 0.0, 1.5 * math.pi)),
+            placed(563, "test_npc_joe", (-150.0, 0.0, 0.0), rot=(0.0, 0.0, 0.5 * math.pi)),
+            placed(564, PARROT, (0.0, -150.0, 0.0)),
+        ),
+        interior_with_light(
             "Company Room",
             0x00404040,
             0x00FFFFFF,
@@ -1561,9 +1746,13 @@ def main(out: Path) -> None:
         door_to("door_in", 540, (ROW_X, ROW_Y + 150.0, 0.0), "Company Room", (0, 0, 0), 0.0),
         placed(541, "test_npc_shy", (21 * 8192.0 - 300.0, ROW_Y, 0.0)),
     ]
+    rows = {
+        20: [[sub("RGNN", zstring("test_region"))], *company],
+        21: [placed(542, EDGE, (21 * 8192.0 + 100.0, ROW_Y + 2000.0, 0.0))],
+    }
     for cx in range(20, 25):
         records.append(land(cx, 20, vtex=[1] * 256))
-        records.append(exterior(cx, 20, *(company if cx == 20 else [])))
+        records.append(exterior(cx, 20, *rows.get(cx, [])))
     ridge_x, ridge_y = 4.5 * 8192.0, -8.5 * 8192.0
     records.append(
         exterior(

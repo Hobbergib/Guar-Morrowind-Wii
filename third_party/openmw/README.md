@@ -74,5 +74,27 @@ Used by `tools/airef`, which gives OpenMW's actor and Guar's (`source/ai/`)
 the same things to do in the same places with the same random numbers, and
 compares them step by step (`make test`, on a PC with OpenSceneGraph).
 
+## OpenMW's dialogue
+
+From the same commit as the actors, unchanged: `apps/openmw/mwdialogue/`
+`filter`, `selectwrapper` and `keywordsearch` (which line someone says, and
+the topics a text names), and `components/esm3/` `dialoguecondition`,
+`loadinfo`, `loaddial.hpp` and `infoorder.hpp` (how a line and what it asks
+for are read). And of `mechanicsmanagerimp.cpp` three functions, unchanged,
+in a file of their own (`mwmechanics/mechanicsmanager_disposition.cpp`: how
+much someone likes the player, and persuading them).
+
+Whole talks are run by its `dialoguemanagerimp`, `journalimp`, `quest`,
+`topic` and `journalentry`, with the interfaces the rest of OpenMW sees them
+by (`mwbase/dialoguemanager.hpp`, `journal.hpp`) and the dialogue's script
+functions (`mwscript/dialogueextensions.cpp`), all unchanged, and by the
+compiler and the interpreter above. What else they include is stood in for by
+`tools/dialref/openmw_world.hpp` (a speaker, a player and what lines ask
+about).
+
+Used by `tools/dialref`, which asks OpenMW's filter and Guar's
+(`source/game/`) what someone says about every topic, over the same game and
+moments in it, and has both hold the same talks (`make test`).
+
 To update: copy those files again from a newer OpenMW, run `make test`, and
 record the commit here (each section's own).

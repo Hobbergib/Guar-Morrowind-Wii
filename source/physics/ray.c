@@ -59,3 +59,24 @@ bool ray_hits_sphere(V3 dir, V3 center, float radius, float *distance)
     *distance = 0.0f;
     return true;
 }
+
+bool ray_hits_box(V3 dir, V3 center, V3 half, float *distance)
+{
+    const float d[3] = { dir.x, dir.y, dir.z }, c[3] = { center.x, center.y, center.z },
+                h[3] = { half.x, half.y, half.z };
+    float in = 0.0f, out = INFINITY;
+    for (int k = 0; k < 3; k++) {
+        if (fabsf(d[k]) < 1e-9f) {
+            if (fabsf(c[k]) > h[k])
+                return false; /* along its side, outside it */
+            continue;
+        }
+        const float near = c[k] - copysignf(h[k], d[k]), far = c[k] + copysignf(h[k], d[k]);
+        in = fmaxf(in, near / d[k]);
+        out = fminf(out, far / d[k]);
+    }
+    if (in > out)
+        return false;
+    *distance = in;
+    return true;
+}

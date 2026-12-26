@@ -44,8 +44,9 @@ Arena *scriptstore_arena(void)
 /* A .gsc in memory as a program. The Wii is big-endian like the file, so
  * its arrays are used where they are; only the strings get a pointer
  * table. False if it isn't a whole .gsc of this version. */
-static bool parse(const uint8_t *file, size_t size, LoadedScript *out)
+bool scriptstore_parse(const void *data, size_t size, Arena *arena, LoadedScript *out)
 {
+    const uint8_t *file = data;
     if (size < GSC_HEADER || memcmp(file, "GSCR", 4) != 0 || be16(file + 4) != 1)
         return false;
     uint32_t codes = be32(file + 8), ints = be32(file + 12), floats = be32(file + 16);
@@ -62,7 +63,7 @@ static bool parse(const uint8_t *file, size_t size, LoadedScript *out)
     out->program.float_count = floats;
     const uint8_t *offsets = p + 4 * (codes + ints + floats);
     const char *blob = (const char *)(offsets + 4 * strings);
-    const char **table = arena_alloc(&s_arena, sizeof(char *) * (strings ? strings : 1), 4);
+    const char **table = arena_alloc(arena, sizeof(char *) * (strings ? strings : 1), 4);
     if (!table)
         return false;
     for (uint32_t i = 0; i < strings; i++) {
@@ -212,7 +213,7 @@ const LoadedScript *scriptstore_get(const char *name)
         log_debug("script", "%s read from the pack", path);
     }
     LoadedScript *loaded = &s_loaded[s_count];
-    if (!file || !parse(file, size, loaded)) {
+    if (!file || !scriptstore_parse(file, size, &s_arena, loaded)) {
         arena_rewind(&s_arena, mark);
         log_warn("script", "%s: not a compiled script this version reads", path);
         return NULL;

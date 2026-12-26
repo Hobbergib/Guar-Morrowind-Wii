@@ -34,6 +34,10 @@ void scriptstore_init(void);
  * has no such compiled script (it failed to compile, or doesn't exist). */
 const LoadedScript *scriptstore_get(const char *name);
 
+/* A compiled script that's in memory already (4-byte aligned), and stays
+ * there: false if it isn't one. Its table of strings goes into the arena. */
+bool scriptstore_parse(const void *file, size_t size, Arena *arena, LoadedScript *out);
+
 /* Where scriptstore_get() looks before reading the pack: the file of a
  * script by its ID and hash (scriptlocals_hash), and its size, or NULL. It
  * stays where it is until the next frame at least: it's copied. */

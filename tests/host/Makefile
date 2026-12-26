@@ -4,9 +4,11 @@ CC      ?= cc
 CXX     ?= c++
 CFLAGS  := -std=gnu11 -O1 -g -Wall -Wextra -Werror -iquote ../../include
 ROOT    := ../..
+# For what reads files that could be damaged.
+MEMCHECK := -fsanitize=address,undefined -fno-sanitize-recover=all
 OUT     := build
 
-TESTS   := test_swing test_pointer test_framepace test_framegraph test_pngwrite test_yuvrows test_console test_log test_pack test_ima test_checksum test_blockalloc test_worldstate test_mover test_landgrid test_movement test_headbob test_coltree test_eyepoint test_fontlayout test_focus test_mwscript test_scriptvm test_scriptlocals test_globalscripts test_scriptnames test_gametime test_consolecompile test_padkeys test_farrefs test_msgbox test_skinpose test_animkeys test_fixedstep test_hitch test_scriptstage test_nearest test_normalmtx test_fpu test_animset test_character test_dice test_pathgrid test_wander test_sequence test_orders test_away
+TESTS   := test_swing test_pointer test_framepace test_framegraph test_pngwrite test_yuvrows test_console test_log test_pack test_ima test_checksum test_blockalloc test_worldstate test_mover test_landgrid test_movement test_headbob test_coltree test_eyepoint test_fontlayout test_focus test_mwscript test_scriptvm test_scriptlocals test_globalscripts test_scriptnames test_gametime test_consolecompile test_padkeys test_farrefs test_msgbox test_skinpose test_animkeys test_fixedstep test_hitch test_scriptstage test_nearest test_normalmtx test_fpu test_animset test_character test_dice test_pathgrid test_wander test_sequence test_orders test_away test_gmst test_relations test_talklog test_journal
 
 # The PC's own Bullet with double precision, when it's installed (Debian and
 # Ubuntu: libbullet-dev): Guar's use of Bullet's code is compared with it.
@@ -275,3 +277,22 @@ $(OUT)/test_consolecompile: test_consolecompile.cpp $(CONSOLE_CPP) $(OUT)/script
 	$(CXX) -std=c++20 -O1 -g -w -iquote ../../include -I $(OPENMW) -o $@ test_consolecompile.cpp \
 		$(CONSOLE_CPP) $(OUT)/scriptvm.o $(OUT)/scriptfmt.o $(wildcard $(OPENMW)/components/compiler/*.cpp) \
 		$(OPENMW)/components/misc/messageformatparser.cpp
+
+$(OUT)/test_gmst: test_gmst.c check.h $(ROOT)/source/world/gmst.c $(ROOT)/include/world/gmst.h
+	@mkdir -p $(OUT)
+	$(CC) $(CFLAGS) -o $@ test_gmst.c $(ROOT)/source/world/gmst.c
+
+$(OUT)/test_relations: test_relations.c check.h $(ROOT)/source/world/relations.c \
+		$(ROOT)/include/world/relations.h
+	@mkdir -p $(OUT)
+	$(CC) $(CFLAGS) -o $@ test_relations.c $(ROOT)/source/world/relations.c
+
+$(OUT)/test_talklog: test_talklog.c check.h $(ROOT)/source/game/talklog.c \
+		$(ROOT)/include/game/talklog.h
+	@mkdir -p $(OUT)
+	$(CC) $(CFLAGS) $(MEMCHECK) -o $@ test_talklog.c $(ROOT)/source/game/talklog.c
+
+$(OUT)/test_journal: test_journal.c check.h $(ROOT)/source/game/journal.c \
+		$(ROOT)/include/game/journal.h
+	@mkdir -p $(OUT)
+	$(CC) $(CFLAGS) $(MEMCHECK) -o $@ test_journal.c $(ROOT)/source/game/journal.c

@@ -247,23 +247,36 @@ static void fetch_global(ScriptRuntime *rt, char type)
         top->f = c->get_global_float(c->user, name);
 }
 
+/* The variable whose object (or script) and name are so deep in the stack. */
+static void *member(ScriptRuntime *rt, int id_at, int name_at, char type, bool global)
+{
+    const char *id = scriptvm_string_literal(rt, scriptvm_at(rt, id_at)->i);
+    const char *name = scriptvm_string_literal(rt, scriptvm_at(rt, name_at)->i);
+    if (rt->failed)
+        return NULL;
+    ScriptContext *c = rt->context;
+    char why[sizeof rt->error] = "";
+    void *at = c->member(c->user, id, name, type, global, why, sizeof why);
+    if (!at)
+        scriptvm_fail(rt, "%s", why);
+    return at;
+}
+
 static void store_member(ScriptRuntime *rt, char type, bool global)
 {
     /* OpStoreMemberShort / Long / Float <global> */
     if (!scriptvm_need(rt, 3))
         return;
-    ScriptData data = *scriptvm_at(rt, 0);
-    const char *id = scriptvm_string_literal(rt, scriptvm_at(rt, 1)->i);
-    const char *variable = scriptvm_string_literal(rt, scriptvm_at(rt, 2)->i);
-    if (rt->failed)
+    const ScriptData data = *scriptvm_at(rt, 0);
+    void *at = member(rt, 1, 2, type, global);
+    if (!at)
         return;
-    ScriptContext *c = rt->context;
     if (type == 's')
-        c->set_member_short(c->user, id, variable, data.i, global);
+        *(int16_t *)at = (int16_t)data.i;
     else if (type == 'l')
-        c->set_member_long(c->user, id, variable, data.i, global);
+        *(int32_t *)at = data.i;
     else
-        c->set_member_float(c->user, id, variable, data.f, global);
+        *(float *)at = data.f;
     scriptvm_pop(rt);
     scriptvm_pop(rt);
     scriptvm_pop(rt);
@@ -274,19 +287,17 @@ static void fetch_member(ScriptRuntime *rt, char type, bool global)
     /* OpFetchMemberShort / Long / Float <global> */
     if (!scriptvm_need(rt, 2))
         return;
-    const char *id = scriptvm_string_literal(rt, scriptvm_at(rt, 0)->i);
-    const char *variable = scriptvm_string_literal(rt, scriptvm_at(rt, 1)->i);
-    if (rt->failed)
+    const void *at = member(rt, 0, 1, type, global);
+    if (!at)
         return;
     scriptvm_pop(rt);
-    ScriptContext *c = rt->context;
     ScriptData *top = scriptvm_at(rt, 0);
     if (type == 's')
-        top->i = c->get_member_short(c->user, id, variable, global);
+        top->i = *(const int16_t *)at;
     else if (type == 'l')
-        top->i = c->get_member_long(c->user, id, variable, global);
+        top->i = *(const int32_t *)at;
     else
-        top->f = c->get_member_float(c->user, id, variable, global);
+        top->f = *(const float *)at;
 }
 
 /* OpAddInt, OpSubInt, OpMulInt, OpDivInt; float with is_float. */
@@ -512,6 +523,13 @@ static void execute_game(ScriptRuntime *rt, int segment, uint32_t opcode, uint32
 {
     int at = find_opcode(key_of(segment, opcode));
     if (at < 0) {
+        ScriptContext *c = rt->context;
+        int values = c->pass_over ? c->pass_over(c->user, segment, opcode) : -1;
+        if (values >= 0) {
+            for (values += (int)arg; values > 0 && !rt->failed; values--)
+                scriptvm_pop(rt);
+            return;
+        }
         if (!rt->failed) {
             s_unknown = true;
             s_unknown_segment = segment;
