@@ -53,6 +53,7 @@ bool journalpages_init(void)
     s_m->books[0].most = PAGES;
     s_m->books[1].pages = s_m->topic_pages;
     s_m->books[1].most = TOPIC_PAGES;
+    journaltext_init();
     return true;
 }
 
@@ -163,6 +164,8 @@ void journalpages_push(JournalBookKind kind, int about)
     s_over = true;
     Book *b = top();
     journalbook_open(&b->what, kind, about, s_host->file);
+    if (kind == JOURNALBOOK_TOPIC)
+        journaltext_read_ahead(&b->what);
     lay_out(b);
     b->page = 0;
     show();

@@ -191,6 +191,27 @@ class DialogueTests(unittest.TestCase):
         self.assertEqual(f.speaker("ann")["lines"], [])
         self.assertIsNone(f.speaker("nobody"))
 
+    def test_a_topics_answers_are_together(self):
+        # the journal reads them in one go; what two topics share is in both
+        topics = [
+            ("alone", 0, [info(1, "Leave me."), info(2, "Only here.")]),
+            ("rumors", 0, [info(3, "None."), info(4, "Leave me."), info(5, "Mine.", ONAM="Bob")]),
+            ("work", 0, [info(6, "None."), info(7, "None.")]),
+        ]
+        files, report = d.build(world(topics, npc("bob")))
+        f = Files(files)
+        places = {}
+        for line in f.lines + f.speaker("bob")["lines"]:
+            places.setdefault(line[0], set()).add((line[14], line[14] + line[13]))
+        at = 0
+        for topic in range(3):
+            for start, end in sorted(places[topic]):
+                self.assertEqual(start, at)
+                at = end
+        self.assertEqual(at, len(f.answers))
+        self.assertEqual([len(places[t]) for t in range(3)], [2, 3, 1])  # each once in its topic
+        self.assertEqual(report.answers, 6)
+
     def test_conditions_as_openmw_reads_them(self):
         rules = [
             ("01501", 1),  # choice

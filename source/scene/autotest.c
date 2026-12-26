@@ -7,6 +7,7 @@
 #include <sys/stat.h>
 
 #include "core/console.h"
+#include "core/gamedata.h"
 #include "core/log.h"
 #include "core/settings.h"
 #include "core/storage.h"
@@ -21,6 +22,7 @@
 #include "scene/gcl.h"
 #include "scene/perfprobe.h"
 #include "scene/player.h"
+#include "ui/bookskin.h"
 #include "ui/consolepad.h"
 #include "ui/journalview.h"
 #include "ui/loadscreen.h"
@@ -177,7 +179,8 @@ static bool object_does(const char *what, char *text, size_t size)
     return false;
 }
 
-/* "book closed", "book <text>": what the journal's window is at; "page
+/* "book closed", "book <text>": what the journal's window is at; "book
+ * drawn": all of its pictures are there; "page
  * <text>", "nopage <text>": whether that's on the two pages it's open at.
  * False: it's none of these. */
 static bool expect_book(const char *what)
@@ -187,6 +190,10 @@ static bool expect_book(const char *what)
     if (strcmp(what, "book closed") == 0) {
         snprintf(text, sizeof text, "the journal's closed (\"%.80s\")", journalview_focus_text());
         result(!journalview_is_open(), text);
+    } else if (strcmp(what, "book drawn") == 0) {
+        snprintf(text, sizeof text, "the book has all its pictures (%d missing)",
+                 bookskin_missing());
+        result(bookskin_missing() == 0, text);
     } else if (strncmp(what, "book ", 5) == 0) {
         const char *focus = journalview_focus_text();
         snprintf(text, sizeof text, "the journal at \"%.60s\" (\"%.90s\")", what + 5, focus);
@@ -290,6 +297,12 @@ static void expect(char *what)
         const char *message = cellview_message();
         snprintf(text, sizeof text, "the message \"%.60s\" (shown: \"%.90s\")", what + 8, message);
         result(contains(message, what + 8), text);
+    } else if (strncmp(what, "reads ", 6) == 0) {
+        /* by the main loop, which waits for them */
+        const int want = atoi(what + 6), have = (int)gamedata_take_stats().reads;
+        snprintf(text, sizeof text, "%d reads of the pack since the last log line (%d)", want,
+                 have);
+        result(have == want, text);
     } else if (strncmp(what, "loadscreen ", 11) == 0) {
         const char *last = loadscreen_last();
         snprintf(text, sizeof text, "the loading screen showed \"%.60s\" (\"%.90s\")", what + 11,
@@ -687,6 +700,7 @@ static bool run_line(char *line)
         return false;
     } else if (strncmp(line, "log ", 4) == 0) {
         log_info("autotest", "%s", line + 4);
+        gamedata_take_stats(); /* "expect reads" counts from here */
     } else if (strncmp(line, "print ", 6) == 0) {
         int count = console_output_count(), first = count - atoi(line + 6);
         for (int i = first < 0 ? 0 : first; i < count; i++)

@@ -6,8 +6,8 @@
  * name.
  *
  * Opening one goes through all of its texts to find its pages: the entries'
- * are in memory; a topic's answers are each read from the pack, and so are
- * those on the pages turned to.
+ * are in memory; a topic's answers are read from the pack together
+ * (game/journaltext.h).
  *
  * Memory: MEM2, once: some 50 KB.
  */

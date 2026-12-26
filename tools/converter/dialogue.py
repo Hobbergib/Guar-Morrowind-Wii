@@ -173,12 +173,17 @@ class _Strings:
 
 
 class _Answers:
-    """dialogue/answers.bin: the texts and compiled results, each once."""
+    """dialogue/answers.bin: the texts and compiled results, each once in its
+    topic. A topic's are together, so that the journal can read what was said
+    about one in one go (game/journaltext.c)."""
 
     def __init__(self):
         self.data = bytearray()
-        self.at: dict[bytes, int] = {}
-        self.longest = 0
+        self.at: dict[bytes, int] = {}  # the topic's
+        self.count = self.longest = 0
+
+    def begin_topic(self) -> None:
+        self.at.clear()
 
     def add(self, text: bytes, programs: list[tuple[int, bytes]]) -> tuple[int, int]:
         body = text + b"\0"
@@ -202,6 +207,7 @@ class _Answers:
         if blob not in self.at:
             self.at[blob] = len(self.data)
             self.data += blob
+            self.count += 1
         return self.at[blob], len(blob)
 
 
@@ -524,6 +530,7 @@ def build(world, compile_: Compile | None = None) -> tuple[dict[str, bytes], Rep
     own_asks: dict[str, bytearray] = {}
     for number, ((name, dialogue), kind) in enumerate(zip(ordered, kinds)):
         first = len(general) // LINE.size
+        answers.begin_topic()
         for order, info in enumerate(dialogue.infos if kind in TALKED else []):
             rec = info.record
             actor = _id(rec, "ONAM")
@@ -608,7 +615,7 @@ def build(world, compile_: Compile | None = None) -> tuple[dict[str, bytes], Rep
     report.topics = sum(kind in TALKED for kind in kinds)
     report.general = sections["lines"][1]
     report.own = sum(len(v) for v in own.values()) // LINE.size
-    report.speakers, report.answers = len(index), len(answers.at)
+    report.speakers, report.answers = len(index), answers.count
     report.longest_answer = answers.longest
     return {
         COMMON_NAME: common,

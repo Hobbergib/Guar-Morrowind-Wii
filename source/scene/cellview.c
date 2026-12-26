@@ -164,7 +164,8 @@ static char s_facing_name[64];
 /* A short message in the middle of the screen ("Locked"). */
 static char s_message[SCRIPTVM_TEXT]; /* as long as a script's MessageBox can be */
 static f32 s_message_time;
-static bool s_message_said; /* by the game (a script, the journal), not the page */
+static bool s_message_said;  /* by the game (a script, the journal), not the page */
+static bool s_message_drawn; /* in the last frame */
 
 static guVector s_eye;
 static f32 s_yaw, s_pitch;
@@ -1152,6 +1153,7 @@ void cellview_update(void)
     }
     f32 dt = video_elapsed_seconds();
     s_message_time = fmaxf(0.0f, s_message_time - dt);
+    s_message_drawn = false;
     /* A message box with buttons, or a talk, is a window (OpenMW's
      * isGuiMode): the world waits while it's open, doors and the player too
      * (World::update and updatePhysics, paused). Cells still load. */
@@ -1528,7 +1530,7 @@ bool cellview_facing(char *name, size_t name_size, char *to, size_t to_size)
 
 const char *cellview_message(void)
 {
-    return s_message_time > 0.0f ? s_message : "";
+    return s_message_time > 0.0f && s_message_drawn ? s_message : "";
 }
 
 void cellview_where(char *out, size_t size)
@@ -1633,7 +1635,9 @@ static const Font *world_font(void)
 
 /* A message's next line, wrapped to the screen at spaces (or at '\n'):
  * how many bytes it shows; *next is where the line after it starts. */
-#define MESSAGE_WIDTH (UI_WIDTH - 2.0f * UI_SAFE_X - 32.0f)
+#define MESSAGE_WIDTH  (UI_WIDTH - 2.0f * UI_SAFE_X - 32.0f)
+#define MESSAGE_BOTTOM (UI_HEIGHT * 0.5f - 48.0f)
+#define MESSAGE_MARGIN 12.0f /* round it, in a box */
 static size_t message_line(const char *text, size_t *next)
 {
     const Font *font = world_font();
@@ -1654,17 +1658,25 @@ static size_t message_line(const char *text, size_t *next)
 }
 
 /* A message, wrapped, each line centered; its last line's top at bottom,
- * so a longer one grows upwards. */
-static void draw_message(f32 bottom, GXColor color, const char *text)
+ * so a longer one grows upwards. In a box over a window, where it couldn't be
+ * read otherwise. */
+static void draw_message(f32 bottom, GXColor color, const char *text, bool box)
 {
+    s_message_drawn = true;
     const Font *font = world_font();
     f32 line_height = font ? font_line_height(font) : 16.0f;
     int lines = 0;
+    f32 width = 0.0f;
     for (size_t at = 0, next; text[at]; at += next ? next : 1) {
-        message_line(text + at, &next);
+        size_t len = message_line(text + at, &next);
+        width = fmaxf(width, font ? uitext_part_width(text + at, len) : (f32)len * 16.0f);
         lines++;
     }
     f32 y = bottom - (f32)(lines > 0 ? lines - 1 : 0) * line_height;
+    if (box)
+        uitext_panel((UI_WIDTH - width) * 0.5f - MESSAGE_MARGIN, y - MESSAGE_MARGIN,
+                     width + 2.0f * MESSAGE_MARGIN,
+                     (f32)lines * line_height + 2.0f * MESSAGE_MARGIN);
     char line[256];
     for (size_t at = 0, next; text[at]; at += next ? next : 1) {
         size_t len = message_line(text + at, &next);
@@ -1693,7 +1705,13 @@ static void draw_facing(void)
         draw_text_in(font, y + (font ? font_line_height(font) : 20.0f), 1, k_text, line);
     }
     if (s_message_time > 0.0f)
-        draw_message(UI_HEIGHT * 0.5f - 48.0f, k_warn, s_message);
+        draw_message(MESSAGE_BOTTOM, k_warn, s_message, false);
+}
+
+void cellview_draw_message(void)
+{
+    if (s_message_time > 0.0f && !s_place_camera && !talking_is_open())
+        draw_message(MESSAGE_BOTTOM, k_warn, s_message, true);
 }
 
 void cellview_draw_2d(f32 x, f32 y)

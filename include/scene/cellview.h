@@ -68,13 +68,16 @@ bool cellview_busy(void);
 void cellview_set_view(f32 yaw, f32 pitch);
 const char *cellview_label(void);
 bool cellview_facing(char *name, size_t name_size, char *to, size_t to_size);
-const char *cellview_message(void);
+const char *cellview_message(void); /* on the screen in the last frame, or "" */
 
 /* Shows a message (a script's MessageBox) for so many seconds. */
 void cellview_show_message(const char *text, float seconds);
 /* The message shown by the last one, if it's still up: not any more, as the
  * caller shows it. NULL: none. */
 const char *cellview_take_message(void);
+/* Over a window that hides the page's own text, in a box; not over a talk,
+ * which takes it. */
+void cellview_draw_message(void);
 /* For scripts (script/localscripts.h). The cells whose objects' scripts
  * run, as OpenMW's active cells: the interior, or the 3x3 around the
  * player, shown (a cell's scripts start when it's in); none while a place

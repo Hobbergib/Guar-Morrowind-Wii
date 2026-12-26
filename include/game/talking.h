@@ -70,6 +70,9 @@ const char *talking_word(const ScriptTarget *target, TalkersWord word);
  * the names of whoever said it (NULL: nobody known). */
 const DialogueFile *talking_file(void);
 const char *talking_answer_text(const DialogueLine *line);
+/* Part of the answers' file, for many of them in one read: a line's is at its
+ * answer. */
+bool talking_read_answers(uint32_t from, void *to, uint32_t size);
 void talking_quote(const SpeakerFile *who, const char *text, char *out, size_t size);
 
 /* For scripts. False: there's no such topic, or quest. who: whom the script

@@ -7,6 +7,9 @@ wait loaded
 view 0 -20
 wait 5
 
+log its pictures are there, though they're a mod's and twice as large
+expect book drawn
+
 log with nothing written down it says so, and the world waits
 expect book closed
 press journal
@@ -64,8 +67,10 @@ expect book Journal: ( L )
 press activate
 wait 3
 expect book Journal, topics: little secret
+log all that was said about it is read in one go
 press activate
 wait 3
+expect reads 1
 expect book Journal, over it: page 1 of 1
 expect page little secret Old Sera, "Can you keep one?" Old Sera, "It's under the loose board."
 press back
@@ -105,6 +110,10 @@ run Journal TestErrand2 5
 run Journal TestQuiet 1
 press journal
 wait 3
+expect message Your journal has been updated.
+run MessageBox "Something stirs."
+wait 3
+expect message Something stirs.
 expect page Gruff Nob sent me on an errand about the little secret.
 expect page Nothing came of it.
 press quests
@@ -266,6 +275,41 @@ press tabprev
 wait 3
 expect page Gruff Nob sent me on an errand
 expect page Old Sera told me where to look.
+press back
+wait 3
+expect book closed
+
+log long names fill the list, and the one picked is always in sight
+run Journal TestWay1 1
+run Journal TestWay2 1
+run Journal TestWay3 1
+run Journal TestWay4 1
+run Journal TestWay5 1
+press journal
+wait 3
+press quests
+wait 3
+expect book Journal, quests: A Way 1
+press down
+press down
+press down
+wait 3
+expect book Journal, quests: A Way 4
+press down
+wait 3
+expect book Journal, quests: A Way 5
+press down
+wait 3
+expect book Journal, quests: An Errand
+press down
+press down
+wait 3
+expect book Journal, quests: The Loose Board
+press tabprev
+wait 3
+expect book Journal, quests: A Way 3
+press journal
+press back
 press back
 wait 3
 expect book closed

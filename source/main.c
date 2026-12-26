@@ -341,6 +341,8 @@ int main(int argc, char **argv)
             debugoverlay_draw();
         if (page == PAGE_CELL) { /* the console goes over them */
             journalview_draw();
+            if (journalview_is_open() && !menu_is_open())
+                cellview_draw_message(); /* as OpenMW's are over its windows */
             talkview_draw();
         }
         consoleview_draw();

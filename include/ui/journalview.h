@@ -35,7 +35,8 @@ void journalview_update(void);
 void journalview_draw(void);
 
 /* For scripted runs: "Journal: page 3 of 4", "Journal: ( F )", "Journal,
- * topics: Fargoth", "Journal, quests: ..., over", "Journal, word: Next" and
+ * topics: Fargoth", "Journal, quests: ..., over" ("Journal, quests, out of
+ * sight: ..." if it isn't drawn), "Journal, word: Next" and
  * "Journal, link: Fargoth" when pointed at ("" when closed); and all that's on
  * the two pages, its lines with a space between them. */
 const char *journalview_focus_text(void);

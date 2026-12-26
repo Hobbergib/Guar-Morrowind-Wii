@@ -82,17 +82,34 @@ static bool listing(void)
 }
 
 /* How far down the list is: OpenMW's keeps four above the one picked, once
- * there are that many. */
+ * there are that many; here only as many as leave room for all of it. */
 static f32 list_top(void)
 {
-    f32 top = 0.0f, all = 0.0f;
+    f32 top = 0.0f, all = 0.0f, end = 0.0f;
     for (int i = 0; i < s_item_count; i++) {
         const f32 h = item_height(i);
         if (i >= 4 && i < s_item)
             top += h;
         all += h;
+        if (i == s_item)
+            end = all;
     }
-    return fmaxf(0.0f, fminf(top, all - LIST_H));
+    return fmaxf(0.0f, fminf(fmaxf(top, end - LIST_H), all - LIST_H));
+}
+
+/* Whether a row that begins y down the list's box is drawn: only whole ones. */
+static bool row_drawn(f32 y, f32 height)
+{
+    return y >= -0.5f && y + height <= LIST_H + 0.5f;
+}
+
+/* For scripted runs. */
+static bool picked_drawn(void)
+{
+    f32 y = -list_top();
+    for (int i = 0; i < s_item; i++)
+        y += item_height(i);
+    return s_item >= s_item_count || row_drawn(y, item_height(s_item));
 }
 
 /* notifyQuests */
@@ -464,7 +481,7 @@ static void draw_list(void)
     f32 y = -list_top();
     for (int i = 0; i < s_item_count; i++) {
         const f32 h = item_height(i);
-        if (y >= -0.5f && y + h <= LIST_H + 0.5f) { /* only whole ones */
+        if (row_drawn(y, h)) {
             const bool on = s_spot == SPOT_ITEM && s_on == i;
             const bool done = s_quests && s_all && journalbook_quest_over(s_items[i]);
             uitext_draw(book_x() + LIST_X, book_y() + LIST_Y + y, LIST_W,
@@ -539,8 +556,9 @@ const char *journalview_focus_text(void)
         snprintf(s_focus_text, sizeof s_focus_text, "Journal, word: %s",
                  bookskin_word_text((BookWord)s_on));
     else if (listing())
-        snprintf(s_focus_text, sizeof s_focus_text, "Journal, %s: %.90s%s",
-                 s_quests ? "quests" : "topics", s_item < s_item_count ? item_text(s_item) : "none",
+        snprintf(s_focus_text, sizeof s_focus_text, "Journal, %s%s: %.90s%s",
+                 s_quests ? "quests" : "topics", picked_drawn() ? "" : ", out of sight",
+                 s_item < s_item_count ? item_text(s_item) : "none",
                  s_quests && s_item < s_item_count && journalbook_quest_over(s_items[s_item])
                      ? ", over"
                      : "");

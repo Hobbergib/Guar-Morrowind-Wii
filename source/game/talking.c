@@ -336,6 +336,11 @@ const char *talking_answer_text(const DialogueLine *line)
                : NULL;
 }
 
+bool talking_read_answers(uint32_t from, void *to, uint32_t size)
+{
+    return s_ready && gamedata_read(ANSWERS_NAME, from, to, size);
+}
+
 void talking_quote(const SpeakerFile *who, const char *text, char *out, size_t size)
 {
     s_quoted = who ? *who : (SpeakerFile){ .record = NULL };

@@ -6,7 +6,8 @@
  * They come from the pack (tools/converter/uiskin.py: ui/book*.gtx). What it
  * hasn't is drawn plain: parchment, and the words in the menus' font.
  *
- * Memory: one block of MEM2, taken once at start-up (some 190 KB).
+ * Memory: one block of MEM2, taken once at start-up, as large as they are in
+ * the pack: 193 KB for the game's, at most 1.7 MB for a mod's.
  */
 #ifndef GUAR_UI_BOOKSKIN_H
 #define GUAR_UI_BOOKSKIN_H
@@ -35,6 +36,7 @@ typedef enum BookWord {
 
 /* After gamedata_init(). */
 void bookskin_init(void);
+int bookskin_missing(void); /* how many pictures aren't there */
 
 void bookskin_book(float x, float y);
 void bookskin_bookmark(float x, float y);

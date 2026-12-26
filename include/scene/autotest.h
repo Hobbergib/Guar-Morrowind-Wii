@@ -47,6 +47,8 @@
  *                                whoever is faced is called so
  *   expect facing nothing        neither a door nor anybody is faced
  *   expect message <text>        the message on screen contains text
+ *   expect reads <n>             the main loop has read the pack n times since
+ *                                the last "log" line (or "expect reads")
  *   expect near <x> <y> <z> <within>  the feet are that close to there
  *   expect in <x0> <y0> <z0> <x1> <y1> <z1>  the feet are in that box
  *   expect eye <x> <y> <z> <within>  the eye is that far from the feet
@@ -102,6 +104,12 @@
  *   expect topic <name>          the topic can be asked about
  *   expect notopic <name>        ...or can't
  *   expect journal <quest> <index>  how far the player is in a quest
+ *   expect book <text>           what the journal's window is at contains text
+ *                                (ui/journalview.h's journalview_focus_text)
+ *   expect book closed           ...or it's closed
+ *   expect book drawn            all of its pictures are there
+ *   expect page <text>           text is on the two pages it's open at
+ *   expect nopage <text>         ...or isn't
  *   shot <label>                 a screenshot (gfx/screenshot.h), labeled; waits
  *                                until it's saved
  *   log <text>                   a line in the log, to find a place in it
