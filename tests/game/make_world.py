@@ -1015,6 +1015,17 @@ end
 """
 
 
+# Sends three whose cells aren't loaded: a follower, one from outside, and one
+# to another spot of her own cell.
+SEND_AFAR = """begin SendAfar
+"test_npc_friend"->PositionCell 300 200 0 0 "Hello Room"
+"test_npc_shy"->PositionCell -300 200 0 0 "Hello Room"
+"test_npc_orderly"->PositionCell 450 500 0 0 "Errand Room"
+StopScript SendAfar
+end
+"""
+
+
 FRIEND_SCRIPT = """begin FriendScript
 set TestFriendRuns to TestFriendRuns + 1
 end
@@ -1242,6 +1253,7 @@ def main(out: Path) -> None:
         script("LongScript", LONG_SCRIPT),
         script("OrderlyScript", ORDERLY_SCRIPT),
         script("FarOrder", FAR_ORDER),
+        script("SendAfar", SEND_AFAR),
         script("FriendScript", FRIEND_SCRIPT),
         script("ShyScript", SHY_SCRIPT),
         script("NobScript", NOB_SCRIPT),

@@ -44,8 +44,6 @@ typedef struct Room {
 static DialogueFile s_file;
 static bool s_ready;
 static Room *s_room;
-static uint8_t *s_speaker_file; /* room for the longest */
-static uint32_t s_speaker_most;
 static Arena s_strings;
 
 static bool s_open;
@@ -197,18 +195,13 @@ static void look_at_topics(void)
  * someone else speak up in the middle of a talk. */
 static void begin(const ScriptTarget *who)
 {
-    const SpeakerIndex *at = s_ready ? dialoguefile_speaker(&s_file, pack_hash(who->object)) : NULL;
     const u64 start = gettime();
     s_who = *who;
     s_script = NULL;
     s_open = false;
     find_speaker();
-    if (!at) {
+    if (!s_ready || !talkers_open(who->object, &s_speaker)) {
         log_info("talk", "%s has nothing to say", who->object);
-    } else if (at->size > s_speaker_most ||
-               !gamedata_read(SPEAKERS_NAME, at->offset, s_speaker_file, at->size) ||
-               !dialoguefile_open_speaker(s_speaker_file, at->size, &s_file, &s_speaker)) {
-        log_warn("talk", "%s: their part of %s can't be read", who->object, SPEAKERS_NAME);
     } else if (s_speaker.record->flags & SPEAKER_DEAD) { /* DialogueManager::startDialogue */
         log_info("talk", "%s is dead", s_who.object);
     } else {
@@ -425,12 +418,10 @@ void talking_init(void)
                          "again with guarconv pack build)");
         return;
     }
-    for (int i = 0; i < s_file.speaker_count; i++)
-        if (s_file.speakers[i].size > s_speaker_most)
-            s_speaker_most = s_file.speakers[i].size;
-    s_speaker_file = s_speaker_most ? mem2_take(s_speaker_most, "whom you talk to") : NULL;
+    size_t people_size = 0;
+    void *people = gamedata_load_kept(SPEAKERS_NAME, "who talks", &people_size);
     s_room = mem2_take(sizeof *s_room, "a talk");
-    s_ready = s_speaker_file && s_room;
+    s_ready = people && s_room;
     if (!s_ready) {
         s_room = NULL;
         return;
@@ -438,7 +429,7 @@ void talking_init(void)
     memset(s_room, 0, sizeof *s_room);
     talklog_clear(&s_room->log);
     arena_init(&s_strings, "result", s_room->strings, sizeof s_room->strings);
-    talkers_init(&s_file);
+    talkers_init(&s_file, people, people_size);
     open_journal();
     log_info("talk", "%d topics, %d people who talk (%u KB)", s_file.topic_count,
              s_file.speaker_count, (unsigned)(size / 1024));

@@ -41,8 +41,9 @@ bool strays_ready(void);
 void strays_follow(const char *interior, const guVector *dest);
 
 /* A script puts a creature or NPC somewhere: in an interior (its name; NULL:
- * outside), at p. False, with nothing done: its own cell isn't loaded and it
- * hasn't left it before, or there's no room to remember it. */
+ * outside), at p. False, with nothing done: its own cell isn't loaded, it
+ * hasn't left it before and the pack hasn't it among those sent from afar
+ * (world/farparts.h), or there's no room to remember it. */
 bool strays_send(WorldRef ref, const char *interior, const WorldPlacement *p);
 
 /* A slot's cell is going: those of its own who have left it stay where they

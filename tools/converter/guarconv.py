@@ -51,6 +51,7 @@ import canvas  # noqa: E402
 import cells  # noqa: E402
 import dialogue  # noqa: E402
 import drivesetup  # noqa: E402
+import farparts  # noqa: E402
 import farrefs  # noqa: E402
 import font  # noqa: E402
 import gamesettings  # noqa: E402
@@ -1700,6 +1701,8 @@ def build_pack(resolved: Resolved, out: Path, models: list[str] | None, max_size
     writer.add(scripts.SCRIPT_IDS_NAME, scripts.script_ids(world))
     far = farrefs.far_refs(world)
     writer.add(farrefs.FARREFS_NAME, far)
+    parts, sent_off, too_long = farparts.far_parts(world, cell_files)
+    writer.add(farparts.FARPARTS_NAME, parts)
     placed = sum(len(p) for c in cell_files for p in c.models.values())
     lights = sum(len(c.lights) for c in cell_files)
     cells_seconds = time.time() - cells_start
@@ -1844,6 +1847,10 @@ def build_pack(resolved: Resolved, out: Path, models: list[str] | None, max_size
     print(
         f"  objects scripts name, for finding them outside the active cells: {far_count} "
         f"({human_size(len(far))})"
+    )
+    print(
+        f"  people and creatures scripts send somewhere: {sent_off} ({human_size(len(parts))})"
+        + (f"; too long for it: {', '.join(sorted(too_long))}" if too_long else "")
     )
     for note in font_notes:
         print(f"  font: {note}")

@@ -82,6 +82,7 @@ const char *cellview_take_message(void);
 struct CellSlot;
 bool cellview_in_world(void); /* a place is in, the player in it */
 bool cellview_in_interior(void);
+bool cellview_outdoors(void); /* outside, or in an interior that behaves so (Mournhold's squares) */
 /* The middle of the 3x3 of exterior cells round the player; false inside, or
  * before there is one. */
 bool cellview_center(int *x, int *y);

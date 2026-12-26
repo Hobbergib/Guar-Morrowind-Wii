@@ -1379,6 +1379,14 @@ bool cellview_in_interior(void)
     return s_mode == MODE_INTERIOR;
 }
 
+bool cellview_outdoors(void)
+{
+    if (s_mode != MODE_INTERIOR)
+        return true;
+    const CellSlot *in = cellview_shown_interior();
+    return in && in->cell_ok && (in->cell.header->flags & GCL_FLAG_QUASI);
+}
+
 bool cellview_center(int *x, int *y)
 {
     *x = s_center_x;

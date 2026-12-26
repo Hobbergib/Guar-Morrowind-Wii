@@ -3,6 +3,7 @@
 #include <string.h>
 
 #include "core/console.h"
+#include "core/gamedata.h"
 #include "core/log.h"
 #include "core/mem2.h"
 #include "core/storage.h"
@@ -10,12 +11,14 @@
 #include "scene/actors.h"
 #include "scene/strays.h"
 #include "world/away.h"
+#include "world/farparts.h"
 #include "world/orders.h"
 #include "world/relations.h"
 #include "world/worldsave.h"
 
-#define SAVE_FOLDER "saves"
-#define SAVE_NAME   "saves/world.gws"
+#define SAVE_FOLDER    "saves"
+#define SAVE_NAME      "saves/world.gws"
+#define FAR_PARTS_NAME "pack/farparts.bin"
 
 static bool s_ready;
 static bool s_warned_nearly_full;
@@ -35,6 +38,11 @@ void worldsave_init(void)
     size = away_memory_size(AWAY_CAPACITY);
     if (!away_init(mem2_take((u32)size, "actors away"), size, AWAY_CAPACITY))
         log_warn("world", "no room to remember who has left their cell");
+    const void *parts = gamedata_load_kept(FAR_PARTS_NAME, "far people", &size);
+    if (parts && farparts_use(parts, size))
+        log_info("world", "%u people can be sent from afar", farparts_count());
+    else
+        log_info("world", "nobody can be sent from afar: the pack has none this version reads");
     size = relations_memory_size(RELATIONS_CAPACITY);
     if (!relations_init(mem2_take((u32)size, "people's feelings"), size, RELATIONS_CAPACITY))
         log_warn("world", "no room to remember what people think of the player");

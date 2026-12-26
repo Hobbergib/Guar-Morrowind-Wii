@@ -11,6 +11,7 @@
 #include "scene/gcl.h"
 #include "scene/strays.h"
 #include "script/localscripts.h"
+#include "world/farparts.h"
 #include "world/worldsave.h"
 
 #define CELL_SIZE    8192.0f
@@ -332,6 +333,22 @@ static bool find_loaded(WorldRef ref, ActorAt *out)
     return false;
 }
 
+/* The record of someone whose own cell isn't loaded, by what the pack has of
+ * them (world/farparts.h); NULL: it hasn't them, or there's no room. */
+static AwayActor *from_afar(WorldRef ref, const WorldPlacement *p)
+{
+    AwayActor *who = away_add(ref);
+    if (!who)
+        return NULL;
+    if (farparts_fill(ref, who) &&
+        worldsave_check(worldstate_move(ref, p), "move someone to another cell")) {
+        worldstate_set_flags(ref, WS_ELSEWHERE, true); /* the change is there: never full */
+        return who;
+    }
+    away_remove(who);
+    return NULL;
+}
+
 bool strays_send(WorldRef ref, const char *interior, const WorldPlacement *p)
 {
     const AwayPlace to = interior ? inside(interior) : outside_at(p->pos[0], p->pos[1]);
@@ -339,6 +356,8 @@ bool strays_send(WorldRef ref, const char *interior, const WorldPlacement *p)
     if (find_loaded(ref, &at))
         return send(at.slot, at.index, &to, p);
     AwayActor *who = away_find(ref);
+    if (!who)
+        who = from_afar(ref, p);
     if (!who)
         return false;
     worldstate_move(ref, p); /* it has a change: never full */
