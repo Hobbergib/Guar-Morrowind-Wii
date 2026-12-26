@@ -442,7 +442,7 @@ class DialogueTests(unittest.TestCase):
         dead.first("NPDT").data = bytes(stats)
         f = Files(d.build(world([], dead, npc("ann")))[0])
         flags = [f.speaker(name)["head"].flags for name in ("dead", "ann")]
-        self.assertEqual([bool(x & d.DEAD) for x in flags], [True, False])
+        self.assertEqual(flags, [d.NPC | d.IS_DEAD, d.NPC])  # and nothing else
 
     @unittest.skipIf(find_scriptc() is None, "needs scriptc (make scriptc)")
     def test_openmws_compiler(self):

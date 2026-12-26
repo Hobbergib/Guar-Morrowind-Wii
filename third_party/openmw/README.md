@@ -82,7 +82,9 @@ the topics a text names), and `components/esm3/` `dialoguecondition`,
 `loadinfo`, `loaddial.hpp` and `infoorder.hpp` (how a line and what it asks
 for are read). And of `mechanicsmanagerimp.cpp` three functions, unchanged,
 in a file of their own (`mwmechanics/mechanicsmanager_disposition.cpp`: how
-much someone likes the player, and persuading them).
+much someone likes the player, and persuading them). And
+`apps/openmw/mwgui/journalviewmodel` with `components/misc/utf8stream.hpp`:
+what the journal's window shows.
 
 Whole talks are run by its `dialoguemanagerimp`, `journalimp`, `quest`,
 `topic` and `journalentry`, with the interfaces the rest of OpenMW sees them

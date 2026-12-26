@@ -311,9 +311,9 @@ Actors are the first big load on top of the world, so their costs are budgeted f
 - [ ] Dialogue window with topics, greetings, persuasion.
   - [x] OpenMW's filter, conversations and results, compared with its own code (`tools/dialref`); the window, for every controller: greetings, topics, choices, goodbye.
   - [ ] Persuasion, and the services that work by then (barter, training, travel, ... as Phase 10 brings them).
-- [ ] Journal.
+- [x] Journal.
   - [x] Quests, entries and known topics, moved on by talks and scripts, and saved with the world state (`game/journal.c`).
-  - [ ] Its window.
+  - [x] Its window (`ui/journalview.c`): the entries, the quests, and what was said about topics.
 - [ ] What talks give and take: the player's things (AddItem, RemoveItem, GetItemCount), guilds and fame (ModPCFacRep, PCRaiseRank, ModReputation), and people sent off while their own cell isn't loaded.
   - [x] People sent off, wherever they are.
 - [ ] Enough script coverage for the first main quest chain.

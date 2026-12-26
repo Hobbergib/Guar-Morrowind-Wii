@@ -56,7 +56,7 @@ RANK = struct.Struct(">BBBBh")
 REACTION = struct.Struct(">Hh")
 SPEAKER_INDEX = struct.Struct(">QII")
 SPEAKER = struct.Struct(">4sHHHHHbBhBBHHI4BHHHHH8B27BxHHHH2x")
-NPC, FEMALE, TRAVELS, DEAD = 1, 2, 4, 8  # a speaker's flags
+NPC, FEMALE, TRAVELS, IS_DEAD = 1, 2, 4, 8  # a speaker's flags
 ANSWER = struct.Struct(">HH")  # its text's length, programs
 PROGRAM = struct.Struct(">IHH")  # the speaker's script (0: any other), offset, size
 QUEST = struct.Struct(">IIIHHHH")  # its ID's hash, ID, name, first entry, entries, namesakes, 0
@@ -364,7 +364,7 @@ def _speaker(world, rec, names, strings_of, own: bytes, asks: bytes) -> bytes:
     if any(s.tag == "DODT" for s in rec.subrecords):
         flags |= TRAVELS
     if len(npdt) >= (52 if npc else 96) and health == 0:
-        flags |= DEAD  # as cells.py has them
+        flags |= IS_DEAD  # as cells.py has them
 
     def index(tag: str) -> int:
         text = _id(rec, tag) if npc else ""
