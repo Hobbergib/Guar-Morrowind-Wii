@@ -169,6 +169,7 @@ GCL_FLAG_HAS_ENTRANCE = 0x0002  # the start is where OpenMW puts the player (int
 GCL_FLAG_HAS_LIGHTING = 0x0004  # the cell has its own ambient and sunlight (AMBI)
 GCL_FLAG_SNOWY = 0x0008  # an exterior whose region's weather has snow or blizzards
 GCL_FLAG_WATER = 0x0010  # it has water, at the header's height
+GCL_FLAG_QUASI = 0x0020  # an interior that behaves like an exterior (Mournhold's squares)
 
 ACTOR_TYPES = {"CREA", "NPC_"}
 # Objects that can be picked up: OpenMW gives them no collision (their
@@ -912,6 +913,8 @@ def write_gcl(
         flags |= GCL_FLAG_WATER
     if snowy:
         flags |= GCL_FLAG_SNOWY
+    if cf.interior and quasi_exterior(header):
+        flags |= GCL_FLAG_QUASI
     ambient = sunlight = fog = (0, 0, 0, 255)
     fog_density = 0.0
     ambi = header.first("AMBI")

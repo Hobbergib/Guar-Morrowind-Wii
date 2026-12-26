@@ -35,11 +35,9 @@ FLAG_INTERIOR = 0x0002
 _WORD = re.compile(r'"([^"\r\n]*)"|([^\s",;()\[\]=<>!+*/]+)')
 
 
-def script_words(world) -> set[str]:
-    """Every word and quoted string in the scripts' text, lowercase: the IDs
-    a script could name (and much else, which matches no object). Scripts
-    are the SCPT records' text and the dialogue responses' results (INFO
-    BNAM), which OpenMW runs as scripts too."""
+def script_texts(world) -> list[bytes]:
+    """The scripts' texts: the SCPT records', and the dialogue responses'
+    results (INFO BNAM), which OpenMW runs as scripts too."""
     texts = []
     for key, (rec, _file) in world.records.items():
         if key[0] == "SCPT" and not rec.deleted and rec.first("SCTX") is not None:
@@ -49,8 +47,14 @@ def script_words(world) -> set[str]:
             result = merged.record.first("BNAM")
             if result is not None:
                 texts.append(result.data)
+    return texts
+
+
+def script_words(world) -> set[str]:
+    """Every word and quoted string in the scripts' text, lowercase: the IDs
+    a script could name (and much else, which matches no object)."""
     words: set[str] = set()
-    for text in texts:
+    for text in script_texts(world):
         for quoted, bare in _WORD.findall(text.decode(ENCODING, "replace")):
             # id->Function: the bare word ends at the arrow's "-"
             word = (quoted or bare.rstrip("-")).strip().lower()

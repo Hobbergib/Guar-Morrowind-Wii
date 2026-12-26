@@ -1,0 +1,86 @@
+# Those a script sends somewhere while their own cell isn't loaded (scene/
+# strays.c, world/farparts.c): SendAfar (tests/game/make_world.py) sends two
+# to Hello Room, from Company Room and from outside at 20, 20, and one to
+# another spot of her own cell, Errand Room. Those whose cell is loaded:
+# tests/game/company.txt.
+
+log sent from a room far from theirs: they are where they were sent
+run coc "Test Room"
+wait loaded
+run set actors.think 0
+run StartScript SendAfar
+wait 5
+run clear
+run ws
+expect console 2 away from their cells
+run coc "Hello Room"
+wait loaded
+expect at 300 200 0 5 test_npc_friend
+expect at -300 200 0 5 test_npc_shy
+
+log her script runs there, and they do what they did: they follow, the
+log second to do so 448 away
+run set TestFriendRuns to 0
+run set actors.think 1
+wait 5
+expect global TestFriendRuns above 3
+run player->SetPos y -600
+wait at 0 -600 0 290 test_npc_friend
+wait at 0 -600 0 480 test_npc_shy
+
+log they aren't in their own cells
+run set actors.think 0
+run coc "Company Room"
+wait loaded
+expect gone test_npc_friend
+expect at 200 450 0 5 test_npc_pal
+run coe 20 20
+wait loaded
+expect gone test_npc_shy
+
+log saved and loaded, they are where they were sent
+run ws save
+run ws clear
+run coc "Test Room"
+wait loaded
+run ws load
+wait 5
+run coc "Hello Room"
+wait loaded
+expect at 0 -600 0 290 test_npc_friend
+expect at 0 -600 0 480 test_npc_shy
+run clear
+run ws
+expect console 2 away from their cells
+
+log one sent within her own cell is there, and not away from it
+run coc "Errand Room"
+wait loaded
+expect at 450 500 0 5 test_npc_orderly
+
+log sent to where the player is, they appear there
+run ws clear
+run coc "Hello Room"
+wait loaded
+expect gone test_npc_friend
+run StartScript SendAfar
+wait 5
+expect at 300 200 0 5 test_npc_friend
+expect at -300 200 0 5 test_npc_shy
+
+log and sent home from there, they are at home
+run "test_npc_friend"->PositionCell 100 -300 0 0 "Company Room"
+run "test_npc_shy"->PositionCell 171632 168000 0 0 "outside"
+wait 5
+expect gone test_npc_friend
+expect gone test_npc_shy
+run clear
+run ws
+expect console 0 away from their cells
+run coc "Company Room"
+wait loaded
+expect at 100 -300 0 5 test_npc_friend
+run coe 20 20
+wait loaded
+expect at 171632 168000 0 5 test_npc_shy
+exit

@@ -282,6 +282,10 @@ bool MWBase::World::isCellExterior() const
 {
     return now->exterior;
 }
+bool MWBase::World::isCellQuasiExterior() const
+{
+    return now->quasi;
+}
 char MWBase::World::getGlobalVariableType(std::string_view name) const
 {
     auto it = game.globals.find(lower(std::string(name)));
@@ -509,6 +513,7 @@ namespace dialref
         s.playerCell.mName = somewhere();
         s.speakerCell.mName = chance(70) ? s.playerCell.mName : somewhere();
         s.exterior = chance(50);
+        s.quasi = !s.exterior && chance(20);
         s.weather = roll(0, 9);
         s.aware = chance(50);
         s.aggressive = chance(20);
@@ -666,7 +671,7 @@ namespace dialref
             m.expelled = s.playerStats.getExpelled(id);
         }
         p.cell = s.playerCell.mName.c_str();
-        p.outside = s.exterior;
+        p.outside = s.exterior || s.quasi;
         p.weather = s.weather;
 
         const MWMechanics::NpcStats& n = s.speakerStats;

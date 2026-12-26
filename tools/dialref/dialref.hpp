@@ -23,7 +23,7 @@ struct State
     MWWorld::CellStore playerCell, speakerCell;
     MWMechanics::NpcStats playerStats, speakerStats;
     ESM::NPC playerRecord;
-    bool exterior = false, aware = false, aggressive = false, talkedTo = false;
+    bool exterior = false, quasi = false, aware = false, aggressive = false, talkedTo = false;
     int weather = 0, disposition = 0, choice = -1;
     uint64_t salt = 0;
     std::map<std::pair<ESM::RefId, ESM::RefId>, int> reactions; // changed since the start

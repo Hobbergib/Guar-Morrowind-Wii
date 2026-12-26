@@ -9,8 +9,7 @@
  * new game: a dark elf, an acrobat of level 1, in no faction, with the
  * clothes they came in and nothing else to carry.
  *
- * Memory: .bss, a few KB: the last people whose feelings a script asked
- * about (TALKERS_KEPT).
+ * Memory: some 300 bytes of .bss; the files are the caller's.
  */
 #ifndef GUAR_GAME_TALKERS_H
 #define GUAR_GAME_TALKERS_H
@@ -19,13 +18,15 @@
 #include "script/scriptstore.h"
 #include "script/scripttarget.h"
 
-#define TALKERS_KEPT 32
+/* The dialogue's own file, and everyone's (dialogue/speakers.bin), which
+ * both stay in memory; finds the player's record. */
+void talkers_init(const DialogueFile *file, void *speakers, size_t size);
 
-/* The dialogue's own file, and the player's record in it (NULL: none). */
-void talkers_init(const DialogueFile *file);
+/* Someone's part of it, by their ID. False: they aren't in it, or it's
+ * damaged. */
+bool talkers_open(const char *id, SpeakerFile *out);
 
-/* Someone's record, by their ID, from the pack or as it was read before;
- * NULL if they aren't in the dialogue's files. */
+/* Their record; NULL: none. */
 const SpeakerRecord *talkers_record(const char *id);
 
 /* What someone feels about the player now (MechanicsManager::

@@ -724,7 +724,7 @@ namespace MWBase
     {
         std::string_view getCellName(const MWWorld::CellStore* cell) const { return cell->mName; }
         bool isCellExterior() const;
-        bool isCellQuasiExterior() const { return false; }
+        bool isCellQuasiExterior() const;
         char getGlobalVariableType(std::string_view name) const;
         float getGlobalFloat(std::string_view name) const;
         int getGlobalInt(std::string_view name) const { return static_cast<int>(getGlobalFloat(name)); }

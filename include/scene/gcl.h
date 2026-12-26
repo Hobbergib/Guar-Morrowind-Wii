@@ -13,6 +13,7 @@
 #define GCL_FLAG_HAS_LIGHTING 0x0004
 #define GCL_FLAG_SNOWY        0x0008
 #define GCL_FLAG_WATER        0x0010 /* it has water, at GclHeader.water */
+#define GCL_FLAG_QUASI        0x0020 /* an interior that behaves like an exterior */
 
 #define GCL_VERSION 9
 #define GCL_OLDEST  8 /* read too: nobody in it greets the player */

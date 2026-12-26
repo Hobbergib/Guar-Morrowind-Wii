@@ -2,7 +2,6 @@
 #include <stdio.h>
 #include <string.h>
 
-#include "core/gamedata.h"
 #include "core/log.h"
 #include "core/pack.h"
 #include "game/journal.h"
@@ -14,39 +13,37 @@
 #include "world/orders.h"
 #include "world/relations.h"
 
-#define SPEAKERS_NAME "dialogue/speakers.bin"
-#define PLAYER_ID     "player"
+#define PLAYER_ID "player"
 
 static const DialogueFile *s_file;
+static uint8_t *s_speakers; /* dialogue/speakers.bin */
+static size_t s_speakers_size;
 static DialoguePlayer s_player;
 static char s_player_name[32], s_player_race[32], s_player_class[32];
-
-/* Those a script asked about, the last ones. */
-static struct {
-    uint64_t id;
-    SpeakerRecord record;
-} s_kept[TALKERS_KEPT];
-static int s_next;
 
 static DialogueSpeaker s_speaker;
 static DialogueWorld s_world;
 static const LoadedScript *s_script; /* the speaker's */
 static ScriptLocalsView s_locals;
 
+/* The Wii's numbers are the file's, so opening one again changes nothing. */
+bool talkers_open(const char *id, SpeakerFile *out)
+{
+    const SpeakerIndex *at = s_file ? dialoguefile_speaker(s_file, pack_hash(id)) : NULL;
+    return at && at->offset <= s_speakers_size && at->size <= s_speakers_size - at->offset &&
+           dialoguefile_open_speaker(s_speakers + at->offset, at->size, s_file, out);
+}
+
 /* ---- the player ---------------------------------------------------------- */
 
 static void read_player(void)
 {
-    static _Alignas(8) uint8_t file[1024]; /* with nothing to say, it's a record and some names */
     memset(&s_player, 0, sizeof s_player);
     s_player.race = -1;
     s_player.level = 1;
     s_player.health = s_player.most_health = 1.0f;
-    const SpeakerIndex *at = dialoguefile_speaker(s_file, pack_hash(PLAYER_ID));
     SpeakerFile who;
-    if (!at || at->size > sizeof file ||
-        !gamedata_read(SPEAKERS_NAME, at->offset, file, at->size) ||
-        !dialoguefile_open_speaker(file, at->size, s_file, &who)) {
+    if (!talkers_open(PLAYER_ID, &who)) {
         log_warn("talk", "the pack's dialogue has no player");
         return;
     }
@@ -68,10 +65,11 @@ static void read_player(void)
     snprintf(s_player_class, sizeof s_player_class, "%s", who.strings + r->cls_name);
 }
 
-void talkers_init(const DialogueFile *file)
+void talkers_init(const DialogueFile *file, void *speakers, size_t size)
 {
     s_file = file;
-    memset(s_kept, 0, sizeof s_kept);
+    s_speakers = speakers;
+    s_speakers_size = size;
     read_player();
 }
 
@@ -155,20 +153,12 @@ static int reaction(void *of, int faction, int towards)
 
 const SpeakerRecord *talkers_record(const char *id)
 {
-    const uint64_t hash = pack_hash(id);
-    for (int i = 0; i < TALKERS_KEPT; i++)
-        if (s_kept[i].id == hash && hash)
-            return &s_kept[i].record;
-    const SpeakerIndex *at = s_file ? dialoguefile_speaker(s_file, hash) : NULL;
-    _Alignas(8) uint8_t head[sizeof(SpeakerRecord)];
-    if (!at || at->size < sizeof head ||
-        !gamedata_read(SPEAKERS_NAME, at->offset, head, sizeof head))
-        return NULL;
-    const int i = s_next;
-    s_next = (s_next + 1) % TALKERS_KEPT;
-    s_kept[i].id = hash;
-    memcpy(&s_kept[i].record, head, sizeof head);
-    return &s_kept[i].record;
+    /* only its numbers, which need no looking over */
+    const SpeakerIndex *at = s_file ? dialoguefile_speaker(s_file, pack_hash(id)) : NULL;
+    return at && at->offset <= s_speakers_size && at->size <= s_speakers_size - at->offset &&
+                   at->size >= sizeof(SpeakerRecord)
+               ? (const SpeakerRecord *)(s_speakers + at->offset)
+               : NULL;
 }
 
 int talkers_own_feelings(const ScriptTarget *who)
@@ -243,7 +233,7 @@ void talkers_meet(DialogueTalk *talk, const ScriptTarget *who, const LoadedScrip
         who->interior ? who->cell : cellview_exterior_name(who->pos[0], who->pos[1]);
     snprintf(cell, sizeof cell, "%s", there ? there : "");
     s_player.cell = player_cell;
-    s_player.outside = !cellview_in_interior();
+    s_player.outside = cellview_outdoors();
     s_player.weather = 0; /* clear: it's always that, so far */
 
     const WorldOrder *order = orders_find(who->ref);

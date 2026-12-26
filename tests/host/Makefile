@@ -8,7 +8,7 @@ ROOT    := ../..
 MEMCHECK := -fsanitize=address,undefined -fno-sanitize-recover=all
 OUT     := build
 
-TESTS   := test_swing test_pointer test_framepace test_framegraph test_pngwrite test_yuvrows test_console test_log test_pack test_ima test_checksum test_blockalloc test_worldstate test_mover test_landgrid test_movement test_headbob test_coltree test_eyepoint test_fontlayout test_focus test_mwscript test_scriptvm test_scriptlocals test_globalscripts test_scriptnames test_gametime test_consolecompile test_padkeys test_farrefs test_msgbox test_skinpose test_animkeys test_fixedstep test_hitch test_scriptstage test_nearest test_normalmtx test_fpu test_animset test_character test_dice test_pathgrid test_wander test_sequence test_orders test_away test_gmst test_relations test_talklog test_journal
+TESTS   := test_swing test_pointer test_framepace test_framegraph test_pngwrite test_yuvrows test_console test_log test_pack test_ima test_checksum test_blockalloc test_worldstate test_mover test_landgrid test_movement test_headbob test_coltree test_eyepoint test_fontlayout test_focus test_mwscript test_scriptvm test_scriptlocals test_globalscripts test_scriptnames test_gametime test_consolecompile test_padkeys test_farrefs test_msgbox test_skinpose test_animkeys test_fixedstep test_hitch test_scriptstage test_nearest test_normalmtx test_fpu test_animset test_character test_dice test_pathgrid test_wander test_sequence test_orders test_away test_gmst test_relations test_talklog test_journal test_farparts
 
 # The PC's own Bullet with double precision, when it's installed (Debian and
 # Ubuntu: libbullet-dev): Guar's use of Bullet's code is compared with it.
@@ -189,6 +189,12 @@ $(OUT)/test_away: test_away.c $(ROOT)/source/world/away.c $(ROOT)/include/world/
 		$(ROOT)/include/world/worldstate.h
 	@mkdir -p $(OUT)
 	$(CC) $(CFLAGS) -o $@ test_away.c $(ROOT)/source/world/away.c
+
+$(OUT)/test_farparts: test_farparts.c check.h $(ROOT)/source/world/farparts.c $(ROOT)/source/world/away.c \
+		$(ROOT)/include/world/farparts.h $(ROOT)/include/world/away.h
+	@mkdir -p $(OUT)
+	$(CC) $(CFLAGS) $(MEMCHECK) -o $@ test_farparts.c $(ROOT)/source/world/farparts.c \
+		$(ROOT)/source/world/away.c
 
 $(OUT)/test_sequence: test_sequence.c $(AI) $(wildcard $(ROOT)/include/ai/*.h)
 	@mkdir -p $(OUT)
