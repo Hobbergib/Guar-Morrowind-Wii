@@ -14,7 +14,7 @@ import farparts  # noqa: E402
 import npcs  # noqa: E402
 from esm import zstring  # noqa: E402
 from test_actors import Files, boxed, world  # noqa: E402
-from test_cells import interior_with_light, light, named, placed, sub  # noqa: E402
+from test_cells import interior_with_light, light, placed, sub  # noqa: E402
 from test_loadorder import dial, exterior, info  # noqa: E402
 from test_npcs import SKIN, npc, race  # noqa: E402
 from test_scripts import script  # noqa: E402

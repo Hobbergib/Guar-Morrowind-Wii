@@ -5,8 +5,7 @@ OpenMW moves an object from its cell's list to another's, with every cell in
 memory. The Wii has only the cells round the player, so for those who can be
 sent off while theirs isn't loaded it keeps what its file says of them: with
 that they come to life where they were sent (world/farparts.h; the same as
-scene/cellpart.c writes for those whose cell is loaded). docs/formats.md,
-"Far parts".
+scene/cellpart.c writes for those whose cell is loaded). docs/formats.md.
 """
 
 from __future__ import annotations

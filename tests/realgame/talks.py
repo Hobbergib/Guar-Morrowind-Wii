@@ -64,6 +64,7 @@ def script_for(places: list[tuple[str, list[str]]]) -> str:
             lines += [f'run talk "{who}"', "wait 3"]
             lines += ["press activate", "wait 3", "press down"] * QUESTIONS
             lines += ["press back", "wait 2"] * 2  # an answer can want one more
+        lines += ["run talk end", "wait 2"]  # there's no leaving a question unanswered
     return "\n".join([*lines, "exit"]) + "\n"
 
 

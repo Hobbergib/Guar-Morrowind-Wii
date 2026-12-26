@@ -161,6 +161,10 @@ more; east test_npc_gruff, "Gruff Nob", who only talks about it to those he
 likes; west test_npc_joe, "Silent Joe", who has no greeting; south
 test_parrot, a creature with a few words of its own.
 
+Square (coc only; tests/game/talk.txt) is an interior that behaves like an
+exterior, as Mournhold's squares do: another test_parrot, 150 north of where
+you start, speaks of the weather there.
+
 Usage: python3 tests/game/make_world.py OUT_DIR
 """
 
@@ -850,6 +854,7 @@ LONG_STORY = (
 SERA, NOB, PARROT = "test_npc_sera", "test_npc_gruff", "test_parrot"
 EDGE = "test_npc_edge"  # a step over the border of 20, 20, which is in Test Region
 CHOICE, TALKED = "01500", "01630"  # what a line asks: = 1 or 2; have they talked?
+WEATHER = "01590"  # = 0: it's clear; false indoors, whatever it is
 TOLD = "03sX0told"  # NOB_SCRIPT's variable
 # Other scripts' variables, which an answer sets: those of someone there, of
 # someone in another room, and of a script that isn't running yet.
@@ -867,6 +872,7 @@ TALKS = [
         ),
         says(107, "So she told you.", who=NOB, rules=[(TOLD, 1)]),
         says(103, "What.", who=NOB),
+        says(109, "Squawk! Clear skies!", who=PARROT, rules=[(WEATHER, 0)]),
         says(104, "Squawk! Little secret! Little secret!", who=PARROT),
         says(105, "It's wild out here.", who=EDGE, rules=[("0BXX0Test Region", 1)]),
         says(106, "It's a fine region.", who=EDGE),
@@ -1668,6 +1674,15 @@ def main(out: Path) -> None:
             placed(562, NOB, (150.0, 0.0, 0.0), rot=(0.0, 0.0, 1.5 * math.pi)),
             placed(563, "test_npc_joe", (-150.0, 0.0, 0.0), rot=(0.0, 0.0, 0.5 * math.pi)),
             placed(564, PARROT, (0.0, -150.0, 0.0)),
+        ),
+        # DATA's 0x80: it behaves like an exterior
+        named(
+            "CELL",
+            "Square",
+            sub("DATA", struct.pack("<Iii", 0x81, 0, 0)),
+            sub("AMBI", struct.pack("<IIIf", 0x00404040, 0x00FFFFFF, 0x00102030, 0.5)),
+            *placed(570, "test_floor"),  # the first static: where coc puts you
+            *placed(571, PARROT, (0.0, 150.0, 0.0), rot=(0.0, 0.0, math.pi)),
         ),
         interior_with_light(
             "Company Room",

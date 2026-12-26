@@ -288,4 +288,16 @@ wait 10
 run talk test_npc_edge
 wait 5
 expect told It's wild out here.
+press back
+wait 3
+
+log indoors but like outside, as Mournhold's squares, there's weather to speak of
+run coc "Square"
+wait loaded
+view 0 -20
+wait 5
+expect facing Parrot
+press activate
+wait 3
+expect told Squawk! Clear skies!
 exit

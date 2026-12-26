@@ -1,9 +1,9 @@
 /*
  * farparts.h - the creatures and people scripts send somewhere by name
- * (pack/farparts.bin, tools/converter/farparts.py; docs/formats.md, "Far
- * parts"): each with their part of their own cell's file, so that one whose
- * cell isn't loaded can be brought to life where they're sent (scene/
- * strays.h). The game has 57.
+ * (pack/farparts.bin; tools/converter/farparts.py, docs/formats.md): each
+ * with their part of their own cell's file, so that one whose cell isn't
+ * loaded can be brought to life where they're sent (scene/strays.h). The
+ * game has 57.
  *
  * Plain C, tested on a PC (tests/host/test_farparts.c). Memory: the file,
  * some 30 KB, which the caller keeps (world/worldsave.c: MEM2).

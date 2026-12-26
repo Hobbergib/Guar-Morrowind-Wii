@@ -9,7 +9,7 @@
 #define PEOPLE   3
 #define HEADER   12
 #define ENTRY    24
-#define NAMES    16 /* "" and "Census Office" (docs/formats.md, "Far parts") */
+#define NAMES    16 /* "" and "Census Office" */
 #define FILE_LEN (HEADER + ENTRY * PEOPLE + NAMES + 12)
 
 /* Three: number 7 of files 0 and 2, and number 9 of file 0, by file first. */

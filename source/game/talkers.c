@@ -26,6 +26,7 @@ static DialogueWorld s_world;
 static const LoadedScript *s_script; /* the speaker's */
 static ScriptLocalsView s_locals;
 
+/* The Wii's numbers are the file's, so opening one again changes nothing. */
 bool talkers_open(const char *id, SpeakerFile *out)
 {
     const SpeakerIndex *at = s_file ? dialoguefile_speaker(s_file, pack_hash(id)) : NULL;

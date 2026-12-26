@@ -1,8 +1,8 @@
 /*
  * talking.h - talking to people: the game's side of a conversation
  * (game/talk.h). Someone the player uses, or whom a script has greet them
- * (ForceGreeting), is spoken to: their part of the dialogue is read from the
- * pack, and what's said goes into the log the window shows (ui/talkview.h).
+ * (ForceGreeting), is spoken to: what they say is read from the pack as they
+ * say it, and goes into the log the window shows (ui/talkview.h).
  *
  * While a talk is open the world waits, as for every window of OpenMW's
  * (isGuiMode): nobody moves and no time passes, but scripts run. It ends when
@@ -14,9 +14,10 @@
  * moves quests on where OpenMW's does (the log names them).
  *
  * Memory: MEM2, once: the topics and what anyone can say (dialogue/
- * common.gdl, 440 KB in the game), the quests (dialogue/quests.bin) and the
- * journal (game/journal.h), and a talk's own part: the speaker's lines, the
- * answer being said, and the log, some 140 KB.
+ * common.gdl, 440 KB in the game), each person's own lines (dialogue/
+ * speakers.bin, 1 MB), the quests (dialogue/quests.bin) and the journal
+ * (game/journal.h), and a talk's own part: the answer being said and the
+ * log, some 130 KB.
  */
 #ifndef GUAR_GAME_TALKING_H
 #define GUAR_GAME_TALKING_H

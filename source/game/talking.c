@@ -401,6 +401,11 @@ static void cmd_talk(int argc, char **argv)
                        journal_heard_count());
         return;
     }
+    if (!strcmp(argv[1], "end")) { /* whatever's been asked */
+        if (s_open)
+            talking_end();
+        return;
+    }
     if (!scriptrun_find(argv[1], &who) || !who.actor || who.is_player)
         console_printf("no %s here to talk to", argv[1]);
     else
@@ -409,8 +414,8 @@ static void cmd_talk(int argc, char **argv)
 
 void talking_init(void)
 {
-    console_add_command("talk", "talk [id]         talk to someone; or what's known so far",
-                        cmd_talk);
+    console_add_command(
+        "talk", "talk [id|end]     talk to someone, or stop; or what's known so far", cmd_talk);
     size_t size = 0;
     void *common = gamedata_load_kept(COMMON_NAME, "dialogue", &size);
     if (!common || !dialoguefile_open(common, size, &s_file)) {
