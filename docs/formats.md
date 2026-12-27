@@ -504,7 +504,7 @@ Written by `tools/converter/items.py`; read by `game/itemfile.c`, kept in memory
 | Lists | 16 bytes | Sorted likewise: the hash (u64), its first entry (u32) and how many (u16), its chance of giving nothing in 100 (u8), its flags (u8: 1 when it's given several times over, each time is picked for itself; 2 it picks from all levels up to the player's, not just the highest of those) |
 | List entries | 4 bytes | An item's number, or a list's (the lists' follow the items'; `0xFFFF` is something that isn't in the game, which gives nothing), and the player's level it's for (2 × u16) |
 | Holders | 16 bytes | Everyone and every container that can have things, sorted likewise: the hash (u64), its first entry (u32) and how many (u16), what it is (u8: 0 a container, 1 a creature, 2 a person), flags (u8: 1 the game places more than one of this person or creature) |
-| Holder entries | 4 bytes | An item's or a list's number (u16) and how many (s16; below 0 a shop's, which is restocked; more than 32,767 are in several entries) |
+| Holder entries | 4 bytes | An item's or a list's number (u16) and how many (s16; below 0 a shop's, which is restocked; more than 32,767 are in several entries, a million at most) |
 | Text | bytes | Windows-1252, NUL-terminated, each once |
 
 A list that can give a person clothes or armor isn't among what they have: the converter has picked from it already, as `npcs.py` has for how they look, and its picks are there instead.

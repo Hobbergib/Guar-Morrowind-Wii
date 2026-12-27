@@ -38,6 +38,7 @@ HOLDER = struct.Struct(">QIHBB")  # its ID's hash, first entry, entries, kind, f
 HOLDER_ENTRY = struct.Struct(">Hh")  # an item or a list, how many (below 0: restocked)
 NONE = 0xFFFF  # nothing the engine knows
 MOST = 32767  # of an item in one entry; more are in several
+MILLION = 1_000_000  # a record gives no more of an item: more is a slip (a mod's 2^31 - 1)
 
 # By kind, in the order of OpenMW's ContainerStore: the subrecord with an
 # item's weight and value, and where they are in it.
@@ -189,6 +190,7 @@ def build(world) -> tuple[bytes, Report]:
                 if entry_id in dress:
                     entry = picked
             for name, many in entry:
+                many = max(-MILLION, min(MILLION, many))
                 if name not in number:
                     report.unknown += 1
                     continue

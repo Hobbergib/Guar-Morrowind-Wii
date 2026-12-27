@@ -199,6 +199,9 @@ class ItemsTest(unittest.TestCase):
         self.assertEqual(
             [c for _i, c in f.holders["hoard"].entries], [32767, 32767, 4466, -32767, -1, 32767]
         )
+        f, _r, _w = file_of(misc("a"), holds("CONT", "slip", ("a", 2**31 - 1), ("a", -(2**31))))
+        counts = [c for _i, c in f.holders["slip"].entries]
+        self.assertEqual((len(counts), sum(counts[:31]), sum(counts[31:])), (62, 10**6, -(10**6)))
 
     def test_people_have_the_clothes_theyre_drawn_in(self):
         """npcs.py and actorstats.py dress and weigh someone by carried(): a

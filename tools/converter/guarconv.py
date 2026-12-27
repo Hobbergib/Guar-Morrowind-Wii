@@ -2797,6 +2797,7 @@ def _run(args: argparse.Namespace) -> int:
     except (
         BsaError,
         dialogue.DialogueError,
+        items.ItemsError,
         EsmError,
         InstallError,
         LoadOrderError,
