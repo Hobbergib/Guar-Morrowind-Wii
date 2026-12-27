@@ -178,6 +178,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tools" / "converter"))
 sys.path.insert(0, str(ROOT / "tools" / "converter" / "tests"))
 
+import uiskin  # noqa: E402
 from actorstats import TRAVEL, WALKS, Package, Stats  # noqa: E402
 from cells import CellFile, Placed, write_gcl  # noqa: E402
 from esm import Header, Record, write_content_file, zstring  # noqa: E402
@@ -206,7 +207,7 @@ from test_nif import (  # noqa: E402
 from test_scripts import script  # noqa: E402
 from test_splash import tga  # noqa: E402
 from test_terrain import land, ltex  # noqa: E402
-from test_texture import dds  # noqa: E402
+from test_texture import dds, dxt1_block  # noqa: E402
 
 X0, Y0 = -12288.0, -69632.0  # the middle of exterior -2, -9
 ROW_X, ROW_Y = 20.5 * 8192.0, 20.5 * 8192.0  # and of 20, 20
@@ -429,6 +430,22 @@ def color_texture(rgb, other=None):
             r, g, b = other if other and (x // 2 + y // 2) % 2 else rgb
             pixels += bytes([b, g, r, 255])  # the helper's masks: B, G, R, A in memory
     return dds(8, 8, None, [pixels])
+
+
+def book_textures():
+    """The journal's book as a mod might have it: pictures twice the size of
+    the game's, for tests/game/journal.txt and journalpads.txt. By stem."""
+    level = [dxt1_block(0xC54F, 0xC54F, [[0] * 4] * 4) * (w * w // 32) for w in (1024, 512)]
+    out = {"tx_menubook": dds(1024, 512, b"DXT1", level)}
+    out["tx_menubook_bookmark"] = color_texture((176, 156, 100))
+    clear, ink = bytes(4), bytes((20, 30, 60, 255))
+    for name in uiskin.book_words():
+        width = 256 if "quests_a" in name else 128
+        rows = (
+            ink if 24 <= y < 40 and x % 8 < 6 else clear for y in range(64) for x in range(width)
+        )
+        out[f"tx_menu{name}"] = dds(width, 64, None, [b"".join(rows)])
+    return out
 
 
 # The made-up font: debugfont.c's 8 x 8 glyphs (font8x8, public domain),
@@ -859,6 +876,8 @@ TOLD = "03sX0told"  # NOB_SCRIPT's variable
 # Other scripts' variables, which an answer sets: those of someone there, of
 # someone in another room, and of a script that isn't running yet.
 SPREADS = f'\r\nset "{NOB}".told to 1\r\nset "test_npc_orderly".step to 7\r\nset Hearsay.heard to 3'
+MANY = 12
+WAYS, WAY_NAME = 5, "by the Old Road and over the Long Bridge"
 TALKS = [
     *topic(
         "Greeting 1",
@@ -927,6 +946,43 @@ TALKS = [
         says(162, "Old Sera told me where to look.", liking=10),
         says(163, "I found it.", "", "", (), 100, sub("QSTF", b"\1")),
     ),
+    # Two quests of one name, one without, and one with much to read
+    # (tests/game/journal.txt).
+    *topic(
+        "TestErrand",
+        4,
+        says(181, "An Errand", "", "", (), 0, sub("QSTN", b"\1")),
+        says(182, "%Name sent me on an errand about the little secret.", liking=10),
+        says(183, "The errand is done.", "", "", (), 20, sub("QSTF", b"\1")),
+    ),
+    *topic(
+        "TestErrand2",
+        4,
+        says(184, "an errand", "", "", (), 0, sub("QSTN", b"\1")),
+        says(185, "There was more to the errand.", liking=5),
+        says(186, "The errand begins again.", "", "", (), 30, sub("QSTR", b"\1")),
+    ),
+    *topic("TestQuiet", 4, says(187, "Nothing came of it.", liking=1)),
+    *topic(
+        "TestMany",
+        4,
+        says(190, "Many Things", "", "", (), 0, sub("QSTN", b"\1")),
+        *[
+            says(190 + i, f"Thing number {i}. {LONG_STORY[: 90 * (i % 5)].strip()}", liking=i)
+            for i in range(1, MANY + 1)
+        ],
+    ),
+    # Names that go over more than one line of the journal's list.
+    *[
+        record
+        for i in range(1, WAYS + 1)
+        for record in topic(
+            f"TestWay{i}",
+            4,
+            says(230 + 2 * i, f"A Way {i}, {WAY_NAME}", "", "", (), 0, sub("QSTN", b"\1")),
+            says(231 + 2 * i, "Which way was it?", liking=1),
+        )
+    ],
 ]
 
 
@@ -1032,6 +1088,17 @@ end
 """
 
 
+WRITE_MANY = f"""begin WriteMany
+short n
+while ( n < {MANY} )
+    set n to n + 1
+    Journal TestMany n
+endwhile
+StopScript WriteMany
+end
+"""
+
+
 FRIEND_SCRIPT = """begin FriendScript
 set TestFriendRuns to TestFriendRuns + 1
 end
@@ -1116,6 +1183,7 @@ def main(out: Path) -> None:
         "tx_beast": color_texture((90, 200, 120)),  # Creature Room's creatures
         "tx_biped": color_texture((230, 230, 230)),
         "tx_npc": color_texture((220, 140, 90)),  # NPC Room's NPC
+        **book_textures(),
     }
     for stem, data in textures.items():
         (out / "textures" / f"{stem}.dds").write_bytes(data)
@@ -1260,6 +1328,7 @@ def main(out: Path) -> None:
         script("OrderlyScript", ORDERLY_SCRIPT),
         script("FarOrder", FAR_ORDER),
         script("SendAfar", SEND_AFAR),
+        script("WriteMany", WRITE_MANY),
         script("FriendScript", FRIEND_SCRIPT),
         script("ShyScript", SHY_SCRIPT),
         script("NobScript", NOB_SCRIPT),

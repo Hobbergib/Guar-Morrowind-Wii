@@ -4,16 +4,16 @@
 #include "game/journal.h"
 
 #define MAGIC   "GDLQ"
-#define VERSION 1
+#define VERSION 2
 #define HEADER  16
 #define QUEST   20 /* bytes in the file */
 #define ENTRY   16
 
 #define FILE_MAGIC  "GWSJ"
-#define FILE_VER    1
+#define FILE_VER    2 /* 1, without whom an entry names, is read too */
 #define FILE_HEADER 24
 #define FILE_QUEST  12
-#define FILE_ENTRY  16
+#define FILE_ENTRY  20
 #define FILE_TOPIC  8
 #define FILE_HEARD  16
 
@@ -25,9 +25,10 @@ typedef struct State {
 } State;
 
 typedef struct Written { /* in the journal, in the order it was */
-    uint16_t entry;
+    uint16_t entry, quest;
     uint8_t month, day;
     int32_t passed;
+    uint32_t who;
 } Written;
 
 typedef struct Heard {
@@ -38,7 +39,6 @@ typedef struct Heard {
 static const uint8_t *s_quests, *s_entries;
 static const char *s_text;
 static int s_quest_count, s_entry_count;
-static uint32_t s_text_size;
 /* The player's. */
 static uint64_t *s_known; /* JOURNAL_KNOWN of them, by hash; 0: free */
 static Heard *s_heard;
@@ -85,6 +85,11 @@ static const char *quest_id(int q)
     return s_text + be32(s_quests + q * QUEST + 4);
 }
 
+static const char *quest_name(int q)
+{
+    return s_text + be32(s_quests + q * QUEST + 8);
+}
+
 static int first_entry(int q)
 {
     return (int)be16(s_quests + q * QUEST + 12);
@@ -111,14 +116,14 @@ static uint32_t entry_id(int e)
     return be32(s_entries + e * ENTRY + 4);
 }
 
-static bool entry_has_text(int e)
+static const char *entry_text(int e)
 {
-    return be16(s_entries + e * ENTRY + 12) != 0;
+    return s_text + be32(s_entries + e * ENTRY + 8);
 }
 
 static int entry_kind(int e)
 {
-    return s_entries[e * ENTRY + 14];
+    return s_entries[e * ENTRY + 12];
 }
 
 /* Where the file's parts are, having checked that all of it is in it. */
@@ -134,7 +139,6 @@ static bool open_file(const void *quests, size_t size)
     s_quests = file + HEADER;
     s_entries = s_quests + count * QUEST;
     s_text = (const char *)s_entries + entries * ENTRY;
-    s_text_size = text;
     s_quest_count = (int)count;
     s_entry_count = (int)entries;
     bool ok = s_text[text - 1] == '\0';
@@ -142,6 +146,8 @@ static bool open_file(const void *quests, size_t size)
         ok = be32(s_quests + q * QUEST + 4) < text && be32(s_quests + q * QUEST + 8) < text &&
              first_entry(q) + entries_of(q) <= s_entry_count &&
              (q == 0 || quest_hash(q - 1) < quest_hash(q));
+    for (int e = 0; ok && e < s_entry_count; e++)
+        ok = be32(s_entries + e * ENTRY + 8) < text;
     return ok;
 }
 
@@ -230,18 +236,51 @@ bool journal_finished(int quest)
     return there(quest) && s_state[quest].finished;
 }
 
+bool journal_started(int quest)
+{
+    return there(quest) && s_state[quest].started;
+}
+
+const char *journal_quest_id(int quest)
+{
+    return quest >= 0 && quest < s_quest_count ? quest_id(quest) : "";
+}
+
+const char *journal_name(int quest)
+{
+    return there(quest) ? quest_name(quest) : "";
+}
+
+bool journal_namesakes(int quest, int other)
+{
+    return there(quest) && there(other) && name_of(quest) == name_of(other);
+}
+
 int journal_written(void)
 {
     return s_written_count;
 }
 
-static void write_down(int entry, JournalDay when)
+JournalEntry journal_entry(int i)
+{
+    if (i < 0 || i >= s_written_count)
+        return (JournalEntry){ .quest = -1, .text = "" };
+    const Written *w = &s_written[i];
+    return (JournalEntry){ .quest = w->quest,
+                           .text = entry_text(w->entry),
+                           .when = { w->passed, w->month, w->day },
+                           .who = w->who };
+}
+
+static void write_down(int quest, int entry, JournalDay when, uint32_t who)
 {
     s_has[entry] = 1;
     s_written[s_written_count++] = (Written){ .entry = (uint16_t)entry,
+                                              .quest = (uint16_t)quest,
                                               .month = (uint8_t)when.month,
                                               .day = (uint8_t)when.day,
-                                              .passed = when.passed };
+                                              .passed = when.passed,
+                                              .who = who };
 }
 
 /* Quest::addEntry; a quest begun again begins all of its name again. */
@@ -259,7 +298,7 @@ static void go_on(int quest, int entry)
 }
 
 /* Journal::addEntry, and OpJournal's way with an index the quest hasn't. */
-bool journal_add(int quest, int index, JournalDay when)
+bool journal_add(int quest, int index, JournalDay when, uint64_t who)
 {
     if (!there(quest))
         return false;
@@ -277,9 +316,9 @@ bool journal_add(int quest, int index, JournalDay when)
     if (index == -1) /* an entry without an index, to OpenMW: an error it swallows */
         return false;
     go_on(quest, entry);
-    if (!entry_has_text(entry))
+    if (!entry_text(entry)[0])
         return false;
-    write_down(entry, when);
+    write_down(quest, entry, when, short_of(who));
     return true;
 }
 
@@ -347,6 +386,13 @@ int journal_heard_count(void)
     return s_heard_count;
 }
 
+JournalHeard journal_heard_at(int i)
+{
+    if (i < 0 || i >= s_heard_count)
+        return (JournalHeard){ 0, 0, 0 };
+    return (JournalHeard){ s_heard[i].topic, s_heard[i].line, s_heard[i].who };
+}
+
 /* ---- saved ---- */
 
 static uint8_t *put(uint8_t *p, uint32_t v, int bytes)
@@ -393,15 +439,13 @@ size_t journal_write(void *buf, size_t size)
     }
     for (int i = 0; i < s_written_count; i++) {
         const Written *w = &s_written[i];
-        int quest = 0;
-        while (w->entry < first_entry(quest) || w->entry >= first_entry(quest) + entries_of(quest))
-            quest++;
-        p = put(p, quest_hash(quest), 4);
+        p = put(p, quest_hash(w->quest), 4);
         p = put(p, entry_id(w->entry), 4);
         p = put(p, (uint32_t)w->passed, 4);
         p = put(p, w->month, 1);
         p = put(p, w->day, 1);
         p = put(p, 0, 2);
+        p = put(p, w->who, 4);
     }
     for (uint32_t i = 0; s_known_count && i < JOURNAL_KNOWN; i++) {
         if (!s_known[i])
@@ -432,13 +476,15 @@ bool journal_read(const void *buf, size_t size)
     if (!s_known || !p || size < FILE_HEADER || memcmp(p, FILE_MAGIC, 4) != 0)
         return false;
     p += 4;
-    if (get(&p, 2) != FILE_VER)
+    const uint32_t version = get(&p, 2);
+    if (version != 1 && version != FILE_VER)
         return false;
+    const uint32_t entry_size = version == 1 ? FILE_ENTRY - 4 : FILE_ENTRY;
     p += 2;
     const uint32_t started = get(&p, 4), written = get(&p, 4), known = get(&p, 4),
                    heard = get(&p, 4);
     if (known > JOURNAL_KNOWN || heard > JOURNAL_HEARD || started > size || written > size ||
-        size - FILE_HEADER < (uint64_t)started * FILE_QUEST + (uint64_t)written * FILE_ENTRY +
+        size - FILE_HEADER < (uint64_t)started * FILE_QUEST + (uint64_t)written * entry_size +
                                  (uint64_t)known * FILE_TOPIC + (uint64_t)heard * FILE_HEARD)
         return false;
     journal_clear();
@@ -456,11 +502,12 @@ bool journal_read(const void *buf, size_t size)
         when.month = (int)get(&p, 1);
         when.day = (int)get(&p, 1);
         p += 2;
+        const uint32_t who = version == 1 ? 0 : get(&p, 4);
         for (int e = q < 0 ? 0 : first_entry(q); q >= 0 && e < first_entry(q) + entries_of(q);
              e++) {
             if (entry_id(e) != id || s_has[e])
                 continue;
-            write_down(e, when);
+            write_down(q, e, when, who);
             break;
         }
     }

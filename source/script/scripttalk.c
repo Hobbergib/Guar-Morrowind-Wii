@@ -73,14 +73,14 @@ static void clear_info_actor(ScriptRuntime *rt, ScriptGetRef get)
         talking_clear_info(&t);
 }
 
-/* The object it's called on only fills in the entry's %Names: none has any. */
+/* The object it's called on fills in the entry's %Name. */
 static void journal(ScriptRuntime *rt, ScriptGetRef get)
 {
     ScriptTarget t;
-    get(rt, &t, false);
+    const bool on = get(rt, &t, false);
     const char *quest = scriptops_pop_string(rt);
     const int32_t index = pop_int(rt);
-    if (!rt->failed && !talking_journal(quest, index) && index > 0)
+    if (!rt->failed && !talking_journal(quest, index, on ? &t : NULL) && index > 0)
         scriptvm_fail(rt, "there's no quest %s", quest);
 }
 

@@ -1,8 +1,8 @@
 # dialref: OpenMW's own dialogue filter, condition reader, topic links and
 # disposition (third_party/openmw/apps/openmw/mwdialogue) beside Guar's
 # (source/game), over the same made-up game (makeworld.py) and moments in it
-# (dialref.cpp); and whole talks, with its journal, script functions, compiler
-# and interpreter (talks.cpp).
+# (dialref.cpp); and whole talks, with its journal and what its window shows of
+# it, script functions, compiler and interpreter (talks.cpp).
 #
 #   make -C tools/dialref check                 (make test runs it)
 #   make -C tools/dialref real ESM="A.esm B.esm"   the player's own game
@@ -23,6 +23,7 @@ SCRIPTC := ../scriptc/build/scriptc
 EMPTY := $(addprefix $(STAND)/apps/openmw/, \
            mwbase/luamanager.hpp mwbase/mechanicsmanager.hpp mwbase/scriptmanager.hpp \
            mwbase/soundmanager.hpp mwbase/windowmanager.hpp mwbase/world.hpp mwscript/compilercontext.hpp \
+           mwworld/datetimemanager.hpp MyGUI_LanguageManager.h \
            mwscript/dialogueextensions.hpp mwscript/extensions.hpp mwscript/interpretercontext.hpp \
            mwscript/ref.hpp mwworld/cellstore.hpp mwworld/class.hpp mwworld/containerstore.hpp \
            mwworld/globals.hpp mwworld/inventorystore.hpp mwworld/ptr.hpp mwmechanics/actorutil.hpp \
@@ -43,11 +44,12 @@ CHECKED  := -fsanitize=address,undefined -fno-sanitize-recover=all
 CFLAGS   := -std=gnu11 -O2 -g -Wall -Wextra $(CHECKED) -iquote $(GUAR)/include -I $(STAND)/guar
 OMW_OBJ  := $(addprefix $(OUT)/,filter.o selectwrapper.o keywordsearch.o dialoguecondition.o \
             loadinfo.o mechanicsmanager_disposition.o dialoguemanagerimp.o journalimp.o journalentry.o \
-            quest.o topic.o dialogueextensions.o interpreter.o installopcodes.o runtime.o defines.o \
+            quest.o topic.o journalviewmodel.o dialogueextensions.o interpreter.o installopcodes.o runtime.o defines.o \
             messageformatparser.o) \
             $(patsubst $(OPENMW)/components/compiler/%.cpp,$(OUT)/%.o, \
               $(wildcard $(OPENMW)/components/compiler/*.cpp))
-GUAR_OBJ := $(addprefix $(OUT)/,dialoguefile.o dialoguefilter.o topiclinks.o talk.o journal.o pack.o \
+GUAR_OBJ := $(addprefix $(OUT)/,dialoguefile.o dialoguefilter.o topiclinks.o talk.o journal.o journalbook.o \
+            pack.o \
             scriptvm.o scriptfmt.o scripttalk.o scriptlocals.o)
 HEADERS  := openmw_world.hpp dialref.hpp Makefile $(wildcard $(GUAR)/include/game/*.h \
               $(GUAR)/include/script/*.h $(GUAR)/include/core/*.h $(GUAR)/include/world/*.h)
@@ -92,6 +94,8 @@ $(OUT)/%.o: $(OPENMW)/components/interpreter/%.cpp $(HEADERS) | $(EMPTY)
 $(OUT)/%.o: $(OPENMW)/components/misc/%.cpp $(HEADERS) | $(EMPTY)
 	$(CXX) $(CXXFLAGS) -c -o $@ $<
 $(OUT)/%.o: $(OPENMW)/apps/openmw/mwdialogue/%.cpp $(HEADERS) | $(EMPTY)
+	$(CXX) $(CXXFLAGS) -c -o $@ $<
+$(OUT)/%.o: $(OPENMW)/apps/openmw/mwgui/%.cpp $(HEADERS) | $(EMPTY)
 	$(CXX) $(CXXFLAGS) -c -o $@ $<
 $(OUT)/%.o: $(OPENMW)/apps/openmw/mwmechanics/%.cpp $(HEADERS) | $(EMPTY)
 	$(CXX) $(CXXFLAGS) -c -o $@ $<

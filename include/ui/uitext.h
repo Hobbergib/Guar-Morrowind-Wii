@@ -23,8 +23,12 @@ typedef enum {
     UI_LINK_OVER,
     UI_ANSWER, /* color_answer: a choice */
     UI_ANSWER_OVER,
-    UI_NOTIFY, /* color_notify: a message in it */
-    UI_LIKING, /* color_magic: how much someone likes the player */
+    UI_NOTIFY,       /* color_notify: a message in it */
+    UI_LIKING,       /* color_magic: how much someone likes the player */
+    UI_JOURNAL_LINK, /* color_journal_link: a topic named in the journal */
+    UI_JOURNAL_LINK_OVER,
+    UI_JOURNAL_TOPIC, /* color_journal_topic: in its lists */
+    UI_JOURNAL_TOPIC_OVER,
     UI_COLOR_COUNT
 } UiColor;
 

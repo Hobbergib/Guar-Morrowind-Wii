@@ -3,7 +3,9 @@
 // side; on the other Guar's talk, journal, script functions and interpreter,
 // with what the converter made of the same game. Made-up games of many talks,
 // in which someone asks about this and that and answers questions: after each
-// step both must have said the same, and offer the same.
+// step both must have said the same, and offer the same. After each talk the
+// journal's window must have the same to show: OpenMW's JournalViewModel
+// (mwgui/journalviewmodel.cpp) beside Guar's journalbook.
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -22,12 +24,15 @@
 #include "dialref.hpp"
 #include "mwdialogue/dialoguemanagerimp.hpp"
 #include "mwdialogue/journalimp.hpp"
+#include "mwgui/journalviewmodel.hpp"
 
 extern "C" {
 #include "core/log.h"
 #include "game/journal.h"
+#include "game/journalbook.h"
 #include "game/talk.h"
 #include "game/talking.h"
+#include "game/topiclinks.h"
 #include "script/scriptfmt.h"
 #include "script/scriptlocals.h"
 #include "script/scriptops.h"
@@ -279,6 +284,19 @@ namespace
 
     uint64_t hashOf(int topic) { return pack_hash(dialoguefile_title(&guar.file, topic)); }
 
+    // What the journal shows again later. OpenMW keeps each text as it was
+    // filled in; so does this, where the game fills it in again.
+    std::map<const char*, std::string> written;
+    std::map<std::pair<uint32_t, uint32_t>, std::pair<std::string, std::string>> told;
+
+    std::string filledIn(const char* text)
+    {
+        static char out[8192];
+        ScriptContext c = context();
+        scriptfmt_defines(&c, text, true, out, sizeof out);
+        return out;
+    }
+
     const TalkHost k_host = {
         nullptr,
         [](void*) {
@@ -306,7 +324,12 @@ namespace
         [](void*, int topic) { journal_learn(hashOf(topic)); },
         [](void*, int topic, const DialogueLine* line) {
             const std::string& who = now->speaker.mCellRef.mRefId.getRefIdString();
+            const int before = journal_heard_count();
             journal_heard(hashOf(topic), line->id, pack_hash(who.c_str()), who.c_str());
+            DialogueAnswer answer;
+            if (journal_heard_count() > before
+                && dialoguefile_answer(&guar.answers[line->answer], line->answer_size, 0, &answer))
+                told[{ static_cast<uint32_t>(hashOf(topic) >> 32), line->id }] = { who, filledIn(answer.text) };
         },
         [](void*, const char* name) { return name; },
     };
@@ -370,11 +393,16 @@ bool talking_add_topic(const char* id)
     const int topic = dialoguefile_topic(&guar.file, id);
     return topic >= 0 && journal_learn(hashOf(topic));
 }
-bool talking_journal(const char* quest, int index)
+bool talking_journal(const char* quest, int index, const ScriptTarget*)
 {
-    const int q = journal_quest(quest);
-    if (q >= 0 && journal_add(q, index, k_today))
+    const int q = journal_quest(quest), before = journal_written();
+    if (q >= 0 && journal_add(q, index, k_today, pack_hash(now->speaker.mCellRef.mRefId.getRefIdString().c_str())))
         mine.shown.push_back("#{sJournalEntry}");
+    if (journal_written() > before)
+    {
+        const JournalEntry e = journal_entry(before);
+        written[e.text] = filledIn(e.text);
+    }
     return q >= 0;
 }
 void talking_add_choice(const char* text, int value)
@@ -520,10 +548,10 @@ namespace
                 w.same(hash(e.mTopic) == at[0] && hash(e.mInfoId) == at[1] && e.mDay == static_cast<int>(at[2])
                         && e.mMonth == static_cast<int>(at[3] >> 24) && e.mDayOfMonth == static_cast<int>(at[3] >> 16 & 0xFF),
                     "an entry", e.mTopic.getRefIdString(), "another");
-                at += 4;
+                at += 5;
             }
         else
-            at += 4 * written;
+            at += 5 * written;
         at += 2 * known;
         long total = 0;
         for (const auto& [id, topic] : theirs.getTopics())
@@ -544,6 +572,139 @@ namespace
         }
         w.same(total, heard, "how much was heard");
         (void)manager;
+    }
+}
+
+// ---- what the journal's window shows ---------------------------------------
+
+namespace
+{
+    const JournalBookHost k_book = {
+        nullptr,
+        &guar.file,
+        [](void*, const char* name, const char*) { return name; },
+        [](void*, const JournalEntry* e) { return written[e->text].c_str(); },
+        [](void*, int topic, const JournalHeard* h, const char** who, const char** text) {
+            const auto it = told.find({ static_cast<uint32_t>(hashOf(topic) >> 32), h->line });
+            if (it == told.end())
+                return false;
+            *who = it->second.first.c_str();
+            *text = it->second.second.c_str();
+            return true;
+        },
+    };
+
+    // A section as one line: its heading, its text, and the topics named in it.
+    std::vector<std::string> ourSections(JournalBookKind kind, int about, const std::vector<uint8_t>& topics)
+    {
+        static JournalBook book;
+        static char room[16384];
+        journalbook_open(&book, kind, about, &guar.file);
+        std::vector<std::string> all;
+        for (int i = 0; i < journalbook_sections(&book); i++)
+        {
+            BookSection s;
+            size_t words;
+            journalbook_section(&book, &k_book, i, room, sizeof room, &s, &words);
+            std::string line = std::string(s.heading) + "|" + s.text + "|";
+            static TopicLink links[TALK_LINKS];
+            const int n = topiclinks_find(&guar.file, topics.data(), s.text + words, links, TALK_LINKS);
+            for (int k = 0; k < n; k++)
+                line += std::to_string(words + links[k].shown_start) + "-" + std::to_string(words + links[k].shown_end) + " "
+                    + lower(dialoguefile_title(&guar.file, links[k].topic)) + ";";
+            all.push_back(line);
+        }
+        return all;
+    }
+
+    std::string named(const MWGui::JournalViewModel::Entry& e, size_t before)
+    {
+        std::string links;
+        e.visitSpans([&](const MWDialogue::Topic* topic, size_t begin, size_t end) {
+            if (topic)
+                links += std::to_string(before + begin) + "-" + std::to_string(before + end) + " "
+                    + lower(std::string(topic->getName())) + ";";
+        });
+        return links;
+    }
+
+    long s_shown = 0;
+
+    void compareLines(Watch& w, const std::vector<std::string>& theirs, const std::vector<std::string>& ours, const char* what)
+    {
+        w.same(static_cast<long>(theirs.size()), static_cast<long>(ours.size()), what);
+        for (size_t i = 0; i < theirs.size() && i < ours.size(); i++)
+            w.same(theirs[i], ours[i], what);
+        s_shown += static_cast<long>(theirs.size());
+    }
+
+    // JournalBooks::createJournalBook, createQuestBook and createTopicBook
+    // write these sections; JournalWindowImpl lists these names.
+    void compareJournal(Watch& w, const MWDialogue::Journal& theirs)
+    {
+        const std::shared_ptr<MWGui::JournalViewModel> model = MWGui::JournalViewModel::create();
+        model->load();
+        std::vector<uint8_t> topics(guar.file.topic_count / 8 + 1);
+        journalbook_topics(&guar.file, topics.data());
+
+        std::vector<std::string> sections;
+        const auto entries = [&](std::string_view quest) {
+            sections.clear();
+            if (!quest.empty())
+                sections.push_back(std::string(quest) + "||");
+            model->visitJournalEntries(quest, [&](const MWGui::JournalViewModel::JournalEntry& e) {
+                sections.push_back((quest.empty() ? std::string(e.timestamp()) : "") + "|" + std::string(e.body()) + "|"
+                    + named(e, 0));
+            });
+        };
+        w.same(model->isEmpty(), journal_written() == 0, "an empty journal");
+        if (!model->isEmpty())
+        {
+            entries("");
+            compareLines(w, sections, ourSections(JOURNALBOOK_ALL, 0, topics), "the journal");
+        }
+
+        for (const bool running : { true, false })
+        {
+            std::vector<std::pair<std::string, bool>> quests;
+            model->visitQuestNames(running, [&](std::string_view name, bool over) { quests.push_back({ std::string(name), over }); });
+            std::sort(quests.begin(), quests.end(),
+                [](const auto& a, const auto& b) { return Misc::StringUtils::ciLess(a.first, b.first); });
+            static uint16_t ours[4096];
+            const int count = journalbook_quests(running, ours, 4096);
+            if (!w.same(static_cast<long>(quests.size()), count, "quests listed"))
+                continue;
+            for (int i = 0; i < count; i++)
+            {
+                w.same(quests[i].first, journal_name(ours[i]), "a quest's name");
+                w.same(quests[i].second, journalbook_quest_over(ours[i]), "a quest that's over");
+                entries(quests[i].first);
+                compareLines(w, sections, ourSections(JOURNALBOOK_QUEST, ours[i], topics), "a quest's entries");
+            }
+        }
+
+        for (char letter = 'A'; letter <= 'Z'; letter++)
+        {
+            std::vector<std::string> names, mineNames;
+            model->visitTopicNamesStartingWith(letter, [&](std::string_view name) { names.push_back(std::string(name)); });
+            static uint16_t ours[4096];
+            const int count = journalbook_topics_with(&guar.file, topics.data(), letter, ours, 4096);
+            for (int i = 0; i < count; i++)
+                mineNames.push_back(dialoguefile_title(&guar.file, ours[i]));
+            compareLines(w, names, mineNames, "topics by their letter");
+        }
+        for (const auto& [id, topic] : theirs.getTopics())
+        {
+            sections.clear();
+            model->visitTopicName(topic, [&](std::string_view name) { sections.push_back(std::string(name) + "||"); });
+            model->visitTopicEntries(topic, [&](const MWGui::JournalViewModel::TopicEntry& e) {
+                const std::string who = std::string(e.source()) + ", \"";
+                sections.push_back("|" + who + std::string(e.body()) + "\"|" + named(e, who.size()));
+            });
+            compareLines(w, sections, ourSections(JOURNALBOOK_TOPIC, dialoguefile_topic(&guar.file, id.getRefIdString().c_str()), topics),
+                "a topic's answers");
+        }
+        model->unload();
     }
 }
 
@@ -603,6 +764,8 @@ namespace dialref
                 MWBase::Environment::get().mDialogue = manager.get();
                 journal.clear();
                 journal_clear();
+                written.clear();
+                told.clear();
                 for (int i = roll(0, 12); i > 0 && !indexes.empty(); i--)
                 {
                     const auto& [quest, index] = indexes[roll(0, static_cast<int>(indexes.size()) - 1)];
@@ -653,7 +816,7 @@ namespace dialref
                 if (sets)
                     journal_set_index(journal_quest(id.c_str()), at);
                 else
-                    talking_journal(id.c_str(), at);
+                    talking_journal(id.c_str(), at, nullptr);
             }
             w.same(join(s.shown), join(mine.shown), "told of the journal");
             s.shown.clear();
@@ -689,10 +852,13 @@ namespace dialref
             if (begins)
                 manager->goodbyeSelected();
             compareAll(w, journal, *manager);
+            if (n % 5 == 4)
+                compareJournal(w, journal);
         }
         std::printf("dialref: %d whole talks of %ld steps: %ld things said, %zu different; %ld choices, %ld topics "
                     "offered; %ld differ\n",
             talks, w.steps, w.said, w.heard.size(), w.choices, w.topics, w.different);
+        std::printf("dialref: %ld lines of the journal's window compared among them\n", s_shown);
         return w.different != 0;
     }
 }

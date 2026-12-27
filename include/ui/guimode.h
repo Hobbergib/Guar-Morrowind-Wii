@@ -1,6 +1,6 @@
 /*
  * guimode.h - whether a window of the game's has the player: a message box
- * with buttons, or a talk. OpenMW's WindowManager::isGuiMode, without the
+ * with buttons, a talk, or the journal. OpenMW's WindowManager::isGuiMode, without the
  * console and the main menu, which each have a rule of their own.
  *
  * While one does it takes the controller, and the world waits: nobody moves,
@@ -12,5 +12,9 @@
 #include <stdbool.h>
 
 bool guimode_window(void);
+
+/* One that hides what's written over the world, as OpenMW's hide the HUD: a
+ * talk, or the journal. */
+bool guimode_covered(void);
 
 #endif

@@ -85,13 +85,13 @@ PADS = {
     ),
     "wiimote": (
         "",
-        {"A": "A", "B": "B", "1": "X", "2": "Y", "+": "START", "Home": "Z"},
+        {"A": "A", "B": "B", "1": "X", "2": "Y", "+": "START", "Home": "Z", "-": "L"},
         {"IR": "MAIN"},  # where it points
     ),
     "nunchuk": ("Nunchuk/", {"C": "A", "Z": "B"}, {"Stick": "MAIN"}),
     "classic": (
         "Classic/",
-        {"A": "A", "B": "B", "X": "X", "Y": "Y", "ZL": "L", "ZR": "R", "+": "START", "Home": "Z"},
+        {"A": "A", "B": "B", "X": "X", "Y": "Y", "ZL": "L", "ZR": "R", "+": "START", "-": "Z"},
         {"Left Stick": "MAIN", "Right Stick": "C"},
     ),
     "plug": ("", {"nunchuk": "A", "classic": "B"}, {}),

@@ -26,6 +26,9 @@ void talkers_init(const DialogueFile *file, void *speakers, size_t size);
  * damaged. */
 bool talkers_open(const char *id, SpeakerFile *out);
 
+/* The same by the first half of their ID's hash (the journal's). */
+bool talkers_open_half(uint32_t half, SpeakerFile *out);
+
 /* Their record; NULL: none. */
 const SpeakerRecord *talkers_record(const char *id);
 

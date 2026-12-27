@@ -191,6 +191,27 @@ class DialogueTests(unittest.TestCase):
         self.assertEqual(f.speaker("ann")["lines"], [])
         self.assertIsNone(f.speaker("nobody"))
 
+    def test_a_topics_answers_are_together(self):
+        # the journal reads them in one go; what two topics share is in both
+        topics = [
+            ("alone", 0, [info(1, "Leave me."), info(2, "Only here.")]),
+            ("rumors", 0, [info(3, "None."), info(4, "Leave me."), info(5, "Mine.", ONAM="Bob")]),
+            ("work", 0, [info(6, "None."), info(7, "None.")]),
+        ]
+        files, report = d.build(world(topics, npc("bob")))
+        f = Files(files)
+        places = {}
+        for line in f.lines + f.speaker("bob")["lines"]:
+            places.setdefault(line[0], set()).add((line[14], line[14] + line[13]))
+        at = 0
+        for topic in range(3):
+            for start, end in sorted(places[topic]):
+                self.assertEqual(start, at)
+                at = end
+        self.assertEqual(at, len(f.answers))
+        self.assertEqual([len(places[t]) for t in range(3)], [2, 3, 1])  # each once in its topic
+        self.assertEqual(report.answers, 6)
+
     def test_conditions_as_openmw_reads_them(self):
         rules = [
             ("01501", 1),  # choice
@@ -321,7 +342,7 @@ class DialogueTests(unittest.TestCase):
         files, report = d.build(world(topics))
         f, data = Files(files), files[d.QUESTS_NAME]
         magic, version, count = d.HEADER.unpack_from(data)
-        self.assertEqual((magic, version, count), (b"GDLQ", 1, 3))
+        self.assertEqual((magic, version, count), (b"GDLQ", 2, 3))
         entries, size = struct.unpack_from(">II", data, 8)
         at = 16 + d.QUEST.size * count
         strings = data[at + d.ENTRY.size * entries :]
@@ -338,9 +359,8 @@ class DialogueTests(unittest.TestCase):
 
         def of(quest):
             out = []
-            for index, number, where, long, status in rows[quest[3] : quest[3] + quest[4]]:
-                said = f.answer((0,) * 13 + (long, where))[0] if long else ""
-                out.append((index, number, said, status))
+            for index, number, text, status in rows[quest[3] : quest[3] + quest[4]]:
+                out.append((index, number, f.string(text, strings), status))
             return out
 
         self.assertEqual(
@@ -443,7 +463,7 @@ class DialogueTests(unittest.TestCase):
         dead.first("NPDT").data = bytes(stats)
         f = Files(d.build(world([], dead, npc("ann")))[0])
         flags = [f.speaker(name)["head"].flags for name in ("dead", "ann")]
-        self.assertEqual([bool(x & d.DEAD) for x in flags], [True, False])
+        self.assertEqual(flags, [d.NPC | d.IS_DEAD, d.NPC])  # and nothing else
 
     @unittest.skipIf(find_scriptc() is None, "needs scriptc (make scriptc)")
     def test_openmws_compiler(self):

@@ -16,6 +16,7 @@
 #include <cstdint>
 #include <cstring>
 #include <list>
+#include <set>
 #include <map>
 #include <memory>
 #include <optional>
@@ -718,10 +719,44 @@ namespace Misc::Rng
     int roll0to99(Generator&);
 }
 
+namespace MyGUI
+{
+    // Fills "#{name}" in with the game setting: here a setting is its name.
+    struct LanguageManager
+    {
+        static LanguageManager& getInstance()
+        {
+            static LanguageManager manager;
+            return manager;
+        }
+        std::string replaceTags(std::string_view line) const { return std::string(line.substr(2, line.size() - 3)); }
+    };
+}
+
+namespace MWWorld
+{
+    struct DateTimeManager
+    {
+        std::string_view getMonthName(int month) const // its table of settings
+        {
+            static constexpr std::string_view names[]
+                = { "sMonthMorningstar", "sMonthSunsdawn", "sMonthFirstseed", "sMonthRainshand", "sMonthSecondseed",
+                      "sMonthMidyear", "sMonthSunsheight", "sMonthLastseed", "sMonthHeartfire", "sMonthFrostfall",
+                      "sMonthSunsdusk", "sMonthEveningstar" };
+            return month < 0 || month >= 12 ? std::string_view() : names[month];
+        }
+    };
+}
+
 namespace MWBase
 {
     struct World
     {
+        const MWWorld::DateTimeManager* getTimeManager() const
+        {
+            static const MWWorld::DateTimeManager manager;
+            return &manager;
+        }
         std::string_view getCellName(const MWWorld::CellStore* cell) const { return cell->mName; }
         bool isCellExterior() const;
         bool isCellQuasiExterior() const;
@@ -739,6 +774,11 @@ namespace MWBase
     {
         void messageBox(std::string_view message) const;
         void pushGuiMode(MWGui::GuiMode mode, const MWWorld::Ptr& ptr) const;
+        const Translation::Storage& getTranslationDataStorage() const
+        {
+            static const Translation::Storage storage;
+            return storage;
+        }
     };
     struct LuaManager
     {

@@ -12,9 +12,18 @@ typedef struct Entry {
     const char *quest;
     int index;
     const char *id;
-    bool text;
+    const char *text;
     int kind; /* 0 plain, 1 its name, 2 finished, 3 begun again */
 } Entry;
+
+/* The first quest of this name: quests of one name have the same number. */
+static unsigned namesake(const char *const *ids, int quest)
+{
+    int q = 0;
+    while (ids[q][1] != ids[quest][1])
+        q++;
+    return (unsigned)q;
+}
 
 /* A quests file of these, whose quests' names are their second letters. */
 static size_t make_quests(uint8_t *file, const Entry *entries, int count, const char *const *ids,
@@ -32,11 +41,13 @@ static size_t make_quests(uint8_t *file, const Entry *entries, int count, const 
             }
     size_t text = 1;
     for (int i = 0; i < quests; i++)
-        text += strlen(sorted[i]) + 1;
+        text += strlen(sorted[i]) + 1 + 2;
+    for (int i = 0; i < count; i++)
+        text += strlen(entries[i].text) + 1;
     Maker m = { file };
     memcpy(m.at, "GDLQ", 4);
     m.at += 4;
-    make(&m, 1, 2);
+    make(&m, 2, 2);
     make(&m, (unsigned)quests, 2);
     make(&m, (unsigned)count, 4);
     make(&m, (unsigned)text, 4);
@@ -49,36 +60,43 @@ static size_t make_quests(uint8_t *file, const Entry *entries, int count, const 
             of++;
         make(&m, name_hash(sorted[i]), 4);
         make(&m, at, 4);
-        make(&m, 0, 4);
+        make(&m, at + (unsigned)strlen(sorted[i]) + 1, 4);
         make(&m, (unsigned)first, 2);
         make(&m, (unsigned)of, 2);
-        make(&m, (unsigned)sorted[i][1], 2);
+        make(&m, namesake(sorted, i), 2);
         make(&m, 0, 2);
-        at += (unsigned)strlen(sorted[i]) + 1;
+        at += (unsigned)strlen(sorted[i]) + 1 + 2;
     }
     for (int i = 0; i < count; i++) {
         make(&m, (unsigned)entries[i].index, 4);
         make(&m, name_hash(entries[i].id), 4);
-        make(&m, 0, 4);
-        make(&m, entries[i].text ? 20 : 0, 2);
+        make(&m, at, 4);
         make(&m, (unsigned)entries[i].kind, 1);
-        make(&m, 0, 1);
+        make(&m, 0, 3);
+        at += (unsigned)strlen(entries[i].text) + 1;
     }
     make_text(&m, "");
-    for (int i = 0; i < quests; i++)
+    for (int i = 0; i < quests; i++) {
+        const char name[] = { sorted[i][1], '\0' };
         make_text(&m, sorted[i]);
+        make_text(&m, name);
+    }
+    for (int i = 0; i < count; i++)
+        make_text(&m, entries[i].text);
     return (size_t)(m.at - file);
 }
+
+static const uint64_t k_ann = 0xA11CE00000000001u; /* whom the scripts run on */
 
 int main(void)
 {
     static uint8_t file[1024], saved[4096];
     const char *const ids[] = { "aXone", "bXtwo", "cYthree" };
     const Entry entries[] = {
-        { "aXone", 0, "n1", true, 1 },   { "aXone", 10, "a10", true, 0 },
-        { "aXone", 20, "a20", true, 2 }, { "aXone", 20, "twice", true, 0 },
-        { "bXtwo", 5, "b5", true, 3 },   { "bXtwo", 7, "b7", false, 0 },
-        { "bXtwo", -1, "b-", true, 0 },  { "cYthree", 1, "c1", true, 2 },
+        { "aXone", 0, "n1", "X", 1 },       { "aXone", 10, "a10", "Ten.", 0 },
+        { "aXone", 20, "a20", "Done.", 2 }, { "aXone", 20, "twice", "Again.", 0 },
+        { "bXtwo", 5, "b5", "Anew.", 3 },   { "bXtwo", 7, "b7", "", 0 },
+        { "bXtwo", -1, "b-", "Odd.", 0 },   { "cYthree", 1, "c1", "It's over.", 2 },
     };
     const JournalDay day = { 3, 7, 19 };
     size_t size = make_quests(file, entries, 8, ids, 3);
@@ -93,22 +111,32 @@ int main(void)
 
     printf("a quest goes on, never back, and each entry is written once\n");
     CHECK(journal_index(one) == 0 && journal_index(-1) == 0);
-    CHECK(journal_add(one, 10, day) && journal_index(one) == 10 && journal_written() == 1);
-    CHECK(!journal_add(one, 10, day) && journal_written() == 1);
-    CHECK(journal_add(one, 20, day) && journal_index(one) == 20 && journal_finished(one));
-    CHECK(!journal_add(one, 10, day) && journal_index(one) == 20);
+    CHECK(journal_add(one, 10, day, k_ann) && journal_index(one) == 10 && journal_written() == 1);
+    CHECK(!journal_add(one, 10, day, k_ann) && journal_written() == 1);
+    CHECK(journal_add(one, 20, day, k_ann) && journal_index(one) == 20 && journal_finished(one));
+    CHECK(!journal_add(one, 10, day, k_ann) && journal_index(one) == 20);
     printf("one that's written already, with the quest set back: it's news again\n");
     journal_set_index(one, 5);
-    CHECK(journal_add(one, 10, day) && journal_index(one) == 10 && journal_written() == 2);
+    CHECK(journal_add(one, 10, day, k_ann) && journal_index(one) == 10 && journal_written() == 2);
     printf("an index it hasn't only moves it on; one without text isn't shown\n");
-    CHECK(!journal_add(one, 15, day) && journal_index(one) == 15);
-    CHECK(!journal_add(one, 12, day) && journal_index(one) == 15);
-    CHECK(!journal_add(two, 7, day) && journal_index(two) == 7 && journal_written() == 2);
-    CHECK(!journal_add(two, -1, day) && journal_index(two) == 7);
+    CHECK(!journal_add(one, 15, day, k_ann) && journal_index(one) == 15);
+    CHECK(!journal_add(one, 12, day, k_ann) && journal_index(one) == 15);
+    CHECK(!journal_add(two, 7, day, k_ann) && journal_index(two) == 7 && journal_written() == 2);
+    CHECK(!journal_add(two, -1, day, k_ann) && journal_index(two) == 7);
     printf("one begun again begins all of its name again\n");
-    CHECK(journal_add(three, 1, day) && journal_finished(three) && journal_finished(one));
-    CHECK(journal_add(two, 5, day) && journal_index(two) == 7);
+    CHECK(journal_add(three, 1, day, k_ann) && journal_finished(three) && journal_finished(one));
+    CHECK(journal_add(two, 5, day, k_ann) && journal_index(two) == 7);
     CHECK(!journal_finished(one) && !journal_finished(two) && journal_finished(three));
+
+    printf("what's written down, in order, with its text, its day and whom it names\n");
+    const JournalEntry first = journal_entry(0), last = journal_entry(journal_written() - 1);
+    CHECK(first.quest == one && !strcmp(first.text, "Ten.") && first.who == 0xA11CE000u);
+    CHECK(first.when.passed == 3 && first.when.month == 7 && first.when.day == 19);
+    CHECK(last.quest == two && !strcmp(last.text, "Anew."));
+    CHECK(journal_entry(-1).quest == -1 && !journal_entry(journal_written()).text[0]);
+    CHECK(!strcmp(journal_name(one), "X") && !strcmp(journal_quest_id(two), "bXtwo"));
+    CHECK(journal_namesakes(one, two) && !journal_namesakes(one, three));
+    CHECK(journal_started(one) && !journal_started(-1) && !journal_name(-1)[0]);
 
     printf("topics, and what was heard\n");
     CHECK(!journal_knows(5) && journal_learn(5) && journal_knows(5) && journal_learn(5));
@@ -124,6 +152,8 @@ int main(void)
     CHECK(journal_heard_count() == 3);
     journal_unheard(rumors, "Nobody");
     CHECK(journal_heard_count() == 3);
+    const JournalHeard h = journal_heard_at(1);
+    CHECK(h.topic == trade >> 32 && h.line == 3 && h.who == 0 && !journal_heard_at(3).line);
 
     printf("saved, and loaded with other quests in the game\n");
     const size_t wrote = journal_write(NULL, 0);
@@ -138,9 +168,9 @@ int main(void)
     CHECK(journal_write(again, sizeof again) == wrote && !memcmp(saved, again, wrote));
     const char *const fewer[] = { "dZnew", "aXone" };
     const Entry other[] = {
-        { "dZnew", 1, "d1", true, 0 },
-        { "aXone", 30, "a30", true, 0 },
-        { "aXone", 10, "a10", true, 0 },
+        { "dZnew", 1, "d1", "New.", 0 },
+        { "aXone", 30, "a30", "Thirty.", 0 },
+        { "aXone", 10, "a10", "Ten now.", 0 },
     };
     static uint8_t file2[1024];
     size = make_quests(file2, other, 3, fewer, 2);
@@ -149,7 +179,21 @@ int main(void)
     CHECK(journal_init(memory2, need, file2, size) && journal_read(saved, wrote));
     CHECK(journal_index(journal_quest("aXone")) == 15 &&
           journal_index(journal_quest("dZnew")) == 0);
-    CHECK(journal_written() == 1 && !journal_add(journal_quest("aXone"), 10, day));
+    CHECK(journal_written() == 1 && !journal_add(journal_quest("aXone"), 10, day, k_ann));
+    CHECK(!strcmp(journal_entry(0).text, "Ten now.") && journal_entry(0).who == 0xA11CE000u);
+
+    printf("a save from before it kept whom an entry names\n");
+    static uint8_t old[4096];
+    const size_t entries_at = 24 + 12 * 3; /* a header, and three quests begun */
+    memcpy(old, saved, entries_at);
+    old[5] = 1; /* its version */
+    uint8_t *to = old + entries_at;
+    const uint8_t *from = saved + entries_at;
+    for (int i = 0; i < 4; i++, from += 20, to += 16)
+        memcpy(to, from, 16);
+    memcpy(to, from, (size_t)(saved + wrote - from));
+    CHECK(journal_read(old, wrote - 16) && !journal_read(old, wrote - 17));
+    CHECK(journal_written() == 1 && journal_entry(0).who == 0 && journal_known() == 3);
 
     printf("a full list refuses; a damaged file isn't read past its end\n");
     int learned = journal_known();
@@ -175,8 +219,8 @@ int main(void)
         const size_t room = journal_memory_size(hurt, size);
         void *own = room ? malloc(room) : NULL;
         if (own && journal_init(own, room, hurt, size)) {
-            journal_add(journal_quest("aXone"), 10, day);
-            journal_add(journal_quest("dZnew"), 1, day);
+            journal_add(journal_quest("aXone"), 10, day, k_ann);
+            journal_add(journal_quest("dZnew"), 1, day, k_ann);
             journal_read(saved, wrote);
             journal_write(NULL, 0);
         }
