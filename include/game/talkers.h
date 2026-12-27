@@ -6,8 +6,8 @@
  *
  * Until the game has a character of its own to create (Phase 10), the player
  * is the game's record of that name, as OpenMW's is when it starts without a
- * new game: a dark elf, an acrobat of level 1, in no faction, with the
- * clothes they came in and nothing else to carry.
+ * new game: a dark elf, an acrobat of level 1, in no faction, in the
+ * clothes they came in. What they carry: game/inventory.h.
  *
  * Memory: some 300 bytes of .bss; the files are the caller's.
  */

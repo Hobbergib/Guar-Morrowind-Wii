@@ -35,6 +35,7 @@
 #include "gfx/font.h"
 #include "gfx/screenshot.h"
 #include "gfx/video.h"
+#include "game/inventory.h"
 #include "game/talking.h"
 #include "input/input.h"
 #include "input/keyboard.h"
@@ -204,6 +205,7 @@ int main(int argc, char **argv)
     screenshot_init();
     music_init();
     worldsave_init();
+    inventory_init();
     talking_init();
     talkview_init();
     journalview_init();

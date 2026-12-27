@@ -161,19 +161,19 @@ static bool whole(const uint8_t *p, const uint8_t *end, uint32_t count)
     return true;
 }
 
-bool away_read(const void *buf, size_t size)
+size_t away_read(const void *buf, size_t size)
 {
     const uint8_t *p = buf;
     if (!s_away || !p || size < FILE_HEADER || memcmp(p, FILE_MAGIC, 4) != 0)
-        return false;
+        return 0;
     const uint8_t *end = p + size;
     p += 4;
     if (get(&p, 2) != FILE_VER)
-        return false;
+        return 0;
     p += 2;
     const uint32_t count = get(&p, 4);
     if (count > s_capacity || !whole(p, end, count))
-        return false;
+        return 0;
     away_clear();
     for (uint32_t i = 0; i < count; i++) {
         WorldRef ref = { .number = get(&p, 4) };
@@ -185,5 +185,5 @@ bool away_read(const void *buf, size_t size)
         memcpy(a->file, p, a->size);
         p += a->size;
     }
-    return true;
+    return (size_t)(p - (const uint8_t *)buf);
 }

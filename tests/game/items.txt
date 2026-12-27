@@ -1,0 +1,143 @@
+# What people have (world/itemstore.c, script/scriptitems.c), in Shop Room
+# (tests/game/make_world.py). What changes hands is compared with OpenMW's
+# own code by tools/itemref; here it's done in the game: by talks, a script of
+# someone's own and the console, then saved and loaded.
+
+run coc "Shop Room"
+wait loaded
+view 0 -20
+wait 5
+
+log you begin with what the player's record says
+run clear
+run items
+expect console 1 Old Shirt (test_shirt)
+expect console 10 Gold (Gold_001)
+expect console player: 2 stacks, weighing 2.0
+expect global TestRings 0
+
+log lines that ask what you have, and an answer that gives
+press activate
+wait 3
+expect told A silver ring for 30 gold? Or do you need alms?
+expect talk Bett: alms
+press down
+press activate
+wait 3
+expect told Not with what you have.
+press up
+press activate
+wait 3
+expect told Here.
+expect told 25 Gold has been added to your inventory.
+press activate
+wait 3
+expect told You have enough.
+
+log one that takes, gives, and does the other way round with who's speaking,
+log which she says nothing of
+press down
+press activate
+wait 3
+expect told It's yours.
+expect told 30 Gold has been removed from your inventory.
+expect told Silver Ring has been added to your inventory.
+press activate
+wait 3
+expect told Not with what you have.
+press back
+wait 5
+expect global TestRings 1
+press activate
+wait 3
+expect told That ring suits you.
+press back
+wait 3
+
+log her script gave her two tokens, once; what a shop restocks stays that
+run clear
+run items test_npc_trader
+expect console 4 Silver Ring (test_ring), restocked
+expect console 30 Gold (Gold_001)
+expect console 1 Token (test_token)
+expect console test_npc_trader: 4 stacks, weighing 4.0
+
+log counted by scripts and the console: coins of any size are gold
+run clear
+run player->GetItemCount "GOLD_005"
+expect console 5
+run clear
+run "test_npc_trader"->GetItemCount "test_token"
+expect console 2
+run clear
+run "test_chest"->GetItemCount "gold_001"
+expect console 25
+
+log a list's thing is the same each time for one person, and a chest's isn't
+log there till it's opened
+run clear
+run items test_npc_twin
+expect console 2 Gold (Gold_001)
+expect console 2 stacks
+run clear
+run "test_chest"->GetItemCount "test_gem"
+expect console 0
+run clear
+run "test_chest"->GetItemCount "test_token"
+expect console 0
+
+log by name both twins get it; a chest loses no more than it has
+run "test_npc_twin"->AddItem "gold_001" 3
+run "test_chest"->RemoveItem "gold_001" 99
+run "test_chest"->AddItem "test_ring" 2
+run clear
+run "test_npc_twin"->GetItemCount "gold_001"
+expect console 5
+run clear
+run "test_chest"->GetItemCount "gold_001"
+expect console 0
+run clear
+run "test_chest"->GetItemCount "test_ring"
+expect console 2
+
+log what there isn't
+run clear
+run player->AddItem "no_such_thing" 1
+expect console Failed to add item 'no_such_thing': unknown ID
+run clear
+run player->GetItemCount "no_such_thing"
+expect console 0
+run clear
+run items nobody_here
+expect console no nobody_here that can have anything
+
+log saved, and as it was once loaded, wherever that is
+run clear
+run ws
+expect console the things of 4 are kept, in 12 stacks
+run ws save
+run player->RemoveItem "test_ring" 1
+run player->AddItem "test_token" 3
+run "test_chest"->RemoveItem "test_ring" 2
+run coc "Talk Room"
+wait loaded
+run clear
+run items
+expect console player: 5 stacks
+run ws load
+wait loaded
+run clear
+run items
+expect console 5 Gold (Gold_001)
+expect console 1 Silver Ring (test_ring)
+expect console player: 3 stacks, weighing 2.5
+run coc "Shop Room"
+wait loaded
+run clear
+run "test_chest"->GetItemCount "test_ring"
+expect console 2
+run clear
+run items test_npc_trader
+expect console test_npc_trader: 4 stacks, weighing 4.0
+wait 5
+expect global TestRings 1

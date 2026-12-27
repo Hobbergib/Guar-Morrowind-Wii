@@ -39,9 +39,10 @@ bool relations_talked(WorldRef ref); /* they have now; false: no room */
 
 /* Writes them to buf in a fixed big-endian format (docs/formats.md,
  * "Relations"), returning the size, or 0 if buf is too small (NULL asks for
- * the size); replaces them with those in buf: false (nothing changed) if it
- * isn't that, is damaged, or holds more than fits. */
+ * the size); replaces them with those in buf, returning how much of it they
+ * took, or 0 (nothing changed) if it isn't that, is damaged, or holds more
+ * than fits. */
 size_t relations_write(void *buf, size_t size);
-bool relations_read(const void *buf, size_t size);
+size_t relations_read(const void *buf, size_t size);
 
 #endif

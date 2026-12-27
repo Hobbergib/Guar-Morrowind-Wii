@@ -470,15 +470,15 @@ static int quest_by_hash(uint32_t hash)
     return -1;
 }
 
-bool journal_read(const void *buf, size_t size)
+size_t journal_read(const void *buf, size_t size)
 {
     const uint8_t *p = buf;
     if (!s_known || !p || size < FILE_HEADER || memcmp(p, FILE_MAGIC, 4) != 0)
-        return false;
+        return 0;
     p += 4;
     const uint32_t version = get(&p, 2);
     if (version != 1 && version != FILE_VER)
-        return false;
+        return 0;
     const uint32_t entry_size = version == 1 ? FILE_ENTRY - 4 : FILE_ENTRY;
     p += 2;
     const uint32_t started = get(&p, 4), written = get(&p, 4), known = get(&p, 4),
@@ -486,7 +486,7 @@ bool journal_read(const void *buf, size_t size)
     if (known > JOURNAL_KNOWN || heard > JOURNAL_HEARD || started > size || written > size ||
         size - FILE_HEADER < (uint64_t)started * FILE_QUEST + (uint64_t)written * entry_size +
                                  (uint64_t)known * FILE_TOPIC + (uint64_t)heard * FILE_HEARD)
-        return false;
+        return 0;
     journal_clear();
     for (uint32_t i = 0; i < started; i++) {
         const int q = quest_by_hash(get(&p, 4));
@@ -522,5 +522,5 @@ bool journal_read(const void *buf, size_t size)
         h->who = get(&p, 4);
         h->called = get(&p, 4);
     }
-    return true;
+    return (size_t)(p - (const uint8_t *)buf);
 }

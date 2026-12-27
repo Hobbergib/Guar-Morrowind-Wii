@@ -30,7 +30,7 @@ int main(void)
     CHECK(relations_count() == 0 && !relations_have_talked(a));
     for (size_t cut = 0; cut < size; cut++)
         CHECK(!relations_read(saved, cut));
-    CHECK(relations_read(saved, size) && relations_count() == 3);
+    CHECK(relations_read(saved, sizeof saved) == size && relations_count() == 3);
     CHECK(relations_have_talked(a) && relations_disposition(a, 45) == 45);
     CHECK(relations_disposition(b, 45) == 60 && !relations_have_talked(b));
     saved[5] = 2; /* another version's */

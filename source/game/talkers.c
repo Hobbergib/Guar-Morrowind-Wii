@@ -4,6 +4,7 @@
 
 #include "core/log.h"
 #include "core/pack.h"
+#include "game/inventory.h"
 #include "game/journal.h"
 #include "game/talkers.h"
 #include "scene/cellview.h"
@@ -84,7 +85,7 @@ void talkers_init(const DialogueFile *file, void *speakers, size_t size)
 
 void talkers_update_globals(void)
 {
-    const int gold = 0; /* the player's: there's nothing to carry yet */
+    const int gold = inventory_count("gold_001");
     int discount = (int)((float)s_player.bounty * gmst_float("fCrimeGoldDiscountMult", 0.5f));
     int turn_in = (int)((float)s_player.bounty * gmst_float("fCrimeGoldTurnInMult", 0.9f));
     if (s_player.bounty > 0) {
@@ -106,7 +107,13 @@ static int journal_of(void *of, const char *quest)
     return journal_index(journal_quest(quest));
 }
 
-/* Nothing to carry yet, and nobody dies. */
+static int carried(void *of, const char *id)
+{
+    (void)of;
+    return inventory_count(id);
+}
+
+/* Nobody dies yet. */
 static int none(void *of, const char *id)
 {
     (void)of;
@@ -268,7 +275,7 @@ void talkers_meet(DialogueTalk *talk, const ScriptTarget *who, const LoadedScrip
     s_locals = who->locals;
     s_world = (DialogueWorld){
         .journal = journal_of,
-        .items = none,
+        .items = carried,
         .dead = none,
         .global = global_value,
         .local = local_value,

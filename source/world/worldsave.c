@@ -7,11 +7,13 @@
 #include "core/log.h"
 #include "core/mem2.h"
 #include "core/storage.h"
+#include "game/inventory.h"
 #include "game/journal.h"
 #include "scene/actors.h"
 #include "scene/strays.h"
 #include "world/away.h"
 #include "world/farparts.h"
+#include "world/itemstore.h"
 #include "world/orders.h"
 #include "world/relations.h"
 #include "world/worldsave.h"
@@ -79,19 +81,22 @@ static void report(const char *done)
     console_printf("%u people have talked to you, or feel otherwise than they did; the journal "
                    "has %d entries",
                    (unsigned)relations_count(), journal_written());
+    console_printf("the things of %u are kept, in %u stacks", (unsigned)itemstore_stores(),
+                   (unsigned)itemstore_stacks());
     log_info("world", "%s%u objects changed", done, (unsigned)count);
 }
 
 /* What comes after the world state in a file, one after another. */
 static const struct {
     size_t (*write)(void *buf, size_t size);
-    bool (*read)(const void *buf, size_t size);
+    size_t (*read)(const void *buf, size_t size); /* how much of it was this; 0: it's not */
     void (*clear)(void);
 } k_parts[] = {
     { orders_write, orders_read, orders_clear },
     { away_write, away_read, away_clear },
     { relations_write, relations_read, relations_clear },
     { journal_write, journal_read, journal_clear },
+    { itemstore_write, itemstore_read, inventory_clear },
 };
 #define PARTS (sizeof k_parts / sizeof k_parts[0])
 
@@ -123,9 +128,9 @@ static void load_rest(const char *file, size_t size)
 {
     size_t at = worldstate_write(NULL, 0);
     for (size_t i = 0; i < PARTS; i++) {
-        if (at < size && k_parts[i].read(file + at, size - at))
-            at += k_parts[i].write(NULL, 0);
-        else
+        const size_t read = at < size ? k_parts[i].read(file + at, size - at) : 0;
+        at += read;
+        if (!read)
             k_parts[i].clear();
     }
     actors_resume();

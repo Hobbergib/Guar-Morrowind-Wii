@@ -92,7 +92,8 @@ int main(void)
     CHECK(orders_find(a)->hello == 31 && orders_find(b)->hello == 0 && orders_find(c)->hello == 1);
     orders_clear();
     CHECK(orders_set_hello(d, 10) && orders_write(buf, size) == 12 + 148);
-    CHECK(orders_read(buf, 12 + 148) && orders_find(d)->waiting && orders_find(d)->hello == 11);
+    CHECK(orders_read(buf, size) == 12 + 148); /* the rest is something else's */
+    CHECK(orders_find(d)->waiting && orders_find(d)->hello == 11);
     orders_progress(d, false, 0, 0, 0.0f, false, 0);
     CHECK(!orders_find(d)->waiting && orders_find(d)->hello == 11);
     buf[0] = 'X';

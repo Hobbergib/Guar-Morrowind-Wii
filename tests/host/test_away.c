@@ -86,7 +86,7 @@ static void test_save(void)
 
     away_clear();
     add(7, "seven", NULL, 0, 0);
-    assert(away_read(buf, size) && away_count() == 2 && !away_find(ref(7, 3)));
+    assert(away_read(buf, size + 1) == size && away_count() == 2 && !away_find(ref(7, 3)));
     const AwayActor *one = away_find(ref(1, 3)), *two = away_find(ref(2, 3));
     assert(one->size == 10 && memcmp(one->file, "one's part", 10) == 0);
     assert(one->at.inside && strcmp(one->at.name, "Census Office") == 0);

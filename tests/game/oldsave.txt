@@ -7,6 +7,7 @@ log friend, and pal's part of their cell's file can't be read; a walker's is of
 log version 8, from before anyone greeted you, and it goes where that says
 run coe 20 20
 wait loaded
+run player->AddItem "test_gem" 1
 run ws load
 wait 10
 expect gone test_npc_friend
@@ -15,6 +16,11 @@ wait at 168236 168336 0 100 test_walker
 run clear
 run ws
 expect console 1 away from their cells
+
+log it's from before it kept what people have: that's what their records say
+run clear
+run items
+expect console player: 2 stacks, weighing 2.0
 
 log but at home, where their cell has them, and alive
 run set actors.think 0

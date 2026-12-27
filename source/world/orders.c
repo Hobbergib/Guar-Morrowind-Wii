@@ -182,18 +182,18 @@ size_t orders_write(void *buf, size_t size)
     return need;
 }
 
-bool orders_read(const void *buf, size_t size)
+size_t orders_read(const void *buf, size_t size)
 {
     const uint8_t *p = buf;
     if (!s_orders || !p || size < FILE_HEADER || memcmp(p, FILE_MAGIC, 4) != 0)
-        return false;
+        return 0;
     p += 4;
     if (get(&p, 2) != FILE_VER)
-        return false;
+        return 0;
     p += 2;
     uint32_t count = get(&p, 4);
     if (count > s_capacity || size < FILE_HEADER + (size_t)count * FILE_ORDER)
-        return false;
+        return 0;
     orders_clear();
     for (uint32_t i = 0; i < count; i++) {
         const uint8_t *start = p;
@@ -226,5 +226,5 @@ bool orders_read(const void *buf, size_t size)
         o->package.cell = o->cell;
         p = start + FILE_ORDER;
     }
-    return true;
+    return (size_t)(p - (const uint8_t *)buf);
 }

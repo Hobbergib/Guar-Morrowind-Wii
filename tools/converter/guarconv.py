@@ -56,6 +56,7 @@ import farrefs  # noqa: E402
 import font  # noqa: E402
 import gamesettings  # noqa: E402
 import ini  # noqa: E402
+import items  # noqa: E402
 import music  # noqa: E402
 import npccheck  # noqa: E402
 import npcs  # noqa: E402
@@ -1694,6 +1695,8 @@ def build_pack(resolved: Resolved, out: Path, models: list[str] | None, max_size
     for pack_name, data in talk_files.items():
         writer.add(pack_name, data)
     writer.add(gamesettings.GMST_NAME, gamesettings.settings(world))
+    things, holding = items.build(world)
+    writer.add(items.ITEMS_NAME, things)
     writer.add(scripts.GLOBALS_NAME, scripts.globals_list(world))
     starts = scripts.start_scripts(world)
     writer.add(scripts.START_SCRIPTS_NAME, starts)
@@ -1843,6 +1846,11 @@ def build_pack(resolved: Resolved, out: Path, models: list[str] | None, max_size
             f"  dialogue: {talk.results} responses do something; {talk.failed} of those "
             "don't compile, as in OpenMW"
         )
+    print(
+        f"  items: {holding.items}, in {holding.lists} random lists and on {holding.holders} "
+        f"people, creatures and containers ({human_size(len(things))})"
+        + (f"; {holding.unknown} that aren't there left out" if holding.unknown else "")
+    )
     far_count = struct.unpack_from(">I", far, 8)[0]
     print(
         f"  objects scripts name, for finding them outside the active cells: {far_count} "

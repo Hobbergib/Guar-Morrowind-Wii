@@ -132,18 +132,18 @@ size_t relations_write(void *buf, size_t size)
     return need;
 }
 
-bool relations_read(const void *buf, size_t size)
+size_t relations_read(const void *buf, size_t size)
 {
     const uint8_t *p = buf;
     if (!s_relations || !p || size < FILE_HEADER || memcmp(p, FILE_MAGIC, 4) != 0)
-        return false;
+        return 0;
     p += 4;
     if (get(&p, 2) != FILE_VER)
-        return false;
+        return 0;
     p += 2;
     const uint32_t count = get(&p, 4);
     if (count > s_capacity || count > (size - FILE_HEADER) / FILE_ENTRY)
-        return false;
+        return 0;
     relations_clear();
     for (uint32_t i = 0; i < count; i++) {
         WorldRef ref = { .number = get(&p, 4) };
@@ -154,5 +154,5 @@ bool relations_read(const void *buf, size_t size)
         r->disposition = disposition;
         r->flags = (uint8_t)(flags & (TALKED | DISPOSITION));
     }
-    return true;
+    return (size_t)(p - (const uint8_t *)buf);
 }

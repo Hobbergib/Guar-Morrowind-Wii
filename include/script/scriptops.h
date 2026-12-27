@@ -20,7 +20,8 @@
  * (localscripts_find).
  *
  * Moving, turning and scaling them: script/scriptmove.h. Telling actors
- * what to do: script/scriptai.h. Talks and quests: script/scripttalk.h.
+ * what to do: script/scriptai.h. Talks and quests: script/scripttalk.h. What
+ * people have: script/scriptitems.h.
  *
  * Memory: none of its own.
  */
