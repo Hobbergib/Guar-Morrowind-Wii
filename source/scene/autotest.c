@@ -211,6 +211,17 @@ static bool expect_book(const char *what)
     return true;
 }
 
+/* Whether a line on the console is this module's own (what it ran, what
+ * held), or the rest of one: the console indents that by two. */
+static bool own_line(int i)
+{
+    const char *line = console_output_line(i);
+    if (i == 0 || strncmp(line, "  ", 2) != 0)
+        return strncmp(line, "autotest: ", 10) == 0;
+    const size_t word = strcspn(line + 2, " "); /* which didn't fit before it */
+    return strlen(console_output_line(i - 1)) + 1 + word > CONSOLE_COLUMNS && own_line(i - 1);
+}
+
 /* "ask <text>": the answer with that in it, if there's one to give, or else
  * the topic called that. */
 static void ask(const char *what)
@@ -477,7 +488,7 @@ static void expect(char *what)
         const char *want = what + 8, *found = NULL;
         int count = console_output_count();
         for (int i = count - 1; i >= 0 && i >= count - 8 && !found; i--)
-            if (strstr(console_output_line(i), want))
+            if (!own_line(i) && strstr(console_output_line(i), want))
                 found = console_output_line(i);
         snprintf(text, sizeof text, "the console says \"%.60s\" (\"%.80s\")", want,
                  found   ? found

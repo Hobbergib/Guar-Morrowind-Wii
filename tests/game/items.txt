@@ -144,3 +144,25 @@ run items test_npc_trader
 expect console test_npc_trader: 4 stacks, weighing 4.0
 wait 5
 expect global TestRings 1
+
+log no room for more: AddItem and RemoveItem say so, and nobody loses theirs
+run coc "Talk Room"
+wait loaded
+run player->AddItem "test_token" 40000
+run clear
+run "test_npc_sera"->AddItem "test_ring" 1
+expect console No room to remember more of what people have
+run clear
+run "test_npc_sera"->RemoveItem "test_gem" 1
+expect console No room to remember more of what people have
+run clear
+run "test_npc_sera"->GetItemCount "test_gem"
+expect console 1
+run player->RemoveItem "test_token" 40000
+run clear
+run items
+expect console player: 3 stacks, weighing 2.5
+run "test_npc_sera"->RemoveItem "test_gem" 1
+run clear
+run "test_npc_sera"->GetItemCount "test_gem"
+expect console 0

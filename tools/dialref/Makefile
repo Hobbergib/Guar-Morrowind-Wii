@@ -5,7 +5,7 @@
 # it, script functions, compiler and interpreter (talks.cpp).
 #
 #   make -C tools/dialref check                 (make test runs it)
-#   make -C tools/dialref real ESM="A.esm B.esm"   the player's own game
+#   make -C tools/dialref real DATA=".../Data Files"   the player's own game
 
 CXX    ?= c++
 CC     ?= cc
@@ -65,7 +65,9 @@ check: $(EXE) $(SCRIPTC)
 		--damage 3000
 
 real: $(EXE) $(SCRIPTC)
-	@$(PYTHON) makeworld.py --files $(ESM) -- $(OUT)/real
+	@set --; for f in Morrowind Tribunal Bloodmoon; do \
+		[ ! -f "$(DATA)/$$f.esm" ] || set -- "$$@" "$(DATA)/$$f.esm"; done; \
+	$(PYTHON) makeworld.py --files "$$@" -- $(OUT)/real
 	@$(EXE) $(OUT)/real/world.esm $(OUT)/real --states $(STATES) --talks $(TALKS) --seed $(SEED)
 
 $(SCRIPTC):

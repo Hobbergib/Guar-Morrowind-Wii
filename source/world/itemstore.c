@@ -342,11 +342,14 @@ bool itemstore_add(const ItemOwner *who, int what, int count)
 
 int itemstore_remove(const ItemOwner *who, int item, int count)
 {
-    /* Who hasn't any needs nothing kept. */
-    Store *s = itemstore_count(who, item) ? own(who) : NULL;
+    if (!itemstore_count(who, item))
+        return 0; /* nothing needs keeping */
+    Store *s = own(who);
+    if (!s)
+        return -1;
     int left = count;
     uint16_t before = NOTHING;
-    for (uint16_t i = s ? s->first : NOTHING, next; i != NOTHING && left > 0; i = next) {
+    for (uint16_t i = s->first, next; i != NOTHING && left > 0; i = next) {
         Stack *stack = &s_stacks[i];
         next = stack->next;
         if (stack->what != item) {

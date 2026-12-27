@@ -61,7 +61,8 @@ int itemstore_count(const ItemOwner *who, int item);
  * it, or for all of it. */
 bool itemstore_add(const ItemOwner *who, int what, int count);
 
-/* Takes that many from someone, or as many as they have: returns how many. */
+/* Takes that many from someone, or as many as they have: returns how many,
+ * or -1 (nothing taken) when there's no room to keep what they've left. */
 int itemstore_remove(const ItemOwner *who, int item, int count);
 
 /* Changes what a record says it starts with (OpenMW's modifyBaseInventory).

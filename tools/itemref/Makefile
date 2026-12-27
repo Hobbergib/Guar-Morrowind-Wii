@@ -4,7 +4,7 @@
 # games of items (makeworld.py), with the same scripts and dice.
 #
 #   make -C tools/itemref check                    (make test runs it)
-#   make -C tools/itemref real ESM="A.esm B.esm"   the player's own game
+#   make -C tools/itemref real DATA=".../Data Files"   the player's own game
 
 CXX    ?= c++
 CC     ?= cc
@@ -15,6 +15,7 @@ OPENMW := $(GUAR)/third_party/openmw
 STAND  := $(OUT)/stand
 SEEDS  ?= 1 2 3 4 5 6 7 8
 STEPS  ?= 20000
+REAL_STEPS ?= 600 # everyone in the game is looked at each hundred: a minute
 
 # Headers openmw_world.hpp stands in for: empty files, for #include to find.
 EMPTY := $(addprefix $(STAND)/apps/openmw/, \
@@ -53,8 +54,10 @@ check: $(EXE)
 		$(EXE) $(OUT)/world$$seed --steps $(STEPS) --seed $$seed --damage 1000 || exit 1; done
 
 real: $(EXE)
-	@$(PYTHON) makeworld.py --files $(ESM) -- $(OUT)/real
-	@$(EXE) $(OUT)/real --steps $(STEPS)
+	@set --; for f in Morrowind Tribunal Bloodmoon; do \
+		[ ! -f "$(DATA)/$$f.esm" ] || set -- "$$@" "$(DATA)/$$f.esm"; done; \
+	$(PYTHON) makeworld.py --files "$$@" -- $(OUT)/real
+	@$(EXE) $(OUT)/real --steps $(REAL_STEPS)
 
 $(EXE): $(OUT)/itemref.o $(OMW_OBJ) $(GUAR_OBJ)
 	$(CXX) $(CHECKED) -o $@ $^

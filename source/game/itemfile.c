@@ -99,7 +99,8 @@ static bool in_order(uint64_t before, uint64_t id, uint32_t i)
 static bool sound(const ItemFile *f, const uint32_t count[SECTIONS])
 {
     const uint32_t known = count[ITEMS] + count[LISTS];
-    if (known >= ITEM_NONE || !count[TEXT] || f->text[count[TEXT] - 1] != '\0')
+    if (known >= ITEM_NONE || count[HOLDERS] > UINT16_MAX || !count[TEXT] ||
+        f->text[count[TEXT] - 1] != '\0')
         return false;
     for (uint32_t i = 0; i < count[ITEMS]; i++) {
         const ItemRecord *r = &f->items[i];

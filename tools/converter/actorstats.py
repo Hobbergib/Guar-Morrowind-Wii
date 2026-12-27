@@ -38,6 +38,7 @@ SKILL_ATTRIBUTES = (
 
 NPC_FEMALE = 0x01  # NPC_ FLAG
 ITEM_LEVELLED_EACH, ITEM_LEVELLED_ALL = 0x01, 0x02  # ESM::ItemLevList flags
+MOST_PICKS = 10_000  # from a list that picks each time: more is a damaged record's
 CREATURE_LEVELLED_ALL = 0x01  # ESM::CreatureLevList's: the other way round
 PLAYER_LEVEL = 1  # a new game's: what levelled items are chosen for
 
@@ -225,6 +226,14 @@ def item_entries(rec) -> list[tuple[str, int]]:
     ]
 
 
+def picks_each(lev) -> bool:
+    """Whether several of a levelled list are each picked for themselves."""
+    data = lev.first("DATA")
+    return (
+        data is not None and len(data.data) >= 4 and bool(_i32(data.data, 0) & ITEM_LEVELLED_EACH)
+    )
+
+
 def given(world, item_id: str, count: int, rng: random.Random, top: bool = True):
     """ContainerStore::addInitialItem: the items (and how many) an entry
     gives, a levelled list's picked."""
@@ -234,12 +243,8 @@ def given(world, item_id: str, count: int, rng: random.Random, top: bool = True)
     if lev is None:
         yield item_id, count
         return
-    flags = 0
-    data = lev.first("DATA")
-    if data is not None and len(data.data) >= 4:
-        flags = _i32(data.data, 0)
-    if top and abs(count) > 1 and flags & ITEM_LEVELLED_EACH:
-        for _ in range(abs(count)):
+    if top and abs(count) > 1 and picks_each(lev):
+        for _ in range(min(abs(count), MOST_PICKS)):
             yield from given(world, item_id, 1 if count > 0 else -1, rng, True)
         return
     chosen = levelled(world, lev, rng)

@@ -1613,6 +1613,7 @@ def main(out: Path) -> None:
             sub("CNAM", zstring("Talker")),
             sub("ANAM", zstring("Test Guild")),
             wanders(0),
+            *has(("test_gem", 1)),
             liking=45,
             rank=1,
         ),

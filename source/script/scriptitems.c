@@ -129,7 +129,9 @@ static void remove_item(ScriptRuntime *rt, ScriptGetRef get)
         return;
     }
     const int removed = itemstore_remove(&d.who, d.what, d.count);
-    if (!removed || !d.who.player)
+    if (removed < 0)
+        no_room(rt);
+    if (removed <= 0 || !d.who.player)
         return;
     if (removed > 1)
         say("sNotifyMessage63", "%d %s has been removed from your inventory.", removed, d.what);

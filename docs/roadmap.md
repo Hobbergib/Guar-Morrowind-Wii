@@ -316,7 +316,7 @@ Actors are the first big load on top of the world, so their costs are budgeted f
   - [x] Its window (`ui/journalview.c`): the entries, the quests, and what was said about topics.
 - [ ] What talks give and take: the player's things (AddItem, RemoveItem, GetItemCount), guilds and fame (ModPCFacRep, PCRaiseRank, ModReputation), and people sent off while their own cell isn't loaded.
   - [x] People sent off, wherever they are.
-  - [x] What people have: the player, people, creatures and containers, with the random lists, as OpenMW's ContainerStore, compared with its own code (`world/itemstore.c`, `tools/itemref`). Things' own scripts (OnPCAdd) come with picking things up; the window and opening containers with Phase 10.
+  - [x] What people have: the player, people, creatures and containers, with the random lists, as OpenMW's ContainerStore, compared with its own code (`world/itemstore.c`, `tools/itemref`). Things' own scripts (OnActivate mostly, OnPCEquip, OnPCAdd) come with picking things up and wearing them; the window and opening containers with Phase 10.
   - [ ] Guilds and fame.
 - [ ] Enough script coverage for the first main quest chain. *So far its talks, from Caius Cosades to Hasphat Antabolis and back (`tests/realgame/firstquest.txt`). Missing: joining the Blades (guilds), and picking things up (the puzzle box in Arkngthand).*
 

@@ -18,11 +18,11 @@ import random
 import struct
 from dataclasses import dataclass
 
-from actorstats import given, item_entries
+from actorstats import MOST_PICKS, given, item_entries, picks_each
 from cells import ACTOR_TYPES
 from esm import ENCODING
 from farrefs import name_hash as script_hash
-from pack import name_hash
+from scripts import id_hash
 
 ITEMS_NAME = "pack/items.bin"
 MAGIC, VERSION = b"GITM", 1
@@ -59,6 +59,7 @@ KINDS = {
 WORN = ("ARMO", "CLOT")
 HOLDERS = {"CONT": 0, "CREA": 1, "NPC_": 2}
 PLACED_AGAIN = 1  # a holder's flag: the game places more than one
+MOST_HOLDERS = 0xFFFF  # world/itemstore.c numbers them in 16 bits
 # Coins in the world: in someone's pocket each is one piece (ContainerStore::addImp).
 GOLD = "gold_001"
 COINS = ("gold_005", "gold_010", "gold_025", "gold_100")
@@ -107,6 +108,12 @@ def _placed_twice(world) -> set[str]:
     return again
 
 
+def _hash(rec, key: str) -> int:
+    """The game's hash of a record's own ID, in which only A to Z are
+    lowercased: the load order's key has every letter so."""
+    return id_hash(rec.string("NAME") or key)
+
+
 def _numbers(rec) -> tuple[float, int]:
     """An item's weight and value."""
     tag, form = KINDS[rec.type]
@@ -124,7 +131,9 @@ def build(world) -> tuple[bytes, Report]:
         if (kind in KINDS or kind == "LEVI") and not rec.deleted and key:
             if key[0] not in records or file >= records[key[0]][0]:
                 records[key[0]] = (file, rec)
-    ordered = sorted(records, key=name_hash)
+    hashes = {name: _hash(rec, name) for name, (_file, rec) in records.items()}
+    alone = {h: name for name, h in hashes.items()}  # the game takes no two of one hash
+    ordered = [alone[h] for h in sorted(alone)]
     items = [i for i in ordered if records[i][1].type != "LEVI"]
     lists = [i for i in ordered if records[i][1].type == "LEVI"]
     if len(items) + len(lists) >= NONE:
@@ -147,7 +156,7 @@ def build(world) -> tuple[bytes, Report]:
         weight, value = _numbers(rec)
         script = rec.string("SCRI") or ""
         item_rows += ITEM.pack(
-            name_hash(name),
+            hashes[name],
             put(rec.string("FNAM") or spelled),
             put(spelled),
             weight,
@@ -173,7 +182,7 @@ def build(world) -> tuple[bytes, Report]:
                 entries[-1][1] = struct.unpack_from("<H", sub.data)[0]
         for what, level in entries:
             list_entries += LIST_ENTRY.pack(what, level)
-        list_rows += LIST.pack(name_hash(name), first, len(entries), chance, flags & 0xFF)
+        list_rows += LIST.pack(hashes[name], first, len(entries), chance, flags & 0xFF)
 
     dress, again = lists_that_dress(world), _placed_twice(world)
     holder_rows: dict[int, bytes] = {}
@@ -190,7 +199,9 @@ def build(world) -> tuple[bytes, Report]:
                 if entry_id in dress:
                     entry = picked
             for name, many in entry:
-                many = max(-MILLION, min(MILLION, many))
+                lev = world.get("LEVI", name)
+                most = MOST_PICKS if lev is not None and picks_each(lev) else MILLION
+                many = max(-most, min(most, many))
                 if name not in number:
                     report.unknown += 1
                     continue
@@ -202,8 +213,11 @@ def build(world) -> tuple[bytes, Report]:
                     if not many:
                         break
         flags = PLACED_AGAIN if kind in ACTOR_TYPES and key[0] in again else 0
-        holder_rows[name_hash(key[0])] = HOLDER.pack(
-            name_hash(key[0]), first, count, HOLDERS[kind], flags
+        holder = _hash(rec, key[0])
+        holder_rows[holder] = HOLDER.pack(holder, first, count, HOLDERS[kind], flags)
+    if len(holder_rows) > MOST_HOLDERS:
+        raise ItemsError(
+            f"{len(holder_rows)} people, creatures and containers: more than the format fits"
         )
     report.holders = len(holder_rows)
     report.entries = len(holder_entries) // HOLDER_ENTRY.size

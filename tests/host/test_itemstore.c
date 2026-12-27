@@ -246,6 +246,32 @@ static void test_file(const uint8_t *file, size_t size)
     CHECK(!itemfile_open(newer, size, &other) && !other.items);
 }
 
+/* A store numbers its holder in 16 bits. */
+static void test_many_holders(void)
+{
+    printf("a file with more holders than can be numbered is refused\n");
+    for (unsigned count = 65535; count <= 65536; count++) {
+        const size_t size = 56 + 16 * (size_t)count + 1;
+        uint8_t *file = calloc(1, (size + 7) & ~(size_t)7);
+        Maker m = { file };
+        memcpy(m.at, "GITM", 4);
+        m.at += 4;
+        make(&m, 1, 2);
+        make(&m, 0, 2);
+        for (unsigned i = 0; i < 6; i++) { /* nothing but holders, and an empty text */
+            make(&m, i < 4 ? 56 : 56 + 16 * count, 4);
+            make(&m, i == 3 ? count : i == 5, 4);
+        }
+        for (unsigned i = 0; i < count; i++, m.at += 8) { /* each has nothing */
+            make(&m, 0, 4);
+            make(&m, i + 1, 4);
+        }
+        ItemFile many;
+        CHECK(itemfile_open(file, size, &many) == (count == 65535));
+        free(file);
+    }
+}
+
 static void test_things(void)
 {
     printf("what everyone starts with is their record's, and nothing's kept for it\n");
@@ -326,7 +352,8 @@ static void test_no_room(void)
     }
     const ItemOwner late = who("shop", 50);
     CHECK(!itemstore_add(&late, item("ring"), 1) && count_of("shop", 50, "ring") == 5);
-    CHECK(itemstore_remove(&late, item("ring"), 1) == 0 && itemstore_stores() == STORES);
+    CHECK(itemstore_remove(&late, item("ring"), 1) == -1 && itemstore_stores() == STORES);
+    CHECK(itemstore_remove(&late, item("arrow"), 1) == 0 && count_of("shop", 50, "ring") == 5);
     CHECK(!itemstore_change_record(late.holder, item("ring"), 1));
 }
 
@@ -474,6 +501,7 @@ int main(void)
     memcpy(opened, file, size); /* opening it turns its numbers round */
     CHECK(size <= sizeof file && itemfile_open(opened, size, &s_file));
     test_file(file, size);
+    test_many_holders();
 
     const size_t need = itemstore_memory_size(STACKS, STORES);
     CHECK(need == STACKS * 8 + STORES * 16 + 8 * 2 && need <= sizeof memory);

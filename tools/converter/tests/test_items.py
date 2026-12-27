@@ -7,15 +7,15 @@ import sys
 import unittest
 from collections import namedtuple
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import items  # noqa: E402
-from actorstats import carried  # noqa: E402
+from actorstats import MOST_PICKS, carried  # noqa: E402
 from esm import zstring  # noqa: E402
 from farrefs import name_hash as script_hash  # noqa: E402
-from pack import name_hash  # noqa: E402
 from test_actors import world  # noqa: E402
 from test_cells import interior_with_light, placed  # noqa: E402
 from test_loadorder import named, sub  # noqa: E402
@@ -26,6 +26,14 @@ Holder = namedtuple("Holder", "kind flags entries")
 FILE_KINDS = (
     "potion apparatus armor book clothing ingredient light lockpick misc probe repair weapon"
 )
+
+
+def game_hash(item_id):
+    """What core/pack.c's pack_hash makes of an ID in a script or a cell."""
+    h = 0xCBF29CE484222325
+    for byte in item_id.encode("cp1252").replace(b"\\", b"/").lstrip(b"/"):
+        h = ((h ^ (byte + 32 if 65 <= byte <= 90 else byte)) * 0x100000001B3) % 2**64
+    return h
 
 
 def record(kind, item_id, tag, data, name="", script=""):
@@ -43,7 +51,7 @@ def misc(item_id, weight=1.0, value=1, **more):
 
 def holds(kind, holder_id, *things):
     subs = [
-        sub("NPCO", struct.pack("<i", count) + name.encode().ljust(32, b"\0"))
+        sub("NPCO", struct.pack("<i", count) + name.encode("cp1252").ljust(32, b"\0"))
         for name, count in things
     ]
     return named(kind, holder_id, *subs)
@@ -51,7 +59,7 @@ def holds(kind, holder_id, *things):
 
 class File:
     """pack/items.bin read as docs/formats.md has it, its numbers turned back
-    into IDs."""
+    into IDs (of these, in lowercase)."""
 
     def __init__(self, data, *ids):
         magic, version, zero = struct.unpack_from(">4sHH", data)
@@ -61,7 +69,7 @@ class File:
         self.offsets, self.text_at = at, at[5][0]
         assert self.text_at + at[5][1] == len(data)
         self.data = data
-        known = {name_hash(i): i for i in ids}
+        known = {game_hash(i): i.lower() for i in ids}
 
         def rows(section, form):
             offset, count = at[section]
@@ -103,7 +111,7 @@ class File:
 def file_of(*records):
     w = world(*records)
     data, report = items.build(w)
-    ids = [key[1] for key in w.records if len(key) > 1]
+    ids = [rec.string("NAME") or "" for rec, _file in w.records.values()]
     return File(data, *ids), report, w
 
 
@@ -154,6 +162,28 @@ class ItemsTest(unittest.TestCase):
         f, _r, _w = file_of(misc("gold_010"))
         self.assertEqual(f.items["gold_010"].kept_as, "gold_010")
 
+    def test_ids_with_other_letters_are_found_as_the_game_looks(self):
+        """It lowercases A to Z, and nothing else; no letter stops the build."""
+        ids = ("Dagon\u2019s Ring", "\u00c9p\u00e9e", "\u0160t\u00edt", "\u00f1ame")
+        f, _r, _w = file_of(
+            *(misc(i) for i in ids),
+            *(holds("CONT", f"{i} box", (i, 1), ("Loot", 1)) for i in ids),
+            levelled("Loot", [(i, 1) for i in ids]),
+            levelled("\u00c9toffes", []),
+        )
+        self.assertEqual([f.items[i.lower()].spelled for i in ids], list(ids))
+        self.assertEqual([i for i, _level in f.lists["loot"][2]], [i.lower() for i in ids])
+        self.assertIn("\u00e9toffes", f.lists)
+        for i in ids:
+            held = f.holders[f"{i} box".lower()].entries
+            self.assertEqual(held, [(i.lower(), 1), ("loot", 1)])
+
+    def test_two_ids_the_game_cant_tell_apart_are_one(self):
+        """It takes no file with two of one hash: nobody would have anything."""
+        f, report, _w = file_of(misc("a/b", 1.0), misc("a\\b", 2.0), misc("c"))
+        self.assertEqual((report.items, f.sorted), (2, True))
+        self.assertEqual(len({r for r in f.items}), 2)
+
     def test_lists_keep_their_order_and_what_isnt_there(self):
         f, report, _w = file_of(
             misc("a"),
@@ -202,6 +232,28 @@ class ItemsTest(unittest.TestCase):
         f, _r, _w = file_of(misc("a"), holds("CONT", "slip", ("a", 2**31 - 1), ("a", -(2**31))))
         counts = [c for _i, c in f.holders["slip"].entries]
         self.assertEqual((len(counts), sum(counts[:31]), sum(counts[31:])), (62, 10**6, -(10**6)))
+
+    def test_a_list_isnt_picked_from_two_billion_times(self):
+        """A damaged count, on a list whose pieces are each picked: the build
+        went on for hours."""
+        f, _r, w = file_of(
+            clothing("shirt", 2),
+            misc("coin"),
+            levelled("wardrobe", [("shirt", 1)], flags=1),
+            levelled("pocket", [("coin", 1)], flags=1),
+            npc("slip", items=[("wardrobe", 2 * 10**9), ("pocket", -2 * 10**9)]),
+        )
+        entries = f.holders["slip"].entries
+        self.assertEqual(entries, [("shirt", 1)] * MOST_PICKS + [("pocket", -MOST_PICKS)])
+        seen = carried(w, w.get("NPC_", "slip"), random.Random("slip"))
+        self.assertEqual(seen, {"shirt": MOST_PICKS, "coin": MOST_PICKS})
+
+    def test_no_more_holders_than_the_game_can_number(self):
+        crates = [holds("CONT", f"crate {i}") for i in range(4)]
+        with mock.patch.object(items, "MOST_HOLDERS", 4):
+            self.assertEqual(file_of(*crates)[1].holders, 4)
+            with self.assertRaises(items.ItemsError):
+                file_of(*crates, holds("CONT", "one more"))
 
     def test_people_have_the_clothes_theyre_drawn_in(self):
         """npcs.py and actorstats.py dress and weigh someone by carried(): a
