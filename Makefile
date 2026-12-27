@@ -30,7 +30,7 @@ DATA ?= converted/data
 # These goals work without devkitPro. When only they are requested, the Wii
 # build setup below is skipped entirely. They are defined at the bottom of
 # the file so none of them becomes the default goal.
-NO_TOOLCHAIN_GOALS := doctor scriptc physref airef dialref test format format-check sdlog sddata wiicheck
+NO_TOOLCHAIN_GOALS := doctor scriptc physref airef dialref itemref test format format-check sdlog sddata wiicheck
 ifneq ($(MAKECMDGOALS),)
 ifeq ($(filter-out $(NO_TOOLCHAIN_GOALS),$(MAKECMDGOALS)),)
 SKIP_WII_BUILD := 1
@@ -249,7 +249,7 @@ autotest-shots: autotest-world
 	python3 tools/autotest.py --pack $(AUTOTEST)/guar.pak --user $(AUTOTEST)/dolphin \
 		--dol $(OUTPUT).dol --shots $(AUTOTEST)/shots tests/game/shots/*.txt
 
-.PHONY: doctor scriptc physref airef dialref test format format-check sdlog wiicheck autotest autotest-world autotest-shots
+.PHONY: doctor scriptc physref airef dialref itemref test format format-check sdlog wiicheck autotest autotest-world autotest-shots
 doctor:
 	@sh tools/doctor.sh
 
@@ -275,12 +275,17 @@ airef:
 dialref:
 	@$(MAKE) --no-print-directory -C tools/dialref check CXX=$(HOSTCXX) CC=$(HOSTCC)
 
+# OpenMW's own container store and item functions beside Guar's (tools/itemref).
+itemref:
+	@$(MAKE) --no-print-directory -C tools/itemref check CXX=$(HOSTCXX) CC=$(HOSTCC)
+
 test: scriptc
 	python3 -m unittest discover -s tools/converter/tests
 	$(MAKE) --no-print-directory -C tests/host
 	@$(MAKE) --no-print-directory -C tools/physref check CXX=$(HOSTCXX) CC=$(HOSTCC)
 	@$(MAKE) --no-print-directory -C tools/airef check CXX=$(HOSTCXX) CC=$(HOSTCC)
 	@$(MAKE) --no-print-directory -C tools/dialref check CXX=$(HOSTCXX) CC=$(HOSTCC)
+	@$(MAKE) --no-print-directory -C tools/itemref check CXX=$(HOSTCXX) CC=$(HOSTCC)
 
 sddata:
 	@if [ ! -d "$(SD)" ]; then \

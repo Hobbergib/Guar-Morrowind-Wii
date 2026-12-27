@@ -176,7 +176,8 @@ int main(void)
     size = make_quests(file2, other, 3, fewer, 2);
     need = journal_memory_size(file2, size);
     void *memory2 = malloc(need);
-    CHECK(journal_init(memory2, need, file2, size) && journal_read(saved, wrote));
+    CHECK(journal_init(memory2, need, file2, size));
+    CHECK(journal_read(saved, sizeof saved) == wrote); /* all of it, whatever's left out */
     CHECK(journal_index(journal_quest("aXone")) == 15 &&
           journal_index(journal_quest("dZnew")) == 0);
     CHECK(journal_written() == 1 && !journal_add(journal_quest("aXone"), 10, day, k_ann));
@@ -192,7 +193,7 @@ int main(void)
     for (int i = 0; i < 4; i++, from += 20, to += 16)
         memcpy(to, from, 16);
     memcpy(to, from, (size_t)(saved + wrote - from));
-    CHECK(journal_read(old, wrote - 16) && !journal_read(old, wrote - 17));
+    CHECK(journal_read(old, sizeof old) == wrote - 16 && !journal_read(old, wrote - 17));
     CHECK(journal_written() == 1 && journal_entry(0).who == 0 && journal_known() == 3);
 
     printf("a full list refuses; a damaged file isn't read past its end\n");

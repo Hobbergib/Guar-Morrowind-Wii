@@ -93,9 +93,10 @@ JournalHeard journal_heard_at(int i);
 
 /* Writes it all to buf in a fixed big-endian format (docs/formats.md,
  * "Journal"), returning the size, or 0 if buf is too small (NULL asks for
- * the size); replaces it with what's in buf: false (nothing changed) if it
- * isn't that, or is damaged. What the pack hasn't any more is left out. */
+ * the size); replaces it with what's in buf, returning how much of that it
+ * took, or 0 (nothing changed) if it isn't that, or is damaged. What the
+ * pack hasn't any more is left out. */
 size_t journal_write(void *buf, size_t size);
-bool journal_read(const void *buf, size_t size);
+size_t journal_read(const void *buf, size_t size);
 
 #endif

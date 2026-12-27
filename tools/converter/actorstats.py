@@ -38,6 +38,7 @@ SKILL_ATTRIBUTES = (
 
 NPC_FEMALE = 0x01  # NPC_ FLAG
 ITEM_LEVELLED_EACH, ITEM_LEVELLED_ALL = 0x01, 0x02  # ESM::ItemLevList flags
+MOST_PICKS = 10_000  # from a list that picks each time: more is a damaged record's
 CREATURE_LEVELLED_ALL = 0x01  # ESM::CreatureLevList's: the other way round
 PLAYER_LEVEL = 1  # a new game's: what levelled items are chosen for
 
@@ -214,36 +215,51 @@ def placed_creature(world, ref_id, obj: str) -> str:
     return levelled(world, lev, random.Random(f"{ref_id[0]} {ref_id[1]}"))
 
 
+def item_entries(rec) -> list[tuple[str, int]]:
+    """What a person's, creature's or container's record says it starts with:
+    the ID of an item or a list of them, and how many (below 0: a shop's,
+    restocked)."""
+    return [
+        (sub.data[4:36].split(b"\0", 1)[0].decode("cp1252", "replace").lower(), _i32(sub.data, 0))
+        for sub in rec.subrecords
+        if sub.tag == "NPCO" and len(sub.data) >= 36
+    ]
+
+
+def picks_each(lev) -> bool:
+    """Whether several of a levelled list are each picked for themselves."""
+    data = lev.first("DATA")
+    return (
+        data is not None and len(data.data) >= 4 and bool(_i32(data.data, 0) & ITEM_LEVELLED_EACH)
+    )
+
+
+def given(world, item_id: str, count: int, rng: random.Random, top: bool = True):
+    """ContainerStore::addInitialItem: the items (and how many) an entry
+    gives, a levelled list's picked."""
+    if count == 0:
+        return
+    lev = world.get("LEVI", item_id)
+    if lev is None:
+        yield item_id, count
+        return
+    if top and abs(count) > 1 and picks_each(lev):
+        for _ in range(min(abs(count), MOST_PICKS)):
+            yield from given(world, item_id, 1 if count > 0 else -1, rng, True)
+        return
+    chosen = levelled(world, lev, rng)
+    if chosen:
+        yield from given(world, chosen, count, rng, False)
+
+
 def carried(world, npc, rng: random.Random) -> dict[str, int]:
     """ContainerStore::fill: the items an NPC or creature starts with and how
     many of each, in the order they were first added, levelled lists
     resolved."""
     out: dict[str, int] = {}
-
-    def add(item_id: str, count: int, top: bool) -> None:
-        if count == 0:
-            return
-        lev = world.get("LEVI", item_id)
-        if lev is None:
-            out[item_id] = out.get(item_id, 0) + abs(count)  # below 0: a shop's, restocked
-            return
-        flags = 0
-        data = lev.first("DATA")
-        if data is not None and len(data.data) >= 4:
-            flags = _i32(data.data, 0)
-        if top and abs(count) > 1 and flags & ITEM_LEVELLED_EACH:
-            for _ in range(abs(count)):
-                add(item_id, 1 if count > 0 else -1, True)
-            return
-        chosen = levelled(world, lev, rng)
-        if chosen:
-            add(chosen, count, False)
-
-    for sub in npc.subrecords:
-        if sub.tag == "NPCO" and len(sub.data) >= 36:
-            count = _i32(sub.data, 0)
-            name = sub.data[4:36].split(b"\0", 1)[0].decode("cp1252", "replace").lower()
-            add(name, count, True)
+    for entry_id, entry_count in item_entries(npc):
+        for item_id, count in given(world, entry_id, entry_count, rng):
+            out[item_id] = out.get(item_id, 0) + abs(count)
     return out
 
 

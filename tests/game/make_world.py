@@ -165,6 +165,13 @@ Square (coc only; tests/game/talk.txt) is an interior that behaves like an
 exterior, as Mournhold's squares do: another test_parrot, 150 north of where
 you start, speaks of the weather there.
 
+Shop Room (coc only; tests/game/items.txt): test_npc_trader, "Bett", 150
+north, sells a ring for 30 gold and gives alms; you have 10 gold and a shirt,
+as the player's record says. Her script counts your rings in TestRings, and
+gives her two tokens (which have a script, so they never stack) once you have
+one. test_npc_twin stands at -400 400 and 400 400, with 2 gold and one thing
+from a random list; test_chest, 150 south, has 25 gold and three such things.
+
 Usage: python3 tests/game/make_world.py OUT_DIR
 """
 
@@ -204,6 +211,7 @@ from test_nif import (  # noqa: E402
     u16,
     u32,
 )
+from test_npcs import levelled  # noqa: E402
 from test_scripts import script  # noqa: E402
 from test_splash import tga  # noqa: E402
 from test_terrain import land, ltex  # noqa: E402
@@ -869,6 +877,12 @@ LONG_STORY = (
     "went out until the night she died. The guar was never the same either."
 )
 SERA, NOB, PARROT = "test_npc_sera", "test_npc_gruff", "test_parrot"
+TRADER = "test_npc_trader"
+HAS_RING, HAS_GOLD = "05IX3Test_Ring", "05IX3gold_001"  # at least so many
+SELLS_RING = """player->RemoveItem "Gold_001" 30
+player->AddItem "test_ring" 1
+RemoveItem "test_ring" 1
+AddItem "Gold_001" 30"""
 EDGE = "test_npc_edge"  # a step over the border of 20, 20, which is in Test Region
 CHOICE, TALKED = "01500", "01630"  # what a line asks: = 1 or 2; have they talked?
 WEATHER = "01590"  # = 0: it's clear; false indoors, whatever it is
@@ -896,6 +910,20 @@ TALKS = [
         says(105, "It's wild out here.", who=EDGE, rules=[("0BXX0Test Region", 1)]),
         says(106, "It's a fine region.", who=EDGE),
         says(108, "I'm dead.", "set TestHearsay to 42", who="test_npc_dead"),
+        says(301, "That ring suits you.", who=TRADER, rules=[(HAS_RING, 1)]),
+        says(302, "A silver ring for 30 gold? Or do you need alms?", who=TRADER),
+    ),
+    *topic(
+        "silver ring",
+        0,
+        says(311, "It's yours.", SELLS_RING, TRADER, [(HAS_GOLD, 30)]),
+        says(312, "Not with what you have.", who=TRADER),
+    ),
+    *topic(
+        "alms",
+        0,
+        says(321, "You have enough.", who=TRADER, rules=[(HAS_GOLD, 30)]),
+        says(322, "Here.", 'player->AddItem "Gold_005" 25', TRADER),
     ),
     *topic(
         "little secret",
@@ -1002,6 +1030,15 @@ def walk_groups(at, stride):
     turns = [(at, 0), (at + 0.5, 50), (at + 1, 0), (at + 2, -25), (at + 2.5, 25), (at + 3, -25)]
     turns += [(at + 4, 0), (at + 8, -40), (at + 8.5, 40), (at + 9, -40), (at + 10, 0)]
     return keys, moves, turns + [(at + 10.5, -50), (at + 11, 0)]
+
+
+def has(*things):
+    """What someone, or a container, starts with (NPCO): an item or a list of
+    them, and how many (below 0: a shop's, restocked)."""
+    return [
+        sub("NPCO", struct.pack("<i", count) + name.encode().ljust(32, b"\0"))
+        for name, count in things
+    ]
 
 
 def npc_record(obj, health, *extra, liking=0, rank=0):
@@ -1112,6 +1149,21 @@ end
 
 NOB_SCRIPT = """begin NobScript
 short told
+end
+"""
+
+TRADER_SCRIPT = """begin TraderScript
+short gave
+set TestRings to ( player->GetItemCount "test_ring" )
+if ( TestRings > 0 )
+    if ( gave == 0 )
+        AddItem "test_token" 2
+        set gave to 1
+    endif
+endif
+end
+"""
+TOKEN_SCRIPT = """begin TokenScript
 end
 """
 
@@ -1333,10 +1385,13 @@ def main(out: Path) -> None:
         script("ShyScript", SHY_SCRIPT),
         script("NobScript", NOB_SCRIPT),
         script("Hearsay", HEARSAY),
+        script("TraderScript", TRADER_SCRIPT),
+        script("TokenScript", TOKEN_SCRIPT),
         *[
             global_record(name, kind, 0.0)
             for name, kind in (
                 ("TestMain", "s"),
+                ("TestRings", "s"),
                 ("TestFrames", "l"),
                 ("TestPlayerX", "f"),
                 ("TestNoTarget", "s"),
@@ -1437,7 +1492,11 @@ def main(out: Path) -> None:
         ),
         named("RACE", "Test Race", sub("FNAM", zstring("Test Race")), sub("RADT", radt)),
         named(
-            "NPC_", "player", sub("RNAM", zstring("Test Race")), sub("FLAG", struct.pack("<i", 0))
+            "NPC_",
+            "player",
+            sub("RNAM", zstring("Test Race")),
+            sub("FLAG", struct.pack("<i", 0)),
+            *has(("test_shirt", 1), ("Gold_001", 10)),
         ),
         named("STAT", "test_floor", sub("MODL", zstring("t\\floor.nif"))),
         named("STAT", "test_painting", sub("MODL", zstring("t\\furn_painting_test.nif"))),
@@ -1554,6 +1613,7 @@ def main(out: Path) -> None:
             sub("CNAM", zstring("Talker")),
             sub("ANAM", zstring("Test Guild")),
             wanders(0),
+            *has(("test_gem", 1)),
             liking=45,
             rank=1,
         ),
@@ -1572,6 +1632,57 @@ def main(out: Path) -> None:
             sub("FNAM", zstring("Parrot")),
             sub("FLAG", struct.pack("<I", 0x48)),
             sub("NPDT", struct.pack("<24i", 0, 1, *[50] * 8, 50, *[0] * 13)),
+        ),
+        named(
+            "CLOT",
+            "test_shirt",
+            sub("FNAM", zstring("Old Shirt")),
+            sub("CTDT", struct.pack("<ifHH", 2, 2.0, 5, 0)),
+        ),
+        named(
+            "CLOT",
+            "test_ring",
+            sub("FNAM", zstring("Silver Ring")),
+            sub("CTDT", struct.pack("<ifHH", 8, 0.5, 30, 0)),
+        ),
+        *[
+            named(
+                "MISC",
+                coin,
+                sub("FNAM", zstring("Gold")),
+                sub("MCDT", struct.pack("<fii", 0.0, value, 0)),
+            )
+            for coin, value in (("Gold_001", 1), ("Gold_005", 5))
+        ],
+        named(
+            "MISC",
+            "test_token",
+            sub("FNAM", zstring("Token")),
+            sub("MCDT", struct.pack("<fii", 1.0, 0, 0)),
+            sub("SCRI", zstring("TokenScript")),
+        ),
+        named(
+            "MISC",
+            "test_gem",
+            sub("FNAM", zstring("Gem")),
+            sub("MCDT", struct.pack("<fii", 0.5, 90, 0)),
+        ),
+        levelled("test_loot", [("test_gem", 1), ("test_token", 1)], flags=1),
+        npc_record(
+            TRADER,
+            50,
+            sub("FNAM", zstring("Bett")),
+            wanders(0),
+            sub("SCRI", zstring("TraderScript")),
+            *has(("test_ring", -5)),
+        ),
+        npc_record("test_npc_twin", 50, wanders(0), *has(("gold_001", 2), ("test_loot", 1))),
+        named(
+            "CONT",
+            "test_chest",
+            sub("MODL", zstring("t\\door.nif")),
+            sub("FNAM", zstring("Chest")),
+            *has(("gold_001", 25), ("test_loot", 3)),
         ),
         npc_record("test_npc_follower", 50, follows("player")),
         npc_record("test_npc_second", 50, follows("player")),
@@ -1743,6 +1854,16 @@ def main(out: Path) -> None:
             placed(562, NOB, (150.0, 0.0, 0.0), rot=(0.0, 0.0, 1.5 * math.pi)),
             placed(563, "test_npc_joe", (-150.0, 0.0, 0.0), rot=(0.0, 0.0, 0.5 * math.pi)),
             placed(564, PARROT, (0.0, -150.0, 0.0)),
+        ),
+        interior_with_light(
+            "Shop Room",
+            0x00404040,
+            0x00FFFFFF,
+            placed(580, "test_floor"),  # the first static: where coc puts you
+            placed(581, TRADER, (0.0, 150.0, 0.0), rot=(0.0, 0.0, math.pi)),
+            placed(582, "test_npc_twin", (-400.0, 400.0, 0.0)),
+            placed(583, "test_npc_twin", (400.0, 400.0, 0.0)),
+            placed(584, "test_chest", (0.0, -150.0, 0.0)),
         ),
         # DATA's 0x80: it behaves like an exterior
         named(

@@ -65,9 +65,10 @@ bool away_same_place(const AwayPlace *a, const AwayPlace *b);
 
 /* Writes the records to buf in a fixed big-endian format (docs/formats.md,
  * "Away"), returning the size, or 0 if buf is too small (NULL asks for the
- * size); replaces them with those in buf: false (nothing changed) if it
- * isn't that, is damaged, or holds more than fits. */
+ * size); replaces them with those in buf, returning how much of it they
+ * took, or 0 (nothing changed) if it isn't that, is damaged, or holds more
+ * than fits. */
 size_t away_write(void *buf, size_t size);
-bool away_read(const void *buf, size_t size);
+size_t away_read(const void *buf, size_t size);
 
 #endif

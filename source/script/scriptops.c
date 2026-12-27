@@ -14,6 +14,7 @@
 #include "script/localscripts.h"
 #include "script/opcodes.h"
 #include "script/scriptai.h"
+#include "script/scriptitems.h"
 #include "script/scriptmove.h"
 #include "script/scriptops.h"
 #include "script/scriptrun.h"
@@ -508,4 +509,5 @@ void scriptops_init(void)
     scriptmove_init();
     scriptai_init();
     scripttalk_init();
+    scriptitems_init();
 }

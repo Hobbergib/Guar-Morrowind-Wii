@@ -40,6 +40,12 @@ extern "C"
 #include "script/opcodes.h"
 
 // The game functions' opcodes (script/scriptops.c) are OpenMW's compiler's.
+static_assert(OP_ADD_ITEM == Compiler::Container::opcodeAddItem);
+static_assert(OP_ADD_ITEM_EXPLICIT == Compiler::Container::opcodeAddItemExplicit);
+static_assert(OP_GET_ITEM_COUNT == Compiler::Container::opcodeGetItemCount);
+static_assert(OP_GET_ITEM_COUNT_EXPLICIT == Compiler::Container::opcodeGetItemCountExplicit);
+static_assert(OP_REMOVE_ITEM == Compiler::Container::opcodeRemoveItem);
+static_assert(OP_REMOVE_ITEM_EXPLICIT == Compiler::Container::opcodeRemoveItemExplicit);
 static_assert(OP_CELL_CHANGED == Compiler::Cell::opcodeCellChanged);
 static_assert(OP_GET_INTERIOR == Compiler::Cell::opcodeGetInterior);
 static_assert(OP_GET_PC_CELL == Compiler::Cell::opcodeGetPCCell);

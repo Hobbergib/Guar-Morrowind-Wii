@@ -98,5 +98,21 @@ Used by `tools/dialref`, which asks OpenMW's filter and Guar's
 (`source/game/`) what someone says about every topic, over the same game and
 moments in it, and has both hold the same talks (`make test`).
 
+## What people have in OpenMW
+
+From the same commit as the actors, unchanged:
+`apps/openmw/mwworld/containerstore` and `ptr.hpp`,
+`apps/openmw/mwmechanics/` `levelledlist` and `inventory.hpp`,
+`apps/openmw/mwscript/containerextensions` and
+`components/misc/strings/format.hpp`: what someone starts with, what comes of
+a random list, and scripts' AddItem, RemoveItem and GetItemCount. What else
+they include is stood in for by `tools/itemref/openmw_world.hpp` (records, and
+people, creatures and containers placed in one room).
+
+Used by `tools/itemref`, which runs the same little scripts over the same
+people and containers on both sides (Guar's: `source/world/itemstore.c`,
+`source/game/itemfile.c`, `source/script/scriptitems.c`) and compares what's
+counted, said and left with everyone (`make test`).
+
 To update: copy those files again from a newer OpenMW, run `make test`, and
 record the commit here (each section's own).

@@ -39,6 +39,9 @@
  *                                anything itself
  *   pad wiimote point <x> <y>    point the Wii Remote (-1 to 1 each way from
  *                                the middle); it takes some frames to get there
+ *   ask <text>                   in a talk: give the answer with that text in it,
+ *                                or ask about the topic called that (it fails if
+ *                                there's neither)
  *   expect standing              the player is on the ground
  *   expect airborne              the player is in the air (jumping, falling)
  *   expect cell <text>           the cell's name contains text
@@ -82,6 +85,7 @@
  *   expect playing <group> <id>  a creature or NPC plays that animation
  *                                ("walkforward")
  *   expect console <text>        one of the console's last 8 lines has text
+ *                                (this script's own lines there don't count)
  *   expect said <n> <text>       n of the console's kept lines have text
  *   expect scrolled <n>          the console scrolled back at least n lines (0: not)
  *   expect input <text>          the console's command line is text

@@ -1,0 +1,84 @@
+# The first steps of the main quest, as far as talks take them, in the real
+# game (docs/testing.md, "The real game, in Claude's cloud sessions"). What
+# Guar can't do yet comes from the console: the package for Caius Cosades,
+# which the start of the game gives you, and the puzzle box from Arkngthand.
+
+run coc "Balmora, Caius Cosades' House"
+wait loaded
+wait 5
+run player->AddItem "bk_a1_1_caiuspackage" 1
+
+log Caius takes the package, once he's asked for it
+run talk "caius cosades"
+wait 3
+ask report to caius cosades
+wait 3
+ask Yes
+wait 3
+expect told has been removed from your inventory
+ask Yes
+wait 3
+expect journal A1_1_FindSpymaster 14
+run clear
+run player->GetItemCount "bk_a1_1_caiuspackage"
+expect console 0
+
+log and gives you 200 gold, then your orders
+ask orders
+wait 3
+expect told 200 Gold
+expect journal A1_1_FindSpymaster 18
+run clear
+run player->GetItemCount "gold_001"
+expect console 200
+ask orders
+wait 3
+ask Continue
+wait 3
+expect journal A1_2_AntabolisInformant 1
+run talk end
+wait 3
+
+log Hasphat wants a favor first, and takes the box for it
+run coc "Balmora, Guild of Fighters"
+wait loaded
+wait 5
+run talk "hasphat antabolis"
+wait 3
+ask favor
+wait 3
+expect journal A1_2_AntabolisInformant 5
+ask favor
+wait 3
+expect journal A1_2_AntabolisInformant 5
+run player->AddItem "misc_dwrv_ark_cube00" 1
+ask favor
+wait 3
+expect told has been removed from your inventory
+expect journal A1_2_AntabolisInformant 10
+
+log then he has notes for Caius
+ask sixth house
+wait 3
+expect told has been added to your inventory
+expect journal A1_2_AntabolisInformant 15
+run talk end
+wait 3
+
+log who takes them, and sends you to the next one
+run coc "Balmora, Caius Cosades' House"
+wait loaded
+wait 5
+run talk "caius cosades"
+wait 3
+ask orders
+wait 3
+expect told has been removed from your inventory
+expect journal A1_2_AntabolisInformant 20
+ask orders
+wait 3
+expect journal A1_4_MuzgobInformant 1
+run clear
+run items
+expect console 200 Gold (Gold_001)
+print 8

@@ -7,6 +7,12 @@
 #ifndef GUAR_SCRIPT_OPCODES_H
 #define GUAR_SCRIPT_OPCODES_H
 
+#define OP_ADD_ITEM                    0x2000076 /* Container */
+#define OP_ADD_ITEM_EXPLICIT           0x2000077
+#define OP_GET_ITEM_COUNT              0x2000078
+#define OP_GET_ITEM_COUNT_EXPLICIT     0x2000079
+#define OP_REMOVE_ITEM                 0x200007a
+#define OP_REMOVE_ITEM_EXPLICIT        0x200007b
 #define OP_COC                         0x2000026 /* Cell */
 #define OP_COE                         0x2000226
 #define OP_TOGGLE_COLLISION            0x2000130 /* Control */
