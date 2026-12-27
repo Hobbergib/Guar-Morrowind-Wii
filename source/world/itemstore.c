@@ -183,22 +183,14 @@ static int take_counts(int a, int b)
     return a < 0 || b < 0 ? -left : left;
 }
 
-/* addInitialItem and addInitialItemImp, and for scripts addToStore and
- * addRandomToStore: one after the other of what has a script, which never
- * stacks. dice NULL: lists give nothing (fillNonRandom). False: to said so. */
+/* addInitialItem, and for scripts addToStore and addRandomToStore. dice NULL:
+ * lists give nothing (fillNonRandom). False: to said so. */
 static bool give(int what, int count, Dice *dice, bool top, ItemVisit visit, void *to)
 {
     if (count == 0 || what == ITEM_NONE)
         return true;
-    if (!itemfile_is_list(s_file, what)) {
-        const ItemRecord *r = &s_file->items[what];
-        if (!r->script)
-            return visit(to, r->kept_as, count);
-        for (int i = abs(count); i > 0; i--)
-            if (!visit(to, r->kept_as, count < 0 ? -1 : 1))
-                return false;
-        return true;
-    }
+    if (!itemfile_is_list(s_file, what))
+        return visit(to, s_file->items[what].kept_as, count);
     if (!dice)
         return true;
     if (top && abs(count) > 1 && s_file->lists[what - s_file->item_count].flags & LIST_EACH) {
@@ -244,18 +236,22 @@ typedef struct Filling {
     bool full;
 } Filling;
 
-/* addImp: onto a stack of the same, or as a new one. */
+/* addImp: onto a stack of the same, or as a new one; what has a script never
+ * stacks (addInitialItemImp). */
 static bool put_in(void *to, int item, int count)
 {
     Filling *f = to;
-    if (!s_file->items[item].script)
-        for (uint16_t i = f->store->first; i != NOTHING; i = s_stacks[i].next)
-            if (s_stacks[i].what == item) {
-                s_stacks[i].count = add_counts(s_stacks[i].count, count);
-                return true;
-            }
-    if (!append(f->store, item, count))
-        f->full = true;
+    if (s_file->items[item].script) {
+        for (int i = abs(count); i > 0 && !f->full; i--)
+            f->full = !append(f->store, item, count < 0 ? -1 : 1);
+        return !f->full;
+    }
+    for (uint16_t i = f->store->first; i != NOTHING; i = s_stacks[i].next)
+        if (s_stacks[i].what == item) {
+            s_stacks[i].count = add_counts(s_stacks[i].count, count);
+            return true;
+        }
+    f->full = !append(f->store, item, count);
     return !f->full;
 }
 
@@ -396,8 +392,9 @@ bool itemstore_change_record(int holder, int what, int by)
         Stack *e = &s_stacks[i];
         if (e->what != what)
             continue;
-        const int sign = e->count < 1 ? -1 : 1, many = e->count * sign + by;
-        e->count = sign * (many > 0 ? many : 0);
+        const int sign = e->count < 1 ? -1 : 1;
+        const int64_t many = (int64_t)e->count * sign + by;
+        e->count = sign * (int)(many < 0 ? 0 : many < INT32_MAX ? many : INT32_MAX);
         return true;
     }
     return by <= 0 || append(s, what, by);
@@ -558,7 +555,8 @@ size_t itemstore_read(const void *buf, size_t size)
             const int what = itemfile_by_hash(s_file, get(&p, 8));
             const int count = (int32_t)(uint32_t)get(&p, 4);
             const bool fits =
-                kind == STORE_RECORD || (count != 0 && !itemfile_is_list(s_file, what));
+                count != INT32_MIN && /* which abs() can't do */
+                (kind == STORE_RECORD || (count != 0 && !itemfile_is_list(s_file, what)));
             if (s && what != ITEM_NONE && fits)
                 append(s, what, count);
         }

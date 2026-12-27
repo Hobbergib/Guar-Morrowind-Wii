@@ -296,6 +296,9 @@ static void test_things(void)
     CHECK(itemstore_change_record(bob.holder, item("ring"), 4) && count_of("bob", 2, "ring") >= 4);
     CHECK(count_of("bob", 1, "ring") == 0);
     CHECK(itemstore_stores() == 4); /* the player's, bob's, and two records */
+    for (int i = 0; i < 3; i++)     /* no more than a number holds */
+        CHECK(itemstore_change_record(chest, item("key"), INT32_MAX));
+    CHECK(count_of("chest", 5, "key") == INT32_MAX); /* counted at once, not one by one */
 }
 
 /* So that nothing's lost, and nobody's left with half of theirs. */
@@ -397,6 +400,8 @@ static void test_saves(uint8_t *memory, size_t room)
     CHECK(things_of("player", 0).count == 1 && count_of("shop", 2, "ring") == 4);
     memcpy(again, saved, sizeof again);
     memset(shop + 20 + 8, 0, 4); /* none of it, which nobody has */
+    CHECK(itemstore_read(again, sizeof again) == size && things_of("shop", 2).count == 0);
+    memcpy(shop + 20 + 8, "\x80\0\0", 4); /* nor -2^31 of it */
     CHECK(itemstore_read(again, sizeof again) == size && things_of("shop", 2).count == 0);
     memcpy(again + 24 + 20, again + 24 + 20 + 3 * 12 + 12 + 20 + 12 + 20, 8); /* a list */
     CHECK(itemstore_read(again, sizeof again) == size && things_of("player", 0).count == 3);
