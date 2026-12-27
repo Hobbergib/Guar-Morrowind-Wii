@@ -296,9 +296,9 @@ static void test_things(void)
     CHECK(itemstore_change_record(bob.holder, item("ring"), 4) && count_of("bob", 2, "ring") >= 4);
     CHECK(count_of("bob", 1, "ring") == 0);
     CHECK(itemstore_stores() == 4); /* the player's, bob's, and two records */
-    for (int i = 0; i < 3; i++)     /* no more than a number holds */
-        CHECK(itemstore_change_record(chest, item("key"), INT32_MAX));
-    CHECK(count_of("chest", 5, "key") == INT32_MAX); /* counted at once, not one by one */
+    for (int i = 0; i < 3; i++)     /* no more than a number holds, and counted at once */
+        CHECK(itemstore_change_record(chest, item("key"), INT32_MAX) &&
+              count_of("chest", 5, "key") == INT32_MAX);
 }
 
 /* So that nothing's lost, and nobody's left with half of theirs. */
