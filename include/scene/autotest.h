@@ -39,6 +39,9 @@
  *                                anything itself
  *   pad wiimote point <x> <y>    point the Wii Remote (-1 to 1 each way from
  *                                the middle); it takes some frames to get there
+ *   ask <text>                   in a talk: give the answer with that text in it,
+ *                                or ask about the topic called that (it fails if
+ *                                there's neither)
  *   expect standing              the player is on the ground
  *   expect airborne              the player is in the air (jumping, falling)
  *   expect cell <text>           the cell's name contains text

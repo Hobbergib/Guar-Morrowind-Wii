@@ -51,6 +51,9 @@ expect global TestRings 1
 press activate
 wait 3
 expect told That ring suits you.
+ask silver ring
+wait 3
+expect told Not with what you have.
 press back
 wait 3
 

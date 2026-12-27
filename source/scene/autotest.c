@@ -211,6 +211,28 @@ static bool expect_book(const char *what)
     return true;
 }
 
+/* "ask <text>": the answer with that in it, if there's one to give, or else
+ * the topic called that. */
+static void ask(const char *what)
+{
+    char text[160];
+    const Talk *t = talking_is_open() ? talking_talk() : NULL;
+    int count = 0, topic = -1, choice = -1;
+    for (int i = 0; t && i < t->choice_count && choice < 0; i++)
+        if (contains(t->choices[i].text, what))
+            choice = i;
+    if (t && !t->in_choice && !t->goodbye)
+        topic = dialoguefile_topic(t->who.file, what);
+    const uint8_t *topics = topic >= 0 ? talking_topics(&count) : NULL;
+    const bool have = topics && (topics[topic / 8] >> (topic % 8) & 1);
+    if (choice >= 0)
+        talking_choose(choice);
+    else if (have)
+        talking_ask(topic);
+    snprintf(text, sizeof text, "asked %.40s: \"%.60s\"", t ? talking_name() : "nobody", what);
+    result(choice >= 0 || have, text);
+}
+
 /* "talk closed", "talk <text>": what the talk's window has picked; "told
  * <text>": one of the last things said in it; "topic <name>", "notopic
  * <name>": whether that can be asked about; "journal <quest> <index>". False:
@@ -690,6 +712,8 @@ static bool run_line(char *line)
             }
         }
         return !s_wait_pad;
+    } else if (strncmp(line, "ask ", 4) == 0) {
+        ask(line + 4);
     } else if (strncmp(line, "expect ", 7) == 0) {
         expect(line + 7);
     } else if (strncmp(line, "shot ", 5) == 0) {

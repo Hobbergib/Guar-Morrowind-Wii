@@ -10,6 +10,8 @@
 // physref's stand-ins of the same names
 #define OPENMW_MWBASE_ENVIRONMENT_H
 #define OPENMW_MWWORLD_ESMSTORE_H
+#define GAME_MWWORLD_PTR_H            // OpenMW's own, which tools/itemref uses
+#define GAME_MWWORLD_CONTAINERSTORE_H // likewise
 
 #include <algorithm>
 #include <cmath>
